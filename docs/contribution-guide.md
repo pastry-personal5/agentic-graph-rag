@@ -46,4 +46,4 @@ Keep each commit focused. Example:
 
 ## Pull requests
 
-TBD
+Pull request conventions are pending. Revisit them when the first pull request is opened.
