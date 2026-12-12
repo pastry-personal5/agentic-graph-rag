@@ -10,8 +10,9 @@ The root run and build targets use the [two-crate Cargo workspace](phase-1/miles
 
 - A Rust toolchain with Cargo, rustfmt, and Clippy.
 - GNU Make for the development targets.
-- Qt development libraries and tools, plus a C++ compiler compatible with Qt and CXX-Qt.
-- The macOS app opens a separately installed local Neo4j service. See [library setup](user-guide.md#open-your-library). Run `cargo run --quiet -- --search-preview` to use the synthetic scaffold without Neo4j.
+- Qt development libraries and tools, including `qmltestrunner` and `qmllint`, plus a C++ compiler compatible with Qt and CXX-Qt.
+- The installed Peekaboo CLI or connected Peekaboo tools for [live macOS GUI verification](#gui-verification-with-peekaboo).
+- The macOS app opens a separately installed local Neo4j service. See [library setup](user-guide.md#open-your-library). Run `cargo run --quiet -- --search-preview` to use the synthetic search preview without Neo4j.
 
 ```sh
 make              # show available targets
@@ -40,7 +41,17 @@ cargo clippy --quiet --all-targets -- -D warnings
 cargo test --quiet
 ```
 
-Run Qt Quick tests with `qmltestrunner -input tests`. Build the desktop app before linting QML so CXX-Qt generates its type information. Then run `qmllint -I target/cxxqt/qml_modules qml/*.qml`.
+### Qt Quick validation
+
+Run the existing tests directly. Build the desktop app before linting QML so CXX-Qt generates its type information.
+
+```sh
+qmltestrunner -input tests
+make dev-build
+qmllint -I target/cxxqt/qml_modules qml/*.qml
+```
+
+On a managed shell without access to the macOS display, run the automated suite with `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests`. Use the live app for native window, menu, and accessibility checks. See [skill usage](../AGENTS.md#required-skill-usage) for test authoring and runner troubleshooting.
 
 ## Test data
 
@@ -53,12 +64,14 @@ Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ig
 
 ## GUI verification with Peekaboo
 
-After changing QML layouts, bindings, or UI state, run automated tests and use Peekaboo to verify the affected behavior in the macOS app. [GUI acceptance checks](ux-gui.md#gui-acceptance-checks)
+After changing QML layouts, bindings, or UI state, run the automated tests and use Peekaboo to verify the affected behavior in the macOS app. Use it for rendered appearance, accessibility, and interactions that depend on native windows or menus. [Peekaboo skill](../.agents/skills/peekaboo/SKILL.md) · [GUI acceptance checks](ux-gui.md#gui-acceptance-checks)
+
+If the CLI reports a capture or input permission problem, compare its hosts with `peekaboo bridge status --verbose --json` and `peekaboo permissions status --all-sources --json`. Check permissions on the host that runs the operation.
 
 1. **Launch and target the app.** Run `cargo run &` or launch the rebuilt `.app` with synthetic data. Identify the app's PID and poll `peekaboo window list --pid "$APP_PID" --json` until the intended window appears. Resolve the ID of each new window or dialog before interacting.
 2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and accessibility tree. Check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
-3. **Exercise the change.** Use IDs from the snapshot to send background input with commands such as `peekaboo click --on "$ELEMENT_ID" --snapshot "$SNAPSHOT_ID"`. Confirm field focus before typing. Only fall back to window-relative coordinates from a fresh screenshot for custom canvas or shader content without an accessible target.
-4. **Verify the result.** Capture again after each action. Check the rendered layout, focus and state against the expected result before continuing or retrying. Report any checks you could not complete and why.
+3. **Exercise the change.** Prefer background input using element IDs and a fresh snapshot, such as `peekaboo click --on "$ELEMENT_ID" --snapshot "$SNAPSHOT_ID"`. Confirm field focus with a fresh snapshot before typing. For custom canvas or shader content without an accessible target, use window-relative coordinates from a fresh screenshot of that exact window. Use foreground input only when authorized and needed.
+4. **Verify the result.** Capture again after each action and compare the layout, focus, and state with the expected result. A dispatched action may have changed the UI even if Peekaboo could not confirm it. Observe the window before retrying, and record any checks that remain unverified.
 5. **Clean up.** Even if verification fails, quit only the app instance you launched. Never use a name-wide `pkill`.
 
 ## Documentation

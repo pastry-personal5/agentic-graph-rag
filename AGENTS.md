@@ -10,16 +10,19 @@ Contributor and coding-agent instructions. `CLAUDE.md` imports this file. Start 
 
 ## Required Skill Usage
 
-Read the relevant `SKILL.md` files before performing any of the following tasks, and use the listed skills. The [skill lockfile](skills-lock.json) records the upstream revisions. Vendored skills retain their upstream licenses.
+Read the project-local `SKILL.md` files for the task before starting. The [skill lockfile](skills-lock.json) records the installed upstream revisions. For Apple design, use the [repository copy](.agents/skills/apple-design/SKILL.md) and its bundled [HIG references](.agents/skills/apple-design/references/hig-lookup.md) as the project reference. An agent may also list the upstream plugin entry as `apple-design:apple-design`.
 
 | Task | Required skills |
 | --- | --- |
-| UI/UX design and redesign | [`qt-ui-design`](.agents/skills/qt-ui-design/SKILL.md) and [`apple-design`](.agents/skills/apple-design/SKILL.md) |
+| New UI/UX or a redesign | [`qt-ui-design`](.agents/skills/qt-ui-design/SKILL.md) and [`apple-design`](.agents/skills/apple-design/SKILL.md) for macOS conventions and accessibility |
+| Styling an existing screen against the project prototype | [`qt-ui-design`](.agents/skills/qt-ui-design/SKILL.md) and the [archived prototype](docs/archive/prototypes/README.md). Consult [`apple-design`](.agents/skills/apple-design/SKILL.md) when the change affects macOS conventions or accessibility. |
 | QML implementation | [`qt-qml`](.agents/skills/qt-qml/SKILL.md) |
 | QML code review | [`qt-qml-review`](.agents/skills/qt-qml-review/SKILL.md) |
 | Rendering and animation optimization | [`qt-qml-profiler`](.agents/skills/qt-qml-profiler/SKILL.md) |
-| UI testing | [`qt-qml-test`](.agents/skills/qt-qml-test/SKILL.md) and [`qt-qml-test-run`](.agents/skills/qt-qml-test-run/SKILL.md) |
+| Writing or updating Qt Quick tests | [`qt-qml-test`](.agents/skills/qt-qml-test/SKILL.md) |
 | Visual verification on macOS | [`peekaboo`](.agents/skills/peekaboo/SKILL.md) |
+
+Run existing Qt Quick tests using the [project validation commands](docs/contribution-guide.md#qt-quick-validation). Use [`qt-qml-test-run`](.agents/skills/qt-qml-test-run/SKILL.md) for runner troubleshooting or test reports. The project uses Cargo and CXX-Qt with direct `qmltestrunner` execution.
 
 ## UI testing and visual verification with Peekaboo
 

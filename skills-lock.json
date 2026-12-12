@@ -1,10 +1,10 @@
 {
   "skills": {
     "apple-design": {
-      "commit": "6c94420ed35754e817c4bf466c9317ce20ef44fd",
-      "computedHash": "0905b505d75df1b12ebb8408195c514b6a5446394a30d2e97eea3f94186818e2",
+      "commit": "244c4464ceac61de5aedbf5e406fe4734bade999",
+      "computedHash": "92223247fa82d060ce2f64902ccfd5666dd58ff6f6fc129305636843d289aebe",
       "skillPath": "SKILL.md",
-      "source": "tzzs/apple-design-skill",
+      "source": "dickwu/apple-design-skill",
       "sourceType": "github"
     },
     "peekaboo": {
