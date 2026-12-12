@@ -18,6 +18,29 @@ See [README.md](README.md) for the overview and [docs/product-behavior.md](docs/
 - Ask before building on an undecided item, changing dependencies or build tools, deleting user data, or broadly restructuring the repository. Other work within the approved task and milestone may proceed.
 - Follow the active phase and milestone order in `docs/roadmap.md` unless the phase plan says otherwise. Create the roadmap when planning the first phase.
 
+## Required Skill Usage
+
+Read the relevant `SKILL.md` files before performing any of the following tasks, and use the listed skills.
+
+| Task | Required skills |
+| --- | --- |
+| UI/UX design and redesign | [`qt-ui-design`](.agents/skills/qt-ui-design/SKILL.md) and [`apple-design-skill`](.agents/skills/apple-design/SKILL.md) |
+| QML implementation | [`qt-qml`](.agents/skills/qt-qml/SKILL.md) |
+| QML code review | [`qt-qml-review`](.agents/skills/qt-qml-review/SKILL.md) |
+| Rendering and animation optimization | [`qt-qml-profiler`](.agents/skills/qt-qml-profiler/SKILL.md) |
+| UI testing | [`qt-qml-test`](.agents/skills/qt-qml-test/SKILL.md) and [`qt-qml-test-run`](.agents/skills/qt-qml-test-run/SKILL.md) |
+| Visual verification on macOS | [`peekaboo`](.agents/skills/peekaboo/SKILL.md) |
+
+## UI testing and visual verification with Peekaboo
+
+After changing QML layouts, bindings or UI state, verify the affected [GUI acceptance checks](docs/ux-gui.md#gui-acceptance-checks) in the running macOS app with Peekaboo alongside automated tests.
+
+1. **Launch and target the app.** Run `cargo run &` or launch the rebuilt `.app` with synthetic data. Identify the app's PID and poll `peekaboo window list --pid "$APP_PID" --json` until the intended window appears. Resolve the ID of each new window or dialog before interacting.
+2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and accessibility tree. Check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
+3. **Exercise the change.** Use background input with IDs from that snapshot, e.g. `peekaboo click --on "$ELEMENT_ID" --snapshot "$SNAPSHOT_ID"`. Confirm field focus before typing. Only fall back to window-relative coordinates from a fresh screenshot for custom canvas or shader content without an accessible target.
+4. **Verify the result.** Capture again after each action. Check the rendered layout, focus and state against the expected result before continuing or retrying. Report any checks you could not complete and why.
+5. **Clean up.** Even if verification fails, quit only the app instance you launched. Never use a name-wide `pkill`.
+
 ## Decided — ask before changing
 
 - The target system is the owner's current Mac, which runs macOS 27.2.1 on Apple silicon (`arm64`).
