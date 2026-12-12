@@ -29,7 +29,7 @@ The [overview](milestone-02-software-overview.md) and [evaluation](milestone-02-
 
 Status: Planned
 
-See the [delivery plan](milestone-02-software-overview.md#delivery-order) for scaffold scope and verification.
+Build a minimal desktop app that searches synthetic records through the Qt bridge and an independently buildable Rust core. See the [overview](milestone-03-scaffolding-overview.md) and [architecture](milestone-03-scaffolding-architecture.md).
 
 ### P1-M4 — Local Library Connection
 

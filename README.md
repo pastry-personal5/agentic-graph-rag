@@ -6,6 +6,8 @@ Use **Import** to add each Google account's initial library from a Google Takeou
 
 During an import or update, the app will use the configured AI backend to describe each photo or video, then use that description to extract multiple supported graph triples for the item. [AI processing](docs/product-behavior.md#ai-processing)
 
+The desktop app will keep local diagnostic logs for up to seven days in `~/Library/Logs/Agentic Graph RAG/`. Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` to change the minimum log level. [Application diagnostics](docs/phase-1/milestone-03-scaffolding-architecture.md#application-diagnostics)
+
 ## License
 
 Licensed under the Apache-2.0 license. See [LICENSE](LICENSE).

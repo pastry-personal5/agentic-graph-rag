@@ -65,17 +65,16 @@ After changing QML layouts, bindings or UI state, verify the affected [GUI accep
 ## Environment
 
 - A Rust toolchain with Cargo, rustfmt, and Clippy.
+- GNU Make for the development targets.
 - Qt development libraries and tools, plus a C++ compiler compatible with Qt and CXX-Qt.
 
 ## Commands
 
 ```sh
-cargo build                                # build the application
-cargo run                                  # launch the Qt application
-cargo test                                 # run the tests
-cargo fmt --all                            # format Rust code
-cargo fmt --all -- --check                 # check Rust formatting
-cargo clippy --all-targets -- -D warnings  # lint all targets and treat warnings as errors
+make              # show available targets
+make dev-build    # build the application in debug mode
+make dev-run-mac  # launch the debug build on macOS
+make check        # check formatting, run Clippy, and run tests
 ```
 
 ## Code conventions

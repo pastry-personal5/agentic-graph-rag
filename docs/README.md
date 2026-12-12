@@ -28,6 +28,8 @@ This index lists the design and process docs, one line each. Read only the doc y
 | [P1-M1 research approach](phase-1/milestone-01-research-architecture.md) | How to trace a photo from source to graph and GUI. |
 | [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions, delivery order and acceptance evidence. |
 | [P1-M2 architecture evaluation](phase-1/milestone-02-software-architecture.md) | Storage comparison, boundary verification and design walkthroughs. |
+| [P1-M3 overview](phase-1/milestone-03-scaffolding-overview.md) | Scaffold scope, dependency approval and completion checklist. |
+| [P1-M3 architecture](phase-1/milestone-03-scaffolding-architecture.md) | Workspace boundaries, synthetic search contract, queued delivery and verification. |
 
 ## Research archive
 

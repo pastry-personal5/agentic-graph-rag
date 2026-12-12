@@ -6,7 +6,7 @@ The application runs on [the owner's Mac](../AGENTS.md#decided--ask-before-chang
 
 ## Runtime boundaries
 
-Use one desktop application and a framework-independent Rust core. The core contains domain rules and application use cases. The desktop executable contains the Qt bridge, concrete adapters and startup wiring. This proposed two-crate split lets Cargo build and test the core independently while keeping the desktop adapters together.
+Use one Cargo workspace with two crates. The framework-independent core library contains domain rules and application use cases. The desktop executable contains the Qt bridge, concrete adapters and startup wiring, and depends on the core. The [P1-M3 workspace plan](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup) defines both packages and how to build and test the core independently.
 
 ```mermaid
 flowchart LR

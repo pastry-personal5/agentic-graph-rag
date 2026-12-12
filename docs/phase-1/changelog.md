@@ -6,6 +6,7 @@ Owner decisions and changes to the phase.
 
 ## Entries
 
+- 2026-12-12 — The owner confirmed that P1-M3 will create multiple Rust crates. The scaffold uses one desktop package and one independently buildable core library in the same Cargo workspace. [Workspace plan](milestone-03-scaffolding-architecture.md#build-and-startup)
 - 2026-12-12 — The owner asked for milestone themes from P1-M4 onward. Added P1-M4 through P1-M25 and the final acceptance milestone as P1-M64, leaving P1-M26 through P1-M63 unassigned, and extended the phase goal and exit criteria to cover the v1.0.0 capabilities. [Milestones](phase-1.md#milestones)
 - 2026-12-12 — The owner required AI-generated descriptions and scripts for photos and videos to be stored in the local database. [Generated media text](../software-architecture.md#generated-media-text)
 - 2026-12-12 — The owner chose direct selection of media nodes in Graph and bitmap links between Graph and Browse for the same item. Import uses a Google account text field and the system file picker for one export. [GUI specification](../ux-gui.md#search-browse-and-graph) · [Import controls](../ux-gui.md#importing-and-updating-the-library)
