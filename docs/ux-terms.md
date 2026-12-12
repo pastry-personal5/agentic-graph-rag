@@ -21,11 +21,23 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Graph destination | Graph | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
 | Import destination | Import | `importDestination` | `import_destination` | Import an account's initial library from Google Takeout. |
 | Library update destination | Update library | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
-| List pane | — | `listPane` | `list_pane` | Optional pane for the active destination's results, timeline or run history. |
+| Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
+| Review destination | Review | `reviewDestination` | `review_destination` | Check and automatically fix the triples for a set of photos and videos. |
+| List pane | — | `listPane` | `list_pane` | Optional pane for the active destination's results, timeline or job history. |
 | Content pane | — | `contentPane` | `content_pane` | Pane for the active destination's content or the embedded browser. |
 | Settings button | Settings | `settingsButton` | `settings_button` | Gear button that opens the settings window. |
 
 A dash indicates that the component has no prescribed UI label.
+
+## Jobs
+
+| Term | Meaning |
+|------|---------|
+| Job | An import, library update, analysis or review that the owner starts and controls. |
+| Job queue | The order in which jobs run, one at a time. [Queue rules](product-behavior.md#jobs-and-the-job-queue) |
+| Task | One unit of work inside a job, such as describing one photo. Use this term in code and architecture docs, not in the UI. |
+
+Use American English in the UI, docs and identifiers. The destination and verb are **Analyze**. The noun is **analysis**, as in **Start analysis**.
 
 ## Settings
 
@@ -37,7 +49,7 @@ A dash indicates that the component has no prescribed UI label.
 | Settings pane | Varies by category | `settingsPane` | `settings_pane` | Right pane that shows the selected category's heading and controls. |
 | Settings card | Varies by group | `settingsCard` | `settings_card` | Optional titled group of related controls in the settings pane. |
 | General settings | General | `generalSettings` | `general_settings` | Category for shared application preferences, including the call limit. |
-| AI backend settings | AI backends | `aiBackendSettings` | `ai_backend_settings` | Category for backend selection and permissions for the three AI tasks. |
+| AI backend settings | AI backends | `aiBackendSettings` | `ai_backend_settings` | Category for backend selection and permissions for the four AI tasks. |
 | Web search settings | Web search | `webSearchSettings` | `web_search_settings` | Category for independent text and visual web search providers. |
 | Keyboard shortcut settings | Keyboard Shortcuts | `keyboardShortcutSettings` | `keyboard_shortcut_settings` | Category for viewing and changing app action shortcuts. |
 | Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
@@ -45,7 +57,7 @@ A dash indicates that the component has no prescribed UI label.
 | Remove shortcut button | Remove shortcut | `removeShortcutButton` | `remove_shortcut_button` | Bitmap minus button beside each current shortcut. Removes that shortcut alone. |
 | Add shortcut button | Add shortcut | `addShortcutButton` | `add_shortcut_button` | Bitmap plus button immediately left of Reset. Starts recording another shortcut for the action. |
 | Reset shortcut button | Reset to Factory Default | `resetShortcutButton` | `reset_shortcut_button` | Restores the action's full list of factory shortcuts. |
-| Call limit settings | Call limit | `callLimitSettings` | `call_limit_settings` | Control in General for the shared call limit applied to each import or update. |
+| Call limit settings | Call limit | `callLimitSettings` | `call_limit_settings` | Control in General for the default call limit of new jobs. |
 
 ## Bottom pane
 
@@ -55,10 +67,10 @@ A dash indicates that the component has no prescribed UI label.
 | Bottom pane resize divider | Resize bottom pane | `bottomPaneResizeDivider` | `bottom_pane_resize_divider` | Horizontal divider above the tab strip that adjusts the height of the expanded bottom pane. |
 | Activity tab | Activity | `activityTab` | `activity_tab` | Opens the chronological activity log. |
 | Activity log | — | `activityLog` | `activity_log` | Scrollable history of messages from across the app. |
-| Progress tab | Progress | `progressTab` | `progress_tab` | Shows current and paused work across destinations. |
+| Jobs tab | Jobs | `jobsTab` | `jobs_tab` | Shows running, queued and stopped jobs with their controls. |
 | Problems tab | Problems | `problemsTab` | `problems_tab` | Shows unresolved failures and blocks. Its label includes a count when problems need attention. |
 | Collapse bottom pane button | Collapse bottom pane | `collapseBottomPaneButton` | `collapse_bottom_pane_button` | Collapses the pane to its tab strip. |
-| View progress button | View progress | `viewProgressButton` | `view_progress_button` | Opens the referenced import or update in its destination. |
+| View progress button | View progress | `viewProgressButton` | `view_progress_button` | Opens the referenced job in its destination. |
 
 ## Draft destination components
 
@@ -96,7 +108,31 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Start update button | Start update | `startUpdateButton` | `start_update_button` | Starts updating the account from the open Google Photos item. |
 | Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |
 | Update progress | Update progress | `updateProgress` | `update_progress` | Status, checkpoint, call usage and controls for the selected update. |
-| Pause button | Pause | `pauseButton` | `pause_button` | Pauses the selected import or update. |
-| Resume button | Resume | `resumeButton` | `resume_button` | Continues a paused import or update. |
-| Stop button | Stop | `stopButton` | `stop_button` | Ends the selected import or update. Analysis of items already added can continue. |
-| Transfer review | Review moves and copies | `transferReview` | `transfer_review` | Review of possible moves and copies between Google accounts. |
+| Analysis setup | New analysis | `analysisSetup` | `analysis_setup` | Account and item choices for the next analyze job. |
+| Waiting items option | Waiting items | `waitingItemsOption` | `waiting_items_option` | Analyzes items that are new or whose description changed. |
+| All items option | All items | `allItemsOption` | `all_items_option` | Also analyzes completed items again. |
+| Start analysis button | Start analysis | `startAnalysisButton` | `start_analysis_button` | Adds an analyze job for the selected items to the queue. |
+| Go to Analyze button | Go to Analyze | `goToAnalyzeButton` | `go_to_analyze_button` | Opens Analyze from a message about items waiting for analysis. |
+| Analysis history | Analysis history | `analysisHistory` | `analysis_history` | Current and previous analyze jobs. |
+| Analysis progress | Analysis progress | `analysisProgress` | `analysis_progress` | Status, item counts, call usage and controls for the selected analyze job. |
+| Review command | Review… | `reviewItemsAction` | `review_items_action` | Opens Review setup with the items selected in Browse or Search. |
+| Review setup | New review | `reviewSetup` | `review_setup` | Item, account and capture date choices for the next review. |
+| Selected items option | Selected items | `selectedItemsOption` | `selected_items_option` | Reviews the items selected in Browse or Search. |
+| Not reviewed option | Not reviewed | `notReviewedOption` | `not_reviewed_option` | Reviews items whose current analysis has not been reviewed. |
+| All analyzed items option | All analyzed items | `allAnalyzedItemsOption` | `all_analyzed_items_option` | Also reviews items again. |
+| Choose by filter button | Choose by filter | `chooseByFilterButton` | `choose_by_filter_button` | Replaces the selected items with the filters in Review setup. |
+| Start review button | Start review | `startReviewButton` | `start_review_button` | Adds a review job for the matching items to the queue. |
+| Review history | Review history | `reviewHistory` | `review_history` | Current and previous reviews. |
+| Review progress | Review progress | `reviewProgress` | `review_progress` | Status, item counts, fixes, call usage and controls for the selected review. |
+| Review changes | Changes | `reviewChanges` | `review_changes` | Fixes made by a review, with before and after values, reasons and evidence. |
+| Undo change button | Undo | `undoChangeButton` | `undo_change_button` | Reverses one review change and records that as the owner's decision. |
+| Undo all changes button | Undo all changes… | `undoReviewButton` | `undo_review_button` | Opens a confirmation before reversing all remaining changes from a review. |
+| View change button | View change | `viewChangeButton` | `view_change_button` | Opens the review change behind a value in Graph. |
+| Job call limit field | Call limit | `jobCallLimitField` | `job_call_limit_field` | Call limit for one job, shown in setup and while the job is queued or stopped. |
+| Analyze when done checkbox | Analyze new items when done | `analyzeWhenDoneCheckbox` | `analyze_when_done_checkbox` | Adds an analyze job for the new items after an import or update is done. |
+| Follow-up call limit field | Follow-up call limit | `followUpCallLimitField` | `follow_up_call_limit_field` | Call limit for the follow-up job, shown in setup when a follow-up checkbox is on. |
+| Review when done checkbox | Review when done | `reviewWhenDoneCheckbox` | `review_when_done_checkbox` | Adds a review job for the analyzed items after an analysis is done. |
+| Stop button | Stop | `stopButton` | `stop_button` | Stops the running job and keeps its checkpoint so it can be resumed. |
+| Resume button | Resume | `resumeButton` | `resume_button` | Puts a stopped job at the front of the queue. |
+| Cancel job button | Cancel job… | `cancelJobButton` | `cancel_job_button` | Opens a confirmation before ending the job permanently. Saved results stay. |
+| Transfer confirmation | Confirm moves and copies | `transferConfirmation` | `transfer_confirmation` | Confirms possible moves and copies between Google accounts. |

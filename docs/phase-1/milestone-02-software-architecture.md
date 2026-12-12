@@ -52,7 +52,7 @@ Repeat with equal capture instants, a missing offset and ambiguous matches acros
 
 Import two exports with the same filename and identical media bytes. Each item retains its own media ID and source account. An all-account capture-time query includes both. An account filter returns only the selected account's record. The same opaque viewer item ID in both accounts resolves through two account-scoped mappings. A viewer Next link in one account affects only that account's timeline.
 
-Pause the first account after a verified step and switch the viewer to the second account. Resuming the first pass reports an account mismatch and preserves its checkpoint. A delayed callback after the switch cannot apply a link or advance progress. The first account's pass can resume only after verifying the original account and checkpoint item. Start a separate pass for the second account with its own checkpoint and call allowance.
+Stop the first account's update after a verified step and switch the viewer to the second account. Resuming the first pass reports an account mismatch and preserves its checkpoint. A delayed callback after the switch cannot apply a link or advance progress. The first account's pass can resume only after verifying the original account and checkpoint item. Start a separate pass for the second account with its own checkpoint and call allowance.
 
 ### One import step across layers
 

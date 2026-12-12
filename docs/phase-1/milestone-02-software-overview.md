@@ -19,6 +19,50 @@ The owner chose the database deployment, integrated vector search, video analysi
 
 Only the scaffold is assigned to P1-M3. Later steps describe dependencies between capabilities and leave future milestone planning open.
 
+## Review revision
+
+- [x] Specify how the owner chooses a review set, what Review checks and fixes, and how undo works. [Product behavior](../product-behavior.md#review)
+- [x] Design evidence gathering, validation, merges, atomic commits and undo. [Review and repair](../software-architecture.md#review-and-repair)
+- [x] Define the Review destination, multiple selection, progress and change list in the [GUI specification](../ux-gui.md#reviewing-the-graph), [information architecture](../ux-information-architecture.md), [terms](../ux-terms.md) and [action catalog](../ux-actions.md#action-catalog).
+- [x] Add [acceptance cases](#review-acceptance-cases) and schedule [P1-M26](phase-1.md#p1-m26--review).
+- [x] Add Review and multiple selection to the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked pointer and keyboard selection, the filters, items left out because they wait for analysis, progress, fixes shown in Graph, single and whole-review undo, undone fixes staying undone, and repeat analysis replacing fixes, with no page errors.
+- [x] Verify links, anchors and whitespace in the affected documentation. Local links and anchors resolved, apart from the two existing filename templates in the [development process](../development-process.md). The prototype's shortcut list matched the action catalog, and `git diff --check` passed.
+
+### Review acceptance cases
+
+Use deterministic providers and synthetic items that have been analyzed.
+
+| Event | Expected result |
+|---|---|
+| Review an item with one wrong, one unsupported, one missing and one correct triple | The first three are corrected, removed and added in one commit with a change record each. The correct triple is untouched and the item counts as reviewed. |
+| The description says kayak and the image shows a canoe | The triple becomes `depicts canoe`, supported by the new image observation. The description is unchanged and the reason names the conflict. |
+| The evidence disagrees with an owner correction | The corrected value stays effective and the disagreement is recorded. |
+| Two event entities describe one trip, and one is also linked from an item outside the set | The entities merge, the outside item links to the survivor and the change reports both items. Undo restores both entities and their original links. A claim added after the merge stays with the survivor. |
+| The agent proposes merging two people, or returns an unknown claim ID | The proposal is rejected and no partial change is published for it. |
+| Analyze a reviewed item again with its media and description unchanged | The fixes stay effective, a disagreement is recorded beside them and the item counts as not reviewed. |
+| Change the description of a reviewed item, then analyze it | The earlier fixes are released and the new findings take effect. Undone changes stay undone. |
+| Undo a change, then analyze and review the item again | Neither job restores the undone value. |
+| Correct a value that Review changed, then undo the whole review | The owner's newer value stays and is reported as skipped. The other changes are undone. |
+| Stop during an item, then resume | Completed items are not reviewed again. The interrupted item commits all of its changes or none. |
+| The image for an item cannot be read | The item fails with the reason, stays not reviewed and the job continues. |
+
+### Follow-up decisions
+
+- [x] Specify that review fixes survive a repeat analysis, how follow-up jobs start, and per-job call limits. [Product behavior](../product-behavior.md#starting-the-next-step-automatically) · [Review and repair](../software-architecture.md#review-and-repair)
+- [x] Rename the transfer screen to **Confirm moves and copies** across the docs and prototype.
+- [x] Show the follow-up checkbox, per-job call limits and retained fixes in the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome checked the low-limit warning, default reset, a follow-up review of the same items, no follow-up from a stopped import until it is resumed and done, and fixes kept after a repeat analysis, with no page errors.
+
+## Jobs and Analyze revision
+
+This revision supersedes triple extraction during Import and Update library and the earlier Pause and Stop behavior.
+
+- [x] Specify Analyze as a separate owner-started step and limit Import and Update library to a title and description. [AI processing](../product-behavior.md#ai-processing)
+- [x] Specify the job states, controls and single queue, including limits, failures and app restart. [Product behavior](../product-behavior.md#jobs-and-the-job-queue) · [Job queue design](../software-architecture.md#job-queue)
+- [x] Define Analyze, the Jobs tab and the job controls in the [GUI specification](../ux-gui.md#job-controls), [information architecture](../ux-information-architecture.md), [terms](../ux-terms.md#jobs) and [action catalog](../ux-actions.md#action-catalog).
+- [x] Update the [acceptance cases](#import-enrichment-acceptance-cases) for the two steps and the queue.
+- [x] Add Analyze, the queue and the job controls to the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked the sidebar order, queue order, stop and resume, cancel confirmation, account mismatch, call limit recovery, waiting and all-item analysis, and the graph before and after analysis, with no page errors.
+- [x] Verify links, anchors and whitespace in the affected documentation. Local links and anchors resolved, apart from two existing filename templates in the [development process](../development-process.md). The prototype's shortcut list matched the action catalog, and `git diff --check` passed.
+
 ## Import enrichment revision
 
 - [x] Specify that Import and Update library generate an AI description for each photo or video and use that description to extract multiple supported triples for the item. [Product behavior](../product-behavior.md#ai-processing) · [Analysis and publication](../software-architecture.md#analysis-and-publication)
@@ -27,14 +71,32 @@ Only the scaffold is assigned to P1-M3. Later steps describe dependencies betwee
 
 ### Import enrichment acceptance cases
 
-Use deterministic responses for both **Import** and **Update library** and verify the [analysis and publication contract](../software-architecture.md#analysis-and-publication).
+Use deterministic responses. Run **Import** or **Update library** to save the title and description, then run **Analyze**, and verify the [analysis and publication contract](../software-architecture.md#analysis-and-publication).
 
 | Input | Expected result |
 |---|---|
+| Photo or video after Import or Update library, before Analyze | The item has a saved title and description and is waiting for analysis. No AI triple exists for it and no extraction call was made. |
 | Photo with a generated description of a kayak and a life jacket | Extraction receives the stored description and publishes `photo depicts kayak` and `photo depicts life jacket`, each linked to its supporting description span and the producing backend run. |
 | Video with sampled frames showing a cyclist and a bridge | Extraction receives the generated video description and publishes `video depicts cyclist` and `video depicts bridge` under the same video record, with the supporting description span and frame offsets for each triple. |
-| An unavailable, stale or sparse description | Extraction waits for a valid description of the current media revision. A sparse valid description yields only the triples it supports, which may be zero or one. |
-| Photo description and video description with a generated script | Restart after saving the text and verify that Neo4j returns the full text, media IDs and producing jobs. Resume the queued extraction without repeating description generation. Reload the resulting claims and resolve their saved description spans and supporting video frame offsets. Regenerate a description, then verify that evidence history still resolves and a late extraction from the prior description cannot publish. Remove the item and verify all of its text versions are gone. |
+| Two photos from one kayak trip, with supporting time, place and descriptions | Analysis links both photos to one trip entity and connects the trip to its place, with evidence for each triple. Without that support, the photos stay unconnected or the link is provisional. |
+| **All items** on an analyzed photo with an owner correction | New AI claims replace the earlier AI claims in one commit. The correction stays effective. Stopping before that commit leaves the earlier claims in place. |
+| An unavailable, stale or sparse description | An item without a valid description of the current media revision is left out of the job. A sparse valid description yields only the triples it supports, which may be zero or one. |
+| Photo description and video description with a generated script | Restart after saving the text and verify that Neo4j returns the full text, media IDs and producing tasks. Analyze the item without repeating description generation. Reload the resulting claims and resolve their saved description spans and supporting video frame offsets. Regenerate a description, then verify that evidence history still resolves and a late extraction from the prior description cannot publish. Remove the item and verify all of its text versions are gone. |
+
+### Job queue acceptance cases
+
+Use a controllable clock and deterministic providers.
+
+| Event | Expected result |
+|---|---|
+| Start an import, an analysis and an update in quick succession | Only the import runs. The others run afterward in that order, never two at once. |
+| Stop the import, then resume it | The analysis runs next. The import then runs before the waiting update and continues from its checkpoint with its call count and no duplicate items. |
+| Cancel while a paid call is in flight | The job becomes canceled. The call is still counted, its late result is discarded and earlier commits remain. |
+| Reach the call limit | Unmetered work finishes, the job stops with the limit as its reason and the next job runs. Resume is rejected until that job's limit is raised. Changing the default in Settings has no effect on it. |
+| Finish an import that has a follow-up, with two other jobs queued | One analyze job for the items the import described joins the end of the queue with the follow-up limit chosen in setup. Replaying the final commit adds no second job. |
+| Stop, fail or cancel a job that has a follow-up | No follow-up is created. Resuming the stopped job to completion creates it once. |
+| The process exits with one job running and one queued | Both reopen as stopped. Dispatched calls are reconciled and nothing is sent until the owner acts. |
+| An import adds items while an analysis is queued, then another import adds more after the analysis has run | The analysis covers items ready when it first started. Later items remain waiting. |
 
 ## Clean Architecture revision
 

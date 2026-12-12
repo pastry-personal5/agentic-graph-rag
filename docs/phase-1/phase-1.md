@@ -49,11 +49,11 @@ Status: Planned
 
 Goal: Import account-bound Takeout exports in batches that can resume after interruption.
 
-### P1-M7 — Import Controls and Progress
+### P1-M7 — Job Queue and Import Controls
 
 Status: Planned
 
-Goal: Start, pause, resume and stop imports from the GUI and follow their progress, history and problems.
+Goal: Run jobs one at a time from a queue. Start, stop, resume and cancel imports from the GUI and follow their progress, history and problems.
 
 ### P1-M8 — Browse by Capture Time
 
@@ -85,25 +85,25 @@ Status: Planned
 
 Goal: Configure a backend for each AI task, credentials, backend permissions and the call limit.
 
-### P1-M13 — Analysis Jobs and Call Allowance
+### P1-M13 — AI Tasks and Call Allowance
 
 Status: Planned
 
-Goal: Run recoverable background analysis within each run's call limit, using deterministic providers first.
+Goal: Run recoverable AI tasks inside jobs within each job's call limit, using deterministic providers first.
 
 ### P1-M14 — Photo Descriptions
 
 Status: Planned
 
-Goal: Generate and store a description for each photo.
+Goal: Generate and store a title and description for each photo during import and update jobs.
 
 Notes: Resolve the [Qwen JPEG compatibility issue](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) with the owner before planning.
 
-### P1-M15 — Graph Extraction
+### P1-M15 — Analyze
 
 Status: Planned
 
-Goal: Turn descriptions into validated triples linked to their evidence.
+Goal: Let the owner start analyze jobs that turn descriptions into validated, connected triples linked to their evidence.
 
 ### P1-M16 — Video Analysis
 
@@ -168,6 +168,14 @@ Goal: View, edit and reset shortcuts for every app action.
 Status: Planned
 
 Goal: Measure performance with 100,000 synthetic items and verify backup and restore.
+
+### P1-M26 — Review
+
+Status: Planned
+
+Goal: Let the owner review a set of photos and videos. An AI agent fixes their triples automatically, shows progress and lists changes that can be undone.
+
+Notes: Builds on P1-M15, P1-M16, P1-M19 and P1-M20.
 
 ### P1-M64 — Version 1.0.0 Acceptance
 

@@ -60,6 +60,7 @@ After changing QML layouts, bindings or UI state, verify the affected [GUI accep
 ## Undecided — ask before inventing
 
 - Decide how many opening video frames to analyze when implementing video support. Select text and visual web search providers later.
+- Decide later whether **Analyze** or **Review** may identify or name people. The owner deferred this on 2026-12-12.
 - Ask the owner about the [local Qwen JPEG compatibility issue](docs/archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) when implementing local photo descriptions.
 
 ## Environment
@@ -91,6 +92,7 @@ Approved dependencies must have licenses compatible with Apache-2.0.
 ## Documentation
 
 - `README.md` is user-facing; `AGENTS.md` holds contributor rules; `docs/` holds plans and design; `docs/archive/` holds inactive docs.
+- Use American English in docs, UI text and identifiers.
 - Use lowercase kebab-case filenames. Start each doc with a title, `Status:` line, and one- to three-sentence summary.
 - Add every doc to [docs/README.md](docs/README.md). Follow [docs/development-process.md](docs/development-process.md) for phase and milestone plans.
 - Update affected docs with code. Update `README.md` for user-visible changes and this file for tooling, commands, or decisions.

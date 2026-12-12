@@ -5,10 +5,11 @@ const $ = (id) => document.getElementById(id);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const accountNames = { personal: "personal@example.com", travel: "travel@example.com" };
-const destinations = { search: "Search", browse: "Browse", graph: "Graph", import: "Import", update: "Update library" };
-const tabNames = { activity: "Activity", progress: "Progress", problems: "Problems" };
+const destinations = { search: "Search", browse: "Browse", graph: "Graph", import: "Import", update: "Update library", analyze: "Analyze", review: "Review" };
+const jobPages = ["import", "update", "analyze", "review"];
+const tabNames = { activity: "Activity", jobs: "Jobs", problems: "Problems" };
 const settingsNames = { general: "General", ai: "AI backends", web: "Web search", shortcuts: "Keyboard Shortcuts" };
-const tasks = { description: "Photo descriptions", extraction: "Graph extraction", answer: "Question answering" };
+const tasks = { description: "Photo descriptions", extraction: "Graph extraction", review: "Graph review", answer: "Question answering" };
 const local = "Local demo backend";
 const remote = "Remote demo backend";
 
@@ -32,6 +33,14 @@ const transferCandidates = [
   { from: "old-beach", to: "beach", clear: true, evidence: "Matching capture time, dimensions, and image fingerprint." },
   { from: "old-lighthouse", to: "lighthouse", clear: false, evidence: "Similar image and capture time. The crop differs, so a separate photo is possible." }
 ];
+// Mistakes in the sample analysis that a review finds and fixes.
+const reviewFixes = {
+  beach: { kind: "Corrected", edge: "theme", before: "Has theme · City streets", after: "Has theme · Coastal landscapes", reason: "The image shows surf and sand, with no street." },
+  lighthouse: { kind: "Merged", edge: "event", before: "Taken during · Trip to Jeju", after: "Taken during · Jeju trip", reason: "Both events cover the same dates and place. Affects 1 item." },
+  trail: { kind: "Removed", edge: "event", before: "Taken during · Jeju trip", after: "No event", reason: "The photo has no capture time, and nothing else ties it to the trip." },
+  camellias: { kind: "Added", edge: "theme", before: "No theme", after: "Has theme · Gardens", reason: "The image and description both show a garden path." }
+};
+const reviewScopes = { selected: "Selected items", new: "Not reviewed", all: "All analyzed items" };
 const ignoredWords = new Set("a an and any are did do does find for from i in is me my of on photo photograph photographed photographs photos picture pictures show take taken the there to was were what when where which with you".split(" "));
 
 const ownerLocation = "Seongsan Ilchulbong, Jeju";
@@ -48,11 +57,23 @@ const state = {
   present: new Set(photos.map((photo) => photo.id)),
   removed: new Set(),
   corrections: new Map([["sunrise", { place: ownerLocation }]]),
+  described: new Set(photos.map((photo) => photo.id)),
+  analyzed: new Set(photos.map((photo) => photo.id)),
+  analysis: { account: "all", scope: "waiting" },
+  review: { scope: "new", account: "all", from: "", to: "", ids: [] },
+  changeKind: "all",
+  // Setup choices that apply to the next job of each kind. A missing limit means the default from Settings.
+  setupLimit: {},
+  follow: {},
+  followLimit: {},
+  reviewed: new Set(),
+  // Photo ID to its current review change, or "undone" once the owner has rejected that fix.
+  fixes: new Map(),
   imported: new Set(["personal", "travel"]),
   viewer: { open: false, account: "travel", item: null, unclear: false },
   setup: { account: "", export: "" },
-  selectedRun: { import: null, update: null },
-  settings: { tab: "general", description: local, extraction: local, answer: local, apply: local, tools: false, text: "Off", visual: "Off", limit: 12 },
+  selectedRun: { import: null, update: null, analyze: null, review: null },
+  settings: { tab: "general", description: local, extraction: local, review: local, answer: local, apply: local, tools: false, text: "Off", visual: "Off", limit: 12 },
   bottom: { open: false, tab: "activity", height: 222, scroll: {} },
   widths: {},
   scroll: {},
@@ -65,7 +86,20 @@ const state = {
 
 const photoById = (id) => photos.find((photo) => photo.id === id);
 const available = (photo) => photo && state.present.has(photo.id);
+const analysisItems = (account, scope) => photos.filter((photo) => available(photo) && state.described.has(photo.id) &&
+  (account === "all" || photo.account === account) && (scope === "all" || !state.analyzed.has(photo.id)));
+const fixApplied = (id) => state.fixes.has(id) && state.fixes.get(id) !== "undone";
+const canUndo = (change) => state.fixes.get(change.item) === change;
 const effective = (photo, key) => state.corrections.get(photo.id)?.[key] ?? photo[key];
+function reviewItems({ scope, account, from, to, ids }) {
+  return photos.filter((photo) => {
+    if (!available(photo) || !state.analyzed.has(photo.id)) return false;
+    if (scope === "selected") return ids.includes(photo.id);
+    const day = effective(photo, "time").slice(0, 10);
+    return (scope === "all" || !state.reviewed.has(photo.id)) && (account === "all" || photo.account === account) &&
+      (!from || day >= from) && (!to || (day && day <= to));
+  });
+}
 const date = (value) => value ? `${value.slice(0, 10)} · ${value.slice(11, 16)}` : "Unknown capture time";
 const photoImage = (photo, className = "", alt = "") =>
   `<img class="${className}" src="assets/${photo.image}.jpg" alt="${escape(alt)}">`;
@@ -126,6 +160,18 @@ function searchMatches(model) {
   });
 }
 
+function selectedIds(model) {
+  const ids = (model.selection || []).filter((id) => available(photoById(id)));
+  return ids.length > 1 && ids.includes(model.item) ? ids : model.item ? [model.item] : [];
+}
+
+function multipleSelection(model) {
+  const count = selectedIds(model).length;
+  return `<section class="stack"><h2 id="selection-count">${count} items selected</h2>
+    <div class="actions">${button("Review…", "review-items", 'id="review-items" class="primary"')}
+    ${button("Clear selection", "clear-selection", 'id="clear-selection"')}</div></section>`;
+}
+
 function lookupSelection(model, items) {
   return items.find((photo) => photo.id === model.item);
 }
@@ -140,6 +186,7 @@ function itemDetails(photo, context = "item") {
     ${button("Find similar photos", "similar", `id="similar" data-id="${photo.id}"`)}
     ${context === "search" ? button("Show in Graph", "show-graph", `id="show-graph" data-id="${photo.id}"`) : itemLink(photo, "graph")}
     ${button("Correct details…", "correct", `id="correct" data-id="${photo.id}"`)}
+    ${button("Review…", "review-items", `id="review-items" data-id="${photo.id}"`)}
     ${button("Remove from library…", "remove", `id="remove" data-id="${photo.id}" class="danger"`)}
   </div>` : "";
   const transfer = photo.transfer ? `<div class="card"><h3>Confirmed transfer history</h3><p>${escape(photo.transfer.kind)} from ${accountNames[photo.transfer.from]} to ${accountNames[photo.transfer.to]}.</p></div>` : "";
@@ -147,9 +194,10 @@ function itemDetails(photo, context = "item") {
     ["Source account", accountNames[photo.account]], ["Capture time", date(effective(photo, "time"))],
     ["Location", effective(photo, "place")]
   ])}</div>`;
-  const findings = `<div class="card"><h3>Findings</h3><p>${escape(effective(photo, "description"))}</p>
+  const findings = `<div class="card"><h3>Findings</h3><p>${state.described.has(photo.id) || correction?.description ? escape(effective(photo, "description")) : "No description yet."}</p>
+    ${state.analyzed.has(photo.id) ? "" : `<p class="muted">Not analyzed yet.</p>`}
     ${correction ? `<p>${badge("Owner correction · authoritative", "owner")}</p>` : ""}
-    ${photo.aiPlace ? `<p class="muted">AI location finding · ${escape(photo.aiPlace)}${correction?.place && correction.place !== photo.aiPlace ? " (conflicts with the owner’s location)" : ""}</p>` : ""}
+    ${photo.aiPlace && state.analyzed.has(photo.id) ? `<p class="muted">AI location finding · ${escape(photo.aiPlace)}${correction?.place && correction.place !== photo.aiPlace ? " (conflicts with the owner’s location)" : ""}</p>` : ""}
   </div>`;
   const title = `<h2 class="photo-title">${escape(photo.title)}</h2>`;
   const historical = photo.historical ? badge("Historical record", "warning") : "";
@@ -186,7 +234,7 @@ function listPane(title, tools, rows, label) {
 
 function photoRow(photo, model, meta = date(effective(photo, "time"))) {
   return button(`${photoImage(photo)}<span><strong>${escape(photo.title)}</strong><small>${meta}</small></span>`, "item",
-    `id="item-${photo.id}" data-list-row data-id="${photo.id}" aria-pressed="${model.item === photo.id}" class="list-row"`);
+    `id="item-${photo.id}" data-list-row data-id="${photo.id}" aria-pressed="${selectedIds(model).includes(photo.id)}" class="list-row"`);
 }
 
 function searchState(model, matches) {
@@ -216,7 +264,7 @@ function searchView() {
         </form>${ask ? filters(model) : ""}
       </section>
       ${model.similar ? `<p class="notice">Similar photos to ${escape(photoById(model.similar).title)} · ${button("Clear similarity search", "clear-similar")}</p>` : ""}
-      ${resultState || (ask ? answerView(model, matches) : photo ? itemDetails(photo, "search") : empty("Select a photo", model.selectionNotice || "Choose a search result to view its details."))}`
+      ${resultState || (ask ? answerView(model, matches) : selectedIds(model).length > 1 ? multipleSelection(model) : photo ? itemDetails(photo, "search") : empty("Select a photo", model.selectionNotice || "Choose a search result to view its details."))}`
   };
 }
 
@@ -260,17 +308,22 @@ function browseView() {
         <div>${button("Allow reimport", "allow", `id="allow-${id}" data-id="${id}"`)}</div></div>`;
       }).join("") : empty("No removed items", "Photos you remove from the local library appear here until you allow reimport.")}` :
       `${heading("Browse", button("Removed items", "toggle-removed", 'id="removed-items"'))}
-      ${photo ? itemDetails(photo) : empty("Select a photo", model.selectionNotice || "Choose an item in the timeline to view its details.")}`
+      ${selectedIds(model).length > 1 ? multipleSelection(model) : photo ? itemDetails(photo) : empty("Select a photo", model.selectionNotice || "Choose an item in the timeline to view its details.")}`
   };
 }
 
-const graphPoints = { location: [78, 25], theme: [78, 75] };
+const graphPoints = { location: [78, 20], event: [78, 50], theme: [78, 80] };
 const graphEdges = {
   location: { verb: "Captured at", label: "Location" },
+  event: { verb: "Taken during", label: "Event" },
   theme: { verb: "Has theme", label: "Theme" }
 };
-const graphTheme = (photo) => photo.tags.includes("coast") ? "Coastal landscapes" :
+const graphTheme = (photo) => photo.id === "beach" && !fixApplied("beach") ? "City streets" : photo.tags.includes("coast") ? "Coastal landscapes" :
   photo.tags.includes("garden") ? "Gardens" : "Forest trails";
+const graphEvent = (photo) => photo.tags.includes("seoul") ? { name: "Seoul garden visit", place: "Seoul" } : { name: photo.id === "lighthouse" && !fixApplied("lighthouse") ? "Trip to Jeju" : "Jeju trip", place: "Jeju" };
+// Capture location is source metadata. Events and themes exist only after analysis.
+const visibleEdges = (photo) => Object.entries(graphEdges).filter(([id]) => id === "location" || (state.analyzed.has(photo.id) &&
+  !(id === "theme" && photo.id === "camellias" && !fixApplied("camellias")) && !(id === "event" && photo.id === "trail" && fixApplied("trail"))));
 const graphPhotoPoint = (index, count) => [23, (index + 0.5) * 100 / count];
 
 function graphView() {
@@ -282,34 +335,42 @@ function graphView() {
   if (!available(photoById(model.photo))) Object.assign(model, { photo: graphPhotos[0].id, node: "photo", relationship: "location" });
   const photo = photoById(model.photo);
   const [photoX, photoY] = graphPhotoPoint(graphPhotos.indexOf(photo), graphPhotos.length);
-  const values = { location: effective(photo, "place"), theme: graphTheme(photo) };
+  const edges = visibleEdges(photo);
+  if (!edges.some(([id]) => id === model.relationship)) model.relationship = "location";
+  if (model.node !== "photo" && !edges.some(([id]) => id === model.node)) model.node = "photo";
+  const event = graphEvent(photo);
+  const values = { location: effective(photo, "place"), event: event.name, theme: graphTheme(photo) };
   return { body: `${heading("Graph")}
+    ${waitingNotice()}
     <div class="graph-layout">
       <section class="stack"><h2>Graph view</h2>
-        <div class="graph-stage" id="graph-stage" role="group" aria-label="Photos, location and theme" style="--media-node-count:${graphPhotos.length}">
+        <div class="graph-stage" id="graph-stage" role="group" aria-label="Photos, location, event and theme" style="--media-node-count:${graphPhotos.length}">
           <canvas id="graph-lines" aria-hidden="true"></canvas>
           ${graphPhotos.map((item, index) => {
             const [x, y] = graphPhotoPoint(index, graphPhotos.length);
             return button(escape(item.title), "graph-media", `id="node-media-${item.id}" data-id="${item.id}"
               style="left:${x}%;top:${y}%" title="${escape(item.title)}" aria-pressed="${model.photo === item.id && model.node === "photo"}"`);
           }).join("")}
-          ${Object.entries(graphPoints).map(([id, [x, y]]) => button(escape(values[id]), "node",
-            `id="node-${id}" data-value="${id}" style="left:${x}%;top:${y}%" aria-label="${escape(`${id}: ${values[id]}`)}" aria-pressed="${model.node === id}"`)).join("")}
-          ${Object.entries(graphEdges).map(([id, edge]) => button(edge.verb, "edge",
+          ${edges.map(([id]) => button(escape(values[id]), "node",
+            `id="node-${id}" data-value="${id}" style="left:${graphPoints[id][0]}%;top:${graphPoints[id][1]}%" aria-label="${escape(`${id}: ${values[id]}`)}" aria-pressed="${model.node === id}"`)).join("")}
+          ${edges.map(([id, edge]) => button(edge.verb, "edge",
             `id="edge-${id}" data-value="${id}" style="left:${(photoX + graphPoints[id][0]) / 2}%;top:${(photoY + graphPoints[id][1]) / 2}%" aria-pressed="${model.relationship === id}"`)).join("")}
         </div>
       </section>
       <section class="stack"><h2>Graph details</h2>
         <div class="card"><div class="heading"><h3>${escape(photo.title)}</h3>${itemLink(photo, "browse")}</div></div>
         <div class="card"><h3>Relationships</h3><div>
-          ${Object.entries(graphEdges).filter(([id]) => model.node === "photo" || id === model.node).map(([id, edge]) =>
+          ${edges.filter(([id]) => model.node === "photo" || id === model.node).map(([id, edge]) =>
             button(`<span><strong>${edge.verb}</strong><small>${escape(values[id])}</small></span>`, "relationship",
               `id="relationship-${id}" data-value="${id}" data-list-row aria-pressed="${model.relationship === id}" class="list-row"`)).join("")}
-        </div></div>
+        </div>${state.analyzed.has(photo.id) ? "" : '<p class="muted">Not analyzed yet. Events and themes appear after analysis.</p>'}</div>
         <div class="card"><h3>${graphEdges[model.relationship].label}</h3>
           <p>${escape(values[model.relationship])}</p>
+          ${model.relationship === "event" ? `<p class="muted">${escape(event.name)} · Took place at · ${escape(event.place)}</p>` : ""}
           ${model.relationship === "location" && state.corrections.get(photo.id)?.place ? badge("Owner correction · authoritative", "owner") : ""}
-          ${model.relationship === "location" && photo.aiPlace ? `<p class="muted">AI finding · ${escape(photo.aiPlace)}${values.location !== photo.aiPlace ? " (conflicting)" : ""}</p>` : ""}
+          ${model.relationship === "location" && photo.aiPlace && state.analyzed.has(photo.id) ? `<p class="muted">AI finding · ${escape(photo.aiPlace)}${values.location !== photo.aiPlace ? " (conflicting)" : ""}</p>` : ""}
+          ${fixApplied(photo.id) && reviewFixes[photo.id].edge === model.relationship ? `<div class="actions">${badge("Fixed by review", "owner")}
+            ${button("View change", "view-change", `id="view-change" data-id="${photo.id}"`)}</div>` : ""}
           <div class="actions">${evidenceButton(photo, "Open photo evidence", "graph-evidence")}
           ${model.relationship === "location" ? button("Correct details…", "correct", `id="graph-correct" data-id="${photo.id}"`) : ""}</div>
         </div>
@@ -328,7 +389,7 @@ function drawGraph() {
   ctx.scale(ratio, ratio);
   const items = photos.filter(available);
   const [x1, y1] = graphPhotoPoint(items.findIndex((item) => item.id === state.graph.photo), items.length);
-  for (const id of Object.keys(graphEdges)) {
+  for (const [id] of visibleEdges(photoById(state.graph.photo))) {
     const [x2, y2] = graphPoints[id];
     ctx.strokeStyle = state.graph.relationship === id ? "#c2b2ff" : "#73758a";
     ctx.lineWidth = state.graph.relationship === id ? 2 : 1;
@@ -340,13 +401,33 @@ function drawGraph() {
 }
 
 
-const kindLabel = { import: "Import", update: "Update" };
-const runState = { running: "Running", paused: "Paused", stopped: "Stopped", complete: "Complete" };
+const kindLabel = { import: "Import", update: "Update", analyze: "Analysis", review: "Review" };
+const runState = { queued: "Queued", running: "Running", stopped: "Stopped", canceled: "Canceled", done: "Done" };
 const runById = (id) => state.runs.find((run) => run.id === id);
-const pending = (run) => run.analyzed < run.committed;
-const runProblem = (run) => run.block || (pending(run) && run.calls >= run.limit ? "Call allowance reached. Metered analysis is paused." : "");
-const hasWork = (run) => run.status === "running" || run.status === "paused" || pending(run);
+const runOrigin = (run) => run.after && `${kindLabel[runById(run.after).kind]} ${run.after}`;
+const runAccount = (run) => run.after ? `${run.ids.length} ${run.ids.length === 1 ? "item" : "items"} from ${runOrigin(run)}` : run.criteria?.scope === "selected" ? `${run.criteria.ids.length} selected ${run.criteria.ids.length === 1 ? "item" : "items"}` :
+  accountNames[run.account] || "All accounts";
+const runItems = (run) => run.kind === "review" ? reviewItems(run.criteria) : analysisItems(run.account, run.scope);
+const queuedRuns = () => state.runs.filter((run) => run.status === "queued").sort((a, b) => a.sequence - b.sequence);
+const unfinished = (run) => ["queued", "running", "stopped"].includes(run.status);
+const viewerMatches = (run) => state.viewer.account === run.account && !state.viewer.unclear;
+const canResume = (run) => run.reason === "limit" ? run.limit > run.calls : run.reason !== "account" || viewerMatches(run);
 let nextRunId = 1;
+let nextSequence = 1;
+
+function stateLabel(run) {
+  if (run.status !== "queued") return runState[run.status];
+  const position = queuedRuns().indexOf(run) + 1;
+  return `Queued · ${position}${["st", "nd", "rd"][position - 1] || "th"}`;
+}
+
+function stopReason(run) {
+  if (run.status !== "stopped") return "";
+  if (run.reason === "limit") return canResume(run) ? "Call limit raised. This job can resume." : `Call limit of ${run.limit} reached. Raise this job’s limit to resume.`;
+  if (run.reason === "account") return canResume(run) ? "The required account is open. This job can resume." : `Open Google Photos as ${accountNames[run.account]} to resume the update.`;
+  return "Stopped by you. Resume continues from the checkpoint.";
+}
+const runProblem = (run) => run.reason ? stopReason(run) : "";
 
 function log(message, run = null, severity = "Info", announce = false) {
   state.logs.push({ time: new Date().toLocaleTimeString("en-GB"), severity, message, run: run?.id });
@@ -355,11 +436,29 @@ function log(message, run = null, severity = "Info", announce = false) {
 
 function makeRun(kind, account, ids, options = {}) {
   const run = {
-    id: String(nextRunId++), kind, account, ids, status: "running", scanned: options.committed || 0, committed: 0, analyzed: 0,
-    calls: 0, limit: state.settings.limit, analysisPaused: false, block: "", transfer: {}, ...options
+    id: String(nextRunId++), sequence: nextSequence++, kind, account, ids, status: "queued", scanned: 0, described: 0, backlog: [],
+    calls: 0, limit: state.settings.limit, reason: "", transfer: {}, changes: [], kept: 0, ...options
   };
   state.runs.unshift(run);
   return run;
+}
+
+function stopRun(run, reason = "") {
+  run.status = "stopped";
+  run.reason = reason;
+  log(`${kindLabel[run.kind]} stopped. ${stopReason(run)}`, run, reason ? "Warning" : "Info", true);
+  advanceQueue();
+}
+
+function advanceQueue() {
+  if (state.runs.some((run) => run.status === "running")) return;
+  const run = queuedRuns()[0];
+  if (!run) return;
+  if (run.kind === "update" && !viewerMatches(run)) return stopRun(run, "account");
+  run.status = "running";
+  run.holdUntil = Date.now() + 2500;
+  run.ids ||= runItems(run).map((photo) => photo.id);
+  log(`${kindLabel[run.kind]} running for ${runAccount(run)}.`, run, "Info", true);
 }
 
 function commitPhoto(run, id, index) {
@@ -370,87 +469,205 @@ function commitPhoto(run, id, index) {
   return true;
 }
 
-function tick() {
-  let changed = false;
-  let libraryChanged = false;
-  for (const run of state.runs) {
-    if (Date.now() < (run.holdUntil || 0)) continue;
-    const pendingBeforeScan = pending(run);
-    if (run.status === "running") {
-      if (run.kind === "update" && (state.viewer.account !== run.account || state.viewer.unclear)) {
-        run.status = "paused";
-        run.block = `Open Google Photos as ${accountNames[run.account]} to resume the update.`;
-        log(run.block, run, "Warning", true);
-      } else {
-        const id = run.ids[run.scanned];
-        if (id) {
-          const isNew = !state.present.has(id);
-          if (commitPhoto(run, id, run.scanned)) {
-            run.committed++;
-            libraryChanged ||= isNew || run.kind === "update";
-          }
-          run.scanned++;
-        }
-        if (run.scanned >= run.ids.length) {
-          run.status = "complete";
-          if (run.kind === "import") state.imported.add(run.account);
-          log(`${kindLabel[run.kind]} source pass finished for ${accountNames[run.account]}.`, run, "Info");
-        }
-      }
-      changed = true;
-    }
-    if (run.status !== "paused" && !run.analysisPaused && pendingBeforeScan && run.calls < run.limit) {
-      run.analyzed++;
+function followUp(run) {
+  const review = run.kind === "analyze";
+  const criteria = { scope: "selected", account: "all", from: "", to: "", ids: run.ids };
+  const eligible = review ? reviewItems(criteria) : analysisItems("all", "waiting").filter((photo) => run.ids.includes(photo.id));
+  const ids = eligible.map((photo) => photo.id);
+  if (!ids.length) return;
+  const next = makeRun(review ? "review" : "analyze", run.account, ids, { after: run.id, limit: run.followLimit, ...(review ? { criteria } : { scope: "waiting" }) });
+  log(`${kindLabel[next.kind]} queued for ${runAccount(next)}.`, next, "Info", true);
+}
+
+function finishRun(run) {
+  run.status = "done";
+  if (run.kind === "import") state.imported.add(run.account);
+  log(`${kindLabel[run.kind]} done for ${runAccount(run)}.`, run, "Info", true);
+  if (run.follow) followUp(run);
+  advanceQueue();
+}
+
+function reviewPhoto(run, id) {
+  if (reviewFixes[id] && !state.fixes.has(id)) {
+    const change = { ...reviewFixes[id], item: id, run: run.id, undone: false };
+    run.changes.unshift(change);
+    state.fixes.set(id, change);
+  }
+  if (state.corrections.has(id)) run.kept++;
+  state.reviewed.add(id);
+}
+
+function analyzePhoto(id) {
+  state.analyzed.add(id);
+  // Review fixes stay because the sample descriptions never change.
+  state.reviewed.delete(id);
+}
+
+function stepRun(run) {
+  if (["analyze", "review"].includes(run.kind)) {
+    if (run.scanned >= run.ids.length) return finishRun(run);
+    const id = run.ids[run.scanned];
+    if (available(photoById(id)) && (run.kind === "analyze" || state.analyzed.has(id))) {
+      if (run.calls >= run.limit) return stopRun(run, "limit");
       run.calls++;
-      changed = true;
-      if (run.calls === run.limit && (pending(run) || run.status === "running")) {
-        log("Call allowance reached. Source processing can continue.", run, "Warning", true);
-      } else if (!pending(run) && ["complete", "stopped"].includes(run.status)) {
-        log(`Analysis finished for ${accountNames[run.account]}.`, run);
-      }
+      if (run.kind === "review") reviewPhoto(run, id);
+      else analyzePhoto(id);
     }
+    run.scanned++;
+    if (run.scanned >= run.ids.length) finishRun(run);
+    return;
   }
-  if (!changed) return;
-  const runPage = ["import", "update"].includes(state.destination) && state.selectedRun[state.destination];
-  if (!dialog.open && !state.viewer.open && (runPage || libraryChanged)) {
-    renderDestination();
+  if (run.scanned < run.ids.length) {
+    const id = run.ids[run.scanned];
+    if (commitPhoto(run, id, run.scanned) && !state.described.has(id)) run.backlog.push(id);
+    run.scanned++;
   }
+  run.backlog = run.backlog.filter((id) => state.present.has(id) && !state.described.has(id));
+  if (run.backlog.length && run.calls < run.limit) {
+    state.described.add(run.backlog.shift());
+    run.described++;
+    run.calls++;
+  }
+  // Source scanning needs no metered call, so it finishes before a reached limit stops the job.
+  if (run.scanned < run.ids.length) return;
+  if (!run.backlog.length) finishRun(run);
+  else if (run.calls >= run.limit) stopRun(run, "limit");
+}
+
+function tick() {
+  const run = state.runs.find((candidate) => candidate.status === "running");
+  if (!run || Date.now() < run.holdUntil) return;
+  const snapshot = () => [state.present.size, state.described.size, state.analyzed.size, state.reviewed.size, run.status].join();
+  const before = snapshot();
+  stepRun(run);
+  const changed = run.kind === "update" || snapshot() !== before || (jobPages.includes(state.destination) && state.selectedRun[state.destination]);
+  // Replacing a focused select, date or number field would close its menu or discard partial input.
+  const choosing = document.activeElement.matches('#destination :is(select, input[type="date"], input[type="number"])');
+  if (changed && !choosing && !dialog.open && !state.viewer.open) renderDestination();
   renderBottom();
 }
 
-function runActions(run) {
-  const common = `data-id="${run.id}"`;
-  return `<div class="actions">
-    ${run.status === "running" ? button("Pause", "run-pause", common) : ""}
-    ${run.status === "paused" ? button("Resume", "run-resume", `${common} ${run.block ? "disabled" : ""}`) : ""}
-    ${["running", "paused"].includes(run.status) ? button("Stop", "run-stop", common) : ""}
-    ${pending(run) && run.status !== "paused" && run.calls < run.limit ? button(run.analysisPaused ? "Resume analysis" : "Pause analysis", "run-analysis", common) : ""}
-    ${run.kind === "import" && run.account === "travel" &&
-      transferCandidates.some((candidate) => available(photoById(candidate.from)) && available(photoById(candidate.to))) ?
-      button("Review moves and copies", "transfer", `id="transfer" ${common}`) : ""}
-  </div>`;
+function runActions(run, place = "page") {
+  const control = (label, action, options = "") => button(label, action, `id="${place}-${action}-${run.id}" data-id="${run.id}"
+    aria-label="${escape(`${label} ${kindLabel[run.kind]} for ${runAccount(run)}`)}" ${options}`);
+  return `${run.status === "running" ? control("Stop", "run-stop") : ""}
+    ${run.status === "stopped" ? control("Resume", "run-resume", canResume(run) ? "" : "disabled") : ""}
+    ${unfinished(run) ? control("Cancel job…", "run-cancel") : ""}`;
+}
+
+function waitingNotice() {
+  const count = analysisItems("all", "waiting").length;
+  return count ? `<div class="notice flex"><span>${count} ${count === 1 ? "item is" : "items are"} waiting for analysis.</span>
+    ${button("Go to Analyze", "navigate", 'id="go-to-analyze" data-value="analyze"')}</div>` : "";
+}
+
+const followLabel = { import: "Analyze new items when done", update: "Analyze new items when done", analyze: "Review when done" };
+
+function limitNote(kind, limit = state.setupLimit[kind] ?? state.settings.limit) {
+  if (kind === "update") return "The number of calls depends on how many new items the update finds.";
+  const account = kind === "import" && importAccount();
+  if (kind === "import" && (!account || !state.setup.export)) return "Choose an account and export to see an estimate.";
+  const count = kind === "import" ? sampleExports[account].filter((id) => !state.removed.has(id) && !state.described.has(id)).length :
+    kind === "analyze" ? analysisItems(state.analysis.account, state.analysis.scope).length : reviewItems(state.review).length;
+  return `At least ${count} ${count === 1 ? "call" : "calls"}.${count > limit ? " This limit is lower, so the job will stop before it is done." : ""}`;
+}
+
+const followLimit = (kind) => state.followLimit[kind] ?? state.settings.limit;
+
+function jobOptions(kind) {
+  const own = state.setupLimit[kind];
+  return `<div class="card"><label class="field" for="setup-limit"><span>Call limit</span>
+      <input type="number" id="setup-limit" data-kind="${kind}" min="0" max="100000" required aria-describedby="limit-note" value="${own ?? state.settings.limit}"></label>
+    <p class="muted" id="limit-note" role="status">${limitNote(kind)}</p>
+    <div id="limit-default" ${own === undefined ? "hidden" : ""}>${button("Use default", "use-default-limit", `id="use-default-limit" data-id="${kind}"`)}</div>
+    ${followLabel[kind] ? `${check("setup-follow", followLabel[kind], state.follow[kind])}
+      <p class="muted">Adds a separate job for these items to the queue.</p>
+      ${state.follow[kind] ? `<label class="field" for="follow-limit"><span>Follow-up call limit</span>
+        <input type="number" id="follow-limit" data-kind="${kind}" min="0" max="100000" required aria-describedby="follow-limit-note" value="${followLimit(kind)}"></label>
+      <p class="muted" id="follow-limit-note" role="status">${limitNote(kind, followLimit(kind))}</p>` : ""}` : ""}</div>`;
+}
+
+function takeOptions(kind) {
+  const options = { limit: state.setupLimit[kind] ?? state.settings.limit, follow: Boolean(state.follow[kind]), followLimit: followLimit(kind) };
+  delete state.setupLimit[kind];
+  delete state.follow[kind];
+  delete state.followLimit[kind];
+  return options;
+}
+
+function updateLimitNote() {
+  const field = $("setup-limit");
+  if (!field) return;
+  $("limit-note").textContent = limitNote(field.dataset.kind);
+  if ($("follow-limit")) $("follow-limit-note").textContent = limitNote(field.dataset.kind, followLimit(field.dataset.kind));
+  $("limit-default").hidden = state.setupLimit[field.dataset.kind] === undefined;
+}
+
+function queueNote() {
+  return state.runs.some((run) => ["queued", "running"].includes(run.status)) ?
+    '<p class="muted">Another job is active. This job will join the end of the queue.</p>' : "";
+}
+
+function changeList(run) {
+  const kinds = [...new Set(run.changes.map((change) => change.kind))];
+  const shown = run.changes.filter((change) => state.changeKind === "all" || change.kind === state.changeKind);
+  const undoable = run.changes.some(canUndo) && !["queued", "running"].includes(run.status);
+  return `<section class="stack"><div class="heading"><h2 id="changes-heading" tabindex="-1">Changes</h2>
+      ${undoable ? button("Undo all changes…", "undo-review", `id="undo-review" data-id="${run.id}"`) : ""}</div>
+    ${kinds.length ? select("change-kind", "Show", { all: "All changes", ...Object.fromEntries(Object.values(reviewFixes).map(({ kind }) => [kind, kind])) }, state.changeKind) : ""}
+    ${shown.map((change) => {
+      const photo = photoById(change.item);
+      const key = `${run.id}-${change.item}`;
+      const title = escape(photo.title);
+      return `<div class="job-row" id="change-${key}" tabindex="-1" role="group" aria-label="${change.kind}: ${title}"><div class="stack">
+        <div class="actions">${badge(change.kind)}<strong>${title}</strong></div>
+        <p>${escape(change.before)} <span aria-hidden="true">→</span><span class="sr-only">changed to</span> ${escape(change.after)}</p>
+        <p class="muted">${escape(change.reason)}</p></div>
+        <div class="actions">${evidenceButton(photo, "Open evidence", `evidence-${key}`)}
+          ${change.undone ? badge("Undone") : canUndo(change) ? button("Undo", "undo-change", `id="undo-${key}" data-id="${run.id}" data-item="${change.item}" aria-label="Undo change to ${title}"`) :
+            '<span class="muted">The item was removed since this review</span>'}</div></div>`;
+    }).join("") || `<p class="muted">${run.changes.length ? "No changes of this kind." : unfinished(run) ? "No changes yet." : "No changes were needed."}</p>`}
+  </section>`;
+}
+
+function undoChange(change) {
+  change.undone = true;
+  state.fixes.set(change.item, "undone");
 }
 
 function runDetail(run) {
-  const isImport = run.kind === "import";
-  const analysisStatus = !pending(run) ? "Up to date" : run.calls >= run.limit ? "Paused · call allowance reached" :
-    run.analysisPaused || run.status === "paused" ? "Paused" : "Running";
-  const checkpoint = run.scanned ? photoById(run.ids[run.scanned - 1]).title : "Waiting for first item";
-  const sourceCount = isImport ? `${run.scanned} of ${run.ids.length} items scanned` : `${run.scanned} items scanned in viewer order`;
-  return `${heading(isImport ? "Import progress" : "Update progress", badge(runState[run.status], run.status === "running" ? "active" : "warning"))}
-    <div class="card"><h2>Run details</h2>${details([
-      ["Source account", accountNames[run.account]], ["Checkpoint", checkpoint], [isImport ? "Takeout export" : "Starting item", isImport ? run.export || "Sample Takeout export" : photoById(run.ids[0])?.title || "—"]
+  const review = run.kind === "review";
+  const analysis = run.kind === "analyze" || review;
+  const last = run.scanned && photoById(run.ids[run.scanned - 1]);
+  const total = run.ids?.length ?? runItems(run).length;
+  const transfers = run.kind === "import" && run.account === "travel" && run.status === "done" &&
+    transferCandidates.some((candidate) => available(photoById(candidate.from)) && available(photoById(candidate.to)));
+  return `${heading(`${kindLabel[run.kind]} progress`, badge(stateLabel(run), run.status === "stopped" ? "warning" : run.status === "running" ? "active" : ""))}
+    <div class="card"><h2>Job details</h2>${details([
+      [analysis ? "Account" : "Source account", run.criteria?.scope === "selected" && !run.after ? "Chosen by hand" : run.after ? accountNames[run.account] || "All accounts" : runAccount(run)], ["Checkpoint", last ? last.title : "Waiting for first item"],
+      run.after ? ["Items", runAccount(run)] : review ? ["Items", reviewScopes[run.criteria.scope]] : analysis ? ["Items", run.scope === "all" ? "All items" : "Waiting items"] :
+        run.kind === "import" ? ["Takeout export", run.export || "Sample Takeout export"] : ["Starting item", photoById(run.ids[0])?.title || "—"],
+      ...(run.after ? [["Started after", runOrigin(run)]] : []), ...(run.follow ? [["When done", `${followLabel[run.kind].replace(" when done", "")} · Call limit ${run.followLimit}`]] : [])
     ])}</div>
     <div class="run-grid">
-      <div class="card"><h2>Source progress</h2><p>${runState[run.status]} · ${sourceCount}</p>
-        ${isImport ? `<progress value="${run.scanned}" max="${run.ids.length}" aria-label="Source progress"></progress>` : ""}
+      <div class="card"><h2>${review ? "Items reviewed" : analysis ? "Items analyzed" : "Items added"}</h2>
+        <p>${run.kind === "update" ? `${run.scanned} items scanned in viewer order` : `${run.scanned} of ${run.ids ? total : `about ${total}`} items`}</p>
+        ${run.kind === "update" ? "" : `<progress value="${run.scanned}" max="${Math.max(total, 1)}" aria-label="Items processed"></progress>`}
+        ${review ? `<p>${run.status === "running" && run.scanned < total ? `Checking ${escape(photoById(run.ids[run.scanned]).title)}…` : `${run.calls * 3} triples checked`}</p>
+          <p>${["Corrected", "Removed", "Added", "Merged"].map((kind) => `${kind}: ${run.changes.filter((change) => change.kind === kind).length}`).join(" · ")}</p>
+          <p class="muted">Owner corrections kept: ${run.kept}</p>` :
+          analysis ? `<p>${run.calls * 3} triples published</p>` : `<p>Descriptions written: ${run.described} · Remaining: ${run.backlog.length}</p>`}
       </div>
-      <div class="card"><h2>Analysis</h2><p>${analysisStatus} · ${run.analyzed} of ${run.committed} committed items processed</p>
-        <p>${run.calls} of ${run.limit} calls used</p><progress value="${run.calls}" max="${run.limit}" aria-label="Call allowance used"></progress></div>
+      <div class="card"><h2>Call usage</h2><p id="call-usage">${run.calls} of ${run.limit} calls used</p>
+        <progress value="${run.calls}" max="${Math.max(run.limit, 1)}" aria-label="Call limit used"></progress>
+        ${["queued", "stopped"].includes(run.status) ? `<label class="field" for="job-limit"><span>Call limit</span>
+          <input type="number" id="job-limit" data-id="${run.id}" min="${run.calls}" max="100000" required value="${run.limit}"></label>` : ""}</div>
     </div>
-    ${runProblem(run) ? `<p class="notice">${escape(runProblem(run))}</p>` : ""}
-    ${runActions(run)}
-    ${["running", "paused"].includes(run.status) ? '<p class="muted">Stop ends source processing. Analysis of committed items can continue within this run’s original call allowance.</p>' : ""}`;
+    ${run.status === "stopped" ? `<div class="notice" id="stop-reason">${escape(stopReason(run))}</div>` : ""}
+    <div class="actions">${runActions(run)}${transfers ? button("Confirm moves and copies", "transfer", `id="transfer" data-id="${run.id}"`) : ""}</div>
+    ${run.status === "running" ? '<p class="muted">Stop keeps the checkpoint so you can resume later, and lets the next queued job run.</p>' : ""}
+    ${run.status === "done" && !analysis ? waitingNotice() : ""}
+    ${review ? changeList(run) : ""}`;
 }
 
 function importAccount() {
@@ -474,14 +691,16 @@ function importSetup() {
         <span id="takeout-name" class="muted" role="status">${escape(model.export || "No file selected")}</span>
       </div></div>
     </div>
+    ${jobOptions("import")}
     <div class="stack"><div>${button("Start import", "start-import", `id="start-import" class="primary" ${ready ? "" : "disabled"}`)}</div>
-    <p id="import-prerequisites" class="muted" ${ready ? "hidden" : ""}>Enter a demo Google account and choose a Takeout archive to start.</p></div>`;
+    ${queueNote()}<p id="import-prerequisites" class="muted" ${ready ? "hidden" : ""}>Enter a demo Google account and choose a Takeout archive to start.</p></div>`;
 }
 
 function updateImportControls() {
   const ready = Boolean(importAccount() && state.setup.export);
   $("start-import").disabled = !ready;
   $("import-prerequisites").hidden = ready;
+  updateLimitNote();
 }
 
 function updateSetup() {
@@ -496,21 +715,75 @@ function updateSetup() {
       ${starting ? media(starting) : ""}
       <div>${button("Open Google Photos", "google", 'id="setup-google"')}</div>
     </div>
+    ${jobOptions("update")}
     <div class="stack"><div class="actions">${button("Start update", "start-update", `id="start-update" class="primary" ${reason ? "disabled" : ""}`)}
       ${starting && !initial ? button("Go to Import", "navigate", 'data-value="import"') : ""}</div>
-      ${reason ? `<p class="muted">${reason}</p>` : '<p class="muted">The run follows Next from the selected item in the main timeline.</p>'}
+      ${reason ? `<p class="muted">${reason}</p>` : '<p class="muted">The job follows Next from the selected item in the main timeline.</p>'}
+      ${queueNote()}
     </div>`;
 }
 
-function ingestionView(kind) {
+function analysisSetup() {
+  const { account, scope } = state.analysis;
+  const count = analysisItems(account, scope).length;
+  const reason = count ? "" : !state.present.size ? "Your library is empty. Import a Google Takeout export first." :
+    scope === "all" || !analysisItems(account, "all").length ? "No items with a description match. Import or update this account first." :
+      "Everything here is already analyzed. Choose All items to analyze it again.";
+  return `${heading("New analysis")}
+    <div class="card"><h2>Items to analyze</h2>
+      ${select("analysis-account", "Account", { all: "All accounts", ...accountNames }, account)}
+      ${select("analysis-scope", "Items", { waiting: "Waiting items", all: "All items" }, scope, 'aria-describedby="analysis-help"')}
+      <p class="muted" id="analysis-help">${scope === "all" ? "Analyzes completed items again, which uses more AI calls. Your corrections are kept, and so are fixes from earlier reviews." : "Items that are new or whose description changed."}</p>
+    </div>
+    ${jobOptions("analyze")}
+    <div class="stack"><div class="actions">${button("Start analysis", "start-analysis", `id="start-analysis" class="primary" ${count ? "" : "disabled"}`)}
+      <span role="status">${count} ${count === 1 ? "item" : "items"}</span>
+      ${state.present.size ? "" : button("Go to Import", "navigate", 'data-value="import"')}</div>
+      ${reason ? `<p class="muted">${reason}</p>` : queueNote()}
+    </div>`;
+}
+
+function reviewResult() {
+  const model = state.review;
+  const count = reviewItems(model).length;
+  const skipped = model.scope === "selected" ? model.ids.filter((id) => available(photoById(id)) && !state.analyzed.has(id)).length : 0;
+  const reason = count ? "" : !state.present.size ? "Your library is empty. Import a Google Takeout export first." :
+    !state.analyzed.size || (model.scope === "selected" && skipped) ? "Analyze these items before reviewing them." :
+      model.scope === "new" && reviewItems({ ...model, scope: "all" }).length ? "Everything here is already reviewed. Choose All analyzed items to review it again." :
+        "No analyzed items match. Change the account or dates.";
+  return `<div class="actions">${button("Start review", "start-review", `id="start-review" class="primary" ${count ? "" : "disabled"}`)}
+      <span role="status">${count} ${count === 1 ? "item" : "items"}</span></div>
+    ${reason ? `<p class="muted">${reason}</p>` : queueNote()}
+    ${skipped ? `<div class="notice flex"><span>${skipped} selected ${skipped === 1 ? "item is" : "items are"} waiting for analysis and will be left out.</span>
+      ${button("Go to Analyze", "navigate", 'id="go-to-analyze" data-value="analyze"')}</div>` : ""}
+    <p class="muted">Fixes are applied automatically. Your corrections are kept, and you can undo every change. The review backend receives the images.</p>`;
+}
+
+function reviewSetup() {
+  const model = state.review;
+  const day = (id, label) => `<label class="field" for="review-${id}"><span>${label}</span><input type="date" id="review-${id}" value="${model[id]}"></label>`;
+  return `${heading("New review")}
+    <div class="card"><h2>Items to review</h2>
+      ${model.scope === "selected" ? `<p>${escape(model.ids.map((id) => photoById(id).title).join(", "))}</p>
+        <div>${button("Choose by filter", "review-filter", 'id="review-filter"')}</div>` :
+        `${select("review-scope", "Items", { new: reviewScopes.new, all: reviewScopes.all }, model.scope)}
+        ${select("review-account", "Account", { all: "All accounts", ...accountNames }, model.account)}
+        <div class="detail-grid">${day("from", "Captured from")}${day("to", "Captured to")}</div>
+        <p class="muted">Items with an unknown capture date are left out when you set a date.</p>`}
+    </div>
+    ${jobOptions("review")}
+    <div class="stack" id="review-result">${reviewResult()}</div>`;
+}
+
+function jobView(kind) {
   const noun = kindLabel[kind];
   const current = runById(state.selectedRun[kind]);
   const rows = state.runs.filter((run) => run.kind === kind).map((run) =>
-    button(`<span><strong>${accountNames[run.account]}</strong><small>${noun} ${run.id} · ${runState[run.status]}</small></span>`,
+    button(`<span><strong>${runAccount(run)}</strong><small>${noun} ${run.id} · ${stateLabel(run)}${kind === "review" ? ` · ${run.changes.length} ${run.changes.length === 1 ? "change" : "changes"}` : ""}</small></span>`,
       "view-run", `id="history-${run.id}" data-list-row data-id="${run.id}" class="list-row" aria-pressed="${current === run}"`)).join("");
-  const left = listPane(`<h2>${noun} history</h2>`, button(`New ${kind}`, "new-run", 'id="new-run"'),
-    rows || '<p class="list-group">No runs yet</p>', `${noun} history`);
-  return { left, body: current ? runDetail(current) : kind === "import" ? importSetup() : updateSetup() };
+  const left = listPane(`<h2>${noun} history</h2>`, button(`New ${noun.toLowerCase()}`, "new-run", 'id="new-run"'),
+    rows || '<p class="list-group">No jobs yet</p>', `${noun} history`);
+  return { left, body: current ? runDetail(current) : kind === "import" ? importSetup() : kind === "update" ? updateSetup() : kind === "analyze" ? analysisSetup() : reviewSetup() };
 }
 
 function viewerView() {
@@ -533,11 +806,6 @@ function viewerView() {
         }).join("")}</div></section>`}` };
 }
 
-function workStatus(run) {
-  const analysis = pending(run) ? ` · Analysis ${run.calls >= run.limit || run.analysisPaused || run.status === "paused" ? "paused" : "running"}` : "";
-  return `${runState[run.status]} · ${run.scanned} scanned${analysis}`;
-}
-
 function viewProgress(run, key) {
   return button("View progress", "view-run", `data-id="${run.id}" id="${key}"`);
 }
@@ -551,15 +819,16 @@ function bottomContent(tab) {
         ${run ? viewProgress(run, `activity-run-${index}`) : "<span></span>"}</div>`;
     }).join("") || '<p class="muted">No activity yet.</p>';
   }
-  if (tab === "progress") {
-    return state.runs.filter(hasWork).map((run) =>
-      `<div class="job-row"><div><strong>${kindLabel[run.kind]} · ${accountNames[run.account]}</strong><p class="muted">${workStatus(run)}</p>
-      ${run.kind === "import" && run.status === "running" ? `<progress value="${run.scanned}" max="${run.ids.length}" aria-label="Source progress"></progress>` : ""}</div>
-      ${viewProgress(run, `progress-run-${run.id}`)}</div>`).join("") || '<p class="muted">No current or paused work.</p>';
+  if (tab === "jobs") {
+    const jobs = [...state.runs.filter((run) => run.status === "running"), ...queuedRuns(), ...state.runs.filter((run) => run.status === "stopped")];
+    return jobs.map((run) =>
+      `<div class="job-row"><div><strong>${kindLabel[run.kind]} · ${escape(runAccount(run))}</strong>
+      <p class="muted">${stateLabel(run)} · ${run.scanned} items processed${run.status === "stopped" ? ` · ${escape(stopReason(run))}` : ""}</p>
+      ${run.kind !== "update" && run.status === "running" ? `<progress value="${run.scanned}" max="${Math.max(run.ids.length, 1)}" aria-label="Items processed"></progress>` : ""}</div>
+      <div class="actions">${runActions(run, "bottom")}${viewProgress(run, `jobs-run-${run.id}`)}</div></div>`).join("") || '<p class="muted">No running, queued or stopped jobs.</p>';
   }
   return state.runs.filter(runProblem).map((run) =>
-    `<div class="job-row"><div><strong>${kindLabel[run.kind]} · ${accountNames[run.account]}</strong><p>${escape(runProblem(run))}</p>
-      <p class="muted">${run.block ? "Restore the required account in Google Photos." : "Review usage and the paused tasks in run progress."}</p></div>
+    `<div class="job-row"><div><strong>${kindLabel[run.kind]} · ${escape(runAccount(run))}</strong><p>${escape(runProblem(run))}</p></div>
       ${viewProgress(run, `problem-run-${run.id}`)}</div>`).join("") || '<p>No unresolved problems.</p>';
 }
 
@@ -588,7 +857,7 @@ function destinationKey() {
   if (state.viewer.open) return "viewer";
   if (state.destination === "search") return `search-${state.mode}`;
   if (state.destination === "browse" && state.browse.removed) return "removed";
-  if (["import", "update"].includes(state.destination)) return `${state.destination}-${state.selectedRun[state.destination] || "setup"}`;
+  if (jobPages.includes(state.destination)) return `${state.destination}-${state.selectedRun[state.destination] || "setup"}`;
   return state.destination;
 }
 
@@ -603,7 +872,7 @@ function renderDestination({ resetFocus = false } = {}) {
   if (prior) state.scroll[prior] = [$("content-pane")?.scrollTop || 0, $("list-scroll")?.scrollTop || 0];
   const view = state.viewer.open ? viewerView() :
     state.destination === "search" ? searchView() : state.destination === "browse" ? browseView() :
-      state.destination === "graph" ? graphView() : ingestionView(state.destination);
+      state.destination === "graph" ? graphView() : jobView(state.destination);
   root.innerHTML = `${view.left || ""}<main class="content-pane" id="content-pane"><div class="content-wrap">${view.body}</div></main>`;
   root.dataset.view = key;
   const [content, list] = state.scroll[key] || [0, 0];
@@ -639,8 +908,9 @@ function renderBottom() {
   $("collapse").hidden = !model.open;
   panel.dataset.tab = model.tab;
   panel.setAttribute("aria-labelledby", `bottom-${model.tab}`);
-  const activeRuns = state.runs.filter(hasWork).length;
-  $("run-summary").innerHTML = `<span class="status-dot" aria-hidden="true"></span>${activeRuns ? `${activeRuns} ${activeRuns === 1 ? "run" : "runs"} in progress` : "Library idle"}`;
+  const counts = ["running", "queued", "stopped"].map((status) => [state.runs.filter((run) => run.status === status).length, status])
+    .filter(([count]) => count).map((entry) => entry.join(" ")).join(" · ");
+  $("run-summary").innerHTML = `<span class="status-dot" aria-hidden="true"></span>${counts ? `Jobs: ${counts}` : "No active jobs"}`;
   if (model.open) {
     const html = bottomContent(model.tab);
     if (panel.innerHTML !== html) panel.innerHTML = html;
@@ -700,7 +970,7 @@ function renderSettings(focus, scroll) {
   if (model.tab === "ai") {
     content = `<div class="card"><h3>Task backends</h3>
       ${Object.entries(tasks).map(([key, name]) => settingsField(key, name)).join("")}
-      ${settingsField("apply", "Backend for all three tasks")}
+      ${settingsField("apply", "Backend for all four tasks")}
         <div>${button("Apply to all tasks", "apply-backend", 'id="apply-backend"')}</div></div>
       <p class="muted">A remote backend receives the data it needs for each assigned task.</p>
       ${check("settings-tools", "Allow backend modes that read files or run commands", model.tools)}
@@ -715,7 +985,7 @@ function renderSettings(focus, scroll) {
   } else {
     content = `<label class="field" for="settings-limit"><span>Call limit</span>
       <input type="number" id="settings-limit" min="0" max="100000" value="${model.limit}" required></label>
-      <p class="muted">Each paid AI call and web search uses one unit of the allowance per import or update. Existing runs keep their original allowance.</p>`;
+      <p class="muted">Each paid AI call and web search uses one unit. This is the default for new jobs. You can change it for each job.</p>`;
   }
   const categories = Object.entries(settingsNames).map(([id, name]) => {
     const selected = id === model.tab;
@@ -733,7 +1003,7 @@ function renderSettings(focus, scroll) {
 function renderTransfer(run) {
   const candidates = transferCandidates.filter((candidate) => available(photoById(candidate.from)) && available(photoById(candidate.to)));
   const outstanding = candidates.filter((candidate) => !run.transfer[candidate.to]);
-  openDialog("Review moves and copies", `<p>Review the evidence before recording transfers between accounts.</p>
+  openDialog("Confirm moves and copies", `<p>Review the evidence before recording transfers between accounts.</p>
     ${outstanding.some((candidate) => candidate.clear) ? `<div class="actions">
       ${button("Record clear matches as moves", "transfer-batch", `data-id="${run.id}" data-value="Move"`)}
       ${button("Record clear matches as copies", "transfer-batch", `data-id="${run.id}" data-value="Copy"`)}</div>` : ""}
@@ -762,12 +1032,14 @@ function confirmTransfer(run, candidate, kind) {
 }
 
 function renderDemo() {
-  openDialog("Demo scenarios", `<p>Load synthetic data to review a workflow. Loading a scenario resets the sample library and runs.</p>
+  openDialog("Demo scenarios", `<p>Load synthetic data to review a workflow. Loading a scenario resets the sample library and jobs.</p>
     <div class="stack">
       ${button("Sample library", "scenario", 'data-value="library"')}
       ${button("Empty library · first Takeout import", "scenario", 'data-value="empty"')}
-      ${button("Running update · source and analysis", "scenario", 'data-value="running"')}
-      ${button("Import · call allowance reached", "scenario", 'data-value="limit"')}
+      ${button("Job queue · update running, analysis queued", "scenario", 'data-value="running"')}
+      ${button("Import · call limit reached", "scenario", 'data-value="limit"')}
+      ${button("Analyze · items waiting", "scenario", 'data-value="waiting"')}
+      ${button("Review · in progress", "scenario", 'data-value="review"')}
       ${button("Ask · supporting photos only", "scenario", 'data-value="photos"')}
       ${button("Search · failed request and retry", "scenario", 'data-value="failed"')}
     </div>`);
@@ -784,6 +1056,16 @@ function loadScenario(scenario) {
       delete photo.transfer;
     }
   }
+  state.described = new Set(state.present);
+  state.analyzed = new Set(state.present);
+  state.analysis = { account: "all", scope: "waiting" };
+  state.review = { scope: "new", account: "all", from: "", to: "", ids: [] };
+  state.changeKind = "all";
+  state.setupLimit = {};
+  state.follow = {};
+  state.followLimit = {};
+  state.reviewed.clear();
+  state.fixes.clear();
   state.removed.clear();
   state.corrections = new Map(scenario === "empty" ? [] : [["sunrise", { place: ownerLocation }]]);
   state.imported = new Set(scenario === "empty" ? [] : Object.keys(accountNames));
@@ -795,7 +1077,7 @@ function loadScenario(scenario) {
   state.browse = { item: "sunrise", account: "all", historical: false, order: "capture", removed: false };
   state.graph = { photo: "sunrise", node: "photo", relationship: "location" };
   state.setup = { account: "", export: "" };
-  state.selectedRun = { import: null, update: null };
+  state.selectedRun = { import: null, update: null, analyze: null, review: null };
   state.runs = [];
   state.logs = [];
   state.scroll = {};
@@ -803,19 +1085,37 @@ function loadScenario(scenario) {
   state.mode = "find";
   state.destination = "search";
   if (scenario !== "empty") {
-    const seed = makeRun("import", "travel", sampleExports.travel, { status: "complete", committed: 3, analyzed: 3, calls: 3, limit: 12 });
-    makeRun("import", "personal", sampleExports.personal, { status: "complete", committed: 5, analyzed: 5, calls: 5, limit: 12 });
-    log("Sample Takeout imports complete. The library is ready to search.", seed);
+    const seed = makeRun("import", "travel", sampleExports.travel, { status: "done", scanned: 3, described: 3, calls: 3, limit: 12 });
+    makeRun("import", "personal", sampleExports.personal, { status: "done", scanned: 5, described: 5, calls: 5, limit: 12 });
+    if (["library", "photos", "failed", "review"].includes(scenario)) {
+      makeRun("analyze", "all", photos.map((photo) => photo.id), { status: "done", scope: "waiting", scanned: 8, calls: 8, limit: 12 });
+    }
+    log("Sample library loaded.", seed);
   }
+  if (["running", "waiting", "limit"].includes(scenario)) for (const id of sampleExports.travel) state.analyzed.delete(id);
   if (scenario === "running") {
-    const run = makeRun("update", "travel", viewerItems.travel, { committed: 2, analyzed: 0, limit: Math.max(1, state.settings.limit), holdUntil: Date.now() + 12000 });
+    for (const id of ["beach", "lighthouse"]) state.described.delete(id);
     state.viewer.item = "sunrise";
+    const limit = Math.max(3, state.settings.limit);
+    const run = makeRun("update", "travel", viewerItems.travel, { limit });
+    makeRun("analyze", "travel", null, { scope: "waiting", limit });
+    advanceQueue();
+    run.holdUntil = Date.now() + 12000;
     state.destination = "update";
     state.selectedRun.update = run.id;
-    log("Update started for travel@example.com. Two items are waiting for analysis.", run, "Info");
+    state.bottom.open = true;
+    state.bottom.tab = "jobs";
+  } else if (scenario === "review") {
+    const run = makeRun("review", "all", null, { criteria: { ...state.review }, limit: Math.max(photos.length, state.settings.limit) });
+    advanceQueue();
+    state.destination = "review";
+    state.selectedRun.review = run.id;
+  } else if (scenario === "waiting") {
+    state.destination = "analyze";
   } else if (scenario === "limit") {
-    const run = makeRun("import", "travel", sampleExports.travel, { status: "complete", committed: 3, analyzed: 1, limit: 1, calls: 1 });
-    log("Call allowance reached in the Travel import.", run, "Warning");
+    for (const id of ["beach", "lighthouse"]) state.described.delete(id);
+    const run = makeRun("import", "travel", sampleExports.travel, { status: "stopped", reason: "limit", limit: 1, scanned: 3, described: 1, backlog: ["beach", "lighthouse"], calls: 1 });
+    log("Call limit reached in the travel import.", run, "Warning");
     state.destination = "import";
     state.selectedRun.import = run.id;
     state.bottom.open = true;
@@ -868,6 +1168,7 @@ function query(model, retry = false) {
   clearTimeout(state.queryTimers[mode]);
   model.terms = model.input.trim();
   delete model.similar;
+  delete model.selection;
   delete model.outcome;
   model.status = "working";
   renderDestination();
@@ -900,55 +1201,92 @@ function openRun(run) {
   navigate(run.kind, { id: "page-heading" });
 }
 
+function enqueue(run) {
+  log(`${kindLabel[run.kind]} queued for ${runAccount(run)}.`, run, "Info", true);
+  advanceQueue();
+  openRun(run);
+  renderBottom();
+}
+
+function startAnalysis() {
+  const { account, scope } = state.analysis;
+  if (analysisItems(account, scope).length) enqueue(makeRun("analyze", account, null, { scope, ...takeOptions("analyze") }));
+}
+
+function startReview() {
+  const criteria = { ...state.review };
+  if (reviewItems(criteria).length) enqueue(makeRun("review", criteria.scope === "selected" ? "all" : criteria.account, null, { criteria, ...takeOptions("review") }));
+}
+
+function selectItem(id, { metaKey = false, ctrlKey = false, shiftKey = false } = {}) {
+  const model = state.destination === "browse" ? state.browse : state.search.find;
+  const current = selectedIds(model);
+  if (shiftKey && model.item) {
+    const rows = [...document.querySelectorAll('#list-scroll [data-action="item"]')].map((row) => row.dataset.id);
+    const [from, to] = [rows.indexOf(model.item), rows.indexOf(id)].sort((a, b) => a - b);
+    model.selection = rows.slice(from, to + 1);
+  } else if ((metaKey || ctrlKey) && current.length) {
+    const next = current.includes(id) ? current.filter((other) => other !== id) : [...current, id];
+    model.selection = next.length ? next : [id];
+    model.item = model.selection.at(-1);
+  } else {
+    model.selection = [id];
+    model.item = id;
+  }
+  model.selectionNotice = "";
+  if (state.destination === "browse") model.removed = false;
+  $("content-pane").scrollTop = 0;
+  renderDestination();
+  const count = selectedIds(model).length;
+  if (count > 1 || current.length > 1) $("announcement").textContent = `${count} ${count === 1 ? "item" : "items"} selected.`;
+}
+
 function startUpdate() {
   const viewer = state.viewer;
   if (!viewer.item || !state.imported.has(viewer.account)) return;
   const list = viewerItems[viewer.account];
   const index = list.indexOf(viewer.item);
-  const run = makeRun("update", viewer.account, list.slice(index), { startPosition: index + 1, holdUntil: Date.now() + 2500 });
-  log(`Update started for ${accountNames[run.account]}.`, run, "Info", true);
-  openRun(run);
-  renderBottom();
+  const run = makeRun("update", viewer.account, list.slice(index), { startPosition: index + 1, ...takeOptions("update") });
+  enqueue(run);
 }
 
 function beginImport() {
   const account = importAccount();
   const archive = state.setup.export;
   if (!account || !archive) return;
-  const run = makeRun("import", account, sampleExports[account], { export: archive, holdUntil: Date.now() + 2500 });
-  log(`Import started for ${accountNames[account]}.`, run, "Info", true);
-  openRun(run);
-  renderBottom();
+  const run = makeRun("import", account, sampleExports[account], { export: archive, ...takeOptions("import") });
+  enqueue(run);
 }
 
 function changeRun(run, action) {
-  if (action === "run-analysis") {
-    run.analysisPaused = !run.analysisPaused;
-    log(run.analysisPaused ? "Analysis paused." : "Analysis resumed.", run, "Info", true);
-  } else {
-    const next = { "run-pause": "paused", "run-resume": "running", "run-stop": "stopped" }[action];
-    run.status = next;
-    if (next === "stopped") run.block = "";
-    log(`${kindLabel[run.kind]} ${next === "running" ? "resumed" : next}.`, run, next === "paused" ? "Warning" : "Info", true);
+  // The run can advance while the cancel confirmation is open.
+  const allowed = { "run-stop": ["running"], "run-resume": ["stopped"], "run-cancel": ["queued", "running", "stopped"] }[action];
+  if (!allowed.includes(run.status) || (action === "run-resume" && !canResume(run))) return;
+  const region = document.activeElement.closest("#destination, #bottom-panel")?.id;
+  if (action === "run-stop") stopRun(run);
+  else {
+    run.reason = "";
+    if (action === "run-resume") {
+      run.status = "queued";
+      run.sequence = Math.min(nextSequence, ...queuedRuns().filter((other) => other !== run).map((other) => other.sequence)) - 1;
+      log(`${kindLabel[run.kind]} moved to the front of the queue.`, run, "Info", true);
+    } else {
+      run.status = "canceled";
+      log(`${kindLabel[run.kind]} canceled. Saved results stay in the library.`, run, "Info", true);
+    }
+    advanceQueue();
   }
   renderDestination();
   renderBottom();
+  if (region) $(region).querySelector(`[data-action^="run-"][data-id="${run.id}"]:not(:disabled)`)?.focus();
 }
 
 function updateViewerAccount(account, unclear) {
   if (account !== state.viewer.account) state.viewer.item = null;
   state.viewer.account = account;
   state.viewer.unclear = unclear;
-  for (const run of state.runs.filter((item) => item.kind === "update")) {
-    if ((run.status === "running" || run.status === "paused") && (account !== run.account || unclear)) {
-      run.status = "paused";
-      run.block = `Open Google Photos as ${accountNames[run.account]} to resume the update.`;
-      log(run.block, run, "Warning", true);
-    } else if (run.block && account === run.account && !unclear) {
-      run.block = "";
-      log("The update can resume with the required account.", run, "Info", true);
-    }
-  }
+  const running = state.runs.find((run) => run.status === "running");
+  if (running?.kind === "update" && !viewerMatches(running)) stopRun(running, "account");
   renderDestination();
   renderBottom();
 }
@@ -982,17 +1320,66 @@ const actions = {
     renderBottom();
     $(`bottom-${state.bottom.tab}`).focus();
   },
-  item: ({ id }) => {
+  item: ({ id }, event) => selectItem(id, event),
+  "clear-selection": () => {
     const model = state.destination === "browse" ? state.browse : state.search.find;
-    model.item = id;
-    model.selectionNotice = "";
-    if (state.destination === "browse") model.removed = false;
-    $("content-pane").scrollTop = 0;
+    selectItem(model.item);
+    $(`item-${model.item}`)?.focus();
+  },
+  "review-items": ({ id }) => {
+    const model = state.destination === "browse" ? state.browse : state.search.find;
+    state.review = { scope: "selected", account: "all", from: "", to: "", ids: id ? [id] : selectedIds(model) };
+    state.selectedRun.review = null;
+    navigate("review", { id: "start-review" });
+  },
+  "review-filter": () => {
+    state.review.scope = "new";
     renderDestination();
+    $("review-scope").focus();
+  },
+  "start-review": startReview,
+  "use-default-limit": ({ id }) => {
+    delete state.setupLimit[id];
+    renderDestination();
+    $("setup-limit").focus();
+  },
+  "view-change": ({ id }) => {
+    const change = state.fixes.get(id);
+    state.changeKind = "all";
+    state.selectedRun.review = change.run;
+    const key = `change-${change.run}-${id}`;
+    navigate("review", { id: key });
+    $(key)?.scrollIntoView({ block: "nearest" });
+  },
+  "undo-change": ({ id, item }) => {
+    const change = runById(id).changes.find((candidate) => candidate.item === item);
+    if (!canUndo(change)) return;
+    undoChange(change);
+    log(`Review change to ${photoById(item).title} undone.`, runById(id), "Info", true);
+    renderDestination();
+    renderBottom();
+    $(`change-${id}-${item}`)?.focus();
+  },
+  "undo-review": ({ id }) => {
+    const count = runById(id).changes.filter(canUndo).length;
+    openDialog("Undo all changes?", `<p>Undo ${count} ${count === 1 ? "change" : "changes"} from this review? Later analyses and reviews will not repeat them.</p>
+      <div class="actions">${button("Keep changes", "close-dialog", 'autofocus class="primary"')}
+      ${button("Undo all changes", "confirm-undo", `data-id="${id}" class="confirm"`)}</div>`);
+  },
+  "confirm-undo": ({ id }) => {
+    const run = runById(id);
+    const undoable = run.changes.filter(canUndo);
+    const replaced = run.changes.filter((change) => !change.undone && !canUndo(change)).length;
+    undoable.forEach(undoChange);
+    log(`Changes undone: ${undoable.length}. Kept because they were replaced since: ${replaced}.`, run, "Info", true);
+    renderDestination();
+    renderBottom();
+    dialogReturn = { id: "changes-heading" };
+    dialog.close();
   },
   similar: ({ id }) => {
     const model = state.search.find;
-    Object.assign(model, { account: "all", similar: id, status: "ready", input: "", terms: "", selectionNotice: "" });
+    Object.assign(model, { account: "all", similar: id, status: "ready", input: "", terms: "", selection: [], selectionNotice: "" });
     model.item = searchMatches(model)[0]?.id;
     state.mode = "find";
     navigate("search", { id: "query" });
@@ -1025,6 +1412,10 @@ const actions = {
     state.removed.add(id);
     state.present.delete(id);
     state.corrections.delete(id);
+    state.described.delete(id);
+    state.analyzed.delete(id);
+    state.reviewed.delete(id);
+    state.fixes.delete(id);
     log(`${photo.title} was removed from the local library.`, null, "Info", true);
     validateSelection();
     dialog.close();
@@ -1054,7 +1445,7 @@ const actions = {
     const model = state.browse;
     if (model.account !== "all" && model.account !== photo.account) model.account = photo.account;
     if (photo.historical) model.historical = true;
-    Object.assign(model, { item: id, removed: false, selectionNotice: "" });
+    Object.assign(model, { item: id, selection: [id], removed: false, selectionNotice: "" });
     const target = `item-${id}`;
     navigate("browse", { id: target });
     $(target)?.scrollIntoView({ block: "nearest" });
@@ -1069,6 +1460,23 @@ const actions = {
   relationship: ({ value }) => correctGraphSelection(state.graph.node, value),
   "choose-takeout": () => $("takeout").click(),
   "start-import": beginImport,
+  "start-analysis": startAnalysis,
+  "run-stop": ({ id }) => changeRun(runById(id), "run-stop"),
+  "run-resume": ({ id }) => changeRun(runById(id), "run-resume"),
+  "run-cancel": ({ id }) => {
+    const run = runById(id);
+    openDialog("Cancel job?", `<p>Cancel this ${kindLabel[run.kind].toLowerCase()} for <strong>${escape(runAccount(run))}</strong>? It cannot be resumed.</p>
+      <p>Everything it has already saved stays in your library.</p>
+      <div class="actions">${button("Keep job", "close-dialog", 'autofocus class="primary"')}
+      ${button("Cancel job", "confirm-cancel", `data-id="${id}" class="confirm"`)}</div>`);
+  },
+  "confirm-cancel": ({ id }) => {
+    const bottom = dialogReturn?.id?.startsWith("bottom-");
+    changeRun(runById(id), "run-cancel");
+    const next = bottom ? $("bottom-panel").querySelector('[data-action^="run-"]:not(:disabled)') : null;
+    dialogReturn = { id: next?.id || (bottom ? "bottom-jobs" : "page-heading") };
+    dialog.close();
+  },
   "start-update": () => {
     if (state.viewer.unclear) {
       openDialog("Confirm source account", `<p>Is ${accountNames[state.viewer.account]} the account open in Google Photos?</p>
@@ -1140,7 +1548,7 @@ const actions = {
     for (const task of Object.keys(tasks)) state.settings[task] = state.settings.apply;
     renderSettings();
     $("apply-backend").focus();
-    $("announcement").textContent = "Backend applied to all three tasks.";
+    $("announcement").textContent = "Backend applied to all four tasks.";
   },
   transfer: ({ id }) => renderTransfer(runById(id)),
   "transfer-batch": ({ id, value }) => {
@@ -1162,10 +1570,6 @@ const actions = {
     renderBottom();
   }
 };
-for (const action of ["run-pause", "run-resume", "run-stop", "run-analysis"]) {
-  actions[action] = ({ id }) => changeRun(runById(id), action);
-}
-
 // Contexts that can share a focused window also share a shortcut namespace.
 const shortcutTargets = {
   find_photos: { run: () => openSearchMode("find") },
@@ -1174,14 +1578,17 @@ const shortcutTargets = {
   open_graph: { selector: "#nav-graph" },
   open_import: { selector: "#nav-import" },
   open_update_library: { selector: "#nav-update" },
+  open_analyze: { selector: "#nav-analyze" },
+  open_review: { selector: "#nav-review" },
   open_google_photos: { selector: "#google", available: () => !state.viewer.open },
   close_google_photos: { selector: "#close-google", views: ["viewer"] },
   show_activity: { selector: "#bottom-activity" },
-  show_progress: { selector: "#bottom-progress" },
+  show_jobs: { selector: "#bottom-jobs" },
   show_problems: { selector: "#bottom-problems" },
   collapse_bottom_pane: { selector: "#collapse" },
   view_progress: { selector: '#bottom-panel [data-action="view-run"]' },
   find_similar_photos: { selector: "#similar", views: ["search-find", "browse"] },
+  review_items: { selector: "#review-items", views: ["search-find", "browse"] },
   remove_from_library: { selector: "#remove", views: ["search-find", "browse"] },
   open_removed_items: { selector: "#removed-items", views: ["browse"] },
   allow_reimport: { selector: '#destination [data-action="allow"]', views: ["removed"] },
@@ -1189,10 +1596,15 @@ const shortcutTargets = {
   start_import: { selector: "#start-import", views: ["import-setup"] },
   new_update: { selector: "#new-run", available: () => state.destination === "update", views: ["update-setup", "update-run"] },
   start_update: { selector: "#start-update", views: ["update-setup"] },
-  pause_run: { selector: '#destination [data-action="run-pause"]', views: ["import-run", "update-run"] },
-  resume_run: { selector: '#destination [data-action="run-resume"]', views: ["import-run", "update-run"] },
-  stop_run: { selector: '#destination [data-action="run-stop"]', views: ["import-run", "update-run"] },
-  review_moves_and_copies: { selector: "#transfer", views: ["import-run", "update-run"] }
+  new_analysis: { selector: "#new-run", available: () => state.destination === "analyze", views: ["analyze-setup", "analyze-run"] },
+  start_analysis: { selector: "#start-analysis", views: ["analyze-setup"] },
+  new_review: { selector: "#new-run", available: () => state.destination === "review", views: ["review-setup", "review-run"] },
+  start_review: { selector: "#start-review", views: ["review-setup"] },
+  undo_review: { selector: "#undo-review", views: ["review-run"] },
+  stop_job: { selector: '#destination [data-action="run-stop"]', views: ["import-run", "update-run", "analyze-run", "review-run"] },
+  resume_job: { selector: '#destination [data-action="run-resume"]', views: ["import-run", "update-run", "analyze-run", "review-run"] },
+  cancel_job: { selector: '#destination [data-action="run-cancel"]', views: ["import-run", "update-run", "analyze-run", "review-run"] },
+  confirm_moves_and_copies: { selector: "#transfer", views: ["import-run", "update-run"] }
 };
 
 function openSearchMode(mode) {
@@ -1233,7 +1645,7 @@ document.addEventListener("click", (event) => {
   const control = event.target.closest("button[data-action], a[data-action]");
   if (control && !control.disabled) {
     if (control.tagName === "A") event.preventDefault();
-    actions[control.dataset.action]?.(control.dataset);
+    actions[control.dataset.action]?.(control.dataset, event);
   }
 });
 
@@ -1243,7 +1655,29 @@ document.addEventListener("input", (event) => {
     state.setup.account = event.target.value;
     updateImportControls();
   }
-  if (event.target.id === "settings-limit" && event.target.validity.valid) state.settings.limit = event.target.valueAsNumber;
+  if (event.target.id === "setup-limit" && event.target.validity.valid) {
+    state.setupLimit[event.target.dataset.kind] = event.target.valueAsNumber;
+    updateLimitNote();
+  }
+  if (event.target.id === "follow-limit" && event.target.validity.valid) {
+    state.followLimit[event.target.dataset.kind] = event.target.valueAsNumber;
+    updateLimitNote();
+  }
+  if (event.target.id === "job-limit" && event.target.validity.valid) {
+    const run = runById(event.target.dataset.id);
+    if (["queued", "stopped"].includes(run.status)) run.limit = event.target.valueAsNumber;
+    // Update in place. Replacing Resume while the pointer is on it would lose the click.
+    $("call-usage").textContent = `${run.calls} of ${run.limit} calls used`;
+    if ($("stop-reason")) $("stop-reason").textContent = stopReason(run);
+    const resume = $(`page-run-resume-${run.id}`);
+    if (resume) resume.disabled = !canResume(run);
+    renderBottom();
+  }
+  if (event.target.id === "settings-limit" && event.target.validity.valid) {
+    state.settings.limit = event.target.valueAsNumber;
+    renderDestination();
+    renderBottom();
+  }
 });
 
 document.addEventListener("change", ({ target }) => {
@@ -1280,6 +1714,30 @@ document.addEventListener("change", ({ target }) => {
       updateImportControls();
       break;
     }
+    case "analysis-account":
+    case "analysis-scope":
+      state.analysis[target.id.replace("analysis-", "")] = target.value;
+      renderDestination();
+      break;
+    case "setup-follow":
+      state.follow[$("setup-limit").dataset.kind] = target.checked;
+      renderDestination();
+      break;
+    case "review-scope":
+    case "review-account":
+      state.review[target.id.replace("review-", "")] = target.value;
+      renderDestination();
+      break;
+    case "review-from":
+    case "review-to":
+      state.review[target.id.replace("review-", "")] = target.value;
+      $("review-result").innerHTML = reviewResult();
+      updateLimitNote();
+      break;
+    case "change-kind":
+      state.changeKind = target.value;
+      renderDestination();
+      break;
     case "viewer-account":
       updateViewerAccount(target.value, false);
       break;
@@ -1361,6 +1819,21 @@ document.addEventListener("keydown", (event) => {
       (index + buttons.length + (event.key === nextKey ? 1 : -1)) % buttons.length;
     buttons[next].click();
   }
+  if (target.dataset.action === "item") {
+    const model = state.destination === "browse" ? state.browse : state.search.find;
+    if (event.key === "Escape" && selectedIds(model).length > 1) {
+      event.preventDefault();
+      selectItem(target.dataset.id);
+      return;
+    }
+    if (event.metaKey && event.code === "KeyA") {
+      event.preventDefault();
+      const rows = [...document.querySelectorAll('#list-scroll [data-action="item"]')];
+      model.item = rows[0].dataset.id;
+      selectItem(rows.at(-1).dataset.id, { shiftKey: true });
+      return;
+    }
+  }
   if (target.hasAttribute("data-list-row") && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
     const rows = [...target.parentElement.querySelectorAll("[data-list-row]")];
     const index = rows.indexOf(target);
@@ -1368,6 +1841,7 @@ document.addEventListener("keydown", (event) => {
       Math.max(0, Math.min(index + (event.key === "ArrowDown" ? 1 : -1), rows.length - 1));
     event.preventDefault();
     rows[next].focus();
+    if (event.shiftKey && target.dataset.action === "item") selectItem(rows[next].dataset.id, { shiftKey: true });
   }
 });
 
@@ -1408,6 +1882,8 @@ const iconPaths = {
   graph: "M9 11l6-4 M9 13l6 4 M9 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M21 5a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M21 19a3 3 0 1 1-6 0a3 3 0 1 1 6 0z",
   import: "M12 3v11 M8 10l4 4 4-4 M4 15v5h16v-5",
   update: "M20 11a8 8 0 0 0-14-5L3 9 M3 4v5h5 M4 13a8 8 0 0 0 14 5l3-3 M21 20v-5h-5",
+  analyze: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z M19 16v5 M16.5 18.5h5",
+  review: "M20 12a8 8 0 1 1-5-7.4 M8 12l3 3 9-9",
   settings: "M10 3h4l.5 2.5 2 .9 2.3-.9 2.1 3.6-1.8 1.5v2.8l1.8 1.5-2.1 3.6-2.3-.9-2 .9L14 21h-4l-.5-2.5-2-.9-2.3.9-2.1-3.6 1.8-1.5v-2.8L3.1 9.1l2.1-3.6 2.3.9 2-.9z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z"
 };
 

@@ -22,8 +22,8 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 | Category | Controls in the settings pane |
 |----------|------------------------------|
-| **General** | **Call limit**, the shared allowance for each import or update run. |
-| **AI backends** | A backend selector for each AI task, the action to apply one backend to all three tasks, and backend permission controls. |
+| **General** | **Call limit**, the default allowance for new jobs. Each job's setup can change it for that job. |
+| **AI backends** | A backend selector for each AI task, the action to apply one backend to all four tasks, and backend permission controls. |
 | **Web search** | Independent provider controls for text and visual web searches. |
 | **Keyboard Shortcuts** | A table for viewing, editing, and resetting shortcuts, with one row per [app action](ux-actions.md#action-catalog). |
 

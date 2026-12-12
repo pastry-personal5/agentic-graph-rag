@@ -16,7 +16,7 @@ This index lists the design and process docs, one line each. Read only the doc y
 | [ux-information-architecture.md](ux-information-architecture.md) | Main window structure and draft destination layouts. |
 | [ux-settings-information-architecture.md](ux-settings-information-architecture.md) | Settings window structure, sidebar categories and control placement. |
 | [ux-gui.md](ux-gui.md) | Dark-only macOS interface, interaction and accessibility requirements, and GUI acceptance checks. |
-| [HTML UX prototype](prototypes/index.html) · [Walkthrough](prototypes/README.md) | Offline prototype for the planned destinations, settings and background work. |
+| [HTML UX prototype](prototypes/index.html) · [Walkthrough](prototypes/README.md) | Offline prototype for the planned destinations, settings and job queue. |
 
 ## Phase 1
 

@@ -17,13 +17,15 @@ Main window
 │   │   ├── Graph
 │   │   ├── Import
 │   │   ├── Update library
+│   │   ├── Analyze
+│   │   ├── Review
 │   │   └── Settings button (opens the Settings window)
 │   ├── List pane (optional)
 │   └── Content pane
 └── Bottom pane (full window width, below the entire middle row)
     ├── Bottom pane resize divider (top edge, visible when expanded)
     ├── Activity (chronological log)
-    ├── Progress (current and paused work)
+    ├── Jobs (running, queued and stopped jobs)
     └── Problems (unresolved failures and blocks)
 ```
 
@@ -41,11 +43,19 @@ The **Settings** button opens a separate window described in the [Settings infor
 | Graph | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
 | Import | Import history | Import setup or progress for the selected import. |
 | Update library | Update history | Update setup or progress for the selected update. |
+| Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
+| Review | Review history | Review setup, or progress and changes for the selected review. |
 
 Filters near the photo search results, question field and timeline let the owner select an account and include historical records. The timeline contains the order control. Browse also opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 
-Item details show the preview, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
+Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
 
-Import setup places the **Google account** text field above the **Takeout export** control, which shows the filename beside **Choose File…**. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, source and analysis status, call usage and available controls. Transfer review opens from the run that found possible moves or copies. From **Activity** or **Progress** in the bottom pane, **View progress** opens the referenced run in its destination with that run selected.
+Import setup places the **Google account** text field above the **Takeout export** control, which shows the filename beside **Choose File…**. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. **Confirm moves and copies** opens from the job that found possible transfers. Every setup ends with **Call limit** and its estimate, then the follow-up checkbox where one applies, above the Start button.
+
+Analysis setup places the **Account** choice above the **Items** options and shows the matching item count beside **Start analysis**. Analysis progress shows items analyzed, triples published, failed items, call usage and available controls.
+
+Review setup places the **Items**, **Account** and capture date choices above the matching item count and **Start review**. It also opens from selected items in Browse or Search. Review progress shows the items reviewed, counts for each kind of fix, call usage and available controls above the **Changes** list. Each change links to its item and evidence.
+
+From **Activity** or **Jobs** in the bottom pane, **View progress** opens the referenced job in its destination with that job selected. The [job controls](ux-gui.md#job-controls) are the same in the bottom pane and in each destination.
 
 The Google Photos browser replaces the content pane and temporarily takes the list pane's space. The navigation selection remains visible. Closing the browser returns to the previous destination and restores its selection and scroll position. Choosing a different destination closes the browser and opens that destination. The browser retains its session and open item while hidden.
