@@ -11,11 +11,11 @@ Launch a minimal Qt Quick desktop app on the owner's Mac and exercise one comple
 - Cover normal queued delivery, a delayed page after selection changes, and a result delivered after the receiver closes.
 - Provide an application diagnostics log that rotates automatically and retains segments for up to seven days.
 
-The [P1-M2 delivery order](milestone-02-software-overview.md#delivery-order) leaves persistence, source integration, enrichment, and full retrieval for later work. Product UI features beyond this search view, including **Ask**, are outside the scaffold. Use synthetic fixtures throughout. Video frame count, web search providers, and local Qwen compatibility remain deferred until their features are implemented.
+The [P1-M2 delivery order](milestone-02-software-overview.md#delivery-order) leaves persistence, source integration, enrichment, and full retrieval for later work. Product UI features beyond this search view, including **Ask**, are outside the scaffold. Use synthetic fixtures throughout. See the product scope for [deferred owner decisions](../product-behavior.md#deferred-owner-decisions).
 
 ## Implementation prerequisite
 
-Obtain owner approval before adding dependencies or changing build tools, per [AGENTS.md](../../AGENTS.md#agent-workflow). Use the existing Cargo and Qt setup as the baseline. The [architecture plan](milestone-03-scaffolding-architecture.md#build-and-startup) lists the proposed bridge dependencies and prior art for that approval.
+Obtain the [required owner approval](../product-behavior.md#owner-approved-constraints) before adding dependencies or changing build tools. Use the existing Cargo and Qt setup as the baseline. The [architecture plan](milestone-03-scaffolding-architecture.md#build-and-startup) lists the proposed bridge dependencies and prior art for that approval.
 
 ## Completion checklist
 

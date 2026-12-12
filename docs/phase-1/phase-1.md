@@ -97,7 +97,7 @@ Status: Planned
 
 Goal: Generate and store a title and description for each photo during import and update jobs.
 
-Notes: Resolve the [Qwen JPEG compatibility issue](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) with the owner before planning.
+Notes: See the [deferred Qwen compatibility decision](../product-behavior.md#deferred-owner-decisions).
 
 ### P1-M15 — Analyze
 
@@ -111,7 +111,7 @@ Status: Planned
 
 Goal: Describe videos from opening frames and link findings to frame offsets.
 
-Notes: Decide the frame count with the owner before planning.
+Notes: See the [deferred video frame count](../product-behavior.md#deferred-owner-decisions).
 
 ### P1-M17 — Photo Search
 
@@ -143,7 +143,7 @@ Status: Planned
 
 Goal: Enrich photos through text and visual web search, reusing results for recurring subjects.
 
-Notes: Select the search providers with the owner before planning.
+Notes: See the [deferred search provider choices](../product-behavior.md#deferred-owner-decisions).
 
 ### P1-M22 — Ask
 

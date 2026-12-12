@@ -2,7 +2,7 @@
 
 Status: Active
 
-Work is organized into numbered phases and milestones. General documentation rules are in [AGENTS.md](../AGENTS.md).
+Work is organized into numbered phases and milestones.
 
 ## Structure and status
 
@@ -17,14 +17,14 @@ Work is organized into numbered phases and milestones. General documentation rul
 A milestone is done when:
 
 1. Its completion checklist is checked with acceptance evidence.
-2. The [required validation checks](contribution-guide.md#required-validation) pass. Only P1-M1 (Research) and P1-M2 (Software Architecture) are exempt from this step.
+2. The [required validation checks](contribution-guide.md#required-validation) pass. See the [owner-approved exemptions](product-behavior.md#owner-approved-constraints).
 3. Affected docs and its phase-doc status are updated in the same change.
 
 A phase is done when every milestone is `Done` or `Dropped` and its exit criteria hold.
 
 ## Plan files
 
-Create a phase directory when planning that phase.
+Create the roadmap when planning the first phase and a phase directory when planning each phase.
 
 | File | Purpose |
 |---|---|
@@ -56,9 +56,9 @@ Plan: [overview](milestone-01-<theme>-overview.md), [architecture](milestone-01-
 Notes: <optional decisions or links>
 ```
 
-Before implementation, create and link `milestone-NN-<theme>-overview.md` and `milestone-NN-<theme>-architecture.md`. Resolve any related "Undecided" item in `AGENTS.md` first.
+Before implementation, create and link the milestone overview and architecture plan, add a verifiable completion checklist to the overview, and resolve any related [open decision](product-behavior.md#deferred-owner-decisions). Check an item only when its acceptance evidence exists.
 
-Record owner decisions, departures from the architecture plan, decided open questions, and reordered/dropped milestones in `changelog.md`:
+Record departures from the architecture plan, milestone changes, and links to owner decisions in `changelog.md`:
 
 ```markdown
 # Phase 1 changelog
@@ -70,8 +70,4 @@ Status: Active
 - 2026-09-28 — <who> — <what changed and why; optional link>
 ```
 
-## Document lifecycle
-
-- Other docs use `Draft`, `Proposal`, `Active`, `Superseded by <link>`, or `Archived`. Proposals are not decisions.
-- Archive completed phase plans, superseded designs, and concluded research; fix their links in `docs/roadmap.md`.
-- Record resolved open questions under "Decided" in `AGENTS.md`.
+See the [contribution guide](contribution-guide.md#documentation) for documentation conventions and archiving.

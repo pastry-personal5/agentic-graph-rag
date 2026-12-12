@@ -2,7 +2,7 @@
 
 Status: Active
 
-Owner decisions and changes to the phase.
+History of Phase 1 changes. Current owner decisions and deferred choices are recorded in [product behavior](../product-behavior.md).
 
 ## Entries
 

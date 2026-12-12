@@ -2,28 +2,29 @@
 
 Status: Active
 
-This index lists the design and process docs, one line each. Read only the doc you need. The rules for writing docs are in [AGENTS.md](../AGENTS.md) under "Documentation".
+Find guides, specifications, and plans by topic. See the [documentation conventions](contribution-guide.md#documentation) for writing docs.
 
 | Doc | What it covers |
 |-----|----------------|
+| [user-guide.md](user-guide.md) | Planned app setup, library workflow, and diagnostics. |
 | [roadmap.md](roadmap.md) | Active phase and links to phase documents. |
-| [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, where plans live, and doc status values. |
-| [contribution-guide.md](contribution-guide.md) | Local setup, required validation, commit message style, and pull request conventions. |
-| [product-behavior.md](product-behavior.md) | Product scope: what the app does and what it deliberately does not do. |
+| [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, and where plans live. |
+| [contribution-guide.md](contribution-guide.md) | Development setup, validation, documentation, and contribution conventions. |
+| [product-behavior.md](product-behavior.md) | Product scope, owner-approved constraints, and deferred decisions. |
 | [Software architecture](software-architecture.md) | Runtime boundaries, persistence, processing and retrieval contracts. |
 | [ux-terms.md](ux-terms.md) | Canonical component names, UI labels and implementation identifiers. |
 | [ux-actions.md](ux-actions.md) | Canonical app action IDs, behavior, shortcut contexts and factory defaults. |
 | [ux-information-architecture.md](ux-information-architecture.md) | Main window structure and draft destination layouts. |
 | [ux-settings-information-architecture.md](ux-settings-information-architecture.md) | Settings window structure, sidebar categories and control placement. |
 | [ux-gui.md](ux-gui.md) | Dark-only macOS interface, interaction and accessibility requirements, and GUI acceptance checks. |
-| [HTML UX prototype](prototypes/index.html) · [Walkthrough](prototypes/README.md) | Offline prototype for the planned destinations, settings and job queue. |
+| [Archived HTML UX prototype](archive/prototypes/index.html) · [Walkthrough](archive/prototypes/README.md) | Offline prototype for the planned destinations, settings and job queue. |
 
 ## Phase 1
 
 | Doc | What it covers |
 |-----|----------------|
 | [Phase 1](phase-1/phase-1.md) | Milestones, status and exit criteria. |
-| [Phase 1 changelog](phase-1/changelog.md) | Owner decisions and changes to the phase. |
+| [Phase 1 changelog](phase-1/changelog.md) | Phase history and links to decisions. |
 | [P1-M1 overview](phase-1/milestone-01-research-overview.md) | Research questions, scope and completion evidence. |
 | [P1-M1 research approach](phase-1/milestone-01-research-architecture.md) | How to trace a photo from source to graph and GUI. |
 | [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions, delivery order and acceptance evidence. |

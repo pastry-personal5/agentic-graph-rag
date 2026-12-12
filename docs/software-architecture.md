@@ -2,11 +2,11 @@
 
 Status: Active
 
-The application runs on [the owner's Mac](../AGENTS.md#decided--ask-before-changing). One Rust core manages the initial Takeout import, incremental viewer updates and the evidence behind each answer. Qt Quick displays bounded views of the same library in two independent orders.
+The application runs on the [target Mac](product-behavior.md#owner-approved-constraints). One Rust core manages the initial Takeout import, incremental viewer updates and the evidence behind each answer. Qt Quick displays bounded views of the same library in two independent orders.
 
 ## Runtime boundaries
 
-Use one Cargo workspace with two crates. The framework-independent core library contains domain rules and application use cases. The desktop executable contains the Qt bridge, concrete adapters and startup wiring, and depends on the core. The [P1-M3 workspace plan](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup) defines both packages and how to build and test the core independently.
+Use one Cargo workspace with two crates. The framework-independent core library contains domain rules and application use cases. The desktop executable uses CXX-Qt to expose core operations and data to Qt Quick and QML. It owns the concrete adapters and startup wiring and depends on the core. The [P1-M3 workspace plan](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup) defines both packages and how to build and test the core independently.
 
 ```mermaid
 flowchart LR

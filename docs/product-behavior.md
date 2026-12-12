@@ -2,7 +2,27 @@
 
 Status: Active
 
-The goal for v1.0.0 is to let the owner build and manage a graph of their Google Photos library on their current Mac. The design target is approximately 100,000 photos.
+The goal for v1.0.0 is to let the owner build and manage a graph of their Google Photos library on their current Mac. The design target is approximately 100,000 photos. This document records the owner's current project decisions and deferred choices.
+
+## Owner-approved constraints
+
+- **Platform.** Target the owner's Apple silicon Mac (`arm64`) running macOS 27.2.1. Use Rust with CXX-Qt, Qt Quick, and QML. Use one Cargo workspace with a desktop crate and an independently buildable core crate. [Runtime boundaries](software-architecture.md#runtime-boundaries)
+- **Database.** Use a separately installed local Neo4j service with integrated vector search. Use exact scoring as a reference for recall. [Local library](software-architecture.md#local-library) · [Search](software-architecture.md#search-exploration-and-answers)
+- **Interface.** Use a dark-only appearance for app-owned surfaces and a minimum main and Settings window size of 1500 × 900 logical pixels. Use a navigation sidebar, an optional list pane, and a full-width bottom pane for Activity, Jobs, and Problems. **Ask** is part of **Search**. Use American English in UI text, docs, and identifiers. [GUI specification](ux-gui.md)
+- **Project rules.** License project code under Apache-2.0 and use compatible dependencies. Obtain owner approval before changing an agreed decision, changing dependencies or build tools, deleting user data, or broadly restructuring the repository. [License](../LICENSE) · [Contributor instructions](../AGENTS.md#agent-workflow)
+- **Delivery.** Use numbered phases and milestones. Phase 1 starts with Research, Software Architecture, and Scaffolding, in that order. Only P1-M1 and P1-M2 are exempt from the required formatting, Clippy, and test checks. [Phase 1 milestones](phase-1/phase-1.md#milestones) · [Definition of done](development-process.md#definition-of-done)
+
+## Deferred owner decisions
+
+Resolve these with the owner before building on them.
+
+| Decision | When to revisit |
+| --- | --- |
+| Whether **Analyze** or **Review** may identify or name people | The owner deferred this on 2026-12-12. Describe people generically until the owner decides. |
+| How to handle the local Qwen JPEG compatibility issue | Before planning photo titles and descriptions. [Compatibility findings](archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) |
+| How many opening video frames to analyze | Before planning video descriptions and evidence. |
+| Which providers to use for text and visual web search | Before planning web research. |
+| Pull request conventions | When the first pull request is opened. |
 
 ## Intended capabilities
 
@@ -11,7 +31,7 @@ The goal for v1.0.0 is to let the owner build and manage a graph of their Google
 - Use **Analyze** to build a connected graph from those descriptions when the owner chooses. [AI processing](#ai-processing)
 - Use **Review** to check and automatically fix the triples for a chosen set of photos and videos. [Review](#review)
 - Start, stop, resume and cancel import, update, analyze and review jobs from one queue. [Jobs and the job queue](#jobs-and-the-job-queue)
-- Analyze videos using their opening frames. Keep each video as one timeline item and identify which frames support a finding. Decide the frame count during implementation.
+- Analyze videos using their opening frames. Keep each video as one timeline item and identify which frames support a finding.
 - Manage metadata, descriptions and subject–predicate–object triples in a graph database. [AI processing](#ai-processing)
 - Inspect and correct the graph, search for photos, find similar photos and explore nodes and edges interactively.
 - Ask natural-language questions and see the photos that support the answer.
@@ -38,11 +58,13 @@ photo 18     ── taken during ──▶ kayak trip
 kayak trip   ── took place at ─▶ Seongsan
 ```
 
-Each triple links back to its supporting evidence, including the relevant frame offsets for video findings. Uncertain connections stay provisional. For now, the app does not identify or name people. A finding can say “two people on a beach”. An item with limited evidence can yield one triple or none.
+Each triple links back to its supporting evidence, including the relevant frame offsets for video findings. Uncertain connections stay provisional. An item with limited evidence can yield one triple or none.
+
+Describe people generically, such as “two people on a beach”. [Deferred owner decisions](#deferred-owner-decisions)
 
 An item waits for analysis when it has a description and either has never been analyzed or its description has changed since. When starting an analyze job, the owner chooses **Waiting items** or **All items**, for one account or all accounts. **All items** also analyzes completed items again, for example after switching to a better backend. New findings replace earlier AI findings for an item only once its analysis succeeds, and the item then counts as not reviewed. Fixes made by a review stay in place while the media and its description are unchanged. If the new analysis disagrees with a fix, show the disagreement beside it. Once the media or description changes, the fix no longer holds and the new findings replace it.
 
-The owner can assign different backends to media descriptions, graph extraction, graph review and question answering. Selecting a remote backend authorizes sending the data needed for its assigned task without an additional confirmation prompt.
+In **Settings**, the owner can assign different backends to media descriptions, graph extraction, graph review, and question answering, or apply one backend to all four. Selecting a remote backend authorizes sending the data needed for its task. Backend modes with file or command access are off by default and require the owner to enable them. [AI settings](ux-gui.md#settings)
 
 Agents build and publish graph triples automatically without waiting for the owner's approval. The owner can inspect and correct the results. Owner corrections remain authoritative on subsequent runs. Show conflicting AI findings separately and preserve the corrected value.
 
@@ -115,13 +137,19 @@ Setup for Import and Update library offers **Analyze new items when done**. Setu
 - A stopped, failed or canceled job starts no follow-up. If a stopped job is resumed and finishes, its follow-up starts then.
 - The follow-up is an ordinary job with its own controls, history and call limit. When the option is on, setup shows a separate limit for the follow-up, filled with the default. It starts no further step, so an import never leads to a review on its own.
 
+## Browse, Search, and Graph
+
+**Browse** shows the timeline in the list pane and the selected item in the content pane. In **Search**, photo actions sit above the image and details appear on the right. **Graph** supports direct selection of media nodes and bitmap links between Graph and the corresponding item in Browse. [Search, Browse and Graph](ux-gui.md#search-browse-and-graph)
+
+The shared toolbar opens the embedded Google Photos browser. The **Settings** gear sits at the bottom of the navigation sidebar. Settings uses a left sidebar with bitmap category icons and can group related controls into cards. **Keyboard Shortcuts** lets the owner add or remove bindings and reset each action to its factory defaults. [Main window layout](ux-gui.md#main-window-layout) · [Settings layout](ux-settings-information-architecture.md) · [Keyboard Shortcuts](ux-gui.md#keyboard-shortcuts)
+
 ## Local data
 
 Store the full text of AI-generated titles, descriptions and any scripts generated for photos or videos in the local graph database. Keep each version tied to its media item and producing AI run so evidence remains readable after restart. Keep the change list of each review locally. Removing an item from the local library removes its generated text and review changes along with its other private evidence. Keep search vectors and thumbnails on the owner's Mac. Full-resolution copies are outside the requested retention scope. [Generated media text storage](software-architecture.md#generated-media-text)
 
 ## Import and timeline order
 
-The owner associates each Google Takeout export with its Google account before importing. Record the source account on every imported photo or video. Show the account in item details and in the history of each job. The source account identifies the library the item came from. Shared media may have a different original owner.
+In **Import**, the owner enters the Google account and uses the system file picker to select one Takeout export. [Import controls](ux-gui.md#importing-and-updating-the-library) Record the source account on every imported photo or video. Show the account in item details and in the history of each job. The source account identifies the library the item came from. Shared media may have a different original owner.
 
 After an account's initial import, open an item in the Google Photos browser while signed in to that account. Start the job in **Update library**. Follow **Next** in the main Google Photos timeline until the owner stops or cancels the job or the viewer reaches the end. Reconcile observed items for that account and apply changes within the visited range. A queued update remembers its account and starting item and opens that item when its turn comes. If the browser switches accounts, stop the update. The owner can resume it once the original account is available again. [Job controls](#jobs-and-the-job-queue) [Viewer access and reliability](archive/research/p1-m1/google-photos.md#what-worked-in-bu)
 
@@ -134,6 +162,6 @@ If a later pass observes A → C where the viewer previously showed A → B → 
 
 ### Bulk movement between accounts
 
-When the owner moves or copies many photos or videos in Google Photos, the destination account's import can surface likely matches from the source account for batch review. The owner can record confirmed moves or copies. Both account records retain their source metadata, and the destination record links back to the source record.
+When the owner moves or copies many photos or videos in Google Photos, the destination account's import can surface likely matches from the source account for batch review. The owner records confirmed transfers in **Confirm moves and copies**. Both account records retain their source metadata, and the destination record links back to the source record.
 
 A match on the destination account and a missing item in a partial source pass leave the transfer unconfirmed. A confirmed move marks the source record as historical and preserves its metadata and edit history. Browsing, search and answers hide historical records by default, and a filter shows them. A confirmed copy leaves both records current. Google Photos order for each account continues to come from that account's viewer observations. The app records movement that happened in Google Photos.
