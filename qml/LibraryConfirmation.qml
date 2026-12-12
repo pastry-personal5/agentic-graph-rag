@@ -16,6 +16,27 @@ Dialog {
     title: root.initialize ? qsTr("Initialize this library?") : qsTr("Open this library?")
     onOpened: cancelButton.forceActiveFocus()
 
+    padding: 20
+    background: Rectangle {
+        radius: 14
+        color: root.palette.alternateBase
+        border.color: root.palette.mid
+    }
+
+    header: Label {
+        text: root.title
+        padding: 20
+        font.pixelSize: 17
+        font.bold: true
+        Accessible.role: Accessible.Heading
+
+        background: Rectangle {
+            anchors.bottom: parent.bottom
+            height: 1
+            color: root.palette.mid
+        }
+    }
+
     contentItem: Label {
         text: root.initialize
             ? qsTr("Create the initial library schema in %1.").arg(root.target)
@@ -25,7 +46,7 @@ Dialog {
     }
 
     footer: DialogButtonBox {
-        Button {
+        ShellButton {
             id: cancelButton
 
             objectName: "cancelLibrarySetup"
@@ -33,7 +54,7 @@ Dialog {
             DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
         }
 
-        Button {
+        ShellButton {
             objectName: "confirmLibrarySetup"
             text: root.initialize ? qsTr("Initialize Library") : qsTr("Open Library")
             highlighted: true

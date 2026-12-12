@@ -75,6 +75,25 @@ Item {
             tryCompare(status, "text", qsTr("Search failed. Try again."));
         }
 
+        function test_widePreviewShowsTheSelectedFixturePhoto() {
+            const coast = Qt.resolvedUrl("../qml/preview/seongsan.jpg");
+            const lighthouse = Qt.resolvedUrl("../qml/preview/lighthouse.jpg");
+            const view = createTemporaryObject(viewComponent, host, {
+                width: 900,
+                labels: [qsTr("Coast"), qsTr("Lighthouse")],
+                previewPhotos: {"Coast": coast.toString(), "Lighthouse": lighthouse.toString()},
+                selectedIndex: 0,
+                searchStatus: "ready"
+            });
+            const photo = findChild(view, "selectedPreviewPhoto");
+            verify(photo, "Object exists");
+            tryCompare(photo, "status", Image.Ready);
+            compare(photo.source, coast);
+            view.selectedIndex = 1;
+            tryCompare(photo, "source", lighthouse);
+            tryCompare(photo, "status", Image.Ready);
+        }
+
         function signalSpy(target, signalName) {
             const spy = createTemporaryObject(spyComponent, target, {
                 target: target,

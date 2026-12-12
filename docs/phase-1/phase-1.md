@@ -44,15 +44,19 @@ Plan: [Overview](milestone-04-local-library-connection-overview.md) · [Architec
 
 ### P1-M5 — Main Window Shell
 
-Status: Planned
+Status: Active
 
 Goal: Provide the navigation, menus, dark appearance and bottom pane that later features use.
+
+Plan: [Overview](milestone-05-main-window-shell-overview.md) · [Architecture](milestone-05-main-window-shell-architecture.md)
 
 ### P1-M6 — Takeout Ingestion
 
 Status: Planned
 
 Goal: Ingest account-bound Takeout exports with retry-safe batches, stable media IDs, metadata, and thumbnails.
+
+Plan: [Overview](milestone-06-takeout-ingestion-overview.md) · [Architecture](milestone-06-takeout-ingestion-architecture.md)
 
 ### P1-M7 — Job Queue and Import Controls
 

@@ -6,6 +6,14 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-12 — Matched the P1-M5 shell styling to the archived HTML prototype, including its toolbar, symbols, navigation, and bottom pane. Reused sample photos in the standalone synthetic search preview. [Prototype](../archive/prototypes/README.md) · [P1-M5](milestone-05-main-window-shell-overview.md)
+
+- 2026-12-12 — Implemented the P1-M5 shell, native commands, Settings, and library status and recovery panels. Automated validation passed. The milestone remains Active while remaining target Mac acceptance checks are open. [Evidence](milestone-05-main-window-shell-overview.md#acceptance-evidence)
+
+- 2026-12-12 — Refined P1-M6 after review. Specified source verification during reads, deterministic matching and replay, schema upgrade recovery, and thumbnail publication. Added acceptance cases for interrupted imports, stale commits and exports with no usable media. [Overview](milestone-06-takeout-ingestion-overview.md) · [Architecture](milestone-06-takeout-ingestion-architecture.md)
+
+- 2026-12-12 — Planned P1-M6. The owner chose ZIP, TGZ and extracted Takeout exports, thumbnails for photos and videos, same-account reuse only for an unambiguous match with compatible observations, and a private export check on the target Mac. The owner approved ZIP, TAR, gzip and SHA-256 dependencies subject to license and version review, plus macOS Image I/O and AVFoundation. [Overview](milestone-06-takeout-ingestion-overview.md) · [Architecture](milestone-06-takeout-ingestion-architecture.md)
+- 2026-12-12 — Planned P1-M5 around the shared macOS window shell, existing library recovery, and the bottom pane that later job milestones will populate. Added a Search navigation action and defined command availability, passive recovery and bottom pane acceptance checks. [Overview](milestone-05-main-window-shell-overview.md) · [Architecture](milestone-05-main-window-shell-architecture.md)
 - 2026-12-12 — Completed P1-M4. Verified listener identity, pinned HTTPS, Keychain reopen, and initialization recovery on the target Mac with disposable Neo4j instances. [Completion evidence](milestone-04-local-library-connection-overview.md#acceptance-evidence)
 - 2026-12-12 — The owner approved `serde_json`, libcurl, and the macOS Security and libproc interfaces for P1-M4. The desktop uses the verified TCP socket for the Query API and opens the synthetic search scaffold with `--search-preview`. [P1-M4 architecture](milestone-04-local-library-connection-architecture.md)
 

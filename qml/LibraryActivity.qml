@@ -1,0 +1,112 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Fusion
+import QtQuick.Layouts
+
+ListView {
+    id: root
+
+    readonly property int historyLimit: 200
+
+    function record(severity: string, message: string): void {
+        const follow = root.atYEnd || events.count === 0
+        const visibleRow = root.indexAt(1, Math.max(root.originY, root.contentY))
+        const visibleItem = root.itemAtIndex(visibleRow)
+        const offset = visibleItem ? root.contentY - visibleItem.y : 0
+        const removed = events.count === historyLimit ? 1 : 0
+
+        if (removed)
+            events.remove(0)
+        events.append({
+            time: new Date().toLocaleTimeString(Qt.locale(), Locale.ShortFormat),
+            level: severity,
+            message: message
+        })
+        root.forceLayout()
+
+        if (follow) {
+            root.positionViewAtEnd()
+        } else if (removed && visibleRow >= 0) {
+            const retainedRow = Math.max(0, visibleRow - removed)
+            root.positionViewAtIndex(retainedRow, ListView.Beginning)
+            root.contentY += visibleRow < removed ? 0 : offset
+            root.returnToBounds()
+        }
+    }
+
+    clip: true
+    reuseItems: true
+    boundsBehavior: Flickable.StopAtBounds
+    activeFocusOnTab: visible && count > 0
+    keyNavigationEnabled: true
+    objectName: "libraryActivity"
+    Accessible.name: qsTr("Library activity")
+    model: ListModel { id: events }
+
+    ScrollBar.vertical: ScrollBar {}
+
+    delegate: Control {
+        id: row
+
+        required property string time
+        required property string level
+        required property string message
+
+        width: root.width
+        implicitHeight: Math.max(43, implicitContentHeight + topPadding + bottomPadding)
+        leftPadding: 0
+        rightPadding: 0
+        topPadding: 8
+        bottomPadding: 8
+        Accessible.role: Accessible.ListItem
+        Accessible.name: qsTr("%1, %2, %3").arg(time).arg(level).arg(message)
+
+        contentItem: RowLayout {
+            spacing: 12
+            Label {
+                Layout.preferredWidth: 82
+                text: row.time
+                font.pixelSize: 13
+                color: row.palette.placeholderText
+            }
+            Label {
+                Layout.preferredWidth: 120
+                text: row.level
+                font.weight: Font.DemiBold
+                font.pixelSize: 12
+                color: row.level === qsTr("Info") ? "#a1e5c2" : "#f0cb93"
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: row.message
+            }
+        }
+
+        background: Rectangle {
+            height: 1
+            color: row.palette.mid
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: root.activeFocus
+        color: "transparent"
+        border.color: root.palette.accent
+        border.width: 2
+        z: 1
+        Accessible.ignored: true
+    }
+
+    Label {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: 16
+        visible: root.count === 0
+        text: qsTr("No library activity yet.")
+        color: root.palette.placeholderText
+    }
+}

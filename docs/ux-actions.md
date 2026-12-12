@@ -26,6 +26,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|
 | Open Settings | `open_settings` | App | ⌘, | Open or raise the Settings window. |
+| Open Search | `open_search` | Main window | None | Open the Search destination. |
 | Find photos | `find_photos` | Main window | ⌘F | Open Search in Find photos and focus the search field. |
 | Ask a question | `ask_a_question` | Main window | None | Open the Ask mode in Search. |
 | Open Browse | `open_browse` | Main window | None | Open the library timeline. |

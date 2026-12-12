@@ -100,7 +100,7 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph that focuses the selected or supporting photo or video in Browse. |
 | Import setup | New import | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Import account field | Google account | `importAccountField` | `import_account_field` | Text field for the Google account email address that the export came from. |
-| Takeout file button | Choose File… | `chooseTakeoutFileButton` | `choose_takeout_file_button` | Opens the system file picker for one Takeout export. |
+| Takeout export button | Choose Export… | `chooseTakeoutExportButton` | `choose_takeout_export_button` | Opens the system picker for one Takeout export as an extracted folder or archive parts. |
 | Start import button | Start import | `startImportButton` | `start_import_button` | Starts importing the selected export for its source account. |
 | Import history | Import history | `importHistory` | `import_history` | Current and previous Takeout imports, listed with their source accounts. |
 | Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |

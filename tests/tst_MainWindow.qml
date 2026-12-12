@@ -1,0 +1,236 @@
+import QtQuick
+import QtTest
+
+Item {
+    id: host
+
+    width: 700
+    height: 450
+
+    Component {
+        id: fixtureList
+        Item {}
+    }
+
+    TestCase {
+        id: test
+        name: "MainWindow"
+        when: windowShown
+        property var shell: null
+        property var component: null
+
+        function init() {
+            component = Qt.createComponent(Qt.resolvedUrl("../qml/MainWindow.qml"));
+            verify(component.status === Component.Ready, component.errorString());
+            shell = component.createObject(null, {libraryState: "ready", libraryTarget: ""});
+            verify(!!shell, "Component exists");
+            shell.requestActivate();
+            tryCompare(shell, "mainWindowActive", true);
+            tryCompare(shell, "foregroundRecovery", false);
+        }
+
+        function cleanup() {
+            if (shell) {
+                shell.close();
+                shell.destroy();
+                shell = null;
+            }
+            if (component)
+                component.destroy();
+        }
+
+        function control(name) {
+            const child = findChild(shell.contentItem, name);
+            verify(!!child, "Object exists");
+            return child;
+        }
+
+        function dragDivider(divider, dx, dy) {
+            tryVerify(() => divider.width > 0 && divider.height > 0);
+            const item = shell.contentItem;
+            const start = divider.mapToItem(item, divider.width / 2, divider.height / 2);
+            mousePress(item, start.x, start.y);
+            mouseMove(item, start.x + dx, start.y + dy);
+            mouseRelease(item, start.x + dx, start.y + dy);
+        }
+
+        function test_destinationAndListWidthRestore() {
+            const sidebar = control("open_browse");
+            const workspace = control("workspace");
+            const divider = control("listDivider");
+            const bottom = control("bottomPane");
+            compare(divider.visible, false);
+            tryCompare(bottom, "width", shell.width);
+            shell.destinationList = fixtureList;
+            tryCompare(divider, "visible", true);
+            compare(bottom.width, shell.width);
+            const initial = workspace.listWidth;
+            divider.forceActiveFocus();
+            keyClick(Qt.Key_Right);
+            tryCompare(workspace, "listWidth", initial + 24);
+            dragDivider(divider, 60, 0);
+            tryCompare(workspace, "listWidth", initial + 84);
+
+            mouseClick(sidebar);
+            tryCompare(workspace, "destination", "open_browse");
+            compare(workspace.listWidth, initial);
+            shell.run("open_search", null);
+            compare(workspace.listWidth, initial + 84);
+
+            shell.width = 1750;
+            tryCompare(shell, "width", 1750);
+            tryVerify(() => workspace.listMaximum > 800);
+            divider.forceActiveFocus();
+            for (let index = 0; index < 35; ++index)
+                keyClick(Qt.Key_Right);
+            tryCompare(workspace, "listWidth", workspace.listMaximum);
+            const desired = workspace.listWidth;
+            shell.width = 1500;
+            tryVerify(() => workspace.listMaximum < desired);
+            compare(workspace.listWidth, workspace.listMaximum);
+            shell.width = 1750;
+            tryCompare(workspace, "listWidth", desired);
+        }
+
+        function test_bottomPaneBoundsRestoreAndCollapseFocus() {
+            const bottom = control("bottomPane");
+            const divider = control("bottomDivider");
+            compare(bottom.expanded, false);
+            mouseClick(control("show_jobs"));
+            tryCompare(bottom, "expanded", true);
+            tryCompare(bottom, "selectedTab", 1);
+            divider.forceActiveFocus();
+            const initial = bottom.expandedHeight;
+            keyClick(Qt.Key_Up);
+            tryCompare(bottom, "expandedHeight", initial + 24);
+            dragDivider(divider, 0, -48);
+            tryCompare(bottom, "expandedHeight", initial + 72);
+
+            shell.height = 1100;
+            tryCompare(shell, "height", 1100);
+            for (let i = 0; i < 20; ++i)
+                keyClick(Qt.Key_Up);
+            tryCompare(bottom, "expandedHeight", bottom.maximumHeight);
+            const desired = bottom.requestedHeight;
+            shell.height = 900;
+            tryCompare(bottom, "expandedHeight", bottom.maximumHeight);
+            compare(bottom.requestedHeight, desired);
+            shell.height = 1100;
+            tryCompare(bottom, "expandedHeight", desired);
+
+            shell.run("collapse_bottom_pane", null);
+            tryCompare(bottom, "expanded", false);
+            tryCompare(control("show_jobs"), "activeFocus", true);
+            keyClick(Qt.Key_Right);
+            tryCompare(bottom, "selectedTab", 2);
+            keyClick(Qt.Key_Right);
+            tryCompare(bottom, "selectedTab", 0);
+            tryCompare(bottom, "expandedHeight", desired);
+        }
+
+        function test_passiveRecoveryAndRetryHistory() {
+            const bottom = control("bottomPane");
+            const activity = control("libraryActivity");
+            const destination = control("open_browse");
+            const setup = control("librarySetup");
+            mouseClick(destination);
+            tryCompare(destination, "activeFocus", true);
+            const before = activity.count;
+
+            shell.libraryTarget = "SyntheticPrivateTarget";
+            shell.libraryState = "initialize";
+            tryVerify(() => setup.confirmation !== null);
+            compare(setup.confirmation.visible, false);
+            compare(destination.activeFocus, true);
+            compare(bottom.hasProblem, true);
+            compare(activity.count, before + 1);
+            verify(!activity.model.get(activity.count - 1).message.includes(shell.libraryTarget));
+
+            shell.run("show_problems", null);
+            compare(bottom.expanded, true);
+            const recovery = control("recoverFromProblem");
+            tryCompare(recovery, "visible", true);
+            tryVerify(() => recovery.y > 0);
+            mouseClick(recovery);
+            tryCompare(control("continueLibrarySetup"), "activeFocus", true);
+            compare(setup.confirmation.visible, false);
+
+            shell.libraryState = "checking";
+            tryCompare(bottom, "hasProblem", true);
+            compare(control("recoverFromProblem").enabled, false);
+            shell.libraryState = "initialize";
+            tryCompare(activity, "count", before + 1);
+            shell.libraryState = "unavailable";
+            tryCompare(activity, "count", before + 2);
+            shell.libraryState = "ready";
+            tryCompare(bottom, "hasProblem", false);
+            compare(shell.selectedDestination, 1);
+            compare(activity.count, before + 3);
+        }
+
+        function test_recheckDispatchesForegroundRetry() {
+            let retries = 0;
+            shell.retryRequested.connect(() => ++retries);
+            const recheck = control("recheckLibrary");
+            tryVerify(() => recheck.width > 0 && recheck.height > 0);
+            mouseClick(recheck);
+            tryCompare(shell, "foregroundRecovery", true);
+            compare(retries, 1);
+        }
+
+        function test_activityBoundPreservesReadingPosition() {
+            shell.run("show_activity", null);
+            const activity = control("libraryActivity");
+            tryVerify(() => activity.height > 0);
+            for (let index = 0; index < activity.historyLimit + 15; ++index)
+                activity.record(qsTr("Info"), String(index));
+            compare(activity.count, activity.historyLimit);
+            compare(activity.model.get(0).message, "15");
+            activity.positionViewAtIndex(50, ListView.Beginning);
+            activity.forceLayout();
+            const indexBefore = activity.indexAt(1, activity.contentY + 1);
+            verify(indexBefore > 0);
+            const anchored = activity.model.get(indexBefore).message;
+            const position = activity.contentY;
+            shell.run("show_jobs", null);
+            shell.run("open_browse", null);
+            shell.run("show_activity", null);
+            compare(activity.contentY, position);
+            activity.record(qsTr("Info"), "new");
+            const indexAfter = activity.indexAt(1, activity.contentY + 1);
+            compare(activity.model.get(indexAfter).message, anchored);
+        }
+
+        function test_settingsGatesMainCommandsAndDoesNotPresentPassiveConsent() {
+            const gear = control("settingsButton");
+            const settings = findChild(shell, "settingsWindow");
+            verify(!!settings, "Object exists");
+            mouseClick(gear);
+            tryCompare(settings, "active", true);
+            tryCompare(shell, "mainCommandsAvailable", false);
+            shell.run("open_graph", null);
+            compare(shell.selectedDestination, 0);
+            shell.run("open_settings", null);
+            compare(settings.visible, true);
+
+            const category = findChild(settings.contentItem, "backendSettings");
+            verify(!!category, "Object exists");
+            mouseClick(category);
+            tryCompare(settings, "selectedCategory", 1);
+
+            shell.libraryState = "password";
+            tryCompare(control("neo4jPassword"), "visible", true);
+            compare(control("neo4jPassword").activeFocus, false);
+            shell.libraryState = "confirm";
+            tryVerify(() => control("librarySetup").confirmation !== null);
+            compare(shell.consentOpen, false);
+
+            settings.close();
+            tryCompare(shell, "mainWindowActive", true);
+            tryCompare(gear, "activeFocus", true);
+            shell.run("open_settings", gear);
+            tryCompare(settings, "visible", true);
+            compare(settings.selectedCategory, 1);
+        }
+    }
+}

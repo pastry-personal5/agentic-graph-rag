@@ -9,10 +9,41 @@ fn main() {
         "qml/LibraryConfirmation.qml",
         "qml/FindPhotos.qml",
         "qml/PhotoResult.qml",
+        "qml/MainWindow.qml",
+        "qml/MainMenu.qml",
+        "qml/Sidebar.qml",
+        "qml/SettingsWindow.qml",
+        "qml/Workspace.qml",
+        "qml/ResizeDivider.qml",
+        "qml/BottomPane.qml",
+        "qml/LibraryActivity.qml",
+        "qml/ShellButton.qml",
+        "qml/ShellField.qml",
     ]))
     .qt_module("Network")
     .qt_module("Quick")
-    .file("src/search_controller.rs");
+    .file("src/search_controller.rs")
+    .qrc_resources(
+        [
+            "search", "browse", "graph", "import", "update", "analyze", "review", "settings",
+            "photos", "general", "backends", "web", "keyboard",
+        ]
+        .into_iter()
+        .flat_map(|icon| {
+            [
+                format!("qml/icons/{icon}.png"),
+                format!("qml/icons/{icon}@2x.png"),
+            ]
+        })
+        .collect::<Vec<_>>(),
+    );
+    builder = builder.qrc_resources([
+        "qml/preview/seongsan.jpg",
+        "qml/preview/lighthouse.jpg",
+        "qml/preview/trail.jpg",
+        "qml/preview/camellias.jpg",
+        "qml/preview/harbor.jpg",
+    ]);
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         builder = builder
             .file("src/library_controller.rs")

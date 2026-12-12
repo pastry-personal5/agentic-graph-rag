@@ -9,7 +9,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [user-guide.md](user-guide.md) | Planned app setup, library workflow, and diagnostics. |
 | [roadmap.md](roadmap.md) | Active phase and links to phase documents. |
 | [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, and where plans live. |
-| [contribution-guide.md](contribution-guide.md) | Development setup, validation, documentation, and contribution conventions. |
+| [contribution-guide.md](contribution-guide.md) | Development setup, direct Qt Quick tests, live Peekaboo checks, and documentation conventions. |
+| [Project skill usage](../AGENTS.md#required-skill-usage) | Project-local skills, when to use them, and the lockfile. |
 | [product-behavior.md](product-behavior.md) | Product scope, owner-approved constraints, and deferred decisions. |
 | [Software architecture](software-architecture.md) | Runtime boundaries, persistence, processing and retrieval contracts. |
 | [ux-terms.md](ux-terms.md) | Canonical component names, UI labels and implementation identifiers. |
@@ -33,6 +34,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M3 architecture](phase-1/milestone-03-scaffolding-architecture.md) | Workspace boundaries, synthetic search contract, queued delivery and verification. |
 | [P1-M4 overview](phase-1/milestone-04-local-library-connection-overview.md) | Secure Neo4j connection, first-use setup and completion checklist. |
 | [P1-M4 architecture](phase-1/milestone-04-local-library-connection-architecture.md) | Listener and library checks, Keychain, initialization and recovery. |
+| [P1-M5 overview](phase-1/milestone-05-main-window-shell-overview.md) | Main window scope, feature handoffs and completion checklist. |
+| [P1-M5 architecture](phase-1/milestone-05-main-window-shell-architecture.md) | Window layout, shared commands, library recovery and bottom pane state. |
+| [P1-M6 overview](phase-1/milestone-06-takeout-ingestion-overview.md) | Takeout inputs, media matching, thumbnails and completion checklist. |
+| [P1-M6 architecture](phase-1/milestone-06-takeout-ingestion-architecture.md) | Account binding, bounded ingestion, Neo4j writes and batch recovery. |
 
 ## Research archive
 

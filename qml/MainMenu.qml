@@ -1,0 +1,133 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Qt.labs.platform as Native
+
+Native.MenuBar {
+    id: root
+
+    required property MainWindow shell
+    readonly property TextInput field: shell.commandWindow.activeFocusItem as TextInput
+
+    Native.Menu {
+        title: qsTr("File")
+
+        Native.MenuItem {
+            text: qsTr("Settings…")
+            role: Native.MenuItem.PreferencesRole
+            shortcut: StandardKey.Preferences
+            enabled: root.shell.settingsAvailable
+            onTriggered: root.shell.run("open_settings", null)
+        }
+        Native.MenuItem {
+            text: qsTr("Close Window")
+            role: Native.MenuItem.NoRole
+            shortcut: StandardKey.Close
+            enabled: !root.shell.consentOpen
+            onTriggered: root.shell.commandWindow.close()
+        }
+    }
+
+    Native.Menu {
+        title: qsTr("Edit")
+        Native.MenuItem {
+            text: qsTr("Undo")
+            shortcut: StandardKey.Undo
+            enabled: root.field?.canUndo ?? false
+            onTriggered: root.field?.undo()
+        }
+        Native.MenuItem {
+            text: qsTr("Redo")
+            shortcut: StandardKey.Redo
+            enabled: root.field?.canRedo ?? false
+            onTriggered: root.field?.redo()
+        }
+        Native.MenuSeparator {}
+        Native.MenuItem {
+            text: qsTr("Cut")
+            shortcut: StandardKey.Cut
+            enabled: root.field && root.field.echoMode === TextInput.Normal && root.field.selectedText.length > 0
+            onTriggered: root.field?.cut()
+        }
+        Native.MenuItem {
+            text: qsTr("Copy")
+            shortcut: StandardKey.Copy
+            enabled: root.field && root.field.echoMode === TextInput.Normal && root.field.selectedText.length > 0
+            onTriggered: root.field?.copy()
+        }
+        Native.MenuItem {
+            text: qsTr("Paste")
+            shortcut: StandardKey.Paste
+            enabled: root.field?.canPaste ?? false
+            onTriggered: root.field?.paste()
+        }
+        Native.MenuItem {
+            text: qsTr("Select All")
+            shortcut: StandardKey.SelectAll
+            enabled: root.field !== null
+            onTriggered: root.field?.selectAll()
+        }
+    }
+
+    Native.Menu {
+        id: navigate
+        title: qsTr("Navigate")
+
+        Instantiator {
+            model: root.shell.destinations
+            delegate: Native.MenuItem {
+                required property var modelData
+                text: modelData.menu
+                role: Native.MenuItem.NoRole
+                enabled: root.shell.mainCommandsAvailable
+                onTriggered: root.shell.run(modelData.id, null)
+            }
+            onObjectAdded: (index, item) => navigate.insertItem(index, item)
+            onObjectRemoved: (index, item) => navigate.removeItem(item)
+        }
+
+        Native.MenuSeparator {}
+
+        Native.MenuItem {
+            text: qsTr("Open Google Photos")
+            role: Native.MenuItem.NoRole
+            enabled: false
+        }
+    }
+
+    Native.Menu {
+        title: qsTr("View")
+
+        Native.MenuItem {
+            text: qsTr("Show Activity")
+            enabled: root.shell.mainCommandsAvailable
+            onTriggered: root.shell.run("show_activity", null)
+        }
+        Native.MenuItem {
+            text: qsTr("Show Jobs")
+            enabled: root.shell.mainCommandsAvailable
+            onTriggered: root.shell.run("show_jobs", null)
+        }
+        Native.MenuItem {
+            text: qsTr("Show Problems")
+            enabled: root.shell.mainCommandsAvailable
+            onTriggered: root.shell.run("show_problems", null)
+        }
+        Native.MenuItem {
+            text: qsTr("Collapse bottom pane")
+            enabled: root.shell.mainCommandsAvailable && root.shell.bottomExpanded
+            onTriggered: root.shell.run("collapse_bottom_pane", null)
+        }
+    }
+
+    Native.Menu {
+        title: qsTr("Window")
+
+        Native.MenuItem {
+            text: qsTr("Minimize")
+            shortcut: "Ctrl+M"
+            enabled: !root.shell.consentOpen
+            onTriggered: root.shell.commandWindow.showMinimized()
+        }
+    }
+}

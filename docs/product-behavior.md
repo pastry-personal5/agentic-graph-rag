@@ -149,7 +149,9 @@ Store the full text of AI-generated titles, descriptions and any scripts generat
 
 ## Import and timeline order
 
-In **Import**, the owner enters the Google account and uses the system file picker to select one Takeout export. [Import controls](ux-gui.md#importing-and-updating-the-library) Record the source account on every imported photo or video. Show the account in item details and in the history of each job. The source account identifies the library the item came from. Shared media may have a different original owner.
+In **Import**, the owner enters the Google account and uses the system picker to select one Takeout export as ZIP or TGZ archive parts or an extracted folder. Record the source account on every imported photo or video. Show the account in item details and in the history of each job. The source account identifies the library the item came from. Shared media may have a different original owner. [Import controls](ux-gui.md#importing-and-updating-the-library)
+
+Keep separate media records for different accounts. Within an account, reuse a record when there is one byte-identical match with compatible source observations. Keep conflicting or ambiguous records separate and report them. Retain source provenance and thumbnails for photos and videos. [Takeout ingestion](phase-1/milestone-06-takeout-ingestion-overview.md)
 
 After an account's initial import, open an item in the Google Photos browser while signed in to that account. Start the job in **Update library**. Follow **Next** in the main Google Photos timeline until the owner stops or cancels the job or the viewer reaches the end. Reconcile observed items for that account and apply changes within the visited range. A queued update remembers its account and starting item and opens that item when its turn comes. If the browser switches accounts, stop the update. The owner can resume it once the original account is available again. [Job controls](#jobs-and-the-job-queue) [Viewer access and reliability](archive/research/p1-m1/google-photos.md#what-worked-in-bu)
 

@@ -9,6 +9,20 @@ Item {
 
     required property string libraryState
     required property string target
+    property bool automaticFocus: true
+
+    function focusRecovery(openConsent: bool): void {
+        if (!visible || checking)
+            return
+        if (needsPassword)
+            passwordField.forceActiveFocus()
+        else if (needsConsent) {
+            continueButton.forceActiveFocus()
+            if (openConsent)
+                confirmation?.open()
+        } else
+            retryButton.forceActiveFocus()
+    }
 
     readonly property bool needsPassword: ["password", "credentials", "keychain"].includes(root.libraryState)
     readonly property bool needsConsent: ["initialize", "confirm"].includes(root.libraryState)
@@ -80,90 +94,108 @@ Item {
     }
 
     ColumnLayout {
-        anchors.centerIn: parent
-        width: Math.min(root.width - 64, 520)
-        spacing: 16
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.leftMargin: Math.min(45, root.width / 12)
+        anchors.topMargin: 27
+        width: Math.min(576, root.width - 2 * anchors.leftMargin)
+        spacing: 20
 
         Label {
             text: qsTr("Local library")
             font.pixelSize: 30
+            font.bold: true
             Accessible.role: Accessible.Heading
         }
 
-        Label {
+        Pane {
+            id: recoveryCard
+
             Layout.fillWidth: true
-            text: root.message(root.libraryState)
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            Accessible.role: Accessible.StaticText
-        }
-
-        Label {
-            visible: root.target.length > 0
-            Layout.fillWidth: true
-            text: root.target
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-        }
-
-        BusyIndicator {
-            visible: root.checking
-            running: visible
-            Accessible.name: qsTr("Checking library")
-        }
-
-        TextField {
-            id: passwordField
-
-            objectName: "neo4jPassword"
-            visible: root.needsPassword
-            Layout.fillWidth: true
-            echoMode: TextInput.Password
-            inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            maximumLength: 4096
-            placeholderText: qsTr("Neo4j password")
-            Accessible.name: placeholderText
-            onAccepted: root.submitPassword()
-            onVisibleChanged: {
-                if (visible)
-                    Qt.callLater(() => {
-                        if (passwordField.visible)
-                            passwordField.forceActiveFocus()
-                    })
-                else
-                    passwordField.clear()
-            }
-        }
-
-        RowLayout {
-            Button {
-                visible: root.needsPassword
-                enabled: passwordField.text.length > 0
-                text: qsTr("Connect")
-                highlighted: true
-                onClicked: root.submitPassword()
+            padding: 17
+            background: Rectangle {
+                radius: 12
+                color: recoveryCard.palette.alternateBase
+                border.color: recoveryCard.palette.mid
             }
 
-            Button {
-                id: retryButton
+            ColumnLayout {
+                width: recoveryCard.availableWidth
+                spacing: 11
 
-                objectName: "retryLibrary"
-                visible: !root.checking && !root.needsConsent
-                text: root.libraryState === "ready" ? qsTr("Recheck") : qsTr("Retry")
-                onClicked: root.retryRequested()
-                onVisibleChanged: {
-                    if (visible && !root.needsPassword)
-                        Qt.callLater(() => {
-                            if (retryButton.visible && !root.needsPassword)
-                                retryButton.forceActiveFocus()
-                        })
+                Label {
+                    Layout.fillWidth: true
+                    text: root.message(root.libraryState)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.StaticText
                 }
-            }
 
-            Button {
-                visible: root.needsConsent
-                text: qsTr("Continue…")
-                onClicked: root.confirmation?.open()
+                Label {
+                    visible: root.target.length > 0
+                    Layout.fillWidth: true
+                    text: root.target
+                    color: recoveryCard.palette.placeholderText
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+
+                ShellField {
+                    id: passwordField
+
+                    objectName: "neo4jPassword"
+                    visible: root.needsPassword
+                    Layout.fillWidth: true
+                    echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                    maximumLength: 4096
+                    placeholderText: qsTr("Neo4j password")
+                    Accessible.name: placeholderText
+                    onAccepted: root.submitPassword()
+                    onVisibleChanged: {
+                        if (visible && root.automaticFocus)
+                            Qt.callLater(() => {
+                                if (passwordField.visible)
+                                    passwordField.forceActiveFocus()
+                            })
+                        else if (!visible)
+                            passwordField.clear()
+                    }
+                }
+
+                RowLayout {
+                    ShellButton {
+                        visible: root.needsPassword
+                        enabled: passwordField.text.length > 0
+                        text: qsTr("Connect")
+                        highlighted: true
+                        onClicked: root.submitPassword()
+                    }
+
+                    ShellButton {
+                        id: retryButton
+
+                        objectName: "retryLibrary"
+                        visible: !root.checking && !root.needsConsent
+                        text: root.libraryState === "ready" ? qsTr("Recheck") : qsTr("Retry")
+                        onClicked: root.retryRequested()
+                        onVisibleChanged: {
+                            if (visible && !root.needsPassword && root.automaticFocus)
+                                Qt.callLater(() => {
+                                    if (retryButton.visible && !root.needsPassword)
+                                        retryButton.forceActiveFocus()
+                                })
+                        }
+                    }
+
+                    ShellButton {
+                        id: continueButton
+                        objectName: "continueLibrarySetup"
+                        visible: root.needsConsent
+                        text: qsTr("Continue…")
+                        onClicked: root.confirmation?.open()
+                    }
+                }
             }
         }
     }
@@ -180,6 +212,9 @@ Item {
             onAccepted: root.setupConfirmed()
             onRejected: root.setupCanceled()
         }
-        onLoaded: root.confirmation.open()
+        onLoaded: {
+            if (root.automaticFocus)
+                root.confirmation.open()
+        }
     }
 }

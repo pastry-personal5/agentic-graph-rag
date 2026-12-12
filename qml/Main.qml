@@ -1,19 +1,22 @@
 import QtQuick
 import AgenticGraphRag
 
-ScaffoldWindow {
+MainWindow {
+    id: root
+
+    libraryState: controller.state
+    libraryTarget: controller.target
+    onRetryRequested: controller.retry()
+    onPasswordSubmitted: password => controller.submitPassword(password)
+    onSetupConfirmed: controller.confirm()
+    onSetupCanceled: controller.cancel()
+
     LibraryController {
         id: controller
     }
 
-    LibrarySetup {
-        anchors.fill: parent
-        libraryState: controller.state
-        target: controller.target
-        onRetryRequested: controller.retry()
-        onPasswordSubmitted: password => controller.submitPassword(password)
-        onSetupConfirmed: controller.confirm()
-        onSetupCanceled: controller.cancel()
+    MainMenu {
+        shell: root
     }
 
     Timer {
@@ -24,5 +27,8 @@ ScaffoldWindow {
     }
 
     Component.onCompleted: controller.retry()
-    onClosing: controller.close()
+    onShuttingDownChanged: {
+        if (shuttingDown)
+            controller.close()
+    }
 }

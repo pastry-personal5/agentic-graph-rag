@@ -4,6 +4,13 @@ import QtQuick.Controls.Fusion
 ApplicationWindow {
     id: root
 
+    readonly property bool highContrast: Application.styleHints.accessibility.contrastPreference === Qt.HighContrast
+    readonly property color sidebarSurface: "#17181f"
+    readonly property color mutedText: highContrast ? "#d1d1e1" : "#b2b2c3"
+    readonly property color separatorColor: highContrast ? "#777988" : "#32343f"
+    readonly property color selectionColor: "#302746"
+    readonly property color selectionBorder: highContrast ? "#a093bb" : "#53446e"
+
     width: 1500
     height: 900
     minimumWidth: 1500
@@ -11,18 +18,24 @@ ApplicationWindow {
     visible: true
     title: qsTr("Agentic Graph RAG")
 
-    color: "#181a1e"
+    color: "#111217"
     palette {
         window: root.color
-        windowText: "#f2f3f5"
-        base: "#22252b"
-        alternateBase: "#292d35"
-        text: "#f2f3f5"
-        button: "#343942"
-        buttonText: "#f2f3f5"
-        highlight: "#345b9a"
-        highlightedText: "#ffffff"
-        placeholderText: "#acb2bd"
-        disabled.buttonText: "#9da4b0"
+        windowText: "#f1f0f7"
+        base: "#1a1b22"
+        alternateBase: root.sidebarSurface
+        text: "#f1f0f7"
+        button: "#20212a"
+        buttonText: "#f1f0f7"
+        dark: "#272832"
+        mid: root.separatorColor
+        midlight: root.selectionBorder
+        accent: root.highContrast ? "#d6caff" : "#c2b2ff"
+        highlight: root.selectionColor
+        highlightedText: "#f1f0f7"
+        placeholderText: root.mutedText
+        disabled.buttonText: root.mutedText
+        toolTipBase: root.sidebarSurface
+        toolTipText: "#f1f0f7"
     }
 }

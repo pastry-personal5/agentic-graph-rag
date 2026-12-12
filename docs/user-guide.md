@@ -2,11 +2,11 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The app opens a local Neo4j library and includes a synthetic search preview. Workflows after library setup describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The app opens a local Neo4j library in its macOS window and includes a synthetic search preview. The import, search, and AI workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
-Run `cargo run --quiet -- --search-preview` from the repository root. In **Find photos**, enter `coast` and press Return to see the first page of synthetic records. Select a result, then choose **Next page** to see the remaining match. The preview runs without a database or account.
+Run `cargo run --quiet -- --search-preview` from the repository root. Press Command–F to focus **Find photos**, enter `coast` and press Return to see the first page of synthetic records. Select a result to see its sample photo when available. Choose **Next page** to see the remaining match. The preview runs without a database or account.
 
 ## Open your library
 
@@ -17,6 +17,12 @@ Run `cargo run --quiet -- --search-preview` from the repository root. In **Find 
 5. Choose **Initialize Library** only after confirming the displayed endpoint and database are the dedicated empty store. Choose **Open Library** if offered for the existing library you want to use. **Cancel** leaves the database unchanged. Later launches check the saved identity automatically.
 
 The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/neo4j/libexec`, the `neo4j` account and standard database, and the endpoint `http://127.0.0.1:7474` by default. It expects Homebrew’s data in `/opt/homebrew/var/neo4j/data`, logs in `/opt/homebrew/var/log/neo4j`, and the PID file in `run/neo4j.pid` under the installation. [Local library architecture](software-architecture.md#local-library) · [Neo4j macOS installation](https://neo4j.com/docs/operations-manual/current/installation/osx/)
+
+### Use the main window
+
+- Choose a destination in the sidebar or the **Navigate** menu. The destinations show when their workflows are pending.
+- Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. Category controls arrive in later milestones.
+- Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library status changes for the session. **Jobs** is empty until the job queue is available.
 
 ### Customize the connection
 
@@ -35,6 +41,8 @@ For pinned HTTPS, enable Neo4j’s HTTPS connector. Set `dbms.ssl.policy.https.e
 
 ### Recover a connection
 
+Select **Recheck** next to **Library connected** to run a manual check. If the status shows a problem, open **Problems** and select **Go to library setup** to focus the available recovery control. A successful check returns you to the selected destination.
+
 - If Neo4j is unavailable or the listener cannot be verified, start the configured service under your account and check the endpoint, PID file, and installation paths. Select **Retry** after correcting the service.
 - If the app rejects file access, check the resolved data, log, and TLS key paths, including permissions and ACLs on ancestors. Continue after the owner-only access checks pass.
 - If the password changed, enter the current value in the app. If Keychain access fails, unlock the login Keychain and allow access to the app’s item, then retry.
@@ -45,7 +53,7 @@ In **Settings**, choose the AI backends for descriptions, analysis, review, and 
 
 ## Import and update Google Photos
 
-1. In **Import**, enter the Google account and select its Google Takeout archive. Select **Start import**. Repeat for each account you want in the library.
+1. In **Import**, enter the Google account and choose its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library.
 2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo or video where you want to start. In **Update library**, confirm the account and starting item, then select **Start update**.
 
 Both jobs save AI-generated titles and descriptions. In **Browse**, choose **Capture date and time** for one or all accounts, or **Google Photos order** for a single account. [Import and timeline order](product-behavior.md#import-and-timeline-order)
