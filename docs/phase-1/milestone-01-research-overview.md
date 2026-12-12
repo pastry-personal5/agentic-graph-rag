@@ -37,7 +37,7 @@ Live viewer recovery and provider billing reconciliation remain implementation c
 
 ## Findings for P1-M2
 
-The table records the original questions. Use the [owner interview](changelog.md#entries), [product behavior](../product-behavior.md), [GUI requirements](../ux-gui.md#planned) and [follow-up findings](#follow-up-research-after-the-owner-interview) for current scope. See [AGENTS.md](../../AGENTS.md) for the remaining decisions and their timing.
+The table records the original questions. Use the [owner interview](changelog.md#entries), [product behavior](../product-behavior.md), [GUI requirements](../ux-gui.md) and [follow-up findings](#follow-up-research-after-the-owner-interview) for current scope. See [AGENTS.md](../../AGENTS.md) for the remaining decisions and their timing.
 
 | Question at the end of research | Evidence from P1-M1 |
 |---|---|

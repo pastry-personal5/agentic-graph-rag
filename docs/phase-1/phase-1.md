@@ -27,3 +27,5 @@ The [overview](milestone-02-software-overview.md) and [evaluation](milestone-02-
 ### P1-M3 — Scaffolding
 
 Status: Planned
+
+See the [delivery plan](milestone-02-software-overview.md#delivery-order) for scaffold scope and verification.

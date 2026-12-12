@@ -1,8 +1,8 @@
-# P1-M2 — Architecture evaluation and delivery
+# P1-M2 — Architecture evaluation
 
 Status: Done
 
-The [software architecture](../software-architecture.md) defines module and interface contracts. This plan explains how to choose the storage approach, review the design against [P1-M1](milestone-01-research-overview.md) and sequence delivery.
+The [software architecture](../software-architecture.md) defines module and interface contracts. This evaluation compares storage approaches and reviews the design against the [research findings](milestone-01-research-overview.md).
 
 ## Storage comparison
 
@@ -20,16 +20,7 @@ Use the same workload for both designs. A pass visits about 100,000 photos seria
 
 The [measured baseline](../archive/research/p1-m1/timeline-and-scale.md#exact-similarity-lookup-on-the-target-mac) was 31.25 ms median and 31.65 ms p95 over 31 warm synthetic Node queries. At 100,000 × 512 × 4 bytes, one vector set occupies about 195 MiB before IDs and indexes. At 32 KiB per thumbnail, budget about 3.05 GiB for thumbnails alone. Avoid materializing nearly five billion pairs. These figures exclude graph storage, encoding, cold reads and contention. Neither database was benchmarked in this design review.
 
-## Delivery order
-
-1. **P1-M3 scaffold.** Build the core independently of Qt. Connect a minimal QML view to the search use case through the Qt bridge. Wire the use case to an in-memory query adapter at startup. Exercise a queued page completion, cancellation after changing selection, and closing the receiver. Follow the [validation rules](../contribution-guide.md#required-validation) and obtain approval before adding dependencies or changing build tools.
-2. **Persistence and source.** Seed a disposable Neo4j database with synthetic Takeout exports from two accounts. Verify sidecar matching, interrupted batches and capture-time paging. Apply scripted viewer updates to the seeded database and verify identity reconciliation, account switching, resume and Google Photos paging. Measure cold open, import throughput, peak memory, disk growth, backup and restore on the target Mac with 100,000 synthetic items. Verify real export formats, live viewer account identity and opening-frame access separately.
-3. **Enrichment.** Start with deterministic provider replies and a controllable clock. Exercise out-of-order completions, stale writes, uncertain dispatch and source loss. Qualify each real connector and its billing behavior separately. Revisit [Qwen JPEG compatibility](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) with the owner when implementing local descriptions.
-4. **Retrieval and inspection.** Measure cold and warm p50/p95 to the first useful page while importing. Compare visual precision at five and theme precision and recall on held-out labeled examples against text and graph retrieval. Keep copies and bursts in one split. Compare Neo4j recall at ten against exact results on the same eligible items, including narrow filters and videos. Record memory use and update cost. Check selection, edits, cited IDs and responsiveness under delayed results.
-
-Only the scaffold is assigned to P1-M3. Later steps describe dependencies between capabilities and leave future milestone planning open.
-
-### Boundary verification
+## Boundary verification
 
 | Where | What to verify |
 |---|---|
@@ -37,8 +28,9 @@ Only the scaffold is assigned to P1-M3. Later steps describe dependencies betwee
 | Core application | Execute use cases against in-memory ports and scripted replies. Assert typed outcomes, recorded calls and state transitions after interruption, cancellation and stale revisions. |
 | Neo4j adapter | Reuse the storage contract cases with a disposable database. Verify rollback at each atomic boundary, replay after a lost acknowledgement, concurrent reservation attempts, an expired transaction and stable paging while an import commits. Exercise service outages, index readiness and filtered vector search on Community Edition here. |
 | Qt bridge | Verify that a search initiated in QML shows the returned page on the GUI thread and drops a delayed result after a new selection or receiver shutdown. |
+| Security | Feed adapters hostile synthetic input: archive path traversal, links and expansion bombs, oversized image dimensions, forged viewer replies and off-origin navigation. Put instructions in captions and web pages and assert that reads stay within the current item and its nearby photos, that searches omit the excluded fields and that no private address is reached. Assert that backend modes with file or command access stay off until enabled. Verify that markup displays as plain text, and that startup refuses a readable store or a database listener owned by another account. Confirm the sign-in origins with each owner account before enforcing the navigation rule. |
 
-Check the dependency direction when reviewing the scaffold. The core manifest and imports should be sufficient to build the domain and use cases without Qt, Neo4j or provider SDKs. Adapter tests cover translation and integration behavior. Application tests exercise the same use cases regardless of the concrete adapter.
+Verify that the core manifest and imports let the domain and use cases build independently of Qt, Neo4j and provider SDKs. Adapter tests cover translation and integration behavior. Application tests exercise the same use cases regardless of the concrete adapter.
 
 ## Design walkthroughs
 

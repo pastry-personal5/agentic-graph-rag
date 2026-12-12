@@ -2,6 +2,50 @@
 
 Status: Active
 
-The Standard Layout is the conceptual containment model for the app. It records structure only; visual and interaction rules are in [ux-gui.md](ux-gui.md).
+This document describes how the main window contains navigation, content and messages. The [UX glossary](ux-terms.md) defines the component names and labels. The [GUI specification](ux-gui.md#main-window-layout) defines how they behave.
 
-TBD
+## Main window layout
+
+```text
+Main window
+├── Toolbar (full width)
+│   └── Google Photos button
+├── Middle row
+│   ├── Navigation sidebar
+│   │   ├── Search
+│   │   ├── Browse
+│   │   ├── Graph
+│   │   ├── Import
+│   │   ├── Update library
+│   │   └── Settings button (opens the Settings window)
+│   ├── List pane (optional)
+│   └── Content pane
+└── Bottom pane (full window width, below the entire middle row)
+    ├── Bottom pane resize divider (top edge, visible when expanded)
+    ├── Activity (chronological log)
+    ├── Progress (current and paused work)
+    └── Problems (unresolved failures and blocks)
+```
+
+The middle row contains the navigation sidebar, optional list pane and content pane from left to right. The [bottom pane](ux-gui.md#bottom-pane) sits at the bottom of the main window, beneath the entire middle row. Both the expanded pane and the collapsed tab strip span the full window width. A horizontal divider at the top of the expanded pane adjusts its height and the height available to the middle row. The toolbar, navigation sidebar and bottom pane stay available across destinations. Where a list pane is present, its divider lets the owner redistribute space between the list and content. Otherwise the content pane fills the available space beside the navigation sidebar.
+
+The **Settings** button opens a separate window described in the [Settings information architecture](ux-settings-information-architecture.md).
+
+## Draft destination layouts
+
+| Destination or mode | List pane | Content pane |
+|---------------------|-----------|--------------|
+| Search · Find photos | Search results and filters | Search mode control, search field and photo actions above a two-column view. The photo is on the left. The title, Findings, Metadata and any confirmed move history form a vertical column on the right. |
+| Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
+| Browse | Timeline | Details for the selected photo or video. |
+| Graph | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
+| Import | Import history | Import setup or progress for the selected import. |
+| Update library | Update history | Update setup or progress for the selected update. |
+
+Filters near the photo search results, question field and timeline let the owner select an account and include historical records. The timeline contains the order control. Browse also opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
+
+Item details show the preview, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
+
+Import setup places the **Google account** text field above the **Takeout export** control, which shows the filename beside **Choose File…**. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, source and analysis status, call usage and available controls. Transfer review opens from the run that found possible moves or copies. From **Activity** or **Progress** in the bottom pane, **View progress** opens the referenced run in its destination with that run selected.
+
+The Google Photos browser replaces the content pane and temporarily takes the list pane's space. The navigation selection remains visible. Closing the browser returns to the previous destination and restores its selection and scroll position. Choosing a different destination closes the browser and opens that destination. The browser retains its session and open item while hidden.

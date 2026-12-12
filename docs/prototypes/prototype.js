@@ -7,7 +7,7 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (char) =>
 const accountNames = { personal: "personal@example.com", travel: "travel@example.com" };
 const destinations = { search: "Search", browse: "Browse", graph: "Graph", import: "Import", update: "Update library" };
 const tabNames = { activity: "Activity", progress: "Progress", problems: "Problems" };
-const settingsNames = { ai: "AI backends", web: "Web search", limit: "Call limit" };
+const settingsNames = { general: "General", ai: "AI backends", web: "Web search", shortcuts: "Keyboard Shortcuts" };
 const tasks = { description: "Photo descriptions", extraction: "Graph extraction", answer: "Question answering" };
 const local = "Local demo backend";
 const remote = "Remote demo backend";
@@ -52,7 +52,7 @@ const state = {
   viewer: { open: false, account: "travel", item: null, unclear: false },
   setup: { account: "", export: "" },
   selectedRun: { import: null, update: null },
-  settings: { tab: "ai", description: local, extraction: local, answer: local, apply: local, tools: false, text: "Off", visual: "Off", limit: 12 },
+  settings: { tab: "general", description: local, extraction: local, answer: local, apply: local, tools: false, text: "Off", visual: "Off", limit: 12 },
   bottom: { open: false, tab: "activity", height: 222, scroll: {} },
   widths: {},
   scroll: {},
@@ -71,6 +71,9 @@ const photoImage = (photo, className = "", alt = "") =>
   `<img class="${className}" src="assets/${photo.image}.jpg" alt="${escape(alt)}">`;
 const button = (label, action, options = "") => `<button type="button" data-action="${action}" ${options}>${label}</button>`;
 const icon = (name) => `<span data-icon="${name}" aria-hidden="true"></span>`;
+const itemLink = (photo, destination) => `<a href="#${destination}" id="show-${destination}"
+  class="item-link" data-action="show-${destination}" data-id="${photo.id}"
+  title="Show in ${destinations[destination]}" aria-label="Show in ${destinations[destination]}: ${escape(photo.title)}">${icon(destination)}</a>`;
 const badge = (label, tone = "") => `<span class="badge ${tone}">${escape(label)}</span>`;
 const heading = (title, action = "") => `<div class="heading"><h1 tabindex="-1" id="page-heading">${title}</h1>${action}</div>`;
 const details = (rows) => `<dl>${rows.map(([key, value]) => `<dt>${key}</dt><dd>${escape(value)}</dd>`).join("")}</dl>`;
@@ -133,27 +136,40 @@ function media(photo, alt = true) {
 
 function itemDetails(photo, context = "item") {
   const correction = state.corrections.get(photo.id);
-  const actions = context === "item" ? `<div class="actions">
+  const actions = context !== "evidence" ? `<div class="actions">
     ${button("Find similar photos", "similar", `id="similar" data-id="${photo.id}"`)}
-    ${button("Show in Graph", "show-graph", `id="show-graph" data-id="${photo.id}"`)}
+    ${context === "search" ? button("Show in Graph", "show-graph", `id="show-graph" data-id="${photo.id}"`) : itemLink(photo, "graph")}
     ${button("Correct details…", "correct", `id="correct" data-id="${photo.id}"`)}
     ${button("Remove from library…", "remove", `id="remove" data-id="${photo.id}" class="danger"`)}
   </div>` : "";
   const transfer = photo.transfer ? `<div class="card"><h3>Confirmed transfer history</h3><p>${escape(photo.transfer.kind)} from ${accountNames[photo.transfer.from]} to ${accountNames[photo.transfer.to]}.</p></div>` : "";
+  const metadata = `<div class="card"><h3>Metadata</h3>${details([
+    ["Source account", accountNames[photo.account]], ["Capture time", date(effective(photo, "time"))],
+    ["Location", effective(photo, "place")]
+  ])}</div>`;
+  const findings = `<div class="card"><h3>Findings</h3><p>${escape(effective(photo, "description"))}</p>
+    ${correction ? `<p>${badge("Owner correction · authoritative", "owner")}</p>` : ""}
+    ${photo.aiPlace ? `<p class="muted">AI location finding · ${escape(photo.aiPlace)}${correction?.place && correction.place !== photo.aiPlace ? " (conflicts with the owner’s location)" : ""}</p>` : ""}
+  </div>`;
+  const title = `<h2 class="photo-title">${escape(photo.title)}</h2>`;
+  const historical = photo.historical ? badge("Historical record", "warning") : "";
+  if (context === "search") {
+    return `<article class="photo-details search-details" aria-label="Item details">
+      ${actions}
+      <div class="search-preview">
+        ${media(photo)}
+        <div class="search-facts">
+          <div class="heading">${title}${historical}</div>
+          ${findings}${metadata}${transfer}
+        </div>
+      </div>
+    </article>`;
+  }
   return `<article class="photo-details" aria-label="Item details">
     ${media(photo)}
-    <div class="heading"><div><h2 class="photo-title">${escape(photo.title)}</h2><p class="muted">${date(effective(photo, "time"))} · ${accountNames[photo.account]}</p></div>${photo.historical ? badge("Historical record", "warning") : badge("Photo")}</div>
+    <div class="heading"><div>${title}<p class="muted">${date(effective(photo, "time"))} · ${accountNames[photo.account]}</p></div>${historical || badge("Photo")}</div>
     ${actions}
-    <div class="detail-grid">
-      <div class="card"><h3>Metadata</h3>${details([
-        ["Source account", accountNames[photo.account]], ["Capture time", date(effective(photo, "time"))],
-        ["Location", effective(photo, "place")]
-      ])}</div>
-      <div class="card"><h3>Findings</h3><p>${escape(effective(photo, "description"))}</p>
-        ${correction ? `<p>${badge("Owner correction · authoritative", "owner")}</p>` : ""}
-        ${photo.aiPlace ? `<p class="muted">AI location finding · ${escape(photo.aiPlace)}${correction?.place && correction.place !== photo.aiPlace ? " (conflicts with the owner’s location)" : ""}</p>` : ""}
-      </div>
-    </div>${transfer}
+    <div class="detail-grid">${metadata}${findings}</div>${transfer}
   </article>`;
 }
 
@@ -200,7 +216,7 @@ function searchView() {
         </form>${ask ? filters(model) : ""}
       </section>
       ${model.similar ? `<p class="notice">Similar photos to ${escape(photoById(model.similar).title)} · ${button("Clear similarity search", "clear-similar")}</p>` : ""}
-      ${resultState || (ask ? answerView(model, matches) : photo ? itemDetails(photo) : empty("Select a photo", model.selectionNotice || "Choose a search result to view its details."))}`
+      ${resultState || (ask ? answerView(model, matches) : photo ? itemDetails(photo, "search") : empty("Select a photo", model.selectionNotice || "Choose a search result to view its details."))}`
   };
 }
 
@@ -248,38 +264,43 @@ function browseView() {
   };
 }
 
-const graphPoints = { photo: [34, 50], location: [77, 25], theme: [77, 75] };
+const graphPoints = { location: [78, 25], theme: [78, 75] };
 const graphEdges = {
   location: { verb: "Captured at", label: "Location" },
   theme: { verb: "Has theme", label: "Theme" }
 };
 const graphTheme = (photo) => photo.tags.includes("coast") ? "Coastal landscapes" :
   photo.tags.includes("garden") ? "Gardens" : "Forest trails";
+const graphPhotoPoint = (index, count) => [23, (index + 0.5) * 100 / count];
 
 function graphView() {
   const model = state.graph;
-  const photo = photoById(model.photo);
   const graphPhotos = photos.filter(available);
-  if (!available(photo)) {
-    return { body: `${heading("Graph")}${graphPhotos.length ?
-      select("graph-photo", "Photo", Object.fromEntries([["", "Choose a photo"], ...graphPhotos.map((item) => [item.id, item.title])]), "") :
-      empty("No graph evidence", "Import photos to create graph evidence.", button("Go to Import", "navigate", 'data-value="import"'))}` };
+  if (!graphPhotos.length) {
+    return { body: `${heading("Graph")}${empty("No graph evidence", "Import photos to create graph evidence.", button("Go to Import", "navigate", 'data-value="import"'))}` };
   }
-  const values = { photo: photo.title, location: effective(photo, "place"), theme: graphTheme(photo) };
+  if (!available(photoById(model.photo))) Object.assign(model, { photo: graphPhotos[0].id, node: "photo", relationship: "location" });
+  const photo = photoById(model.photo);
+  const [photoX, photoY] = graphPhotoPoint(graphPhotos.indexOf(photo), graphPhotos.length);
+  const values = { location: effective(photo, "place"), theme: graphTheme(photo) };
   return { body: `${heading("Graph")}
-    <div>${select("graph-photo", "Photo", Object.fromEntries(graphPhotos.map((item) => [item.id, item.title])), photo.id)}</div>
     <div class="graph-layout">
       <section class="stack"><h2>Graph view</h2>
-        <div class="graph-stage" id="graph-stage" aria-label="Photo node linked to a location and a theme">
+        <div class="graph-stage" id="graph-stage" role="group" aria-label="Photos, location and theme" style="--media-node-count:${graphPhotos.length}">
           <canvas id="graph-lines" aria-hidden="true"></canvas>
+          ${graphPhotos.map((item, index) => {
+            const [x, y] = graphPhotoPoint(index, graphPhotos.length);
+            return button(escape(item.title), "graph-media", `id="node-media-${item.id}" data-id="${item.id}"
+              style="left:${x}%;top:${y}%" title="${escape(item.title)}" aria-pressed="${model.photo === item.id && model.node === "photo"}"`);
+          }).join("")}
           ${Object.entries(graphPoints).map(([id, [x, y]]) => button(escape(values[id]), "node",
             `id="node-${id}" data-value="${id}" style="left:${x}%;top:${y}%" aria-label="${escape(`${id}: ${values[id]}`)}" aria-pressed="${model.node === id}"`)).join("")}
           ${Object.entries(graphEdges).map(([id, edge]) => button(edge.verb, "edge",
-            `id="edge-${id}" data-value="${id}" style="left:56%;top:${id === "location" ? 37 : 63}%" aria-pressed="${model.relationship === id}"`)).join("")}
+            `id="edge-${id}" data-value="${id}" style="left:${(photoX + graphPoints[id][0]) / 2}%;top:${(photoY + graphPoints[id][1]) / 2}%" aria-pressed="${model.relationship === id}"`)).join("")}
         </div>
-        <p class="muted">Rounded nodes represent the photo, its location and its theme. Each labeled link names a relationship.</p>
       </section>
       <section class="stack"><h2>Graph details</h2>
+        <div class="card"><div class="heading"><h3>${escape(photo.title)}</h3>${itemLink(photo, "browse")}</div></div>
         <div class="card"><h3>Relationships</h3><div>
           ${Object.entries(graphEdges).filter(([id]) => model.node === "photo" || id === model.node).map(([id, edge]) =>
             button(`<span><strong>${edge.verb}</strong><small>${escape(values[id])}</small></span>`, "relationship",
@@ -305,8 +326,9 @@ function drawGraph() {
   canvas.height = rect.height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
+  const items = photos.filter(available);
+  const [x1, y1] = graphPhotoPoint(items.findIndex((item) => item.id === state.graph.photo), items.length);
   for (const id of Object.keys(graphEdges)) {
-    const [x1, y1] = graphPoints.photo;
     const [x2, y2] = graphPoints[id];
     ctx.strokeStyle = state.graph.relationship === id ? "#c2b2ff" : "#73758a";
     ctx.lineWidth = state.graph.relationship === id ? 2 : 1;
@@ -431,16 +453,35 @@ function runDetail(run) {
     ${["running", "paused"].includes(run.status) ? '<p class="muted">Stop ends source processing. Analysis of committed items can continue within this run’s original call allowance.</p>' : ""}`;
 }
 
+function importAccount() {
+  const email = state.setup.account.trim().toLowerCase();
+  return Object.keys(accountNames).find((id) => accountNames[id] === email);
+}
+
 function importSetup() {
   const model = state.setup;
+  const ready = importAccount() && model.export;
   return `${heading("New import")}
     <div class="card"><h2>Google Takeout export</h2>
-      <p class="muted">Associate the export with the Google account it came from.</p>
-      ${select("import-account", "Google account", { "": "Choose an account", ...accountNames }, model.account)}
-      ${select("takeout", "Takeout export", { "": "Select a sample export", "takeout-demo.zip": "takeout-demo.zip" }, model.export)}
+      <label class="field" for="import-account"><span>Google account</span>
+        <input id="import-account" type="text" inputmode="email" autocomplete="off" spellcheck="false"
+          aria-describedby="import-account-help" value="${escape(model.account)}">
+      </label>
+      <p class="muted" id="import-account-help">Demo accounts: ${Object.values(accountNames).join(" or ")}</p>
+      <div class="stack"><h3>Takeout export</h3><div class="flex takeout-control">
+        ${button("Choose File…", "choose-takeout", 'id="choose-takeout" aria-describedby="takeout-name"')}
+        <input type="file" id="takeout" accept=".zip,.tgz,.tar.gz" hidden>
+        <span id="takeout-name" class="muted" role="status">${escape(model.export || "No file selected")}</span>
+      </div></div>
     </div>
-    <div class="stack"><div>${button("Start import", "start-import", `id="start-import" class="primary" ${model.account && model.export ? "" : "disabled"}`)}</div>
-    ${model.account && model.export ? "" : '<p class="muted">Choose a Google account and a Takeout export to start.</p>'}</div>`;
+    <div class="stack"><div>${button("Start import", "start-import", `id="start-import" class="primary" ${ready ? "" : "disabled"}`)}</div>
+    <p id="import-prerequisites" class="muted" ${ready ? "hidden" : ""}>Enter a demo Google account and choose a Takeout archive to start.</p></div>`;
+}
+
+function updateImportControls() {
+  const ready = Boolean(importAccount() && state.setup.export);
+  $("start-import").disabled = !ready;
+  $("import-prerequisites").hidden = ready;
 }
 
 function updateSetup() {
@@ -557,7 +598,8 @@ function renderDestination({ resetFocus = false } = {}) {
   const prior = root.dataset.view;
   const active = document.activeElement;
   const focus = root.contains(active) ? focusKey(active) : null;
-  const selection = active?.id === "query" && prior === key ? [active.selectionStart, active.selectionEnd] : null;
+  const selection = ["query", "import-account"].includes(active?.id) && prior === key ?
+    [active.selectionStart, active.selectionEnd] : null;
   if (prior) state.scroll[prior] = [$("content-pane")?.scrollTop || 0, $("list-scroll")?.scrollTop || 0];
   const view = state.viewer.open ? viewerView() :
     state.destination === "search" ? searchView() : state.destination === "browse" ? browseView() :
@@ -574,7 +616,8 @@ function renderDestination({ resetFocus = false } = {}) {
     else nav.removeAttribute("aria-current");
   }
   if (!resetFocus && focus) restoreFocus(root, focus, $("page-heading"));
-  if (selection && $("query") && document.activeElement === $("query")) $("query").setSelectionRange(...selection);
+  if (selection && document.activeElement.id === active.id) document.activeElement.setSelectionRange(...selection);
+  drawIcons(root);
   drawGraph();
 }
 
@@ -638,23 +681,26 @@ function setBottomHeight(height, remember = true) {
 function openDialog(title, body, options = {}) {
   const alreadyOpen = dialog.open;
   if (!alreadyOpen) dialogReturn = focusKey(document.activeElement);
+  dialog.classList.toggle("settings-dialog", Boolean(options.settings));
   dialog.style.width = options.wide ? "min(1020px, calc(100vw - 32px))" : "";
   dialog.innerHTML = `<header class="dialog-header"><h2 id="dialog-title">${title}</h2>
     ${button("Close", "close-dialog", 'id="close-dialog"')}</header><div class="dialog-body">${body}</div>`;
   if (!alreadyOpen) dialog.showModal();
-  (dialog.querySelector("[autofocus]") || $("close-dialog")).focus();
+  if (options.focus) $(options.focus)?.focus({ preventScroll: true });
+  else (dialog.querySelector("[autofocus]") || $("close-dialog")).focus();
 }
 
 function settingsField(key, label) {
   return select(`settings-${key}`, label, { [local]: local, [remote]: remote }, state.settings[key]);
 }
 
-function renderSettings() {
+function renderSettings(focus, scroll) {
   const model = state.settings;
   let content;
   if (model.tab === "ai") {
-    content = `${Object.entries(tasks).map(([key, name]) => settingsField(key, name)).join("")}
-      <div class="card">${settingsField("apply", "Backend for all three tasks")}
+    content = `<div class="card"><h3>Task backends</h3>
+      ${Object.entries(tasks).map(([key, name]) => settingsField(key, name)).join("")}
+      ${settingsField("apply", "Backend for all three tasks")}
         <div>${button("Apply to all tasks", "apply-backend", 'id="apply-backend"')}</div></div>
       <p class="muted">A remote backend receives the data it needs for each assigned task.</p>
       ${check("settings-tools", "Allow backend modes that read files or run commands", model.tools)}
@@ -664,13 +710,24 @@ function renderSettings() {
     content = `${select("settings-text", "Text search provider", providers, model.text)}
       ${select("settings-visual", "Visual search provider", providers, model.visual)}
       <p class="muted">Visual search can send a crop or a whole image to its selected provider.</p>`;
+  } else if (model.tab === "shortcuts") {
+    content = `<p id="shortcut-notice" class="shortcut-error" role="status"></p>${shortcutsTable()}`;
   } else {
-    content = `<label class="field" for="settings-limit"><span>Calls per import or update</span>
+    content = `<label class="field" for="settings-limit"><span>Call limit</span>
       <input type="number" id="settings-limit" min="0" max="100000" value="${model.limit}" required></label>
-      <p class="muted">Each paid AI call and web search uses one unit. Existing runs keep their original allowance.</p>`;
+      <p class="muted">Each paid AI call and web search uses one unit of the allowance per import or update. Existing runs keep their original allowance.</p>`;
   }
-  openDialog("Settings", `${paneTabs(settingsNames, model.tab, "settings-tab", "Settings panes")}
-    <section class="stack" role="tabpanel" id="settings-tab-panel" aria-labelledby="settings-tab-${model.tab}">${content}</section>`, { wide: true });
+  const categories = Object.entries(settingsNames).map(([id, name]) => {
+    const selected = id === model.tab;
+    return button(`${bitmapIcon(id)}<span>${name}</span>`, "settings-tab",
+      `id="settings-tab-${id}" data-value="${id}" role="tab" aria-controls="settings-tab-panel" aria-selected="${selected}" tabindex="${selected ? 0 : -1}"`);
+  }).join("");
+  openDialog("Settings", `<div class="settings-sidebar" role="tablist" aria-orientation="vertical" aria-label="Settings categories">${categories}</div>
+    <section class="settings-pane ${model.tab === "shortcuts" ? "settings-shortcuts" : ""}" role="tabpanel" id="settings-tab-panel" aria-labelledby="settings-tab-${model.tab}">
+      <h2 id="settings-category-title">${settingsNames[model.tab]}</h2>
+      ${model.tab === "shortcuts" ? content : `<div class="stack settings-controls">${content}</div>`}
+    </section>`, { settings: true, focus: focus || `settings-tab-${model.tab}` });
+  if (scroll) dialog.querySelector(".shortcut-table-scroll")?.scrollTo(...scroll);
 }
 
 function renderTransfer(run) {
@@ -855,7 +912,9 @@ function startUpdate() {
 }
 
 function beginImport() {
-  const { account, export: archive } = state.setup;
+  const account = importAccount();
+  const archive = state.setup.export;
+  if (!account || !archive) return;
   const run = makeRun("import", account, sampleExports[account], { export: archive, holdUntil: Date.now() + 2500 });
   log(`Import started for ${accountNames[account]}.`, run, "Info", true);
   openRun(run);
@@ -903,7 +962,7 @@ function correctGraphSelection(node, edge) {
 const actions = {
   navigate: ({ value }) => navigate(value),
   google: toggleGoogle,
-  settings: renderSettings,
+  settings: () => renderSettings(),
   demo: renderDemo,
   "close-dialog": () => dialog.close(),
   scenario: ({ value }) => { dialog.close(); loadScenario(value); },
@@ -985,11 +1044,30 @@ const actions = {
   },
   "show-graph": ({ id }) => {
     state.graph = { photo: id, node: "photo", relationship: "location" };
-    navigate("graph", { id: "node-photo" });
+    const target = `node-media-${id}`;
+    navigate("graph", { id: target });
+    $(target)?.scrollIntoView({ block: "nearest" });
   },
-  node: ({ value }) => correctGraphSelection(value, value === "photo" ? state.graph.relationship : value),
+  "show-browse": ({ id }) => {
+    const photo = photoById(id);
+    if (!available(photo)) return;
+    const model = state.browse;
+    if (model.account !== "all" && model.account !== photo.account) model.account = photo.account;
+    if (photo.historical) model.historical = true;
+    Object.assign(model, { item: id, removed: false, selectionNotice: "" });
+    const target = `item-${id}`;
+    navigate("browse", { id: target });
+    $(target)?.scrollIntoView({ block: "nearest" });
+  },
+  "graph-media": ({ id }) => {
+    if (state.graph.photo !== id) state.graph.relationship = "location";
+    state.graph.photo = id;
+    correctGraphSelection("photo", state.graph.relationship);
+  },
+  node: ({ value }) => correctGraphSelection(value, value),
   edge: ({ value }) => correctGraphSelection("photo", value),
   relationship: ({ value }) => correctGraphSelection(state.graph.node, value),
+  "choose-takeout": () => $("takeout").click(),
   "start-import": beginImport,
   "start-update": () => {
     if (state.viewer.unclear) {
@@ -1024,7 +1102,39 @@ const actions = {
   "settings-tab": ({ value }) => {
     state.settings.tab = value;
     renderSettings();
-    $(`settings-tab-${value}`).focus();
+  },
+  "edit-shortcuts": editShortcuts,
+  "add-shortcut": editShortcuts,
+  "remove-shortcut": ({ id, index }) => {
+    const action = appActions.find((candidate) => candidate.id === id);
+    const remaining = currentShortcuts(action).filter((_, position) => position !== Number(index));
+    const conflict = updateShortcuts(action, remaining);
+    if (conflict) $("shortcut-notice").textContent = conflict;
+  },
+  "record-shortcut": ({ index }) => {
+    shortcutDraft.recording = Number(index);
+    shortcutDraft.message = "";
+    renderShortcutEditor(Number(index) === shortcutDraft.bindings.length ? "add-shortcut" : `record-${index}`);
+  },
+  "delete-shortcut": ({ index }) => {
+    shortcutDraft.bindings.splice(Number(index), 1);
+    shortcutDraft.recording = null;
+    shortcutDraft.message = "";
+    renderShortcutEditor("add-shortcut");
+  },
+  "apply-shortcuts": () => {
+    const { action, bindings } = shortcutDraft;
+    const conflict = updateShortcuts(action, bindings);
+    if (conflict) {
+      shortcutDraft.message = conflict;
+      renderShortcutEditor("apply-shortcuts");
+    }
+  },
+  "cancel-shortcuts": () => $("shortcut-editor").close(),
+  "reset-shortcuts": ({ id }) => {
+    const action = appActions.find((candidate) => candidate.id === id);
+    const conflict = updateShortcuts(action, action.factory);
+    if (conflict) $("shortcut-notice").textContent = conflict;
   },
   "apply-backend": () => {
     for (const task of Object.keys(tasks)) state.settings[task] = state.settings.apply;
@@ -1056,13 +1166,83 @@ for (const action of ["run-pause", "run-resume", "run-stop", "run-analysis"]) {
   actions[action] = ({ id }) => changeRun(runById(id), action);
 }
 
+// Contexts that can share a focused window also share a shortcut namespace.
+const shortcutTargets = {
+  find_photos: { run: () => openSearchMode("find") },
+  ask_a_question: { run: () => openSearchMode("ask") },
+  open_browse: { selector: "#nav-browse" },
+  open_graph: { selector: "#nav-graph" },
+  open_import: { selector: "#nav-import" },
+  open_update_library: { selector: "#nav-update" },
+  open_google_photos: { selector: "#google", available: () => !state.viewer.open },
+  close_google_photos: { selector: "#close-google", views: ["viewer"] },
+  show_activity: { selector: "#bottom-activity" },
+  show_progress: { selector: "#bottom-progress" },
+  show_problems: { selector: "#bottom-problems" },
+  collapse_bottom_pane: { selector: "#collapse" },
+  view_progress: { selector: '#bottom-panel [data-action="view-run"]' },
+  find_similar_photos: { selector: "#similar", views: ["search-find", "browse"] },
+  remove_from_library: { selector: "#remove", views: ["search-find", "browse"] },
+  open_removed_items: { selector: "#removed-items", views: ["browse"] },
+  allow_reimport: { selector: '#destination [data-action="allow"]', views: ["removed"] },
+  new_import: { selector: "#new-run", available: () => state.destination === "import", views: ["import-setup", "import-run"] },
+  start_import: { selector: "#start-import", views: ["import-setup"] },
+  new_update: { selector: "#new-run", available: () => state.destination === "update", views: ["update-setup", "update-run"] },
+  start_update: { selector: "#start-update", views: ["update-setup"] },
+  pause_run: { selector: '#destination [data-action="run-pause"]', views: ["import-run", "update-run"] },
+  resume_run: { selector: '#destination [data-action="run-resume"]', views: ["import-run", "update-run"] },
+  stop_run: { selector: '#destination [data-action="run-stop"]', views: ["import-run", "update-run"] },
+  review_moves_and_copies: { selector: "#transfer", views: ["import-run", "update-run"] }
+};
+
+function openSearchMode(mode) {
+  state.mode = mode;
+  navigate("search", { id: "query" });
+}
+
+function dispatchShortcut(event) {
+  if (event.repeat || event.isComposing || event.defaultPrevented) return false;
+  const binding = shortcutFromEvent(event);
+  if (!binding) return false;
+  for (const action of appActions) {
+    if (!currentShortcuts(action).includes(binding)) continue;
+    if (action.id === "open_settings") {
+      if (!dialog.open) renderSettings();
+      else if (dialog.classList.contains("settings-dialog")) $("close-dialog").focus();
+      else return false;
+    } else {
+      if (dialog.open) return false;
+      const route = shortcutTargets[action.id];
+      if (route.available && !route.available()) continue;
+      if (route.run) route.run();
+      else {
+        const controls = [...document.querySelectorAll(route.selector)].filter((control) =>
+          !control.disabled && control.getClientRects().length);
+        const target = controls.includes(event.target) ? event.target : controls.length === 1 ? controls[0] : null;
+        if (!target) continue;
+        target.click();
+      }
+    }
+    event.preventDefault();
+    return true;
+  }
+  return false;
+}
+
 document.addEventListener("click", (event) => {
-  const control = event.target.closest("button[data-action]");
-  if (control && !control.disabled) actions[control.dataset.action]?.(control.dataset);
+  const control = event.target.closest("button[data-action], a[data-action]");
+  if (control && !control.disabled) {
+    if (control.tagName === "A") event.preventDefault();
+    actions[control.dataset.action]?.(control.dataset);
+  }
 });
 
 document.addEventListener("input", (event) => {
   if (event.target.id === "query") state.search[state.mode].input = event.target.value;
+  if (event.target.id === "import-account") {
+    state.setup.account = event.target.value;
+    updateImportControls();
+  }
   if (event.target.id === "settings-limit" && event.target.validity.valid) state.settings.limit = event.target.valueAsNumber;
 });
 
@@ -1087,23 +1267,24 @@ document.addEventListener("change", ({ target }) => {
       validateSelection();
       renderDestination();
       break;
-    case "import-account":
-      state.setup.account = target.value;
-      renderDestination();
+    case "takeout": {
+      const archive = target.files[0]?.name;
+      if (!archive) break;
+      if (!/\.(zip|tgz|tar\.gz)$/i.test(archive)) {
+        $("takeout-name").textContent = state.setup.export ?
+          `Choose a Takeout archive. Still selected: ${state.setup.export}` : "Choose a ZIP or TAR.GZ archive.";
+        break;
+      }
+      state.setup.export = archive;
+      $("takeout-name").textContent = archive;
+      updateImportControls();
       break;
-    case "takeout":
-      state.setup.export = target.value;
-      renderDestination();
-      break;
+    }
     case "viewer-account":
       updateViewerAccount(target.value, false);
       break;
     case "viewer-unclear":
       updateViewerAccount(state.viewer.account, target.checked);
-      break;
-    case "graph-photo":
-      state.graph = { photo: target.value, node: "photo", relationship: "location" };
-      renderDestination();
       break;
     default: {
       const name = target.id.replace(/^settings-/, "");
@@ -1134,6 +1315,12 @@ dialog.addEventListener("close", () => {
   if (!dialog.open) restoreFocus(document, dialogReturn, $("page-heading"));
 });
 
+$("shortcut-editor").addEventListener("close", () => {
+  if ($("shortcut-editor").open || !shortcutDraft) return;
+  $(`current-${shortcutDraft.action.id}`)?.focus({ preventScroll: true });
+  shortcutDraft = null;
+});
+
 function resizeWithKey(event, divider) {
   const horizontal = divider.id === "bottom-divider";
   const keys = horizontal ? { ArrowUp: 16, ArrowDown: -16 } : { ArrowRight: 16, ArrowLeft: -16 };
@@ -1147,35 +1334,31 @@ function resizeWithKey(event, divider) {
 
 document.addEventListener("keydown", (event) => {
   const target = event.target;
+  if ($("shortcut-editor").open) {
+    finishShortcutEdit(event);
+    return;
+  }
   if (target.id === "query" && event.key === "Enter" && !event.isComposing) {
     event.preventDefault();
     target.form.requestSubmit();
     return;
   }
-  if (!dialog.open && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
-    event.preventDefault();
-    state.mode = "find";
-    navigate("search", { id: "query" });
-    return;
-  }
-  if ((event.metaKey || event.ctrlKey) && event.key === ",") {
-    event.preventDefault();
-    if (!dialog.open) renderSettings();
-    else if ($("dialog-title")?.textContent === "Settings") $("close-dialog").focus();
-    return;
-  }
+  if (dispatchShortcut(event)) return;
   if (target.getAttribute("role") === "separator") {
     resizeWithKey(event, target);
     return;
   }
   const group = target.closest('[role="tablist"]');
-  if (group && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+  const vertical = group?.getAttribute("aria-orientation") === "vertical";
+  const previousKey = vertical ? "ArrowUp" : "ArrowLeft";
+  const nextKey = vertical ? "ArrowDown" : "ArrowRight";
+  if (group && [previousKey, nextKey, "Home", "End"].includes(event.key)) {
     const buttons = [...group.querySelectorAll('[role="tab"]')];
     const index = buttons.indexOf(target);
     if (index < 0) return;
     event.preventDefault();
     const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
-      (index + buttons.length + (event.key === "ArrowRight" ? 1 : -1)) % buttons.length;
+      (index + buttons.length + (event.key === nextKey ? 1 : -1)) % buttons.length;
     buttons[next].click();
   }
   if (target.hasAttribute("data-list-row") && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
@@ -1228,8 +1411,8 @@ const iconPaths = {
   settings: "M10 3h4l.5 2.5 2 .9 2.3-.9 2.1 3.6-1.8 1.5v2.8l1.8 1.5-2.1 3.6-2.3-.9-2 .9L14 21h-4l-.5-2.5-2-.9-2.3.9-2.1-3.6 1.8-1.5v-2.8L3.1 9.1l2.1-3.6 2.3.9 2-.9z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z"
 };
 
-function drawIcons() {
-  for (const element of document.querySelectorAll("[data-icon]")) {
+function drawIcons(root = document) {
+  for (const element of root.querySelectorAll("[data-icon]:empty")) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 48;
     const ctx = canvas.getContext("2d");

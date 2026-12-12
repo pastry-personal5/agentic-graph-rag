@@ -1,0 +1,53 @@
+# Canonical app actions
+
+Status: Active
+
+This document is the source of truth for app commands that can be assigned shortcuts in [Settings → Keyboard Shortcuts](ux-gui.md#keyboard-shortcuts). It defines each command's stable ID, display name, shortcut context, explanation, and factory shortcuts.
+
+## Action rules
+
+- A canonical action is one command with one stable ID. A menu item, toolbar button, and shortcut that invoke the same command use that ID and share its availability checks and any required confirmation. For example, the Settings gear and the app menu entry both invoke `open_settings`. Component labels and identifiers come from the [UX glossary](ux-terms.md).
+- **Original** shows the read-only list shipped with the app. **Current** shows the effective list. Each can contain zero, one, or several shortcuts. Start with the factory list and store changes by action ID, including an empty list if the owner clears all factory shortcuts. Applying the factory list or resetting removes the override.
+- Standard macOS commands, text-editing bindings, and control navigation keep their native behavior. Tab navigation, arrow-key movement, Escape to dismiss a temporary view, and Return to submit a focused field belong to the control that handles them.
+- When adding an app action, define its ID, name, context, explanation, and factory list here. The action remains in the catalog even when its feature is unavailable in the current view.
+
+## Context and availability
+
+**App** actions are available while the app is active, subject to modal and editing rules. **Main window** actions require the main window to be active. A context that names a destination, pane, or setup requires that part of the main window to be visible and available for interaction. For example, **Collapse bottom pane** requires the pane to be expanded, and **Close Google Photos** requires the browser to be open.
+
+Resolve the target from the current view when invoking an action. **View progress** uses the eligible Activity or Progress entry and opens the run it references. Item actions use the item shown in Item details or selected in Removed items. Run controls use the selected import or update run and follow that run's current state. **Start import** and **Start update** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point.
+
+Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Pause** and **Resume** share a context even though each requires a different run state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
+
+## Action catalog
+
+**None** means the action ships without a keyboard shortcut. The explanations below are the text for the **Explanation** column in Settings.
+
+| Action | ID | Context | Original | Explanation |
+|--------|----|---------|----------------------------|-------------|
+| Open Settings | `open_settings` | App | ⌘, | Open or raise the Settings window. |
+| Find photos | `find_photos` | Main window | ⌘F | Open Search in Find photos and focus the search field. |
+| Ask a question | `ask_a_question` | Main window | None | Open the Ask mode in Search. |
+| Open Browse | `open_browse` | Main window | None | Open the library timeline. |
+| Open Graph | `open_graph` | Main window | None | Open the graph destination. |
+| Open Import | `open_import` | Main window | None | Open the Takeout import destination. |
+| Open Update library | `open_update_library` | Main window | None | Open the library update destination. |
+| Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
+| Close Google Photos | `close_google_photos` | Google Photos browser | None | Return to the previous destination while retaining the browser session. |
+| Show Activity | `show_activity` | Main window | None | Expand the bottom pane and show the activity log. |
+| Show Progress | `show_progress` | Main window | None | Expand the bottom pane and show current and paused work. |
+| Show Problems | `show_problems` | Main window | None | Expand the bottom pane and show unresolved problems. |
+| Collapse bottom pane | `collapse_bottom_pane` | Expanded bottom pane | None | Collapse the bottom pane to its tab strip. |
+| View progress | `view_progress` | Activity or Progress entry with a run | None | Open the referenced import or update with that run selected. |
+| Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the selected item. |
+| Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
+| Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
+| Allow reimport | `allow_reimport` | Removed items | None | Make the selected removed item eligible for a future import or update. |
+| New import | `new_import` | Import | None | Open the setup for a Takeout import. |
+| Start import | `start_import` | Import setup | None | Start importing the selected Takeout export for its source account. |
+| New update | `new_update` | Update library | None | Open the setup for a library update. |
+| Start update | `start_update` | Update setup | None | Start updating from the open Google Photos item. |
+| Pause | `pause_run` | Selected import or update run | None | Pause the selected run. |
+| Resume | `resume_run` | Selected import or update run | None | Continue the selected paused run. |
+| Stop | `stop_run` | Selected import or update run | None | Stop the selected run. Analysis of items already added can continue. |
+| Review moves and copies | `review_moves_and_copies` | Run with possible transfers | None | Open the review for possible moves or copies found by the run. |

@@ -11,9 +11,11 @@ This index lists the design and process docs, one line each. Read only the doc y
 | [contribution-guide.md](contribution-guide.md) | Local setup, required validation, commit message style, and pull request conventions. |
 | [product-behavior.md](product-behavior.md) | Product scope: what the app does and what it deliberately does not do. |
 | [Software architecture](software-architecture.md) | Runtime boundaries, persistence, processing and retrieval contracts. |
-| [ux-terms.md](ux-terms.md) | Canonical component names for UI text, with their code-facing identifiers. |
-| [ux-information-architecture.md](ux-information-architecture.md) | The Standard Layout: how the app's components contain one another. |
-| [ux-gui.md](ux-gui.md) | Current interface and owner-approved GUI behavior, with planned behavior kept separate. |
+| [ux-terms.md](ux-terms.md) | Canonical component names, UI labels and implementation identifiers. |
+| [ux-actions.md](ux-actions.md) | Canonical app action IDs, behavior, shortcut contexts and factory defaults. |
+| [ux-information-architecture.md](ux-information-architecture.md) | Main window structure and draft destination layouts. |
+| [ux-settings-information-architecture.md](ux-settings-information-architecture.md) | Settings window structure, sidebar categories and control placement. |
+| [ux-gui.md](ux-gui.md) | Dark-only macOS interface, interaction and accessibility requirements, and GUI acceptance checks. |
 | [HTML UX prototype](prototypes/index.html) · [Walkthrough](prototypes/README.md) | Offline prototype for the planned destinations, settings and background work. |
 
 ## Phase 1
@@ -24,8 +26,8 @@ This index lists the design and process docs, one line each. Read only the doc y
 | [Phase 1 changelog](phase-1/changelog.md) | Owner decisions and changes to the phase. |
 | [P1-M1 overview](phase-1/milestone-01-research-overview.md) | Research questions, scope and completion evidence. |
 | [P1-M1 research approach](phase-1/milestone-01-research-architecture.md) | How to trace a photo from source to graph and GUI. |
-| [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions and acceptance evidence. |
-| [P1-M2 architecture](phase-1/milestone-02-software-architecture.md) | Module boundaries, storage, import, AI, graph queries and implementation sequence. |
+| [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions, delivery order and acceptance evidence. |
+| [P1-M2 architecture evaluation](phase-1/milestone-02-software-architecture.md) | Storage comparison, boundary verification and design walkthroughs. |
 
 ## Research archive
 

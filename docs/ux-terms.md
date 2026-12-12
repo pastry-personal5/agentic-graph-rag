@@ -2,8 +2,101 @@
 
 Status: Active
 
-This is the canonical vocabulary for visible user interface components, and their code-facing names. Use the exact component terms in UI text and accessibility-visible names; use the mapped lower-camel or snake-case names in implementation identifiers when a component is represented there.
+This glossary defines component names, UI labels and implementation identifiers for the [main window layout](ux-information-architecture.md#main-window-layout), the [draft destination layouts](ux-information-architecture.md#draft-destination-layouts), and the [Settings window layout](ux-settings-information-architecture.md#settings-window-layout). The [canonical app actions](ux-actions.md) define the commands those components can invoke.
 
-## Canonical components
+Use component names as ordinary nouns in prose. Use sentence case for UI labels and headings, preserving proper names such as Google Photos. Use the visible label as the accessible name. For an icon-only control, use the listed label for both its tooltip and accessible name. When a region needs an accessible name, describe what it contains, such as **Search results** for the list pane in photo search. Use an ellipsis for a command that needs more input before it takes effect.
 
-TBD
+## Main window and navigation
+
+| Component | UI label | Lower camel case | Snake case | Meaning |
+|-----------|----------|------------------|------------|---------|
+| Main window | — | `mainWindow` | `main_window` | Primary application window. |
+| Toolbar | — | `toolbar` | `toolbar` | Full-width row of controls shared by all destinations. |
+| Google Photos button | Open Google Photos | `openGooglePhotosButton` | `open_google_photos_button` | Toolbar button that opens the embedded browser. |
+| Google Photos browser | Google Photos | `googlePhotosBrowser` | `google_photos_browser` | Embedded browser for signing in, switching accounts and opening a starting item for a library update. |
+| Close Google Photos button | Close Google Photos | `closeGooglePhotosButton` | `close_google_photos_button` | Closes the browser view and returns to the current destination. |
+| Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Left sidebar for switching destinations and opening Settings. |
+| Search destination | Search | `searchDestination` | `search_destination` | Find photos or ask a question about the library. |
+| Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
+| Graph destination | Graph | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
+| Import destination | Import | `importDestination` | `import_destination` | Import an account's initial library from Google Takeout. |
+| Library update destination | Update library | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
+| List pane | — | `listPane` | `list_pane` | Optional pane for the active destination's results, timeline or run history. |
+| Content pane | — | `contentPane` | `content_pane` | Pane for the active destination's content or the embedded browser. |
+| Settings button | Settings | `settingsButton` | `settings_button` | Gear button that opens the settings window. |
+
+A dash indicates that the component has no prescribed UI label.
+
+## Settings
+
+| Component | UI label | Lower camel case | Snake case | Meaning |
+|-----------|----------|------------------|------------|---------|
+| Settings window | Settings | `settingsWindow` | `settings_window` | Separate window for application preferences. |
+| Settings sidebar | — | `settingsSidebar` | `settings_sidebar` | Left sidebar that lists settings categories. |
+| Settings category | Varies by category | `settingsCategory` | `settings_category` | Selectable sidebar row with a bitmap icon and a text label. |
+| Settings pane | Varies by category | `settingsPane` | `settings_pane` | Right pane that shows the selected category's heading and controls. |
+| Settings card | Varies by group | `settingsCard` | `settings_card` | Optional titled group of related controls in the settings pane. |
+| General settings | General | `generalSettings` | `general_settings` | Category for shared application preferences, including the call limit. |
+| AI backend settings | AI backends | `aiBackendSettings` | `ai_backend_settings` | Category for backend selection and permissions for the three AI tasks. |
+| Web search settings | Web search | `webSearchSettings` | `web_search_settings` | Category for independent text and visual web search providers. |
+| Keyboard shortcut settings | Keyboard Shortcuts | `keyboardShortcutSettings` | `keyboard_shortcut_settings` | Category for viewing and changing app action shortcuts. |
+| Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
+| Shortcut editor | — | `shortcutEditor` | `shortcut_editor` | Edits the current shortcut list for one action. |
+| Remove shortcut button | Remove shortcut | `removeShortcutButton` | `remove_shortcut_button` | Bitmap minus button beside each current shortcut. Removes that shortcut alone. |
+| Add shortcut button | Add shortcut | `addShortcutButton` | `add_shortcut_button` | Bitmap plus button immediately left of Reset. Starts recording another shortcut for the action. |
+| Reset shortcut button | Reset to Factory Default | `resetShortcutButton` | `reset_shortcut_button` | Restores the action's full list of factory shortcuts. |
+| Call limit settings | Call limit | `callLimitSettings` | `call_limit_settings` | Control in General for the shared call limit applied to each import or update. |
+
+## Bottom pane
+
+| Component | UI label | Lower camel case | Snake case | Meaning |
+|-----------|----------|------------------|------------|---------|
+| Bottom pane | — | `bottomPane` | `bottom_pane` | Pane spanning the full main window width beneath all three middle-row regions. |
+| Bottom pane resize divider | Resize bottom pane | `bottomPaneResizeDivider` | `bottom_pane_resize_divider` | Horizontal divider above the tab strip that adjusts the height of the expanded bottom pane. |
+| Activity tab | Activity | `activityTab` | `activity_tab` | Opens the chronological activity log. |
+| Activity log | — | `activityLog` | `activity_log` | Scrollable history of messages from across the app. |
+| Progress tab | Progress | `progressTab` | `progress_tab` | Shows current and paused work across destinations. |
+| Problems tab | Problems | `problemsTab` | `problems_tab` | Shows unresolved failures and blocks. Its label includes a count when problems need attention. |
+| Collapse bottom pane button | Collapse bottom pane | `collapseBottomPaneButton` | `collapse_bottom_pane_button` | Collapses the pane to its tab strip. |
+| View progress button | View progress | `viewProgressButton` | `view_progress_button` | Opens the referenced import or update in its destination. |
+
+## Draft destination components
+
+Use these names and labels in the [draft destination layouts](ux-information-architecture.md#draft-destination-layouts).
+
+| Component | UI label | Lower camel case | Snake case | Meaning |
+|-----------|----------|------------------|------------|---------|
+| Photo search mode | Find photos | `photoSearchMode` | `photo_search_mode` | Mode in Search for finding photos. |
+| Question mode | Ask | `askMode` | `ask_mode` | Mode in Search for asking questions about the library. |
+| Search field | Search photos | `searchField` | `search_field` | Input for a photo search query. |
+| Question field | Ask a question | `questionField` | `question_field` | Input for a question about the library. |
+| Search results | Search results | `searchResults` | `search_results` | Photos that match the query. |
+| Answer | Answer | `answer` | `answer` | Written response with citations to supporting evidence. |
+| Supporting photos | Supporting photos | `supportingPhotos` | `supporting_photos` | Evidence for a question, available even when the app cannot provide a written answer. |
+| Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos, with a control for changing the order. |
+| Capture order option | Capture date and time | `captureOrderOption` | `capture_order_option` | Orders the timeline by capture time across all accounts or within one account. |
+| Google Photos order option | Google Photos order | `googlePhotosOrderOption` | `google_photos_order_option` | Orders the timeline by the sequence observed for one Google Photos account. |
+| Filters | Filters | `filters` | `filters` | Controls for selecting an account or including historical records. |
+| Item details | Item details | `itemDetails` | `item_details` | Preview, metadata, findings and actions for the selected photo or video. |
+| Remove from library command | Remove from library… | `removeFromLibraryAction` | `remove_from_library_action` | Opens a confirmation before removing an item and its local analysis and corrections. |
+| Removed items | Removed items | `removedItems` | `removed_items` | Items excluded from the local library after removal. |
+| Allow reimport button | Allow reimport | `allowReimportButton` | `allow_reimport_button` | Makes a removed item eligible for a future import or update. |
+| Graph view | Graph view | `graphView` | `graph_view` | Interactive view of graph nodes and relationships. |
+| Graph details | Graph details | `graphDetails` | `graph_details` | Evidence and correction options for the selected node or relationship. |
+| Relationship list | Relationships | `relationshipList` | `relationship_list` | Keyboard-operable list of relationships for the selected node. |
+| Graph item link | Show in Graph | `showInGraphLink` | `show_in_graph_link` | Bitmap link in Browse that focuses the current photo or video in Graph. |
+| Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph that focuses the selected or supporting photo or video in Browse. |
+| Import setup | New import | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
+| Import account field | Google account | `importAccountField` | `import_account_field` | Text field for the Google account email address that the export came from. |
+| Takeout file button | Choose File… | `chooseTakeoutFileButton` | `choose_takeout_file_button` | Opens the system file picker for one Takeout export. |
+| Start import button | Start import | `startImportButton` | `start_import_button` | Starts importing the selected export for its source account. |
+| Import history | Import history | `importHistory` | `import_history` | Current and previous Takeout imports, listed with their source accounts. |
+| Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |
+| Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |
+| Start update button | Start update | `startUpdateButton` | `start_update_button` | Starts updating the account from the open Google Photos item. |
+| Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |
+| Update progress | Update progress | `updateProgress` | `update_progress` | Status, checkpoint, call usage and controls for the selected update. |
+| Pause button | Pause | `pauseButton` | `pause_button` | Pauses the selected import or update. |
+| Resume button | Resume | `resumeButton` | `resume_button` | Continues a paused import or update. |
+| Stop button | Stop | `stopButton` | `stop_button` | Ends the selected import or update. Analysis of items already added can continue. |
+| Transfer review | Review moves and copies | `transferReview` | `transfer_review` | Review of possible moves and copies between Google accounts. |
