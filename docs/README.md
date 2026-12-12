@@ -1,0 +1,39 @@
+# Documentation index
+
+Status: Active
+
+This index lists the design and process docs, one line each. Read only the doc you need. The rules for writing docs are in [AGENTS.md](../AGENTS.md) under "Documentation".
+
+| Doc | What it covers |
+|-----|----------------|
+| [roadmap.md](roadmap.md) | Active phase and links to phase documents. |
+| [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, where plans live, and doc status values. |
+| [contribution-guide.md](contribution-guide.md) | Local setup, required validation, commit message style, and pull request conventions. |
+| [product-behavior.md](product-behavior.md) | Product scope: what the app does and what it deliberately does not do. |
+| [Software architecture](software-architecture.md) | Runtime boundaries, persistence, processing and retrieval contracts. |
+| [ux-terms.md](ux-terms.md) | Canonical component names for UI text, with their code-facing identifiers. |
+| [ux-information-architecture.md](ux-information-architecture.md) | The Standard Layout: how the app's components contain one another. |
+| [ux-gui.md](ux-gui.md) | Current interface and owner-approved GUI behavior, with planned behavior kept separate. |
+
+## Phase 1
+
+| Doc | What it covers |
+|-----|----------------|
+| [Phase 1](phase-1/phase-1.md) | Milestones, status and exit criteria. |
+| [Phase 1 changelog](phase-1/changelog.md) | Owner decisions and changes to the phase. |
+| [P1-M1 overview](phase-1/milestone-01-research-overview.md) | Research questions, scope and completion evidence. |
+| [P1-M1 research approach](phase-1/milestone-01-research-architecture.md) | How to trace a photo from source to graph and GUI. |
+| [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions and acceptance evidence. |
+| [P1-M2 architecture](phase-1/milestone-02-software-architecture.md) | Module boundaries, storage, import, AI, graph queries and implementation sequence. |
+
+## Research archive
+
+| Doc | What it covers |
+|-----|----------------|
+| [Timeline and import scale](archive/research/p1-m1/timeline-and-scale.md) | R8–R9. Offline viewer results, interrupted imports, storage estimates and a 100,000-vector lookup on the target Mac. |
+| [AI backends and web research](archive/research/p1-m1/ai-backends-and-web-research.md) | R10. Settings, capability combinations, visual search, result reuse and usage limits. |
+| [Graph answers and corrections](archive/research/p1-m1/graph-answers-and-corrections.md) | R11–R12. Automatic publication, owner precedence, supporting photos and Qt Quick exploration. |
+| [Google Photos access and metadata](archive/research/p1-m1/google-photos.md) | R1–R2. Sign-in, coverage, retention, photo identity, capture time and location. |
+| [Local captions and Qt integration](archive/research/p1-m1/local-ai-and-qt.md) | R3 and R7. Model compatibility on the owner's Mac, CXX-Qt and background work. |
+| [Photo similarity, themes and events](archive/research/p1-m1/photo-similarity.md) | R4. Matching methods, a synthetic ranking check and evaluation criteria. |
+| [Agent-generated triples and graph management](archive/research/p1-m1/agentic-photo-graph.md) | R5–R6. Evidence, claim review, database options and photo lifecycle. |

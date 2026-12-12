@@ -1,0 +1,17 @@
+# Rust build output
+target/
+
+# Qt and C++ build output
+build/
+cmake-build-*/
+.qtcreator/
+*.pro.user*
+CMakeLists.txt.user*
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
