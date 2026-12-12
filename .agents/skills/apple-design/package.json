@@ -1,0 +1,9 @@
+{
+  "name": "apple-design-skill",
+  "private": true,
+  "description": "Checks for the agent-facing payload of the apple-design skill.",
+  "scripts": {
+    "test": "node scripts/check-skill.test.mjs && node scripts/check-skill.mjs",
+    "check": "node scripts/check-skill.mjs"
+  }
+}

@@ -20,11 +20,11 @@ See [README.md](README.md) for the overview and [docs/product-behavior.md](docs/
 
 ## Required Skill Usage
 
-Read the relevant `SKILL.md` files before performing any of the following tasks, and use the listed skills.
+Read the relevant `SKILL.md` files before performing any of the following tasks, and use the listed skills. The [skill lockfile](skills-lock.json) records the upstream revisions. Vendored skills retain their upstream licenses.
 
 | Task | Required skills |
 | --- | --- |
-| UI/UX design and redesign | [`qt-ui-design`](.agents/skills/qt-ui-design/SKILL.md) and [`apple-design-skill`](.agents/skills/apple-design/SKILL.md) |
+| UI/UX design and redesign | [`qt-ui-design`](.agents/skills/qt-ui-design/SKILL.md) and [`apple-design`](.agents/skills/apple-design/SKILL.md) |
 | QML implementation | [`qt-qml`](.agents/skills/qt-qml/SKILL.md) |
 | QML code review | [`qt-qml-review`](.agents/skills/qt-qml-review/SKILL.md) |
 | Rendering and animation optimization | [`qt-qml-profiler`](.agents/skills/qt-qml-profiler/SKILL.md) |

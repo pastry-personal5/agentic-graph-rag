@@ -1,0 +1,24 @@
+{
+  "source": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
+  "note": "Single source of truth for the numeric specs in this skill. scripts/check-skill.mjs verifies every spec table and every prose control-size mention in the payload against this file. Values transcribed from Apple's Human Interface Guidelines; see references/accessibility.md for the prose form.",
+  "platforms": ["iOS/iPadOS", "macOS", "tvOS", "watchOS", "visionOS"],
+  "textSize": {
+    "iOS/iPadOS": { "default": 17, "minimum": 11 },
+    "macOS": { "default": 13, "minimum": 10 },
+    "tvOS": { "default": 29, "minimum": 23 },
+    "watchOS": { "default": 16, "minimum": 12 },
+    "visionOS": { "default": 17, "minimum": 12 }
+  },
+  "controlSize": {
+    "iOS/iPadOS": { "default": [44, 44], "minimum": [28, 28] },
+    "macOS": { "default": [28, 28], "minimum": [20, 20] },
+    "tvOS": { "default": [66, 66], "minimum": [56, 56] },
+    "watchOS": { "default": [44, 44], "minimum": [28, 28] },
+    "visionOS": { "default": [60, 60], "minimum": [28, 28] }
+  },
+  "contrast": {
+    "atMost17pt": 4.5,
+    "18pt": 3,
+    "bold": 3
+  }
+}
