@@ -6,12 +6,12 @@ Set up the development environment, validate changes, and contribute code and do
 
 ## Setup and development
 
-The run and build targets require the Cargo workspace planned for [P1-M3](phase-1/milestone-03-scaffolding-overview.md).
+The root run and build targets use the [two-crate Cargo workspace](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup).
 
 - A Rust toolchain with Cargo, rustfmt, and Clippy.
 - GNU Make for the development targets.
 - Qt development libraries and tools, plus a C++ compiler compatible with Qt and CXX-Qt.
-- A local Neo4j service, installed with `brew install neo4j`. Run `scripts/start-neo4j.sh` to start it in the foreground.
+- Later library features use a local Neo4j service. The current synthetic search scaffold runs without it. Run `scripts/start-neo4j.sh` to start a separately installed service when needed.
 
 ```sh
 make              # show available targets
@@ -39,6 +39,8 @@ cargo fmt --all -- --check
 cargo clippy --quiet --all-targets -- -D warnings
 cargo test --quiet
 ```
+
+Run the search view's Qt Quick tests with `qmltestrunner -input tests/tst_FindPhotos.qml`. Build the desktop app before linting QML so CXX-Qt generates its type information. Then run `qmllint -I target/cxxqt/qml_modules qml/*.qml`.
 
 ## Test data
 

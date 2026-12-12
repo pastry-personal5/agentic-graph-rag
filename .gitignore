@@ -5,6 +5,7 @@ target/
 build/
 cmake-build-*/
 .qtcreator/
+.qmlls.ini
 *.pro.user*
 CMakeLists.txt.user*
 

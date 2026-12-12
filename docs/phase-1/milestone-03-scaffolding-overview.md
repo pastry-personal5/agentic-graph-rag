@@ -1,6 +1,6 @@
 # P1-M3 — Scaffolding
 
-Status: Planned
+Status: Done
 
 Launch a minimal Qt Quick desktop app on the owner's Mac and exercise one complete search path from QML through CXX-Qt to an independently buildable Rust core. Use synthetic records to verify paging, selection changes, and shutdown.
 
@@ -19,18 +19,18 @@ Obtain the [required owner approval](../product-behavior.md#owner-approved-const
 
 ## Completion checklist
 
-- [ ] Record the owner's dependency approval and the resolved versions in the implementation change.
+- [x] The owner authorized completing the scaffold with the proposed bridge dependencies. Cargo resolved `cxx-qt`, `cxx-qt-lib`, and `cxx-qt-build` at 0.10.0 and `cxx` at 1.0.205.
 - [x] Verify that plain `make` shows help and that the phony run, build, validation, and clean targets invoke the documented Cargo commands. Help passed in the repository, and both build profiles, validation, and cleanup passed in a disposable two-package Cargo workspace.
-- [ ] Confirm Cargo lists both crates as workspace members and that the desktop declares a path dependency on the core. Verify that root build and validation targets cover both crates.
-- [ ] Build and test `agentic-graph-rag-core` in isolation. Confirm its resolved dependency graph contains no Qt, Neo4j, or provider libraries.
-- [ ] Verify the search use case against synthetic records. Cover stable result IDs, deterministic page order, a bounded page, a final page, and no matches.
-- [ ] Build and launch the desktop app with the in-memory adapter. Submit a query in QML and verify that the queued result updates the model on the GUI thread, the next page appends once, and selection follows the stable media ID.
+- [x] Cargo metadata lists both workspace members and the desktop's path dependency. The root debug and release builds and validation ran against the workspace.
+- [x] The core built and passed its two tests in isolation. Its dependency tree lists only the core package.
+- [x] Core and fixture tests cover stable result IDs, deterministic page order, bounded pages, a final page, and no matches.
+- [x] The running app returned three `coast` matches and appended the fourth while keeping the selected result. The Qt delivery test verified publication on the receiver thread.
 - [x] Verify day and size rotation, seven-day expiry at startup and while idle, owner-only permissions, and preservation of unrelated files with synthetic log data. The logger's five tests passed in a dependency-free Cargo fixture.
 - [x] Verify that the log-level environment variable filters diagnostics and overrides the defaults for both Make run targets. The logger fixture confirmed filtering, both Make defaults, explicit overrides, and the fallback for an invalid value.
-- [ ] Start the rotating log at desktop startup and verify that the running app records its startup and shutdown diagnostics.
-- [ ] Hold a next-page response, select another row, then release the old response. Verify that it changes neither rows, selection, pagination nor status and that a fresh request for the same page succeeds.
-- [ ] Close the receiver with a page in flight, release the response, and verify safe shutdown without a model update after close. Cover both a queued callback and a worker completion that arrives after receiver destruction.
-- [ ] Use the required QML implementation, review, and test skills for the affected code. On macOS, use Peekaboo to verify the applicable [GUI acceptance checks](../ux-gui.md#gui-acceptance-checks). Record evidence for search submission, keyboard focus, accessible names and roles, selection, and the displayed states. Quit only the test instance.
-- [ ] Pass [required validation](../contribution-guide.md#required-validation) and record results. Update the affected setup and user documentation, and mark the milestone complete in the phase plan when the evidence is in place.
+- [x] The running app recorded startup and shutdown in owner-only diagnostic files on the target Mac.
+- [x] The Qt delivery test held a next-page response, changed selection, delivered a replacement for the same cursor, and then released the old response. The stale completion changed neither rows, selection, pagination, nor status.
+- [x] The Qt delivery test covered a completion after view close, a callback queued before receiver destruction, and a worker completion after destruction. The first two published nothing and the last was rejected.
+- [x] QML implementation, review, and Qt Quick Test covered the search view. On macOS 27.2.1 with Qt 6.11.2, Peekaboo verified field focus, Return and Search submission, actionable result names and roles, pointer and arrow-key selection, final-page disabling, and the rendered empty state after resizing an occluded test window. Only the test app was closed.
+- [x] `make check` passed with eight desktop tests and two core tests. Qt Quick Test reported five passing cases, including three behavioral cases. The [user guide](../user-guide.md#try-the-search-preview) and [contribution guide](../contribution-guide.md#required-validation) describe how to run the preview and tests.
 
 Use Cargo's `--quiet` flag for builds, Clippy, and tests, including package-specific checks. Preserve diagnostics and failure exit codes.

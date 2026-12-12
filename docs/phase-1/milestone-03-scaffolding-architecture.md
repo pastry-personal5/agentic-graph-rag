@@ -1,6 +1,6 @@
 # P1-M3 — Scaffolding architecture
 
-Status: Planned
+Status: Done
 
 Implement the search path through the [runtime boundaries](../software-architecture.md#runtime-boundaries). Keep search independently testable and verify delivery through the real Qt event loop.
 

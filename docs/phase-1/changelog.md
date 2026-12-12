@@ -6,6 +6,7 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-12 — The owner authorized completing P1-M3 with the proposed CXX-Qt and `cxx` dependencies. The scaffold passed workspace, Qt delivery, and macOS GUI verification. [P1-M3 completion evidence](milestone-03-scaffolding-overview.md#completion-checklist)
 - 2026-12-12 — The owner added a separate call limit for the follow-up job in setup, so a large unattended run can finish. [Starting the next step automatically](../product-behavior.md#starting-the-next-step-automatically)
 - 2026-12-12 — The owner chose to keep review fixes when items are analyzed again, to offer an optional follow-up step that is off by default, to make the call limit a default that each job can change, and to rename the transfer screen to **Confirm moves and copies**. [AI processing](../product-behavior.md#ai-processing) · [Starting the next step automatically](../product-behavior.md#starting-the-next-step-automatically)
 - 2026-12-12 — The owner chose to put resumed jobs at the front of the queue, to defer naming people and to use American English throughout. [Jobs and the job queue](../product-behavior.md#jobs-and-the-job-queue) · [AI processing](../product-behavior.md#ai-processing)

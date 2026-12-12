@@ -2,7 +2,11 @@
 
 Status: Draft
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. This guide describes the planned v1.0.0 workflow. The desktop app scaffold is still planned. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The desktop scaffold offers a synthetic search preview. The library workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+
+## Try the search preview
+
+Run `make dev-run-mac` from the repository root. In **Find photos**, enter `coast` and press Return to see the first page of synthetic records. Select a result, then choose **Next page** to see the remaining match. The preview runs without a database or account.
 
 ## Open your library
 

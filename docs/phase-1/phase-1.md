@@ -27,9 +27,9 @@ The [overview](milestone-02-software-overview.md) and [evaluation](milestone-02-
 
 ### P1-M3 — Scaffolding
 
-Status: Planned
+Status: Done
 
-Build a minimal desktop app that searches synthetic records through the Qt bridge and an independently buildable Rust core. See the [overview](milestone-03-scaffolding-overview.md) and [architecture](milestone-03-scaffolding-architecture.md).
+The desktop app searches synthetic records through the Qt bridge and an independently buildable Rust core. See the [completion evidence](milestone-03-scaffolding-overview.md#completion-checklist) and [architecture](milestone-03-scaffolding-architecture.md).
 
 ### P1-M4 — Local Library Connection
 
