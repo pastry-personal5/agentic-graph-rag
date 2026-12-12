@@ -39,7 +39,7 @@ Keep a short status summary visible in the collapsed strip. Include the number o
 
 ## Keyboard and accessibility
 
-VoiceOver support and verification are out of scope under the [project accessibility decision](product-behavior.md#owner-approved-constraints).
+VoiceOver support and verification are out of scope under the [project accessibility decision](product-behavior.md#owner-approved-constraints). Other accessibility tests are [deferred to P1-M64](contribution-guide.md#test-scope-by-milestone). The requirements below still apply.
 
 - Expose app commands in the macOS menu bar and show their current shortcuts there. The [action catalog](ux-actions.md#action-catalog) defines factory shortcuts, including Command–F for **Find photos** when search is available and Command–Comma for **Open Settings**. **Open Search** selects the destination independently of query availability. Keep standard editing commands available in editable fields.
 - With macOS Keyboard Navigation enabled, let Tab and Shift–Tab move through visible controls in reading order, arrow keys move within lists, and Space or Return activate controls as appropriate. Keep focus visible and distinct from selection, including when the selected row is in an inactive pane. Restore focus to the invoking control after dismissing a temporary view, or to a stable control in the same region if the original control is gone.
@@ -138,7 +138,7 @@ Use Qt Quick Controls for standard buttons, fields, menus and progress controls.
 
 ## GUI acceptance checks
 
-Verify these interactions on the target Mac as each feature becomes available.
+Verify these interactions on the target Mac as each feature becomes available. Leave the [accessibility checks](contribution-guide.md#test-scope-by-milestone) among them for P1-M64.
 
 | Scenario | Expected result |
 |----------|-----------------|

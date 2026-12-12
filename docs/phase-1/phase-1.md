@@ -215,3 +215,9 @@ Goal: Measure import and retrieval on the owner's Mac with approximately 100,000
 Status: Planned
 
 Goal: Verify the complete [v1.0.0 workflow](../product-behavior.md#intended-capabilities), [GUI acceptance checks](../ux-gui.md#gui-acceptance-checks), and [trust boundaries](../software-architecture.md#trust-boundaries) on the owner's Mac, including an end-to-end run at the target library size.
+
+Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-scope-by-milestone) and remove their skips.
+
+- `test_passwordHasAnAccessibleName` in `tests/tst_LibrarySetup.qml`.
+- `disposable_neo4j_imports_a_private_export` with the owner's export.
+- Live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings for every screen.

@@ -41,6 +41,15 @@ cargo clippy --quiet --all-targets -- -D warnings
 cargo test --quiet
 ```
 
+### Test scope by milestone
+
+The [owner approved](product-behavior.md#owner-approved-constraints) these rules on 2026-12-13.
+
+- **Accessibility tests are exempt until P1-M64.** This covers automated and live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings. Keep implementing the [accessibility requirements](ux-gui.md#keyboard-and-accessibility). Keyboard operation and focus are ordinary behavior, so keep testing them.
+- **Skip Neo4j tests that are unrelated to the milestone.** Run a disposable Neo4j test only when the milestone changes what it covers, as listed under [test data](#test-data). Record a skipped test as not applicable in the milestone evidence.
+- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P1-M64")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P1-M64](phase-1/phase-1.md#p1-m64--version-100-acceptance).
+- **Keep one test per behavior.** Remove a test when another test already checks the same behavior.
+
 ### Qt Quick validation
 
 Run the existing tests directly. Build the desktop app before linting QML so CXX-Qt generates its type information.
@@ -51,7 +60,7 @@ make dev-build
 qmllint -I target/cxxqt/qml_modules qml/*.qml
 ```
 
-On a managed shell without access to the macOS display, run the automated suite with `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests`. Use the live app for native window, menu, and accessibility checks. See [skill usage](../AGENTS.md#required-skill-usage) for test authoring and runner troubleshooting.
+On a managed shell without access to the macOS display, run the automated suite with `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests`. Use the live app for native window and menu checks. See [skill usage](../AGENTS.md#required-skill-usage) for test authoring and runner troubleshooting.
 
 ## Test data
 
@@ -59,24 +68,33 @@ Use synthetic photo metadata and keep personal photos and credentials out of the
 
 For local library integration, provision a fresh disposable Neo4j Community 2026.11.0 instance. Give it a private temporary root under `/private/tmp/agentic-*`, loopback ports distinct from the real service, and isolated configuration, data, logs, and run paths. Put the app’s fixture settings in a private subdirectory and set `AGR_FIXTURE_SETTINGS` to that directory. Supply a synthetic password beginning with `Synthetic-` through `AGR_FIXTURE_PASSWORD`. The fixture test writes synthetic data and changes the fixture library identity. Use a fresh instance for each run.
 
+Run only the tests [related to the milestone](#test-scope-by-milestone).
+
+| Test | Run when the milestone changes |
+| --- | --- |
+| `disposable_neo4j_recovers_planned_initialization` | Connection, credentials, Neo4j transport, the schema or library initialization |
+| `disposable_neo4j_imports_and_recovers` | Takeout import, import storage, thumbnails or the schema |
+| `disposable_neo4j_upgrades_a_previous_library` | The schema, library upgrade or backup checks |
+| `disposable_neo4j_imports_a_private_export` | Nothing before P1-M64, where it is an acceptance check |
+
 Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored`. Set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema`, or `lost_commit` to exercise recovery at that point. For the running app, `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` selects the private settings directory. The GUI uses the macOS Keychain, so use a dedicated fixture port and a synthetic password.
 
 Import tests use the same two variables and require the settings directory to be named `app`. Each run needs a fresh instance.
 
 - Run `cargo test --quiet disposable_neo4j_imports_and_recovers -- --ignored` for formats, identity, interruptions, recovery and repair.
 - Run `cargo test --quiet disposable_neo4j_upgrades_a_previous_library -- --ignored` twice on one instance. The first run creates a P1-M4 library. Stop the service, create a dump with `neo4j-admin database dump`, restart the service, and set `AGR_FIXTURE_BACKUP` to the dump for the second run.
-- Run `cargo test --release --quiet disposable_neo4j_imports_a_private_export -- --ignored --nocapture` with `AGR_FIXTURE_EXPORT` set to an export. It prints counts only. Delete the instance afterward because it holds private metadata and thumbnails.
+- In P1-M64, run `cargo test --release --quiet disposable_neo4j_imports_a_private_export -- --ignored --nocapture` with `AGR_FIXTURE_EXPORT` set to an export. It prints counts only. Delete the instance afterward because it holds private metadata and thumbnails.
 
 The media files in `tests/fixtures` are synthetic and were made with Image I/O and AVFoundation, except a one-pixel WebP sample that Image I/O cannot write.
 
 ## GUI verification with Peekaboo
 
-After changing QML layouts, bindings, or UI state, run the automated tests and use Peekaboo to verify the affected behavior in the macOS app. Use it for rendered appearance, accessibility, and interactions that depend on native windows or menus. [Peekaboo skill](../.agents/skills/peekaboo/SKILL.md) · [GUI acceptance checks](ux-gui.md#gui-acceptance-checks)
+After changing QML layouts, bindings, or UI state, run the automated tests and use Peekaboo to verify the affected behavior in the macOS app. Use it for rendered appearance and interactions that depend on native windows or menus. [Peekaboo skill](../.agents/skills/peekaboo/SKILL.md) · [GUI acceptance checks](ux-gui.md#gui-acceptance-checks)
 
 If the CLI reports a capture or input permission problem, compare its hosts with `peekaboo bridge status --verbose --json` and `peekaboo permissions status --all-sources --json`. Check permissions on the host that runs the operation.
 
 1. **Launch and target the app.** Run `cargo run &` or launch the rebuilt `.app` with synthetic data. Identify the app's PID and poll `peekaboo window list --pid "$APP_PID" --json` until the intended window appears. Resolve the ID of each new window or dialog before interacting.
-2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and accessibility tree. Check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
+2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and use the accessibility tree to find controls. In P1-M64, also check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
 3. **Exercise the change.** Prefer background input using element IDs and a fresh snapshot, such as `peekaboo click --on "$ELEMENT_ID" --snapshot "$SNAPSHOT_ID"`. Confirm field focus with a fresh snapshot before typing. For custom canvas or shader content without an accessible target, use window-relative coordinates from a fresh screenshot of that exact window. Use foreground input only when authorized and needed.
 4. **Verify the result.** Capture again after each action and compare the layout, focus, and state with the expected result. A dispatched action may have changed the UI even if Peekaboo could not confirm it. Observe the window before retrying, and record any checks that remain unverified.
 5. **Clean up.** Even if verification fails, quit only the app instance you launched. Never use a name-wide `pkill`.

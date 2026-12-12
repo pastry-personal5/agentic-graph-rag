@@ -32,27 +32,3 @@ impl PhotoQuery for SyntheticPhotos {
         Ok((rows, 1))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use agentic_graph_rag_core::search::search_photos;
-
-    #[test]
-    fn returns_stable_fixture_ids_across_pages() {
-        let first = search_photos(&SyntheticPhotos, "Coast", 3, None).unwrap();
-        assert_eq!(
-            first.rows.iter().map(|row| row.id).collect::<Vec<_>>(),
-            [MediaId(10), MediaId(30), MediaId(50)],
-        );
-        let last = search_photos(&SyntheticPhotos, "Coast", 3, first.next.as_ref()).unwrap();
-        assert_eq!(last.rows[0].id, MediaId(70));
-        assert!(last.next.is_none());
-        assert!(
-            search_photos(&SyntheticPhotos, "desert", 3, None)
-                .unwrap()
-                .rows
-                .is_empty()
-        );
-    }
-}

@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — The owner exempted accessibility tests until P1-M64 and asked to skip disposable Neo4j tests in milestones unrelated to them. Moved the accessible name checks and the private export import to P1-M64, and removed a synthetic search test that the search controller test already covers. [Test scope](../contribution-guide.md#test-scope-by-milestone) · [Deferred tests](phase-1.md#p1-m64--version-100-acceptance)
+
 - 2026-12-12 — The owner asked to keep queue management out of UI code. The P1-M7 queue now lives in the core behind storage and runner ports, and the Qt controller and QML only send commands and show snapshots. [Layers](milestone-07-job-queue-and-import-controls-architecture.md#layers)
 
 - 2026-12-12 — The owner approved linking AppKit for the single **Choose Export…** picker, and letting a newer finished import for an account clear the older import's problems without a Dismiss action. [P1-M7 prerequisites](milestone-07-job-queue-and-import-controls-overview.md#implementation-prerequisites)

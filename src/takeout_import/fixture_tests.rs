@@ -815,7 +815,7 @@ fn private_values(fixture: &FixtureLibrary) {
 
 /// Import a private export. Prints counts only.
 #[test]
-#[ignore = "requires a disposable Neo4j instance and AGR_FIXTURE_EXPORT"]
+#[ignore = "deferred to P1-M64; requires a disposable Neo4j instance and AGR_FIXTURE_EXPORT"]
 fn disposable_neo4j_imports_a_private_export() {
     let export = std::env::var_os("AGR_FIXTURE_EXPORT").expect("export root");
     let fixture = FixtureLibrary::new();
