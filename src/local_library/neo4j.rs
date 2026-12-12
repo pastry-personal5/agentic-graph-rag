@@ -3,7 +3,9 @@ use super::{
     native::{Password, Transport},
     settings::Target,
 };
-use agentic_graph_rag_core::library::{Constraint, Graph, Inspection, Record, SERVER_VERSION};
+use agentic_graph_rag_core::library::{
+    Constraint, Decision, Graph, Inspection, Record, SERVER_VERSION,
+};
 use serde_json::{Value, json};
 use std::{
     thread,
@@ -172,9 +174,7 @@ impl<'a> Store<'a> {
     pub fn initialize(&self, id: &str) -> Result<(), Failure> {
         for (index, (_, _, statement)) in CONSTRAINTS.iter().enumerate() {
             let inspection = self.inspect()?;
-            if inspection.decide(None, Some(id))
-                != Ok(agentic_graph_rag_core::library::Decision::Resume)
-            {
+            if inspection.decide(None, Some(id))? != Decision::Resume {
                 return Err(Failure::Occupied);
             }
             if inspection.constraints[index] == Constraint::Missing {
@@ -184,9 +184,7 @@ impl<'a> Store<'a> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let inspection = self.inspect()?;
-            if inspection.decide(None, Some(id))
-                != Ok(agentic_graph_rag_core::library::Decision::Resume)
-            {
+            if inspection.decide(None, Some(id))? != Decision::Resume {
                 return Err(Failure::Occupied);
             }
             if inspection.constraints == [Constraint::Online; 2] {

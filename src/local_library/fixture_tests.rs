@@ -2,6 +2,7 @@ use super::*;
 use agentic_graph_rag_core::library::{Constraint, Graph};
 use serde_json::json;
 use std::{
+    cell::Cell,
     io::Read,
     net::{Ipv4Addr, TcpListener},
     os::unix::fs::PermissionsExt,
@@ -9,14 +10,19 @@ use std::{
     time::Duration,
 };
 
-struct FixtureCredentials(Option<String>);
+#[derive(Default)]
+struct FixtureCredentials {
+    password: Option<String>,
+    saves: Cell<usize>,
+}
 
 impl Credentials for FixtureCredentials {
     fn read(&self, _: &Target) -> Result<Option<Password>, Failure> {
-        Ok(self.0.clone().map(Password::from_input))
+        Ok(self.password.clone().map(Password::from_input))
     }
 
     fn save(&self, _: &Target, _: &Password) -> Result<(), Failure> {
+        self.saves.set(self.saves.get() + 1);
         Ok(())
     }
 }
@@ -48,7 +54,10 @@ fn disposable_neo4j_recovers_planned_initialization() {
 
     let text = std::env::var("AGR_FIXTURE_PASSWORD").expect("synthetic password");
     assert!(text.starts_with("Synthetic-"));
-    let credentials = FixtureCredentials(Some(text.clone()));
+    let credentials = FixtureCredentials {
+        password: Some(text.clone()),
+        ..FixtureCredentials::default()
+    };
     let mut password = Password::from_input(text);
     password.validate().expect("valid fixture password");
     let transport = Transport::connect(&target).expect("verified transport");
@@ -61,8 +70,8 @@ fn disposable_neo4j_recovers_planned_initialization() {
 
     let mut connection = Connection::new(directory.clone());
     assert!(matches!(
-        connection.perform_with(Action::Check, &FixtureCredentials(None)),
-        Status::PasswordRequired
+        connection.perform_with(Action::Check, &FixtureCredentials::default()),
+        Status::PasswordRequired { target: description } if description == target.description()
     ));
     assert!(matches!(
         connection.perform_with(Action::credentials("synthetic-wrong".into()), &credentials),
@@ -120,9 +129,13 @@ fn disposable_neo4j_recovers_planned_initialization() {
         .fixture_query("CREATE (:P1M4TestForeign {value: 1})")
         .unwrap();
     assert!(matches!(
-        connection.perform_with(Action::Check, &credentials),
+        connection.perform_with(
+            Action::credentials(credentials.password.clone().unwrap()),
+            &credentials
+        ),
         Status::Failed(Failure::Occupied)
     ));
+    assert_eq!(credentials.saves.get(), 0);
     assert_eq!(
         store
             .fixture_query("MATCH (f:P1M4TestForeign) RETURN f.value")
@@ -145,6 +158,17 @@ fn disposable_neo4j_recovers_planned_initialization() {
     store
         .fixture_query("DROP CONSTRAINT agr_library_key")
         .unwrap();
+    assert!(matches!(
+        connection.perform_with(
+            Action::credentials(credentials.password.clone().unwrap()),
+            &credentials
+        ),
+        Status::Confirmation {
+            initialize: true,
+            ..
+        }
+    ));
+    assert_eq!(credentials.saves.get(), 1);
 
     let interruption = std::env::var("AGR_FIXTURE_INTERRUPT").unwrap_or_else(|_| "normal".into());
     let expected_id = if interruption == "normal" {

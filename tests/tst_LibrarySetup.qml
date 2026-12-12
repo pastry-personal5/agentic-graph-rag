@@ -76,6 +76,26 @@ Item {
             compare(canceled.count, 1);
         }
 
+        function test_retryClearsUnsubmittedPassword() {
+            const view = createTemporaryObject(setupComponent, host);
+            const password = findChild(view, "neo4jPassword");
+            const button = findChild(view, "retryLibrary");
+            const retry = observe(view, "retryRequested");
+            verify(password, "Object exists");
+            verify(button, "Object exists");
+            view.retryRequested.connect(() => view.libraryState = "checking");
+
+            view.libraryState = "password";
+            tryCompare(password, "activeFocus", true);
+            password.text = "Synthetic-unsubmitted";
+            mouseClick(button);
+            tryCompare(retry, "count", 1);
+            tryCompare(password, "visible", false);
+            view.libraryState = "password";
+            tryCompare(password, "activeFocus", true);
+            compare(password.text, "");
+        }
+
         function test_blockedStateOffersRetry() {
             const view = createTemporaryObject(setupComponent, host);
             const retry = observe(view, "retryRequested");

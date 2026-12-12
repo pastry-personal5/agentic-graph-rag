@@ -277,7 +277,16 @@ impl LogFiles {
 
 fn check_private_directory(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
+    let private = metadata.is_dir() && metadata.permissions().mode() & 0o077 == 0;
+    #[cfg(target_os = "macos")]
+    let private = {
+        use std::os::unix::fs::MetadataExt;
+
+        private
+            && metadata.uid() == crate::local_library::uid()
+            && crate::local_library::no_allow_acl(path)
+    };
+    if !private {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "application log directory must be a private directory",

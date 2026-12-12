@@ -2,6 +2,8 @@ mod native;
 mod neo4j;
 mod settings;
 
+pub(crate) use native::{no_allow_acl, uid};
+
 use agentic_graph_rag_core::library::{Blocked, Decision, Library, SCHEMA_VERSION};
 use native::{Password, Transport};
 use neo4j::Store;
@@ -97,7 +99,7 @@ impl Action {
 }
 
 pub enum Status {
-    PasswordRequired,
+    PasswordRequired { target: String },
     Confirmation { target: String, initialize: bool },
     Open { target: String, library: Library },
     Canceled,
@@ -164,15 +166,16 @@ impl Connection {
             Action::Credentials(password) => password,
             _ => match credentials.read(&target)? {
                 Some(password) => password,
-                None => return Ok(Status::PasswordRequired),
+                None => {
+                    return Ok(Status::PasswordRequired {
+                        target: target.description(),
+                    });
+                }
             },
         };
         password.validate()?;
         let store = Store::new(&target, &transport, &password);
         let database_id = store.identify()?;
-        if supplied {
-            credentials.save(&target, &password)?;
-        }
         if binding.is_some_and(|binding| binding.database_id != database_id) {
             return Err(Failure::WrongLibrary);
         }
@@ -183,6 +186,9 @@ impl Connection {
             Saved::Bound(binding) => inspection.decide(Some(&binding.library_id), None),
             Saved::Initializing(binding) => inspection.decide(None, Some(&binding.library_id)),
         }?;
+        if supplied {
+            credentials.save(&target, &password)?;
+        }
         let bound = match decision {
             Decision::Open(library) => {
                 if matches!(saved, Saved::Initializing(_)) {

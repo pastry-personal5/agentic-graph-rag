@@ -238,11 +238,14 @@ template <typename T>
 using CFPtr = std::unique_ptr<const std::remove_pointer_t<T>, decltype(&CFRelease)>;
 
 CFPtr<CFMutableDictionaryRef> credential_query(const char* service, const char* account) {
-    auto dictionary = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
-        &kCFTypeDictionaryValueCallBacks);
     CFPtr<CFStringRef> service_name(CFStringCreateWithCString(nullptr, service, kCFStringEncodingUTF8), CFRelease);
     CFPtr<CFStringRef> user(CFStringCreateWithCString(nullptr, account, kCFStringEncodingUTF8), CFRelease);
-    if (dictionary && service_name && user) {
+    if (!service_name || !user) {
+        return {nullptr, CFRelease};
+    }
+    auto dictionary = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks);
+    if (dictionary) {
         CFDictionarySetValue(dictionary, kSecClass, kSecClassGenericPassword);
         CFDictionarySetValue(dictionary, kSecAttrService, service_name.get());
         CFDictionarySetValue(dictionary, kSecAttrAccount, user.get());

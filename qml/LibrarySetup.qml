@@ -13,7 +13,8 @@ Item {
     readonly property bool needsPassword: ["password", "credentials", "keychain"].includes(root.libraryState)
     readonly property bool needsConsent: ["initialize", "confirm"].includes(root.libraryState)
     readonly property bool checking: root.libraryState === "checking" || root.libraryState === ""
-    readonly property LibraryConfirmation confirmation: consentLoader.item as LibraryConfirmation
+    readonly property LibraryConfirmation confirmation: consentLoader.status === Loader.Ready
+        ? consentLoader.item as LibraryConfirmation : null
 
     signal retryRequested()
     signal passwordSubmitted(string password)
@@ -129,6 +130,8 @@ Item {
                         if (passwordField.visible)
                             passwordField.forceActiveFocus()
                     })
+                else
+                    passwordField.clear()
             }
         }
 

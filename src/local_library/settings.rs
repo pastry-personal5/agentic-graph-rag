@@ -90,7 +90,7 @@ impl Target {
         let database = text(value, "database", "neo4j")?;
         let username = text(value, "username", "neo4j")?;
         if database.is_empty()
-            || database == "system"
+            || matches!(database.as_str(), "system" | "." | "..")
             || database.len() > 63
             || !database
                 .bytes()
@@ -455,6 +455,12 @@ mod tests {
             assert!(matches!(
                 Target::from_settings(&json!({"host":host})),
                 Err(Failure::Endpoint)
+            ));
+        }
+        for database in [".", "..", "system", "neo4j/other"] {
+            assert!(matches!(
+                Target::from_settings(&json!({"database":database})),
+                Err(Failure::Settings)
             ));
         }
     }

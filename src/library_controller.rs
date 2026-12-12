@@ -117,7 +117,7 @@ impl ffi::LibraryController {
             return;
         }
         let receiver = self.qt_thread();
-        {
+        let sent = {
             let mut state = self.as_mut().rust_mut();
             state.id += 1;
             state.in_flight = true;
@@ -134,16 +134,18 @@ impl ffi::LibraryController {
                 receiver,
                 action,
             };
-            if !state
+            let sent = state
                 .sender
                 .as_ref()
-                .is_some_and(|sender| sender.send(request).is_ok())
-            {
+                .is_some_and(|sender| sender.send(request).is_ok());
+            if !sent {
                 state.in_flight = false;
                 state.state = Failure::Unavailable.code();
+                state.target.clear();
             }
-        }
-        if show_progress {
+            sent
+        };
+        if show_progress || !sent {
             self.view_changed();
         }
     }
@@ -153,7 +155,7 @@ impl ffi::LibraryController {
             return;
         }
         let (state, target, library) = match status {
-            Status::PasswordRequired => ("password", String::new(), None),
+            Status::PasswordRequired { target } => ("password", target, None),
             Status::Confirmation { target, initialize } => (
                 if initialize { "initialize" } else { "confirm" },
                 target,
@@ -295,6 +297,31 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     with_controller(&mut |mut controller| {
         assert_eq!(controller.rust().state, "wrong_library");
         assert!(controller.library.is_none());
+        controller.as_mut().retry();
+    });
+    deliver(receive(), ready()).unwrap();
+    app.process_events();
+
+    let (disconnected, disconnected_receiver) = mpsc::channel();
+    drop(disconnected_receiver);
+    let notifications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    with_controller(&mut |mut controller| {
+        assert_eq!(controller.rust().state, "ready");
+        let observed = Arc::clone(&notifications);
+        let _connection = controller.as_mut().on_view_changed(move |_| {
+            observed.fetch_add(1, Ordering::Relaxed);
+        });
+        let sender = controller
+            .as_mut()
+            .rust_mut()
+            .sender
+            .replace(disconnected.clone());
+        controller.as_mut().check_ready();
+        assert_eq!(controller.rust().state, "unavailable");
+        assert!(controller.target.is_empty());
+        assert!(controller.library.is_none());
+        assert_eq!(notifications.load(Ordering::Relaxed), 1);
+        controller.as_mut().rust_mut().sender = sender;
         controller.as_mut().retry();
         controller.as_mut().retry();
         controller.close();

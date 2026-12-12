@@ -24,6 +24,8 @@ Desktop startup owns an `AppLog` for `~/Library/Logs/Agentic Graph RAG/`. Start 
 
 The background writer rotates on a UTC day change or when the next entry would exceed 10 MiB. It deletes recognized segments seven days after the segment's first entry, including while the app is idle. Startup removes files that expired while the app was closed. The log directory and new files have owner-only permissions.
 
+On macOS, the writer also checks that the current account owns the log directory and that its ACL grants no additional access.
+
 Read `AGENTIC_GRAPH_RAG_LOG_LEVEL` once at startup as the minimum severity. Accept `debug`, `info`, `warn`, and `error` case-insensitively. An unset or invalid value uses `info`. The Make run targets supply different defaults for debug and release while honoring an explicit setting. [Run commands](../contribution-guide.md#setup-and-development)
 
 Use static component and event codes for diagnostic records. Keep private data out of the log according to the [trust boundaries](../software-architecture.md#trust-boundaries). The writer uses a bounded queue so logging does not stall the GUI thread.
@@ -44,7 +46,7 @@ Choose the simplest page and cursor representation that satisfies these cases. A
 
 1. On search submission, assign a fresh view request ID, reset selection and pagination for the new query, and submit the first page to a desktop worker. The search use case calls the adapter on that worker. Request later pages using the last accepted cursor and allow only one current page request at a time.
 2. Queue the typed completion to the controller through CXX-Qt. Before changing any UI state, check that its request ID still matches. Replace rows for the first page and append rows for later pages. Retain selection by media ID while the selected row remains present.
-3. A selection change invalidates a pending page request and settles its loading state. Keep the last accepted rows and cursor so the owner can request that page again. A superseded completion cannot alter any current view state, even if its fixture revision matches.
+3. A selection change invalidates a pending page request and settles its loading state. Keep the last accepted rows and cursor so the owner can request that page again. The worker skips superseded requests from the same controller. Other controllers keep their queued work. A superseded completion cannot alter any current view state, even if its fixture revision matches.
 4. Invalidate outstanding requests when the view closes. Worker code holds a Qt thread handle for delivery and never dereferences or extends the lifetime of the receiver. Handle a failed queue operation after destruction. Coordinate desktop shutdown so outstanding fixture work can finish or cancel and the worker can exit.
 
 ## Verification sequence

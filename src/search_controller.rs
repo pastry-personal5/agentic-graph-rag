@@ -2,7 +2,11 @@ use std::{
     cell::RefCell,
     io,
     pin::Pin,
-    sync::mpsc::{self, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Sender},
+    },
     thread::{self, JoinHandle},
 };
 
@@ -80,7 +84,7 @@ pub struct SearchControllerRust {
     selection: Option<MediaId>,
     query: String,
     cursor: Option<SearchCursor>,
-    request_id: u64,
+    request_id: Arc<AtomicU64>,
     status: Status,
     closed: bool,
 }
@@ -147,7 +151,7 @@ impl ffi::SearchController {
         let mut state = self.as_mut().rust_mut();
         state.selection = Some(id);
         if state.status == Status::Loading {
-            state.request_id += 1;
+            state.request_id.fetch_add(1, Ordering::Relaxed);
             state.status = Status::Ready;
         }
         self.view_changed();
@@ -156,19 +160,21 @@ impl ffi::SearchController {
     fn close(mut self: Pin<&mut Self>) {
         let mut state = self.as_mut().rust_mut();
         state.closed = true;
+        state.request_id.fetch_add(1, Ordering::Relaxed);
         state.sender = None;
     }
 
     fn request_page(mut self: Pin<&mut Self>, cursor: Option<SearchCursor>) {
         let receiver = self.qt_thread();
         let mut state = self.as_mut().rust_mut();
-        state.request_id += 1;
+        let id = state.request_id.fetch_add(1, Ordering::Relaxed) + 1;
         state.status = Status::Loading;
         if state.sender.is_none() {
             state.sender = WORKER.with(|worker| worker.borrow().clone());
         }
         let request = Request {
-            id: state.request_id,
+            id,
+            current_id: Arc::clone(&state.request_id),
             receiver,
             query: state.query.clone(),
             cursor,
@@ -191,7 +197,7 @@ impl ffi::SearchController {
     }
 
     fn complete(mut self: Pin<&mut Self>, id: u64, result: Result<SearchPage, SearchError>) {
-        if self.closed || self.request_id != id {
+        if self.closed || self.request_id.load(Ordering::Relaxed) != id {
             return;
         }
         match result {
@@ -219,12 +225,17 @@ impl ffi::SearchController {
 
 struct Request {
     id: u64,
+    current_id: Arc<AtomicU64>,
     receiver: CxxQtThread<ffi::SearchController>,
     query: String,
     cursor: Option<SearchCursor>,
 }
 
 impl Request {
+    fn is_current(&self) -> bool {
+        self.current_id.load(Ordering::Relaxed) == self.id && !self.receiver.is_destroyed()
+    }
+
     fn deliver(self, result: Result<SearchPage, SearchError>) -> Result<(), ThreadingQueueError> {
         let id = self.id;
         self.receiver
@@ -245,12 +256,9 @@ impl SearchWorker {
         let worker = thread::Builder::new()
             .name("photo-search".into())
             .spawn(move || {
-                while let Ok(mut request) = receiver.recv() {
-                    // At most the most recent queued view request still needs work.
-                    for newer in receiver.try_iter() {
-                        request = newer;
-                    }
-                    if request.receiver.is_destroyed() {
+                while let Ok(request) = receiver.recv() {
+                    // Requests supersede only work from the same controller.
+                    if !request.is_current() {
                         continue;
                     }
                     let result =

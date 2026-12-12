@@ -65,6 +65,16 @@ fn delivers_pages_on_qt_thread_and_discards_stale_or_closed_work() {
     app.process_events();
     assert_eq!(*seen_thread.lock().unwrap(), Some(qt_thread));
 
+    engine.pin_mut().load_data(
+        &QByteArray::from("import AgenticGraphRag\nSearchController {}"),
+        &QUrl::default(),
+    );
+    let mut second = NonNull::new(created.load(Ordering::Relaxed)).expect("second controller");
+    let second = unsafe { Pin::new_unchecked(second.as_mut()) };
+    let second: Pin<&mut ffi::SearchController> = second.downcast_pin().expect("SearchController");
+    second.submit(&QString::from("garden"));
+    let independent = receive();
+
     with_controller(&mut |mut controller| {
         assert_eq!(ids(&controller), [MediaId(10), MediaId(30), MediaId(50)]);
         controller.as_mut().select_row(0);
@@ -72,6 +82,8 @@ fn delivers_pages_on_qt_thread_and_discards_stale_or_closed_work() {
         controller.load_next();
     });
     let stale = receive();
+    assert!(stale.is_current());
+    assert!(independent.is_current());
     assert!(requests.try_recv().is_err());
     with_controller(&mut |mut controller| {
         controller.as_mut().select_row(1);
@@ -82,6 +94,10 @@ fn delivers_pages_on_qt_thread_and_discards_stale_or_closed_work() {
     });
     let replacement = receive();
     assert_eq!(replacement.cursor, stale.cursor);
+    assert!(!stale.is_current());
+    assert!(replacement.is_current());
+    assert!(independent.is_current());
+    deliver(independent).unwrap();
     deliver(replacement).unwrap();
     app.process_events();
 
