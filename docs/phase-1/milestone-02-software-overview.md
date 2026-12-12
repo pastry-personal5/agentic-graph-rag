@@ -41,4 +41,10 @@ The owner chose the database deployment, integrated vector search, video analysi
 - [x] Trace a reordered timeline across runs and separate it from a cycle within one run. [Timeline and deferred work](milestone-02-software-architecture.md#timeline-and-deferred-work)
 - [x] Let committed items finish analysis after Stop and define accounting for paid question calls. [Incremental changes](../software-architecture.md#incremental-changes-from-the-web-viewer) · [Dispatch](../software-architecture.md#dispatch-and-publication-are-separate-operations)
 
+## HTML UX prototype
+
+- [x] Open the [prototype](../prototypes/index.html) locally. Verified Search, Browse, Graph, Import, Update library and Settings in headless Chrome using the synthetic scenarios.
+- [x] Verify pane sizing, keyboard navigation, focus restoration, and background progress across destinations. Chrome checks covered pointer and keyboard resizing, cited evidence, account switching, continued analysis after Stop, and removal and reimport.
+- [x] Link the prototype and its [walkthrough](../prototypes/README.md) from the documentation index. Verified the documentation links and local assets.
+
 The [validation exemption](../development-process.md#definition-of-done) applies. The walkthroughs are design reviews. No live viewer, Neo4j or AI integration ran.

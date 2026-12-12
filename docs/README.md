@@ -14,6 +14,7 @@ This index lists the design and process docs, one line each. Read only the doc y
 | [ux-terms.md](ux-terms.md) | Canonical component names for UI text, with their code-facing identifiers. |
 | [ux-information-architecture.md](ux-information-architecture.md) | The Standard Layout: how the app's components contain one another. |
 | [ux-gui.md](ux-gui.md) | Current interface and owner-approved GUI behavior, with planned behavior kept separate. |
+| [HTML UX prototype](prototypes/index.html) · [Walkthrough](prototypes/README.md) | Offline prototype for the planned destinations, settings and background work. |
 
 ## Phase 1
 

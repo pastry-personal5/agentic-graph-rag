@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Agentic Graph RAG · UX prototype</title>
+  <link rel="stylesheet" href="prototype.css">
+  <script defer src="prototype.js"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true" data-icon="graph"></span><span>Agentic Graph RAG</span></div>
+    <div class="toolbar-actions">
+      <button id="demo" data-action="demo">Demo scenarios</button>
+      <button id="google" data-action="google"><img src="assets/google-photos.png" alt="" width="17" height="17"><span>Open Google Photos</span></button>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-heading">Library</div>
+      <nav aria-label="Library destinations" id="navigation"></nav>
+      <button class="settings" id="settings" data-action="settings"><span data-icon="settings" aria-hidden="true"></span>Settings</button>
+      <div class="prototype-label"><span></span> Offline prototype</div>
+    </aside>
+    <div class="destination" id="destination"></div>
+  </div>
+  <section class="bottom" aria-label="Background work">
+    <div id="bottom-divider" class="divider horizontal" role="separator" aria-label="Resize bottom pane" aria-orientation="horizontal" aria-controls="bottom-panel" tabindex="0" hidden></div>
+    <div class="bottom-strip">
+      <div role="tablist" aria-label="Background work" id="bottom-tabs"></div>
+      <div id="run-summary"></div>
+      <button id="collapse" data-action="collapse" aria-label="Collapse bottom pane" title="Collapse bottom pane" hidden>⌄</button>
+    </div>
+    <div id="bottom-panel" role="tabpanel" tabindex="0" hidden></div>
+  </section>
+  <div id="announcement" class="sr-only" role="status" aria-atomic="true"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>
