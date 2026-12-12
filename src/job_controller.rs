@@ -1,0 +1,889 @@
+//! Turns QML calls into queue commands and queue updates into rows. It makes no
+//! decision about jobs.
+
+use crate::{
+    job_worker::{Act, Command, HISTORY_PAGE, ISSUE_PAGE, Update},
+    local_library::{self, IssueRow},
+};
+use agentic_graph_rag_core::{
+    import::{Account, Interruption},
+    jobs::{Actions, Job, Notice, Reason, Request, Selection, Snapshot, Trouble, View},
+};
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::QString;
+use serde_json::{Value, json};
+use std::{
+    cell::RefCell,
+    ffi::{CStr, CString, c_char, c_void},
+    path::Path,
+    pin::Pin,
+    sync::mpsc::Sender,
+};
+
+#[cxx_qt::bridge]
+mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    extern "RustQt" {
+        /// Every view is a JSON document.
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, queue, READ = queue, NOTIFY = queue_changed)]
+        #[qproperty(QString, active, READ = active, NOTIFY = active_changed)]
+        #[qproperty(QString, history, READ = history, NOTIFY = history_changed)]
+        #[qproperty(QString, opened, READ = opened, NOTIFY = opened_changed)]
+        #[qproperty(QString, issues, READ = issues, NOTIFY = issues_changed)]
+        #[qproperty(QString, setup, READ = setup, NOTIFY = setup_changed)]
+        type JobController = super::JobControllerRust;
+
+        fn queue(self: &JobController) -> QString;
+        fn active(self: &JobController) -> QString;
+        fn history(self: &JobController) -> QString;
+        fn opened(self: &JobController) -> QString;
+        fn issues(self: &JobController) -> QString;
+        fn setup(self: &JobController) -> QString;
+
+        #[qinvokable]
+        fn attach(self: Pin<&mut JobController>);
+        #[qinvokable]
+        fn close(self: Pin<&mut JobController>);
+        #[qinvokable]
+        #[cxx_name = "validAccount"]
+        fn valid_account(self: &JobController, address: &QString) -> bool;
+        /// Check the export that an open panel returned for a new import.
+        #[qinvokable]
+        #[cxx_name = "chooseExport"]
+        fn choose_export(self: Pin<&mut JobController>, paths: &QString);
+        /// Check it for a stopped job, then store it on that job.
+        #[qinvokable]
+        #[cxx_name = "replaceExport"]
+        fn replace_export(
+            self: Pin<&mut JobController>,
+            id: &QString,
+            generation: i32,
+            paths: &QString,
+        );
+        #[qinvokable]
+        fn start(self: Pin<&mut JobController>, address: &QString);
+        #[qinvokable]
+        fn stop(self: Pin<&mut JobController>, id: &QString, generation: i32);
+        #[qinvokable]
+        fn resume(self: Pin<&mut JobController>, id: &QString, generation: i32);
+        #[qinvokable]
+        fn cancel(self: Pin<&mut JobController>, id: &QString, generation: i32);
+        #[qinvokable]
+        fn open(self: Pin<&mut JobController>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreHistory"]
+        fn more_history(self: Pin<&mut JobController>);
+        #[qinvokable]
+        #[cxx_name = "moreIssues"]
+        fn more_issues(self: Pin<&mut JobController>, failed: bool);
+        #[qinvokable]
+        fn upgrade(self: Pin<&mut JobController>, paths: &QString);
+
+        #[qsignal]
+        #[cxx_name = "queueChanged"]
+        fn queue_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "activeChanged"]
+        fn active_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "historyChanged"]
+        fn history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "openedChanged"]
+        fn opened_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "issuesChanged"]
+        fn issues_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "setupChanged"]
+        fn setup_changed(self: Pin<&mut JobController>);
+        /// A committed change to one job.
+        #[qsignal]
+        #[cxx_name = "jobChanged"]
+        fn job_changed(self: Pin<&mut JobController>, job: QString);
+        #[qsignal]
+        fn started(self: Pin<&mut JobController>, id: QString);
+        /// A command did nothing, or its result is unknown.
+        #[qsignal]
+        fn refused(self: Pin<&mut JobController>, code: QString);
+
+        /// The system open panel. It holds no state, because its event loop can
+        /// deliver updates to the job controller while it is open.
+        #[qobject]
+        #[qml_element]
+        type OpenPanel = super::OpenPanelRust;
+
+        /// Returns a JSON list of paths, which is empty after Cancel.
+        #[qinvokable]
+        fn choose(self: &OpenPanel, one_file: bool, message: &QString, prompt: &QString)
+        -> QString;
+    }
+
+    impl cxx_qt::Threading for JobController {}
+}
+
+unsafe extern "C" {
+    fn open_panel_choose(
+        one_file: bool,
+        message: *const c_char,
+        prompt: *const c_char,
+        context: *mut c_void,
+        accept: unsafe extern "C" fn(*mut c_void, *const c_char),
+    );
+}
+
+#[derive(Default)]
+pub struct OpenPanelRust;
+
+impl ffi::OpenPanel {
+    fn choose(&self, one_file: bool, message: &QString, prompt: &QString) -> QString {
+        unsafe extern "C" fn accept(context: *mut c_void, path: *const c_char) {
+            // The panel calls back before `open_panel_choose` returns, with the
+            // vector below and a valid string.
+            let (paths, path) =
+                unsafe { (&mut *context.cast::<Vec<String>>(), CStr::from_ptr(path)) };
+            paths.push(path.to_string_lossy().into_owned());
+        }
+        let mut paths: Vec<String> = vec![];
+        let text = |value: &QString| CString::new(value.to_string()).unwrap_or_default();
+        let (message, prompt) = (text(message), text(prompt));
+        unsafe {
+            open_panel_choose(
+                one_file,
+                message.as_ptr(),
+                prompt.as_ptr(),
+                (&raw mut paths).cast(),
+                accept,
+            );
+        }
+        QString::from(json!(paths).to_string().as_str())
+    }
+}
+
+#[derive(Default)]
+struct Issues {
+    rows: Vec<IssueRow>,
+    more: bool,
+}
+
+/// What an export check was for.
+struct Target {
+    id: String,
+    generation: u64,
+}
+
+#[derive(Default)]
+pub struct JobControllerRust {
+    sender: Option<Sender<Command>>,
+    epoch: u64,
+    library_id: String,
+    state: &'static str,
+    upgrade_error: &'static str,
+    snapshot: Snapshot,
+    history: Vec<Job>,
+    more_history: bool,
+    open_id: String,
+    open: Option<View>,
+    failed: Issues,
+    notices: Issues,
+    /// The setup's checked export.
+    selection: Option<Selection>,
+    selection_error: Option<Interruption>,
+    checking: bool,
+    /// Why the export chosen for the open job was not stored.
+    replace_error: Option<Interruption>,
+    request: u64,
+    replacing: Option<Target>,
+    /// Sent but not confirmed. Repeating it finds the job it may have created.
+    pending: Option<Request>,
+}
+
+thread_local! {
+    static WORKER: RefCell<Option<Sender<Command>>> = const { RefCell::new(None) };
+}
+
+/// Where a controller that attaches on this thread sends its commands.
+pub fn connect(commands: Option<Sender<Command>>) {
+    WORKER.with(|worker| worker.replace(commands));
+}
+
+fn name(path: &str) -> &str {
+    Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(path)
+}
+
+fn names(selection: &Selection) -> Vec<&str> {
+    match selection {
+        Selection::Folder(path) => vec![name(path)],
+        Selection::Archives(paths) => paths.iter().map(|path| name(path)).collect(),
+    }
+}
+
+fn job_row(job: &Job) -> Value {
+    view_row(&View {
+        job: job.clone(),
+        position: None,
+        phase: None,
+        actions: Actions::default(),
+    })
+}
+
+fn view_row(view: &View) -> Value {
+    let View {
+        job,
+        position,
+        phase,
+        actions,
+    } = view;
+    json!({
+        "id": job.id, "generation": job.generation, "account": job.account.address,
+        "state": job.state.code(), "reason": job.reason.map(Reason::code),
+        "created": job.created_ms, "started": job.started_ms, "settled": job.settled_ms,
+        "folder": matches!(job.selection, Selection::Folder(_)), "names": names(&job.selection),
+        "position": position, "phase": phase.map(|phase| phase.code()),
+        "progress": job.progress.map(|progress| json!({
+            "cursor": progress.cursor, "total": progress.total, "failed": progress.failed,
+            "added": progress.totals.created, "reused": progress.totals.reused,
+            "skipped": progress.totals.skipped,
+        })),
+        "actions": {
+            "stop": actions.stop, "resume": actions.resume, "cancel": actions.cancel,
+            "choose": actions.choose,
+        },
+    })
+}
+
+fn trouble_row(trouble: &Trouble) -> Value {
+    match trouble {
+        Trouble::Stopped(job) | Trouble::Failed(job) => {
+            json!({ "id": job.id, "kind": job.state.code(), "job": job_row(job) })
+        }
+        Trouble::FailedEntries(job) => {
+            json!({ "id": job.id, "kind": "entries", "job": job_row(job) })
+        }
+        Trouble::MissingThumbnails(count) => {
+            json!({ "id": "thumbnails", "kind": "thumbnails", "count": count })
+        }
+    }
+}
+
+fn text(value: &Value) -> QString {
+    QString::from(value.to_string().as_str())
+}
+
+fn paths(list: &QString) -> Vec<String> {
+    serde_json::from_str::<Value>(&list.to_string())
+        .ok()
+        .and_then(|list| {
+            list.as_array()?
+                .iter()
+                .map(|path| path.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl ffi::JobController {
+    fn queue(&self) -> QString {
+        text(&json!({ "state": self.rust().state, "upgradeError": self.upgrade_error }))
+    }
+
+    fn active(&self) -> QString {
+        text(&json!({
+            "jobs": self.snapshot.jobs.iter().map(view_row).collect::<Vec<_>>(),
+            "problems": self.snapshot.troubles.iter().map(trouble_row).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn history(&self) -> QString {
+        text(&json!({
+            "rows": self.rust().history.iter().map(job_row).collect::<Vec<_>>(),
+            "more": self.more_history,
+        }))
+    }
+
+    fn opened(&self) -> QString {
+        text(&json!({
+            "id": self.open_id,
+            "job": self.rust().open.as_ref().map(view_row),
+            "chooseError": self.replace_error.map(Interruption::code),
+        }))
+    }
+
+    fn issues(&self) -> QString {
+        let list = |issues: &Issues| {
+            json!({
+                "rows": issues.rows.iter()
+                    .map(|row| json!({ "id": row.key, "code": row.code, "path": row.path }))
+                    .collect::<Vec<_>>(),
+                "more": issues.more,
+            })
+        };
+        text(&json!({ "failed": list(&self.failed), "notices": list(&self.notices) }))
+    }
+
+    fn setup(&self) -> QString {
+        let selection = self.selection.as_ref();
+        text(&json!({
+            "checking": self.checking,
+            "error": self.selection_error.map(Interruption::code),
+            "folder": matches!(selection, Some(Selection::Folder(_))),
+            "names": selection.map(names).unwrap_or_default(),
+        }))
+    }
+
+    fn attach(mut self: Pin<&mut Self>) {
+        let receiver = self.qt_thread();
+        self.as_mut().rust_mut().sender = WORKER.with(|worker| worker.borrow().clone());
+        self.send(Command::Attach(Box::new(move |update| {
+            let _ = receiver.queue(move |controller| controller.apply(update));
+        })));
+    }
+
+    fn close(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().sender = None;
+    }
+
+    fn send(&self, command: Command) -> bool {
+        self.sender
+            .as_ref()
+            .is_some_and(|sender| sender.send(command).is_ok())
+    }
+
+    fn valid_account(&self, address: &QString) -> bool {
+        Account::new(&address.to_string()).is_ok()
+    }
+
+    fn check(mut self: Pin<&mut Self>, list: &QString, target: Option<Target>) -> bool {
+        let paths = paths(list);
+        // Canceling the panel keeps the previous selection.
+        if paths.is_empty() {
+            return false;
+        }
+        let request = {
+            let mut state = self.as_mut().rust_mut();
+            state.request += 1;
+            state.replacing = target;
+            state.request
+        };
+        self.send(Command::Check { request, paths })
+    }
+
+    fn choose_export(mut self: Pin<&mut Self>, paths: &QString) {
+        if self.as_mut().check(paths, None) {
+            self.as_mut().rust_mut().checking = true;
+            self.setup_changed();
+        }
+    }
+
+    fn replace_export(mut self: Pin<&mut Self>, id: &QString, generation: i32, paths: &QString) {
+        let target = Target {
+            id: id.to_string(),
+            generation: generation as u64,
+        };
+        if self.as_mut().check(paths, Some(target)) {
+            self.as_mut().rust_mut().checking = false;
+            self.setup_changed();
+        }
+    }
+
+    fn start(mut self: Pin<&mut Self>, address: &QString) {
+        let (Ok(account), Some(selection)) =
+            (Account::new(&address.to_string()), self.selection.clone())
+        else {
+            return;
+        };
+        let repeated = self
+            .pending
+            .clone()
+            .filter(|request| request.account == account && request.selection == selection);
+        let request = match repeated {
+            Some(request) => request,
+            None => match local_library::new_id() {
+                Ok(id) => Request {
+                    id,
+                    account,
+                    selection,
+                },
+                Err(_) => return self.refused(QString::from("unavailable")),
+            },
+        };
+        self.as_mut().rust_mut().pending = Some(request.clone());
+        self.send(Command::Start(request));
+    }
+
+    fn act(&self, id: &QString, generation: i32, act: Act) {
+        self.send(Command::Act {
+            id: id.to_string(),
+            generation: generation as u64,
+            act,
+        });
+    }
+
+    fn stop(self: Pin<&mut Self>, id: &QString, generation: i32) {
+        self.act(id, generation, Act::Stop);
+    }
+
+    fn resume(self: Pin<&mut Self>, id: &QString, generation: i32) {
+        self.act(id, generation, Act::Resume);
+    }
+
+    fn cancel(self: Pin<&mut Self>, id: &QString, generation: i32) {
+        self.act(id, generation, Act::Cancel);
+    }
+
+    /// Show one job, or the setup when the ID is empty.
+    fn open(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.open = state
+                .snapshot
+                .jobs
+                .iter()
+                .find(|view| view.job.id == id)
+                .cloned();
+            state.open_id = id;
+            state.replace_error = None;
+            state.failed = Issues::default();
+            state.notices = Issues::default();
+        }
+        self.load_open();
+        self.as_mut().opened_changed();
+        self.issues_changed();
+    }
+
+    fn load_open(&self) {
+        if !self.open_id.is_empty() {
+            self.send(Command::View(self.open_id.clone()));
+            for failed in [true, false] {
+                self.send(Command::Issues {
+                    id: self.open_id.clone(),
+                    failed,
+                    after: None,
+                });
+            }
+        }
+    }
+
+    fn more_history(self: Pin<&mut Self>) {
+        if let Some(last) = self.rust().history.last() {
+            self.send(Command::History(Some((last.created_ms, last.id.clone()))));
+        }
+    }
+
+    fn more_issues(self: Pin<&mut Self>, failed: bool) {
+        let issues = if failed { &self.failed } else { &self.notices };
+        if let Some(last) = issues.rows.last() {
+            self.send(Command::Issues {
+                id: self.open_id.clone(),
+                failed,
+                after: Some(last.clone()),
+            });
+        }
+    }
+
+    fn upgrade(self: Pin<&mut Self>, list: &QString) {
+        if let Some(backup) = paths(list).into_iter().next() {
+            self.send(Command::Upgrade(backup.into()));
+        }
+    }
+
+    fn apply(mut self: Pin<&mut Self>, update: Update) {
+        if self.sender.is_none() {
+            return;
+        }
+        let current = self.epoch;
+        match update {
+            Update::State {
+                epoch,
+                library_id,
+                state,
+            } => self.set_state(epoch, library_id, state),
+            Update::Notice { epoch, notice } if epoch == current => self.notice(notice),
+            Update::History { epoch, rows, first } if epoch == current => {
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    state.more_history = rows.len() == HISTORY_PAGE;
+                    if first {
+                        state.history = rows;
+                    } else {
+                        // A repeated request can return a page already shown.
+                        for row in rows {
+                            if state.history.iter().all(|shown| shown.id != row.id) {
+                                state.history.push(row);
+                            }
+                        }
+                    }
+                }
+                self.history_changed();
+            }
+            Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
+                self.as_mut().rust_mut().open = view;
+                self.opened_changed();
+            }
+            Update::Issues {
+                epoch,
+                id,
+                failed,
+                rows,
+                first,
+            } if epoch == current && id == self.open_id => {
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    let state = &mut *state;
+                    let issues = if failed {
+                        &mut state.failed
+                    } else {
+                        &mut state.notices
+                    };
+                    issues.more = rows.len() == ISSUE_PAGE;
+                    if first {
+                        issues.rows = rows;
+                    } else {
+                        for row in rows {
+                            if issues.rows.iter().all(|shown| shown.key != row.key) {
+                                issues.rows.push(row);
+                            }
+                        }
+                    }
+                }
+                self.issues_changed();
+            }
+            Update::Checked { request, result } if request == self.request => self.checked(result),
+            Update::Started(job) => {
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    state.pending = None;
+                    state.selection = None;
+                    state.selection_error = None;
+                }
+                self.as_mut().setup_changed();
+                self.started(QString::from(job.id.as_str()));
+            }
+            Update::Refused(code) => self.refused(QString::from(code)),
+            Update::UpgradeFailed(code) => {
+                self.as_mut().rust_mut().upgrade_error = code;
+                self.queue_changed();
+            }
+            _ => {}
+        }
+    }
+
+    fn set_state(mut self: Pin<&mut Self>, epoch: u64, library_id: String, state: &'static str) {
+        // A failed check names no library, and the same one can return.
+        let other = !library_id.is_empty() && library_id != self.library_id;
+        {
+            let mut current = self.as_mut().rust_mut();
+            current.epoch = epoch;
+            // Readiness checks repeat the state and keep its explanation.
+            if current.state != state {
+                current.state = state;
+                current.upgrade_error = "";
+            }
+            if other {
+                current.library_id = library_id;
+                current.snapshot = Snapshot::default();
+                current.history.clear();
+                current.more_history = false;
+                current.open_id.clear();
+                current.open = None;
+                current.failed = Issues::default();
+                current.notices = Issues::default();
+                current.pending = None;
+            }
+        }
+        self.as_mut().queue_changed();
+        if other {
+            self.as_mut().active_changed();
+            self.as_mut().history_changed();
+            self.as_mut().opened_changed();
+            self.issues_changed();
+        } else if state == "ready" {
+            self.load_open();
+        }
+    }
+
+    fn notice(mut self: Pin<&mut Self>, notice: Notice) {
+        match notice {
+            Notice::Changed(job) => {
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    let rows = &mut state.history;
+                    // Older jobs that are not loaded stay on their page.
+                    let newest = rows.first().is_none_or(|first| {
+                        (job.created_ms, &job.id) > (first.created_ms, &first.id)
+                    });
+                    if let Some(row) = rows.iter_mut().find(|row| row.id == job.id) {
+                        *row = job.clone();
+                    } else if newest {
+                        rows.insert(0, job.clone());
+                    }
+                }
+                self.as_mut().history_changed();
+                if job.id == self.open_id {
+                    self.load_open();
+                }
+                let row = text(&job_row(&job));
+                self.job_changed(row);
+            }
+            Notice::Progress {
+                job_id,
+                phase,
+                progress,
+            } => {
+                let mut failed_before = None;
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    let state = &mut *state;
+                    for view in state.snapshot.jobs.iter_mut().chain(&mut state.open) {
+                        if view.job.id == job_id {
+                            view.phase = Some(phase);
+                            if progress.is_some() {
+                                failed_before =
+                                    Some(view.job.progress.map_or(0, |progress| progress.failed));
+                                view.job.progress = progress;
+                            }
+                        }
+                    }
+                }
+                self.as_mut().active_changed();
+                if job_id == self.open_id {
+                    self.as_mut().opened_changed();
+                    // Later pages load when the owner asks for them.
+                    if failed_before != progress.map(|progress| progress.failed)
+                        && self.failed.rows.len() < ISSUE_PAGE
+                    {
+                        self.send(Command::Issues {
+                            id: job_id,
+                            failed: true,
+                            after: None,
+                        });
+                    }
+                }
+            }
+            Notice::Snapshot(snapshot) => {
+                let open = snapshot
+                    .jobs
+                    .iter()
+                    .find(|view| view.job.id == self.open_id)
+                    .cloned();
+                let opened = open.is_some();
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    state.snapshot = snapshot;
+                    if opened {
+                        state.open = open;
+                    }
+                }
+                self.as_mut().active_changed();
+                if opened {
+                    self.opened_changed();
+                }
+            }
+        }
+    }
+
+    fn checked(mut self: Pin<&mut Self>, result: Result<Selection, Interruption>) {
+        let target = self.as_mut().rust_mut().replacing.take();
+        if let Some(target) = target {
+            let error = result.as_ref().err().copied();
+            if let Ok(selection) = result {
+                self.send(Command::Act {
+                    id: target.id.clone(),
+                    generation: target.generation,
+                    act: Act::Choose(selection),
+                });
+            }
+            if target.id == self.open_id {
+                self.as_mut().rust_mut().replace_error = error;
+                self.opened_changed();
+            }
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.checking = false;
+            match result {
+                Ok(selection) => {
+                    state.selection = Some(selection);
+                    state.selection_error = None;
+                }
+                Err(reason) => {
+                    state.selection = None;
+                    state.selection_error = Some(reason);
+                }
+            }
+        }
+        self.setup_changed();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
+    use crate::job_worker::Sink;
+    use cxx_qt::casting::Downcast;
+    use cxx_qt_lib::{QByteArray, QQmlApplicationEngine, QUrl};
+    use std::{
+        ptr::{self, NonNull},
+        sync::{
+            Arc,
+            atomic::{AtomicPtr, Ordering},
+            mpsc,
+        },
+        thread,
+        time::Duration,
+    };
+
+    let mut engine = QQmlApplicationEngine::new();
+    let created = Arc::new(AtomicPtr::new(ptr::null_mut()));
+    let capture = Arc::clone(&created);
+    let _connection = engine.pin_mut().on_object_created(move |_, object, _| {
+        capture.store(object, Ordering::Relaxed);
+    });
+    engine.pin_mut().load_data(
+        &QByteArray::from("import AgenticGraphRag\nJobController {}"),
+        &QUrl::default(),
+    );
+    let mut object = NonNull::new(created.load(Ordering::Relaxed)).expect("job controller");
+    let mut with_controller = |f: &mut dyn FnMut(Pin<&mut ffi::JobController>)| {
+        // The engine owns this object. Access stays on its Qt thread.
+        let object = unsafe { Pin::new_unchecked(object.as_mut()) };
+        f(object.downcast_pin().expect("JobController"));
+    };
+    let (sender, commands) = mpsc::channel();
+    connect(Some(sender));
+    let receive = || {
+        commands
+            .recv_timeout(Duration::from_secs(2))
+            .expect("job command")
+    };
+    with_controller(&mut |controller| controller.attach());
+    let Command::Attach(sink) = receive() else {
+        panic!("expected a receiver");
+    };
+    let sink: Arc<Sink> = Arc::new(sink);
+    let deliver = |update: Update| {
+        let sink = sink.clone();
+        thread::spawn(move || sink(update)).join().expect("deliver");
+        app.process_events();
+    };
+    let parse = |value: QString| serde_json::from_str::<Value>(&value.to_string()).unwrap();
+    let state = |epoch, library: &str, state| Update::State {
+        epoch,
+        library_id: library.into(),
+        state,
+    };
+    let job = |id: &str, created: u64| {
+        let request = Request {
+            id: id.into(),
+            account: Account::new("owner@example.com").unwrap(),
+            selection: Selection::Folder("/private/export".into()),
+        };
+        Job::new(request, None, created)
+    };
+    let changed = |epoch, job: Job| Update::Notice {
+        epoch,
+        notice: Notice::Changed(job),
+    };
+    let ids = |controller: Pin<&mut ffi::JobController>| {
+        parse(controller.history())["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    deliver(state(1, "one", "ready"));
+    deliver(Update::History {
+        epoch: 1,
+        rows: vec![job("b", 2)],
+        first: true,
+    });
+    deliver(changed(1, job("c", 3)));
+    // This job belongs to a page that is not loaded.
+    deliver(changed(1, job("a", 1)));
+    // An update from an earlier opening of the library.
+    deliver(changed(0, job("d", 4)));
+    with_controller(&mut |controller| assert_eq!(ids(controller), ["c", "b"]));
+
+    // Only the newest selection check counts, and Cancel keeps the old one.
+    with_controller(&mut |mut controller| {
+        let paths = |path: &str| text(&json!([path]));
+        controller.as_mut().choose_export(&paths("/private/old"));
+        controller.as_mut().choose_export(&paths("/private/new"));
+        controller.as_mut().choose_export(&text(&json!([])));
+    });
+    let mut requests = vec![];
+    for _ in 0..2 {
+        let Command::Check { request, .. } = receive() else {
+            panic!("expected a check");
+        };
+        requests.push(request);
+    }
+    deliver(Update::Checked {
+        request: requests[1],
+        result: Ok(Selection::Folder("/private/new".into())),
+    });
+    deliver(Update::Checked {
+        request: requests[0],
+        result: Err(Interruption::MissingPart),
+    });
+    let owner = QString::from("owner@example.com");
+    with_controller(&mut |mut controller| {
+        let setup = parse(controller.setup());
+        assert_eq!(setup["names"], json!(["new"]));
+        assert_eq!(setup["error"], Value::Null);
+        controller.as_mut().start(&owner);
+        controller.start(&owner);
+    });
+    // Repeating an unconfirmed start names the same job.
+    let mut started = vec![];
+    for _ in 0..2 {
+        let Command::Start(request) = receive() else {
+            panic!("expected a start");
+        };
+        started.push(request.id);
+    }
+    assert_eq!(started[0], started[1]);
+    deliver(Update::Started(job(&started[0], 5)));
+    with_controller(&mut |controller| {
+        assert_eq!(parse(controller.setup())["names"], json!([]));
+    });
+
+    // Rows hold names, never the paths behind them.
+    with_controller(&mut |controller| {
+        assert!(!controller.history().to_string().contains("/private"));
+    });
+    // A repeated readiness check keeps the upgrade explanation.
+    let explained = |controller: Pin<&mut ffi::JobController>| {
+        parse(controller.queue())["upgradeError"] == "backup_required"
+    };
+    deliver(state(1, "one", "upgrade_required"));
+    deliver(Update::UpgradeFailed("backup_required"));
+    deliver(state(1, "one", "upgrade_required"));
+    with_controller(&mut |controller| assert!(explained(controller)));
+    deliver(state(1, "one", "upgrading"));
+    with_controller(&mut |controller| assert!(!explained(controller)));
+
+    // Another library drops every row.
+    deliver(state(2, "two", "ready"));
+    with_controller(&mut |mut controller| {
+        assert!(ids(controller.as_mut()).is_empty());
+        controller.close();
+    });
+    deliver(changed(2, job("late", 9)));
+    with_controller(&mut |controller| assert!(ids(controller).is_empty()));
+    drop(engine);
+    sink(changed(2, job("after", 10)));
+    connect(None);
+}

@@ -1,6 +1,6 @@
 # P1-M7 — Job Queue and Import Controls Architecture
 
-Status: Planned
+Status: Done
 
 The Rust core owns the queue and reaches storage and import work through two ports. Neo4j holds the job records. The Qt controller and QML send commands and show committed snapshots, and make no queue decisions.
 
@@ -182,3 +182,12 @@ Follow the [required skills](../../AGENTS.md#required-skill-usage). Each step en
 4. **Import runner and wiring.** Implement `JobRunner` with the cancellation flag, and connect the queue, threads and quit. Test cancellation while hashing, copying and verifying. Add the controller and test its delivery as `verify_queued_delivery` does.
 5. **Interface.** Add the upgrade screen, setup, history, progress, job rows, cancel sheet and Problems. Qt Quick tests supply snapshots through a substitute controller and cover controls for each set of available actions, focus recovery, the Problems count and passive updates.
 6. **Acceptance.** Run `make check`, the Qt Quick tests and `qmllint`. Use Peekaboo with a disposable library for the [completion checklist](milestone-07-job-queue-and-import-controls-overview.md#completion-checklist). Update the [user guide](../user-guide.md), [UX terms](../ux-terms.md) for the upgrade screen, and the [test instructions](../contribution-guide.md#test-data) in the same change.
+
+## Decisions made during implementation
+
+- `src/job_worker.rs` holds the command thread and the runner thread and has no Qt types. `src/job_controller.rs` only converts its updates to Qt properties.
+- The library worker and the job worker share one verified connection. A change of library ID starts a new epoch, and the controller drops updates from an older one.
+- A job stopped by a source problem shows **Resume** disabled until every selected path opens, next to **Choose Export…**.
+- A live job's failed count comes from the runner, so the interface does not query issues after every batch.
+- A command holds the same lock as a claim until its result is recorded. Otherwise a resumed job could start first and be canceled by the command that resumed it.
+- The queue shows at most 100 unfinished jobs at once. Page that list if owners reach the limit.

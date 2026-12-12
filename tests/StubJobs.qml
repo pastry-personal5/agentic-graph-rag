@@ -1,0 +1,61 @@
+import QtQuick
+
+/// Stands in for the job controller. It records commands and changes nothing.
+QtObject {
+    id: root
+
+    property string queue: JSON.stringify({state: "ready", upgradeError: ""})
+    property string active: JSON.stringify({jobs: [], problems: []})
+    property string history: JSON.stringify({rows: [], more: false})
+    property string opened: JSON.stringify({id: "", job: null, chooseError: null})
+    property string issues: JSON.stringify({failed: {rows: [], more: false}, notices: {rows: [], more: false}})
+    property string setup: JSON.stringify({checking: false, error: null, folder: false, names: []})
+    property var calls: []
+    signal jobChanged(string job)
+    signal started(string id)
+    signal refused(string code)
+
+    readonly property var none: ({stop: false, resume: false, cancel: false, choose: false})
+
+    function row(id: string, state: string, extra: var): var {
+        return Object.assign({
+            id: id, generation: 0, account: id + "@example.com", state: state, reason: null,
+            created: 1, started: null, settled: null, folder: true, names: ["export"],
+            position: null, phase: null, progress: null,
+            actions: Object.assign({}, none, {
+                queued: {cancel: true}, running: {stop: true, cancel: true}, stopped: {resume: true, cancel: true}
+            }[state])
+        }, extra)
+    }
+
+    function publish(jobs: var, problems: var): void {
+        active = JSON.stringify({jobs: jobs, problems: problems ?? []})
+    }
+
+    function show(job: var): void {
+        opened = JSON.stringify({id: job.id, job: job, chooseError: null})
+    }
+
+    function call(...args): void { calls = [...calls, args.join(" ")] }
+    function validAccount(address: string): bool { return /^\S+@\S+\.\S+$/.test(address) }
+    function chooseExport(paths: string): void { call("chooseExport", paths) }
+    function replaceExport(id: string, generation: int, paths: string): void { call("replaceExport", id, generation, paths) }
+    function start(address: string): void { call("start", address) }
+    function stop(id: string, generation: int): void { call("stop", id, generation) }
+    function resume(id: string, generation: int): void { call("resume", id, generation) }
+    function cancel(id: string, generation: int): void { call("cancel", id, generation) }
+    function moreHistory(): void { call("moreHistory") }
+    function moreIssues(failed: bool): void { call("moreIssues", failed) }
+    function upgrade(paths: string): void { call("upgrade", paths) }
+    function open(id: string): void {
+        call("open", id)
+        const job = [...JSON.parse(active).jobs, ...JSON.parse(history).rows].find(job => job.id === id)
+        opened = JSON.stringify({id: id, job: job ?? null, chooseError: null})
+    }
+
+    /// Replaces the system open panel.
+    property QtObject panel: QtObject {
+        property string answer: "[]"
+        function choose(oneFile: bool, message: string, prompt: string): string { return answer }
+    }
+}

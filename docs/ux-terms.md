@@ -101,7 +101,11 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Import setup | New import | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Import account field | Google account | `importAccountField` | `import_account_field` | Text field for the Google account email address that the export came from. |
 | Takeout export button | Choose Export… | `chooseTakeoutExportButton` | `choose_takeout_export_button` | Opens the system picker for one Takeout export as an extracted folder or archive parts. |
+| Replace export button | Choose Export… | `replaceExportButton` | `replace_export_button` | Opens the same picker for a job that stopped because of its export. |
 | Start import button | Start import | `startImportButton` | `start_import_button` | Starts importing the selected export for its source account. |
+| Library upgrade | Upgrade library | `libraryUpgrade` | `library_upgrade` | Backup instructions and confirmation shown in Import until the library has the current schema. |
+| Choose backup button | Choose Backup… | `chooseBackupButton` | `choose_backup_button` | Opens the system picker for the dump made before the upgrade. |
+| Upgrade library button | Upgrade Library | `upgradeLibraryButton` | `upgrade_library_button` | Upgrades the library after the owner confirms where the backup came from. |
 | Import history | Import history | `importHistory` | `import_history` | Current and previous Takeout imports, listed with their source accounts. |
 | Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |
 | Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |

@@ -60,7 +60,7 @@ Plan: [Overview](milestone-06-takeout-ingestion-overview.md) · [Architecture](m
 
 ### P1-M7 — Job Queue and Import Controls
 
-Status: Planned
+Status: Done
 
 Goal: Run jobs one at a time from a queue. Start, stop, resume and cancel imports from the GUI and follow their progress, history and problems.
 
@@ -219,5 +219,6 @@ Goal: Verify the complete [v1.0.0 workflow](../product-behavior.md#intended-capa
 Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-scope-by-milestone) and remove their skips.
 
 - `test_passwordHasAnAccessibleName` in `tests/tst_LibrarySetup.qml`.
+- `test_jobControlsNameTheirAccount` in `tests/tst_ImportJobs.qml`.
 - `disposable_neo4j_imports_a_private_export` with the owner's export.
 - Live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings for every screen.

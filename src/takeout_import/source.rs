@@ -1,9 +1,12 @@
 //! Reads one Takeout export from archives or an extracted folder. The first pass
 //! records a digest for everything it accepts. Later reads must match it.
 
-use agentic_graph_rag_core::import::{
-    Account, Digest, Hasher, Interruption, Issue, Observation, PartName, Problem, Sidecar,
-    associate, check_parts, fingerprint, parse_sidecar,
+use agentic_graph_rag_core::{
+    import::{
+        Account, Digest, Hasher, Interruption, Issue, Observation, PartName, Problem, Sidecar,
+        associate, check_parts, fingerprint, parse_sidecar,
+    },
+    jobs::{self, Cancel},
 };
 use flate2::read::MultiGzDecoder;
 use sha2::{Digest as _, Sha256};
@@ -54,6 +57,83 @@ pub enum Selection {
     Archives(Vec<PathBuf>),
 }
 
+impl From<&jobs::Selection> for Selection {
+    fn from(selection: &jobs::Selection) -> Self {
+        match selection {
+            jobs::Selection::Folder(path) => Self::Folder(path.into()),
+            jobs::Selection::Archives(paths) => {
+                Self::Archives(paths.iter().map(PathBuf::from).collect())
+            }
+        }
+    }
+}
+
+/// Turn the owner's choice into one export, or say why it cannot be one.
+pub fn choose(paths: Vec<String>) -> Result<jobs::Selection, Interruption> {
+    let folders = paths.iter().filter(|path| Path::new(path).is_dir()).count();
+    let selection = match (folders, paths.len()) {
+        (0, _) => jobs::Selection::Archives(paths),
+        (1, 1) => jobs::Selection::Folder(paths.into_iter().next().unwrap_or_default()),
+        _ => return Err(Interruption::MixedExport),
+    };
+    check(&Selection::from(&selection))?;
+    Ok(selection)
+}
+
+/// Check a selection without hashing it. The job verifies the rest.
+pub fn check(selection: &Selection) -> Result<(), Interruption> {
+    match selection {
+        Selection::Folder(root) => service_parent(root).map(|_| ()),
+        Selection::Archives(paths) => open_parts(paths, &Limits::default()).map(|_| ()),
+    }
+}
+
+/// Open the parts of one export and return their archive kind.
+fn open_parts(
+    paths: &[PathBuf],
+    limits: &Limits,
+) -> Result<(&'static str, Vec<File>), Interruption> {
+    if paths.is_empty() || paths.len() > limits.parts {
+        return Err(Interruption::LimitExceeded);
+    }
+    let names: Vec<_> = paths
+        .iter()
+        .map(|path| PartName::parse(path.file_name()?.to_str()?))
+        .collect();
+    check_parts(&names)?;
+    let mut parts = vec![];
+    let mut identities = HashSet::new();
+    let mut kinds = HashSet::new();
+    let mut total = 0;
+    for path in paths {
+        let file = open_regular(path)?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| Interruption::SourceUnavailable)?;
+        if !identities.insert((metadata.dev(), metadata.ino())) {
+            return Err(Interruption::RepeatedPart);
+        }
+        total += metadata.len();
+        if total > limits.source_bytes {
+            return Err(Interruption::LimitExceeded);
+        }
+        let mut magic = [0; 4];
+        let read = file
+            .read_at(&mut magic, 0)
+            .map_err(|_| Interruption::SourceUnavailable)?;
+        kinds.insert(match &magic[..read] {
+            [0x1f, 0x8b, ..] => "tgz",
+            b"PK\x03\x04" | b"PK\x05\x06" => "zip",
+            _ => return Err(Interruption::UnsupportedSource),
+        });
+        parts.push(file);
+    }
+    if kinds.len() != 1 {
+        return Err(Interruption::MixedExport);
+    }
+    Ok((kinds.into_iter().next().unwrap_or_default(), parts))
+}
+
 #[derive(Clone, Debug)]
 pub struct Limits {
     pub parts: usize,
@@ -65,6 +145,8 @@ pub struct Limits {
     pub media_bytes: u64,
     pub sidecar_bytes: u64,
     pub inventory_bytes: usize,
+    /// Ends any read soon after the job leaves Running.
+    pub cancel: Cancel,
 }
 
 impl Default for Limits {
@@ -79,6 +161,7 @@ impl Default for Limits {
             media_bytes: 4 << 30,
             sidecar_bytes: 256 << 10,
             inventory_bytes: 512 << 20,
+            cancel: Cancel::default(),
         }
     }
 }
@@ -142,6 +225,7 @@ pub struct Source {
     pub fingerprint: Digest,
     pub work: Vec<Work>,
     /// Bytes charged to the inventory budget.
+    #[cfg(test)]
     pub inventory_bytes: usize,
     /// Times a TGZ part was decompressed from its start.
     pub tar_scans: u64,
@@ -163,6 +247,16 @@ enum Reader {
 impl Source {
     /// Verify the selection and build its inventory. Nothing is written.
     pub fn open(selection: Selection, limits: Limits) -> Result<Self, Interruption> {
+        let cancel = limits.cancel.clone();
+        let source = Self::inventory(selection, limits);
+        // A canceled read looks like a source fault, so this comes first.
+        if cancel.is_set() {
+            return Err(Interruption::NotRunning);
+        }
+        source
+    }
+
+    fn inventory(selection: Selection, limits: Limits) -> Result<Self, Interruption> {
         match &selection {
             Selection::Folder(root) => {
                 let base = service_parent(root)?;
@@ -181,45 +275,11 @@ impl Source {
         selection: Selection,
         limits: Limits,
     ) -> Result<Self, Interruption> {
-        if paths.is_empty() || paths.len() > limits.parts {
-            return Err(Interruption::LimitExceeded);
-        }
-        let names: Vec<_> = paths
-            .iter()
-            .map(|path| PartName::parse(path.file_name()?.to_str()?))
-            .collect();
-        check_parts(&names)?;
-        let mut parts = vec![];
-        let mut identities = HashSet::new();
-        let mut kinds = HashSet::new();
-        let mut total = 0;
-        for path in &paths {
-            let file = open_regular(path)?;
-            let metadata = file
-                .metadata()
-                .map_err(|_| Interruption::SourceUnavailable)?;
-            if !identities.insert((metadata.dev(), metadata.ino())) {
-                return Err(Interruption::RepeatedPart);
-            }
-            total += metadata.len();
-            if total > limits.source_bytes {
-                return Err(Interruption::LimitExceeded);
-            }
-            let mut magic = [0; 4];
-            let read = file
-                .read_at(&mut magic, 0)
-                .map_err(|_| Interruption::SourceUnavailable)?;
-            kinds.insert(match &magic[..read] {
-                [0x1f, 0x8b, ..] => "tgz",
-                b"PK\x03\x04" | b"PK\x05\x06" => "zip",
-                _ => return Err(Interruption::UnsupportedSource),
-            });
-            parts.push(BlockFile::scan(file)?);
-        }
-        if kinds.len() != 1 {
-            return Err(Interruption::MixedExport);
-        }
-        let kind = kinds.into_iter().next().unwrap_or_default();
+        let (kind, files) = open_parts(&paths, &limits)?;
+        let mut parts = files
+            .into_iter()
+            .map(|file| BlockFile::scan(file, &limits.cancel))
+            .collect::<Result<Vec<_>, _>>()?;
         // Selection order and paths do not matter after this.
         parts.sort_by_key(|(digest, _)| *digest);
         let fingerprint = fingerprint(
@@ -275,9 +335,25 @@ impl Source {
         account.check_exporter(self.exporter.as_deref())
     }
 
+    pub fn canceled(&self) -> bool {
+        self.limits.cancel.is_set()
+    }
+
     /// Copy the media at a work position. Success means the copied bytes match
     /// the inventory. TGZ positions must be requested in order.
     pub fn copy_media(
+        &mut self,
+        position: usize,
+        destination: &mut impl Write,
+    ) -> Result<(), CopyError> {
+        let result = self.copy_verified(position, destination);
+        if self.canceled() {
+            return Err(Interruption::NotRunning.into());
+        }
+        result
+    }
+
+    fn copy_verified(
         &mut self,
         position: usize,
         destination: &mut impl Write,
@@ -298,7 +374,10 @@ impl Source {
         };
         match &mut self.reader {
             Reader::Folder(base) => {
-                let mut file = open_inside(base, &work.path).map_err(CopyError::Source)?;
+                let mut file = Stoppable(
+                    open_inside(base, &work.path).map_err(CopyError::Source)?,
+                    &self.limits.cancel,
+                );
                 copy(&mut file, &|| Interruption::SourceUnavailable)
             }
             Reader::Zip(parts) => {
@@ -344,12 +423,15 @@ impl Source {
             Selection::Archives(paths) => {
                 let mut digests = vec![];
                 for path in paths {
-                    let (digest, _) = BlockFile::scan(open_regular(path)?)?;
+                    let (digest, _) = BlockFile::scan(open_regular(path)?, &self.limits.cancel)?;
                     digests.push((String::new(), digest));
                 }
                 fingerprint(self.kind, &mut digests)
             }
         };
+        if self.canceled() {
+            return Err(Interruption::NotRunning);
+        }
         (found == self.fingerprint)
             .then_some(())
             .ok_or(Interruption::SourceChanged)
@@ -428,6 +510,18 @@ fn service_parent(root: &Path) -> Result<PathBuf, Interruption> {
         .ok_or(Interruption::UnsupportedSource)
 }
 
+/// A file whose reads fail once the job is canceled.
+struct Stoppable<'a>(File, &'a Cancel);
+
+impl Read for Stoppable<'_> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if self.1.is_set() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        self.0.read(output)
+    }
+}
+
 enum HashError {
     Read,
     Write,
@@ -484,15 +578,19 @@ struct BlockFile {
     position: u64,
     loaded: Option<usize>,
     buffer: Vec<u8>,
+    cancel: Cancel,
 }
 
 impl BlockFile {
-    fn scan(file: File) -> Result<(Digest, Self), Interruption> {
+    fn scan(file: File, cancel: &Cancel) -> Result<(Digest, Self), Interruption> {
         let mut whole = Sha256::new();
         let mut blocks = vec![];
         let mut buffer = vec![0; BLOCK];
         let mut length = 0;
         loop {
+            if cancel.is_set() {
+                return Err(Interruption::NotRunning);
+            }
             let read = read_block(&file, &mut buffer, length)
                 .map_err(|_| Interruption::SourceUnavailable)?;
             if read == 0 {
@@ -515,6 +613,7 @@ impl BlockFile {
                 position: 0,
                 loaded: None,
                 buffer: vec![],
+                cancel: cancel.clone(),
             },
         ))
     }
@@ -540,6 +639,9 @@ impl Read for BlockFile {
         }
         let block = (self.position / BLOCK as u64) as usize;
         if self.loaded != Some(block) {
+            if self.cancel.is_set() {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
             self.loaded = None;
             self.buffer.resize(BLOCK, 0);
             let read = read_block(&self.file, &mut self.buffer, (block * BLOCK) as u64)
@@ -873,6 +975,9 @@ impl<'a> Builder<'a> {
     }
 
     fn count(&mut self) -> Result<(), Interruption> {
+        if self.limits.cancel.is_set() {
+            return Err(Interruption::NotRunning);
+        }
         self.seen += 1;
         (self.seen <= self.limits.entries)
             .then_some(())
@@ -1144,7 +1249,7 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let is_manifest = manifest && matches!(scope(&path), Scope::Manifest);
-            let mut file = open_inside(base, &path)?;
+            let mut file = Stoppable(open_inside(base, &path)?, &self.limits.cancel);
             let (digest, found) =
                 self.read(&path, is_manifest, &mut file, true)
                     .map_err(|fault| match fault {
@@ -1210,6 +1315,7 @@ impl<'a> Builder<'a> {
             kind,
             fingerprint,
             work: order(self.entries),
+            #[cfg(test)]
             inventory_bytes: self.memory,
             tar_scans,
             exporter: self.exporter,

@@ -17,6 +17,16 @@ fn main() {
         "qml/ResizeDivider.qml",
         "qml/BottomPane.qml",
         "qml/LibraryActivity.qml",
+        "qml/LibraryUpgrade.qml",
+        "qml/ImportHistory.qml",
+        "qml/ImportProgress.qml",
+        "qml/ImportSetup.qml",
+        "qml/JobCancelSheet.qml",
+        "qml/JobControls.qml",
+        "qml/JobList.qml",
+        "qml/JobRows.qml",
+        "qml/JobText.qml",
+        "qml/ProblemList.qml",
         "qml/ShellButton.qml",
         "qml/ShellField.qml",
     ]))
@@ -48,11 +58,14 @@ fn main() {
     ]);
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         builder = builder
+            .file("src/job_controller.rs")
             .file("src/library_controller.rs")
+            .cpp_file("src/open_panel.mm")
             .cpp_file("src/local_library/macos.cpp")
             .cpp_file("src/takeout_import/media.mm");
         println!("cargo:rustc-link-lib=curl");
         for framework in [
+            "AppKit",
             "Security",
             "CoreFoundation",
             "AVFoundation",

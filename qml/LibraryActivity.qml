@@ -9,7 +9,9 @@ ListView {
 
     readonly property int historyLimit: 200
 
-    function record(severity: string, message: string): void {
+    signal progressRequested(string jobId)
+
+    function record(severity: string, message: string, jobId = ""): void {
         const follow = root.atYEnd || events.count === 0
         const visibleRow = root.indexAt(1, Math.max(root.originY, root.contentY))
         const visibleItem = root.itemAtIndex(visibleRow)
@@ -21,7 +23,8 @@ ListView {
         events.append({
             time: new Date().toLocaleTimeString(Qt.locale(), Locale.ShortFormat),
             level: severity,
-            message: message
+            message: message,
+            jobId: jobId
         })
         root.forceLayout()
 
@@ -52,6 +55,7 @@ ListView {
         required property string time
         required property string level
         required property string message
+        required property string jobId
 
         width: root.width
         implicitHeight: Math.max(43, implicitContentHeight + topPadding + bottomPadding)
@@ -82,6 +86,14 @@ ListView {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 text: row.message
+            }
+            ShellButton {
+                objectName: "viewProgressButton"
+                visible: row.jobId !== ""
+                implicitHeight: 28
+                text: qsTr("View progress")
+                Accessible.name: qsTr("%1, %2").arg(text).arg(row.message)
+                onClicked: root.progressRequested(row.jobId)
             }
         }
 

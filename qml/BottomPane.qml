@@ -10,6 +10,9 @@ Pane {
     required property real maximumHeight
     required property string libraryState
     required property var stateMessage
+    property var jobs: []
+    property var problems: []
+    property bool jobsAvailable: true
 
     readonly property var tabs: [
         {show: "show_activity", label: qsTr("Activity")},
@@ -21,11 +24,13 @@ Pane {
     readonly property real expandedHeight: Math.max(minimumExpanded, Math.min(maximumHeight, requestedHeight))
     readonly property bool checking: libraryState === "" || libraryState === "checking"
     readonly property bool hasProblem: settledState !== "" && settledState !== "ready"
+    readonly property int problemCount: problems.length + (hasProblem ? 1 : 0)
     property bool expanded: false
     property int selectedTab: 0
     property real requestedHeight: 222
     property string settledState: ""
     signal commandRequested(string command)
+    signal jobCommandRequested(string command, var job)
     signal recoveryRequested()
     signal recheckRequested()
 
@@ -36,8 +41,12 @@ Pane {
         settledState = outcome
         const blocked = outcome !== "ready"
         const message = stateMessage(outcome)
-        activity.record(blocked ? qsTr("Needs attention") : qsTr("Info"), message)
-        if (blocked)
+        record(blocked, message)
+    }
+
+    function record(attention: bool, message: string, jobId = ""): void {
+        activity.record(attention ? qsTr("Needs attention") : qsTr("Info"), message, jobId)
+        if (attention)
             root.Accessible.announce(message, Accessible.Polite)
     }
 
@@ -121,7 +130,8 @@ Pane {
                         width: implicitWidth
                         height: root.stripHeight - 1
                         implicitWidth: implicitContentWidth + 24
-                        text: index === 2 && root.hasProblem ? qsTr("%1 (1)").arg(modelData.label) : modelData.label
+                        text: index === 2 && root.problemCount > 0
+                            ? qsTr("%1 (%L2)").arg(modelData.label).arg(root.problemCount) : modelData.label
                         activeFocusOnTab: index === root.selectedTab
                         Accessible.name: text
                         Accessible.selected: index === root.selectedTab
@@ -209,15 +219,17 @@ Pane {
                 anchors.leftMargin: 24
                 anchors.rightMargin: 24
                 visible: root.selectedTab === 0
+                onProgressRequested: jobId => root.jobCommandRequested("view_progress", {id: jobId})
             }
 
-            Label {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.margins: 24
+            JobList {
+                anchors.fill: parent
+                anchors.leftMargin: 24
+                anchors.rightMargin: 24
                 visible: root.selectedTab === 1
-                text: qsTr("No jobs.")
-                color: root.palette.placeholderText
+                jobs: root.jobs
+                available: root.jobsAvailable
+                onCommandRequested: (command, job) => root.jobCommandRequested(command, job)
             }
 
             ScrollView {
@@ -235,6 +247,7 @@ Pane {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         textFormat: Text.PlainText
+                        visible: root.hasProblem || root.problemCount === 0
                         text: root.hasProblem ? root.stateMessage(root.settledState) : qsTr("No unresolved problems.")
                     }
 
@@ -245,6 +258,14 @@ Pane {
                         enabled: !root.checking
                         text: qsTr("Go to library setup")
                         onClicked: root.recoveryRequested()
+                    }
+
+                    ProblemList {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        problems: root.problems
+                        onCommandRequested: (command, job) => root.jobCommandRequested(command, job)
                     }
                 }
             }

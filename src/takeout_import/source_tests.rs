@@ -572,3 +572,69 @@ fn tgz_scans_each_part_once_for_inventory_and_once_for_media() {
     copied(&mut source, 39).unwrap();
     assert_eq!(source.tar_scans, 9);
 }
+
+/// Cancels its source after the first write.
+struct Canceling(Cancel, usize);
+
+impl Write for Canceling {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.set();
+        self.1 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_canceled_job_stops_hashing_copying_and_verifying() {
+    let root = TempDirectory::new();
+    let mut files = vec![];
+    let mut large = jpeg(1);
+    // Several read blocks, in bytes that gzip and ZIP cannot shrink away.
+    let mut state = 1u32;
+    large.extend(
+        std::iter::repeat_with(|| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .take(6 << 20),
+    );
+    pair(&mut files, ENGLISH, "large.jpg", large.clone());
+    let folder = root.0.join("folder");
+    write_folder(&folder, &files);
+    let (zip, tgz) = (root.0.join("export.zip"), root.0.join("export.tgz"));
+    write_zip(&zip, &files);
+    write_tgz(&tgz, &files);
+    for selection in [
+        Selection::Folder(folder),
+        Selection::Archives(vec![zip]),
+        Selection::Archives(vec![tgz]),
+    ] {
+        assert_eq!(check(&selection), Ok(()));
+        let cancel = Cancel::default();
+        let limits = Limits {
+            cancel: cancel.clone(),
+            ..Limits::default()
+        };
+        let mut source = Source::open(selection.clone(), limits.clone()).unwrap();
+        let position = source
+            .work
+            .iter()
+            .position(|work| matches!(work.item, Item::Media { .. }))
+            .unwrap();
+        let mut output = Canceling(cancel, 0);
+        assert!(matches!(
+            source.copy_media(position, &mut output),
+            Err(CopyError::Source(Interruption::NotRunning))
+        ));
+        assert!(output.1 < large.len(), "copied {} bytes", output.1);
+        assert_eq!(source.verify_unchanged(), Err(Interruption::NotRunning));
+        assert_eq!(
+            Source::open(selection, limits).err(),
+            Some(Interruption::NotRunning)
+        );
+    }
+}

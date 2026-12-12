@@ -1,18 +1,17 @@
 //! Imports one Takeout export into the verified library, one batch at a time.
-//! The caller owns scheduling. P1-M7 adds the job queue.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "P1-M7 connects this entry point to the queue")
-)]
+//! The job queue owns scheduling and calls `ImportRunner`.
 
 pub mod media;
+mod runner;
 pub mod source;
 
 pub use media::THUMBNAIL_RECIPE;
+pub use runner::ImportRunner;
 
 use crate::local_library::{Batch, ImportError, Outcome, Prepared, Session, Writable};
-use agentic_graph_rag_core::import::{
-    Account, Digest, Hasher, INVENTORY_VERSION, Interruption, Issue, Receipt,
+use agentic_graph_rag_core::{
+    import::{Account, Digest, Hasher, INVENTORY_VERSION, Interruption, Issue, Receipt},
+    jobs::Claim,
 };
 use source::{CopyError, Item, Limits, Selection, Source, Work};
 use std::{fs::File, io::Read};
@@ -23,56 +22,57 @@ const MAX_BATCH_BYTES: u64 = 512 << 20;
 /// A session whose source matched its binding in this process.
 pub struct Attempt {
     pub session: Session,
+    claim: Claim,
     source: Source,
     /// Verified media kept until its batch commits, so a retry in this attempt
     /// does not read the source again.
     prepared: Option<(u64, u64, Vec<Prepared>)>,
+    /// Entries committed by this attempt that could not be imported.
+    failed: u64,
     /// Largest number of bytes staged at one time.
+    #[cfg(test)]
     pub peak_staging: u64,
 }
 
 pub enum Opened {
     Ready(Box<Attempt>),
     /// The import already finished. No source is needed.
-    Finished(Session),
+    Finished,
 }
 
-/// Start an import, or return the session that the same request created.
-pub fn start(
+/// Start a job's import, or return the session that it already created.
+fn start(
     library: &Writable,
-    request_id: &str,
-    address: &str,
+    claim: &Claim,
+    account: &Account,
     selection: Selection,
     limits: Limits,
 ) -> Result<Opened, ImportError> {
-    let account = Account::new(address)?;
     let source = Source::open(selection, limits)?;
-    source.check_exporter(&account)?;
+    source.check_exporter(account)?;
     let session = library.start_import(
-        request_id,
-        &account,
+        claim,
+        account,
         source.kind,
         source.fingerprint,
         source.work.len() as u64,
     )?;
-    Ok(attempt(session, source))
+    Ok(attempt(claim, session, source))
 }
 
 /// Continue an unfinished import from its last committed cursor.
-pub fn resume(
-    library: &Writable,
-    import_id: &str,
-    address: &str,
+fn resume(
+    claim: &Claim,
+    session: Session,
+    account: &Account,
     selection: Selection,
     limits: Limits,
 ) -> Result<Opened, ImportError> {
-    let account = Account::new(address)?;
-    let session = library.import_session(import_id)?;
     if session.account_key != account.key {
         return Err(Interruption::WrongAccount.into());
     }
     if session.finished {
-        return Ok(Opened::Finished(session));
+        return Ok(Opened::Finished);
     }
     if session.inventory_version != INVENTORY_VERSION {
         return Err(Interruption::UnsupportedInventory.into());
@@ -84,17 +84,20 @@ pub fn resume(
     {
         return Err(Interruption::SourceChanged.into());
     }
-    Ok(attempt(session, source))
+    Ok(attempt(claim, session, source))
 }
 
-fn attempt(session: Session, source: Source) -> Opened {
+fn attempt(claim: &Claim, session: Session, source: Source) -> Opened {
     if session.finished {
-        return Opened::Finished(session);
+        return Opened::Finished;
     }
     Opened::Ready(Box::new(Attempt {
         session,
+        claim: claim.clone(),
         source,
         prepared: None,
+        failed: 0,
+        #[cfg(test)]
         peak_staging: 0,
     }))
 }
@@ -130,7 +133,9 @@ impl Attempt {
             })
             .finish();
         let session = self.session.clone();
+        let claim = self.claim.clone();
         let batch = |items| Batch {
+            claim: &claim,
             session: &session,
             key,
             from: cursor,
@@ -159,11 +164,17 @@ impl Attempt {
                     .prepared
                     .as_ref()
                     .map_or(&[][..], |(_, _, items)| items);
-                let receipt = library.commit_batch(&batch(items))?;
-                self.prepared = None;
-                receipt
+                library.commit_batch(&batch(items))?
             }
         };
+        // A lost reply keeps the items, so count them once the receipt is known.
+        if let Some((_, _, items)) = self.prepared.take_if(|(from, ..)| *from == cursor) {
+            self.failed += items
+                .iter()
+                .flat_map(|item| &item.issues)
+                .filter(|issue| Issue::FAILED.contains(issue))
+                .count() as u64;
+        }
         if receipt.cursor > self.session.progress.cursor {
             self.session.progress = receipt;
         }
@@ -181,7 +192,7 @@ impl Attempt {
             return Err(Interruption::StaleCursor.into());
         }
         self.source.verify_unchanged()?;
-        let receipt = library.finish_import(&self.session, key, cursor)?;
+        let receipt = library.finish_import(&self.claim, &self.session, key, cursor)?;
         self.session.finished = true;
         Ok(receipt)
     }
@@ -208,17 +219,19 @@ impl Attempt {
             if let Ok(media) = self.decode(library, position)?
                 && media.thumbnail.is_some()
             {
-                library.repair_thumbnail(&media_id, &media)?;
+                library.repair_thumbnail(&self.claim, &media_id, &media)?;
                 repaired += 1;
             }
         }
         Ok(repaired)
     }
 
+    #[cfg(test)]
     pub fn inventory_bytes(&self) -> usize {
         self.source.inventory_bytes
     }
 
+    #[cfg(test)]
     pub fn tar_scans(&self) -> u64 {
         self.source.tar_scans
     }
@@ -287,6 +300,9 @@ impl Attempt {
         library: &Writable,
         position: usize,
     ) -> Result<Result<media::Media, Issue>, ImportError> {
+        if self.source.canceled() {
+            return Err(Interruption::NotRunning.into());
+        }
         let mut staged = library.stage("part")?;
         self.source
             .copy_media(position, &mut staged)
@@ -296,7 +312,10 @@ impl Attempt {
                     ImportError::Library(crate::local_library::Failure::Storage)
                 }
             })?;
-        self.peak_staging = self.peak_staging.max(self.source.work[position].bytes);
+        #[cfg(test)]
+        {
+            self.peak_staging = self.peak_staging.max(self.source.work[position].bytes);
+        }
         let mut head = vec![];
         File::open(staged.path())
             .and_then(|file| file.take(12).read_to_end(&mut head))
@@ -310,3 +329,5 @@ impl Attempt {
 mod fixture_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod queue_tests;

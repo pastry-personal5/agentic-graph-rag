@@ -1,13 +1,15 @@
 mod imports;
+mod jobs;
 mod native;
 mod neo4j;
 mod settings;
 mod writable;
 
-pub use imports::{Batch, ImportError, Outcome, Prepared, Session};
+pub use imports::{Batch, ImportError, IssueRow, Outcome, Prepared, Session};
+pub use jobs::Jobs;
 pub use writable::Writable;
 
-pub(crate) use native::{no_allow_acl, uid};
+pub(crate) use native::{new_id, no_allow_acl, uid};
 
 use agentic_graph_rag_core::library::{Blocked, Decision, Library};
 use native::{Password, Transport};
@@ -24,6 +26,8 @@ pub enum Failure {
     Credentials,
     Database,
     Endpoint,
+    /// Another process runs this library's jobs.
+    InUse,
     Keychain,
     Occupied,
     Peer,
@@ -61,6 +65,7 @@ impl Failure {
             Self::Credentials => "credentials",
             Self::Database => "database",
             Self::Endpoint => "endpoint",
+            Self::InUse => "in_use",
             Self::Keychain => "keychain",
             Self::Occupied => "occupied",
             Self::Peer => "peer",

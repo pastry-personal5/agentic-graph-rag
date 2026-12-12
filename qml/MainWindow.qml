@@ -9,8 +9,24 @@ ScaffoldWindow {
 
     required property string libraryState
     required property string libraryTarget
+    /// Sends commands to the job queue and publishes its views as JSON.
+    required property var jobController
+    required property var openPanel
+    readonly property var queue: JSON.parse(jobController.queue)
+    readonly property var activeJobs: JSON.parse(jobController.active)
+    readonly property var importHistory: JSON.parse(jobController.history)
+    readonly property var openedImport: JSON.parse(jobController.opened)
+    readonly property var importIssues: JSON.parse(jobController.issues)
+    readonly property var importSelection: JSON.parse(jobController.setup)
+    readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
+    readonly property bool importActive: destinations[selectedDestination].id === "open_import"
+    readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
+    /// The job selected in Import, with its current state.
+    readonly property var selectedJob: importActive && libraryState === "ready" && jobsAvailable ? openedImport.job : null
+    property string importAccount: ""
+    property string upgradeBackup: "[]"
     readonly property bool bottomExpanded: bottom.expanded
-    readonly property bool consentOpen: setup.confirmation?.visible ?? false
+    readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
     readonly property bool mainCommandsAvailable: mainWindowActive && !consentOpen && !shuttingDown
@@ -25,7 +41,7 @@ ScaffoldWindow {
         {id: "open_search", label: qsTr("Search"), menu: qsTr("Open Search"), icon: "search", description: qsTr("Photo search will be available here.")},
         {id: "open_browse", label: qsTr("Browse"), menu: qsTr("Open Browse"), icon: "browse", description: qsTr("The library timeline will be available here.")},
         {id: "open_graph", label: qsTr("Graph"), menu: qsTr("Open Graph"), icon: "graph", description: qsTr("Graph exploration will be available here.")},
-        {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: qsTr("Takeout import will be available here.")},
+        {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: ""},
         {id: "open_update_library", label: qsTr("Update library"), menu: qsTr("Open Update library"), icon: "update", description: qsTr("Library updates will be available here.")},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
         {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")}
@@ -51,6 +67,151 @@ ScaffoldWindow {
                     bottom.focusTab()
             } else if (command === "collapse_bottom_pane" && bottom.expanded)
                 bottom.collapse()
+        }
+    }
+
+    /// Act on one job. The queue checks the command again when it arrives.
+    function runJob(command: string, job: var): void {
+        if (!mainCommandsAvailable)
+            return
+        if (command === "view_progress" && job)
+            showImport(job.id)
+        else if (command === "new_import")
+            showImport("")
+        else if (!jobsAvailable || !job)
+            return
+        else if (command === "stop_job")
+            jobController.stop(job.id, job.generation)
+        else if (command === "resume_job")
+            jobController.resume(job.id, job.generation)
+        else if (command === "cancel_job")
+            cancelSheet.ask(job)
+        else if (command === "replace_export")
+            jobController.replaceExport(job.id, job.generation, chooseExport())
+    }
+
+    function importMessage(): string {
+        switch (queue.state) {
+        case "ready":
+            return qsTr("Opening the import…")
+        case "checking":
+            return qsTr("Opening the job queue…")
+        case "in_use":
+            return qsTr("Another copy of the app is running this library’s jobs. Quit it, then select Recheck.")
+        case "storage":
+            return qsTr("The app could not open its private library files. Check disk space and folder access, then select Recheck.")
+        default:
+            return qsTr("The job queue is unavailable. Check the Neo4j service, then select Recheck.")
+        }
+    }
+
+    function chooseExport(): string {
+        return openPanel.choose(false, qsTr("Choose the extracted Takeout folder, or every ZIP or TGZ part of one export."), qsTr("Choose"))
+    }
+
+    function showImport(jobId: string): void {
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_import")
+        jobController.open(jobId)
+        Qt.callLater(focusImport)
+    }
+
+    function focusImport(): void {
+        if (!importActive || !mainWindowActive || consentOpen)
+            return
+        if (openedImport.id !== "")
+            (workspace.listItem as ImportHistory)?.focusSelection()
+        else
+            (workspace.contentItem as ImportSetup)?.focusFirst()
+    }
+
+    function focusSelectedJob(): void {
+        if (mainWindowActive && !shuttingDown && (!activeFocusItem || activeFocusItem === contentItem))
+            sidebar.focusSelection()
+    }
+
+    JobText { id: words }
+
+    Connections {
+        target: root.jobController
+
+        function onJobChanged(job: string): void {
+            const row = JSON.parse(job)
+            const detail = words.outcome(row)
+            const attention = row.state === "failed" || (row.progress?.failed ?? 0) > 0 && row.state === "done"
+                || row.state === "stopped" && !["owner", "app_closed"].includes(row.reason)
+            bottom.record(attention, [words.title(row), words.state(row), detail].filter(part => part !== "").join(" · "), row.id)
+        }
+        function onStarted(id: string): void {
+            root.importAccount = ""
+            if (root.importActive && root.openedImport.id === "")
+                root.showImport(id)
+        }
+        function onRefused(code: string): void {
+            bottom.record(true, words.refused(code))
+        }
+    }
+
+    JobCancelSheet {
+        id: cancelSheet
+        job: root.activeJobs.jobs.find(job => job.id === jobId) ?? null
+        onCancelConfirmed: job => root.jobController.cancel(job.id, job.generation)
+        onClosed: Qt.callLater(root.focusSelectedJob)
+    }
+
+    Component {
+        id: importListPane
+
+        ImportHistory {
+            history: root.importHistory
+            jobs: root.activeJobs.jobs
+            openId: root.openedImport.id
+            onCommandRequested: (command, job) => root.runJob(command, job)
+            onMoreRequested: root.jobController.moreHistory()
+        }
+    }
+
+    Component {
+        id: importProgressPane
+
+        ImportProgress {
+            job: root.openedImport.job
+            issues: root.importIssues
+            chooseError: root.openedImport.chooseError ?? ""
+            available: root.jobsAvailable
+            onCommandRequested: (command, job) => root.runJob(command, job)
+            onMoreIssuesRequested: failed => root.jobController.moreIssues(failed)
+        }
+    }
+
+    Component {
+        id: importSetupPane
+
+        ImportSetup {
+            setup: root.importSelection
+            validAccount: address => root.jobController.validAccount(address)
+            queueBusy: root.activeJobs.jobs.some(job => job.state === "running" || job.state === "queued")
+            available: root.jobsAvailable
+            onExportRequested: root.jobController.chooseExport(root.chooseExport())
+            onStartRequested: account => root.jobController.start(account)
+            onAccountChanged: root.importAccount = account
+            Component.onCompleted: account = root.importAccount
+        }
+    }
+
+    Component {
+        id: libraryUpgradePane
+
+        LibraryUpgrade {
+            queueState: root.queue.state
+            upgradeError: root.queue.upgradeError
+            target: root.libraryTarget
+            backup: root.upgradeBackup
+            onBackupRequested: {
+                const chosen = root.openPanel.choose(true, qsTr("Choose the dump that neo4j-admin made of this library."), qsTr("Choose"))
+                if (chosen !== "[]")
+                    root.upgradeBackup = chosen
+            }
+            onUpgradeRequested: backup => root.jobController.upgrade(backup)
         }
     }
 
@@ -227,13 +388,23 @@ ScaffoldWindow {
                 Layout.fillHeight: true
 
                 Workspace {
+                    id: workspace
                     objectName: "workspace"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: root.libraryState === "ready"
                     destination: root.destinations[root.selectedDestination].id
-                    listContent: visible ? root.destinationList : null
-                    destinationContent: Component {
+                    listContent: !visible ? null
+                        : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
+                    destinationContent: !root.importActive ? placeholderPane
+                        : root.importUpgrade ? libraryUpgradePane
+                        : !root.jobsAvailable ? placeholderPane
+                        : root.openedImport.job ? importProgressPane
+                        : root.openedImport.id === "" ? importSetupPane : placeholderPane
+
+                    Component {
+                        id: placeholderPane
+
                         Item {
                             ColumnLayout {
                                 anchors.top: parent.top
@@ -260,7 +431,7 @@ ScaffoldWindow {
 
                                     Label {
                                         width: parent.width
-                                        text: root.destinations[root.selectedDestination].description
+                                        text: root.importActive ? root.importMessage() : root.destinations[root.selectedDestination].description
                                         color: root.mutedText
                                         wrapMode: Text.WordWrap
                                     }
@@ -303,6 +474,10 @@ ScaffoldWindow {
             maximumHeight: root.height - 410
             libraryState: root.libraryState
             stateMessage: state => setup.message(state)
+            jobs: root.activeJobs.jobs
+            problems: root.activeJobs.problems
+            jobsAvailable: root.jobsAvailable
+            onJobCommandRequested: (command, job) => root.runJob(command, job)
             onCommandRequested: command => root.run(command, bottom)
             onRecoveryRequested: setup.focusRecovery(false)
             onRecheckRequested: root.requestRetry()

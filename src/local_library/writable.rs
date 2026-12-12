@@ -1,8 +1,4 @@
 //! A verified library that accepts imports, with its private file storage.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "P1-M7 connects imports to the queue")
-)]
 
 use super::{
     Connection, Credentials, Failure, Fault, Keychain, interrupt,
@@ -12,7 +8,7 @@ use super::{
 };
 use agentic_graph_rag_core::{
     import::Digest,
-    library::{Decision, IDENTITY_SCHEMA_VERSION, Library, SCHEMA_VERSION},
+    library::{Decision, Library, SCHEMA_VERSION},
 };
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -27,6 +23,7 @@ use std::{
 const THUMBNAILS: &str = "thumbnails";
 const STAGING: &str = "staging";
 const UPGRADE: &str = "upgrade.json";
+const QUEUE: &str = "queue.lock";
 
 pub struct Writable {
     target: Target,
@@ -39,7 +36,6 @@ pub struct Writable {
 
 impl Connection {
     /// Open the bound library for imports after every P1-M4 check passes.
-    #[cfg_attr(test, expect(dead_code, reason = "tests supply credentials"))]
     pub fn open_for_import(&self) -> Result<Writable, Failure> {
         self.open_for_import_with(&Keychain)
     }
@@ -58,9 +54,8 @@ impl Connection {
         Ok(writable)
     }
 
-    /// Upgrade a P1-M4 library. `backup` is the dump that the owner made with
+    /// Upgrade an earlier library. `backup` is the dump that the owner made with
     /// the service stopped.
-    #[cfg_attr(test, expect(dead_code, reason = "tests supply credentials"))]
     pub fn upgrade(&self, backup: &Path) -> Result<(), Failure> {
         self.upgrade_with(backup, &Keychain)
     }
@@ -71,6 +66,7 @@ impl Connection {
         credentials: &impl Credentials,
     ) -> Result<(), Failure> {
         let (writable, _) = self.attach(credentials)?;
+        let _queue = writable.lock_queue()?;
         let _lock = writable.lock_files()?;
         let store = writable.store();
         let id = &writable.library_id;
@@ -89,13 +85,16 @@ impl Connection {
         let intent = writable.upgrade_intent()?;
         // The version can already be published when the reply was lost.
         if !upgraded()? {
-            store.inspect()?.check_upgrade(id, intent.is_some())?;
+            let from = store.inspect()?.check_upgrade(id, intent.is_some())?;
+            if intent.as_ref().is_some_and(|intent| intent["from"] != from) {
+                return Err(Failure::Settings);
+            }
             if intent.is_none() {
                 let (digest, bytes) = verify_backup(backup)?;
                 let intent = json!({
                     "database_id": writable.database_id,
                     "library_id": id,
-                    "from": IDENTITY_SCHEMA_VERSION,
+                    "from": from,
                     "to": SCHEMA_VERSION,
                     "backup_sha256": digest.to_string(),
                     "backup_bytes": bytes,
@@ -104,7 +103,7 @@ impl Connection {
                     .map_err(|_| Failure::Storage)?;
             }
             store.install_upgrade(id)?;
-            store.publish_upgrade(id)?;
+            store.publish_upgrade(id, from)?;
             interrupt(Fault::SchemaPublished)?;
             if !upgraded()? {
                 return Err(Failure::RequiredIndex);
@@ -187,6 +186,15 @@ impl Writable {
         Store::new(&self.target, &self.transport, &self.password)
     }
 
+    /// Become the only process that runs this library's jobs. Hold the file for
+    /// as long as the library is open for jobs.
+    pub fn lock_queue(&self) -> Result<File, Failure> {
+        settings::lock_file(&self.root.join(QUEUE)).map_err(|reason| match reason {
+            Failure::Busy => Failure::InUse,
+            other => other,
+        })
+    }
+
     /// Take this before the graph lock whenever both are needed.
     pub(super) fn lock_files(&self) -> Result<File, Failure> {
         self.target.lock_library()
@@ -197,7 +205,6 @@ impl Writable {
         let matches = intent.as_ref().is_none_or(|intent| {
             intent["database_id"] == self.database_id
                 && intent["library_id"] == self.library_id
-                && intent["from"] == IDENTITY_SCHEMA_VERSION
                 && intent["to"] == SCHEMA_VERSION
         });
         matches.then_some(intent).ok_or(Failure::Settings)

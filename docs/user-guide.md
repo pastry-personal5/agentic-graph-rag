@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The app opens a local Neo4j library in its macOS window and includes a synthetic search preview. The import, search, and AI workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The app opens a local Neo4j library in its macOS window, imports Google Takeout exports through a job queue, and includes a synthetic search preview. The update, browse, search, and AI workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -22,7 +22,17 @@ The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/
 
 - Choose a destination in the sidebar or the **Navigate** menu. The destinations show when their workflows are pending.
 - Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. Category controls arrive in later milestones.
-- Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library status changes for the session. **Jobs** is empty until the job queue is available.
+- Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library and job changes for the session. **Jobs** lists running, queued and stopped jobs. **Problems** lists what needs your attention.
+
+### Upgrade the library
+
+Imports need the current library schema. If **Import** shows **Upgrade library**, back up the library first.
+
+1. Run the commands shown on the screen in Terminal. They stop Neo4j, save a dump that only you can read, and start Neo4j again. If your service uses a different layout, adapt the commands to it.
+2. Select **Retry** when Neo4j is running, then return to **Import**.
+3. Select **Choose Backup…** and pick the dump. Confirm that it came from this library and select **Upgrade Library**.
+
+If the upgrade is interrupted, repeat step 3. Other destinations stay available without the upgrade.
 
 ### Customize the connection
 
@@ -53,7 +63,7 @@ In **Settings**, choose the AI backends for descriptions, analysis, review, and 
 
 ## Import and update Google Photos
 
-1. In **Import**, enter the Google account and choose its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library.
+1. In **Import**, enter the Google account and select **Choose Export…** to pick its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library. Keep the export in place until its import is done.
 2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo or video where you want to start. In **Update library**, confirm the account and starting item, then select **Start update**.
 
 Both jobs save AI-generated titles and descriptions. In **Browse**, choose **Capture date and time** for one or all accounts, or **Google Photos order** for a single account. [Import and timeline order](product-behavior.md#import-and-timeline-order)
@@ -78,7 +88,9 @@ Use **Confirm moves and copies** to check possible transfers between accounts. C
 
 ## Manage jobs
 
-Use **Jobs** to follow progress and call usage. One job runs at a time. **Stop** saves your place, and **Resume** puts the job at the front of the queue. **Cancel job…** ends the job and keeps what it already saved. If a job reaches its call limit, raise the limit on that job and select **Resume**. Check **Problems** for items that need attention.
+Use **Jobs** to follow progress and, in the planned app, call usage. **View progress** opens the job's counts and issues. One job runs at a time, and only one copy of the app can run a library's jobs. **Stop** saves your place, and **Resume** puts the job at the front of the queue. **Cancel job…** ends the job and keeps what it already saved. If a job reaches its call limit, raise the limit on that job and select **Resume**. Check **Problems** for items that need attention. A newer finished import for the same account clears the older import's problems.
+
+Quitting the app stops its running and queued jobs. Select **Resume** on each one after reopening. If an export moved or changed, select **Choose Export…** on the stopped job, then **Resume**.
 
 To queue the next step automatically, enable **Analyze new items when done** during import or update, or **Review when done** during analysis. Set the follow-up job's call limit separately. [Job controls](product-behavior.md#jobs-and-the-job-queue) · [Automatic follow-up jobs](product-behavior.md#starting-the-next-step-automatically)
 

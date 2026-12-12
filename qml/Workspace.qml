@@ -14,6 +14,8 @@ Item {
     readonly property real listMaximum: Math.max(listMinimum, width - 520 - divider.implicitWidth)
     readonly property real listWidth: Math.min(listMaximum, requestedWidths[destination] ?? 340)
     property var requestedWidths: ({})
+    readonly property alias listItem: listLoader.item
+    readonly property alias contentItem: contentLoader.item
 
     function resizeList(requestedWidth: real): void {
         const width = Math.max(listMinimum, Math.min(listMaximum, requestedWidth))
@@ -31,6 +33,7 @@ Item {
             color: palette.base
 
             Loader {
+                id: listLoader
                 objectName: "listPane"
                 anchors.fill: parent
                 active: root.hasList
@@ -54,6 +57,7 @@ Item {
         }
 
         Loader {
+            id: contentLoader
             objectName: "contentPane"
             Layout.fillWidth: true
             Layout.fillHeight: true

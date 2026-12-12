@@ -57,6 +57,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Start review | `start_review` | Review setup | None | Start reviewing the matching items. |
 | Undo all changes… | `undo_review` | Selected review | None | Open the confirmation sheet for undoing the review's changes. |
 | Stop | `stop_job` | Selected job | None | Stop the running job so it can be resumed later. |
+| Choose Export… | `replace_export` | Job stopped by an export problem | None | Choose the export again for the stopped job. |
 | Resume | `resume_job` | Selected job | None | Put the stopped job at the front of the queue. |
 | Cancel job… | `cancel_job` | Selected job | None | Open the confirmation sheet for ending the job permanently. |
 | Confirm moves and copies | `confirm_moves_and_copies` | Job with possible transfers | None | Open the list of possible moves or copies found by the job for confirmation. |

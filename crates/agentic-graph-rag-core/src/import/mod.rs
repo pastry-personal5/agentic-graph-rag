@@ -37,6 +37,14 @@ pub enum Issue {
 }
 
 impl Issue {
+    /// Issues that mean a file could not be imported. The rest are notices.
+    pub const FAILED: [Self; 4] = [
+        Self::DamagedEntry,
+        Self::MediaTooLarge,
+        Self::UnsafeEntry,
+        Self::UnsupportedMedia,
+    ];
+
     pub fn code(self) -> &'static str {
         match self {
             Self::AmbiguousMedia => "ambiguous_media",
@@ -68,6 +76,8 @@ pub enum Interruption {
     LimitExceeded,
     MissingPart,
     MixedExport,
+    /// The job was stopped, canceled or replaced while this work was running.
+    NotRunning,
     RepeatedPart,
     RequestConflict,
     SourceChanged,
@@ -78,6 +88,50 @@ pub enum Interruption {
     UnsupportedInventory,
     UnsupportedSource,
     WrongAccount,
+}
+
+impl Interruption {
+    pub const ALL: [Self; 17] = [
+        Self::AccountConflict,
+        Self::BatchKeyConflict,
+        Self::InvalidAccount,
+        Self::LimitExceeded,
+        Self::MissingPart,
+        Self::MixedExport,
+        Self::NotRunning,
+        Self::RepeatedPart,
+        Self::RequestConflict,
+        Self::SourceChanged,
+        Self::SourceDamaged,
+        Self::SourceUnavailable,
+        Self::StaleCursor,
+        Self::UnknownSession,
+        Self::UnsupportedInventory,
+        Self::UnsupportedSource,
+        Self::WrongAccount,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::AccountConflict => "account_conflict",
+            Self::BatchKeyConflict => "batch_key_conflict",
+            Self::InvalidAccount => "invalid_account",
+            Self::LimitExceeded => "limit_exceeded",
+            Self::MissingPart => "missing_part",
+            Self::MixedExport => "mixed_export",
+            Self::NotRunning => "not_running",
+            Self::RepeatedPart => "repeated_part",
+            Self::RequestConflict => "request_conflict",
+            Self::SourceChanged => "source_changed",
+            Self::SourceDamaged => "source_damaged",
+            Self::SourceUnavailable => "source_unavailable",
+            Self::StaleCursor => "stale_cursor",
+            Self::UnknownSession => "unknown_session",
+            Self::UnsupportedInventory => "unsupported_inventory",
+            Self::UnsupportedSource => "unsupported_source",
+            Self::WrongAccount => "wrong_account",
+        }
+    }
 }
 
 /// Each media entry adds one to `created`, `reused` or `skipped`. Issues are

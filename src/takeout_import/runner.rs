@@ -1,0 +1,94 @@
+//! Runs a claimed job's import from inventory to finalization.
+
+use super::{
+    Attempt, MAX_BATCH_ENTRIES, Opened, resume,
+    source::{self, Limits, Selection},
+    start,
+};
+use crate::local_library::{Failure, ImportError, Writable};
+use agentic_graph_rag_core::{
+    import::Interruption,
+    jobs::{Cancel, Job, JobRunner, Outcome, Phase, Progress, Report},
+};
+use std::{sync::Arc, thread, time::Duration};
+
+pub struct ImportRunner(pub Arc<Writable>);
+
+impl JobRunner for ImportRunner {
+    fn run(&self, job: &Job, cancel: &Cancel, report: Report<'_>) -> Outcome {
+        let limits = Limits {
+            cancel: cancel.clone(),
+            ..Limits::default()
+        };
+        match import(&self.0, job, limits, report) {
+            Ok(()) => Outcome::Finished,
+            Err(_) if cancel.is_set() => Outcome::Interrupted(Interruption::NotRunning),
+            Err(ImportError::Interrupted(reason)) => Outcome::Interrupted(reason),
+            Err(ImportError::Library(Failure::Storage)) => Outcome::Storage,
+            // Reopening the library settles any commit still unknown.
+            Err(ImportError::Library(_) | ImportError::Unresolved) => Outcome::LibraryLost,
+        }
+    }
+
+    fn source_ready(&self, job: &Job) -> bool {
+        source::check(&Selection::from(&job.selection)).is_ok()
+    }
+}
+
+fn import(
+    library: &Writable,
+    job: &Job,
+    limits: Limits,
+    report: Report<'_>,
+) -> Result<(), ImportError> {
+    report(Phase::Checking, job.progress);
+    let cancel = limits.cancel.clone();
+    let claim = job.claim();
+    let selection = Selection::from(&job.selection);
+    let opened = match library.import_session(&job.id)? {
+        Some(session) => resume(&claim, session, &job.account, selection, limits)?,
+        None => start(library, &claim, &job.account, selection, limits)?,
+    };
+    let Opened::Ready(mut attempt) = opened else {
+        // Finishing the session also settles the job, so this cannot be Running.
+        return Err(Interruption::StaleCursor.into());
+    };
+    let before = job.progress.map_or(0, |progress| progress.failed);
+    let progress = |attempt: &Attempt| {
+        Some(Progress {
+            cursor: attempt.session.progress.cursor,
+            total: attempt.session.total,
+            totals: attempt.session.progress.totals,
+            failed: before + attempt.failed,
+        })
+    };
+    let total = attempt.session.total;
+    while attempt.session.progress.cursor < total {
+        report(Phase::Importing, progress(&attempt));
+        let cursor = attempt.session.progress.cursor;
+        let key = format!("batch-{cursor}");
+        settled(&cancel, || {
+            attempt.run_batch(library, cursor, &key, MAX_BATCH_ENTRIES)
+        })?;
+    }
+    report(Phase::Verifying, progress(&attempt));
+    while attempt.repair_thumbnails(library)? > 0 {}
+    settled(&cancel, || attempt.finish(library, total, "finish"))?;
+    Ok(())
+}
+
+/// Repeat a request whose commit has an unknown outcome until it is known or
+/// the library is lost. The request's key keeps its work from running twice.
+fn settled<T>(
+    cancel: &Cancel,
+    mut request: impl FnMut() -> Result<T, ImportError>,
+) -> Result<T, ImportError> {
+    loop {
+        match request() {
+            Err(ImportError::Unresolved) if !cancel.is_set() => {
+                thread::sleep(Duration::from_secs(1));
+            }
+            result => return result,
+        }
+    }
+}

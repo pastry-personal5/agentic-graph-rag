@@ -96,6 +96,32 @@ Native.MenuBar {
     }
 
     Native.Menu {
+        title: qsTr("Job")
+
+        Native.MenuItem {
+            text: qsTr("New import")
+            enabled: root.shell.mainCommandsAvailable && root.shell.importActive && root.shell.jobsAvailable
+            onTriggered: root.shell.runJob("new_import", null)
+        }
+        Native.MenuSeparator {}
+        Native.MenuItem {
+            text: qsTr("Stop")
+            enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.stop ?? false)
+            onTriggered: root.shell.runJob("stop_job", root.shell.selectedJob)
+        }
+        Native.MenuItem {
+            text: qsTr("Resume")
+            enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.resume ?? false)
+            onTriggered: root.shell.runJob("resume_job", root.shell.selectedJob)
+        }
+        Native.MenuItem {
+            text: qsTr("Cancel job…")
+            enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.cancel ?? false)
+            onTriggered: root.shell.runJob("cancel_job", root.shell.selectedJob)
+        }
+    }
+
+    Native.Menu {
         title: qsTr("View")
 
         Native.MenuItem {

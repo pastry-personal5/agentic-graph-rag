@@ -1,15 +1,14 @@
 //! Import records in Neo4j. Each write runs behind the library's write lock
 //! and leaves a receipt that proves whether it committed.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "P1-M7 connects imports to the queue")
-)]
 
-use super::{Failure, Fault, interrupt, native, neo4j::Transaction, writable::Writable};
+use super::{Failure, Fault, interrupt, jobs, native, neo4j::Transaction, writable::Writable};
 use crate::takeout_import::{THUMBNAIL_RECIPE, media::Media, source::AttachedSidecar};
-use agentic_graph_rag_core::import::{
-    Account, Counts, Digest, INVENTORY_VERSION, Interruption, Issue, Observation, Origin, Place,
-    Receipt, Resolver, Summary,
+use agentic_graph_rag_core::{
+    import::{
+        Account, Counts, Digest, INVENTORY_VERSION, Interruption, Issue, Observation, Origin,
+        Place, Receipt, Resolver, Summary,
+    },
+    jobs::Claim,
 };
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -72,6 +71,7 @@ pub enum Outcome {
 }
 
 pub struct Batch<'a> {
+    pub claim: &'a Claim,
     pub session: &'a Session,
     pub key: &'a str,
     pub from: u64,
@@ -87,7 +87,8 @@ pub struct IssueRow {
     /// `-1` applies to the whole import.
     pub position: i64,
     pub code: String,
-    pub media_id: Option<String>,
+    /// Private. Show it to the owner and keep it out of logs.
+    pub path: Option<String>,
 }
 
 const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id}) RETURN i.id, i.account_id, a.key, i.kind, i.fingerprint, i.inventory_version, i.total, i.state = 'finished', i.cursor, i.created, i.reused, i.skipped, i.issues";
@@ -119,7 +120,7 @@ fn session(rows: &[Vec<Value>]) -> Result<Option<Session>, Failure> {
     .ok_or(Failure::Protocol)
 }
 
-fn receipt(row: &[Value]) -> Option<Receipt> {
+pub(super) fn receipt(row: &[Value]) -> Option<Receipt> {
     let number = |index: usize| row.get(index)?.as_u64();
     Some(Receipt {
         cursor: number(0)?,
@@ -228,15 +229,16 @@ impl Command<'_> {
 }
 
 impl Writable {
-    /// Create the session for a request, or return the one it already made.
+    /// Create the session for a job, or return the one it already made.
     pub fn start_import(
         &self,
-        request_id: &str,
+        claim: &Claim,
         account: &Account,
         kind: &str,
         fingerprint: Digest,
         total: u64,
     ) -> Result<Session, ImportError> {
+        let request_id = &claim.job_id;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         let fingerprint = fingerprint.to_string();
@@ -251,6 +253,7 @@ impl Writable {
         if let Some(found) = find_session(&transaction, "request_id", request_id)? {
             return check(found);
         }
+        jobs::require_running(&transaction, claim)?;
         let id = native::new_id()?;
         transaction.run(
             "MERGE (a:AGRAccount {key: $key})
@@ -283,12 +286,11 @@ impl Writable {
         Ok(created)
     }
 
-    /// Read a session after any commit in progress has settled.
-    pub fn import_session(&self, id: &str) -> Result<Session, ImportError> {
+    /// Read a job's session after any commit in progress has settled.
+    pub fn import_session(&self, job_id: &str) -> Result<Option<Session>, ImportError> {
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
-        find_session(&transaction, "id", id)?
-            .ok_or(ImportError::Interrupted(Interruption::UnknownSession))
+        Ok(find_session(&transaction, "request_id", job_id)?)
     }
 
     /// Look up a batch without preparing its media again.
@@ -322,6 +324,7 @@ impl Writable {
         if let Some(done) = command.find(&transaction)? {
             return Ok(done);
         }
+        jobs::require_running(&transaction, batch.claim)?;
         let session = find_session(&transaction, "id", &batch.session.id)?
             .ok_or(Interruption::UnknownSession)?;
         if session.finished || session.progress.cursor != batch.from {
@@ -348,9 +351,11 @@ impl Writable {
         command.commit(self, transaction, result)
     }
 
-    /// Record successful enumeration. The caller has verified the whole source.
+    /// Record successful enumeration and mark the job Done. The caller has
+    /// verified the whole source.
     pub fn finish_import(
         &self,
+        claim: &Claim,
         session: &Session,
         key: &str,
         end: u64,
@@ -372,6 +377,7 @@ impl Writable {
         if session.finished || session.progress.cursor != end || session.total != end {
             return Err(Interruption::StaleCursor.into());
         }
+        jobs::finish(&transaction, claim)?;
         transaction.run(
             "MATCH (i:AGRImport {id: $id}) SET i.state = 'finished'
              WITH i MATCH (a:AGRAccount {id: i.account_id}) WHERE $usable SET a.imported = true",
@@ -381,19 +387,25 @@ impl Writable {
         command.commit(self, transaction, session.progress)
     }
 
-    /// Page an import's issues in work order.
+    /// Page a job's issues in work order, either the files that could not be
+    /// imported or the notices.
     pub fn import_issues(
         &self,
-        import_id: &str,
+        job_id: &str,
+        failed: bool,
         after: Option<&IssueRow>,
         limit: usize,
     ) -> Result<Vec<IssueRow>, Failure> {
         let (position, key) = after.map_or((-2, ""), |row| (row.position, row.key.as_str()));
         issue_rows(&self.store().select(
-            "MATCH (i:AGRIssue {import_id: $id})
-             WHERE i.position > $position OR (i.position = $position AND i.key > $key)
-             RETURN i.key, i.position, i.code, i.media_id ORDER BY i.position, i.key LIMIT $limit",
-            json!({ "id": import_id, "position": position, "key": key, "limit": limit.clamp(1, 100) }),
+            "MATCH (s:AGRImport {request_id: $id}) MATCH (i:AGRIssue {import_id: s.id})
+             WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
+                 AND (i.code IN $codes) = $failed
+             RETURN i.key, i.position, i.code, i.path ORDER BY i.position, i.key LIMIT $limit",
+            json!({
+                "id": job_id, "position": position, "key": key, "limit": limit.clamp(1, 100),
+                "failed": failed, "codes": Issue::FAILED.map(Issue::code),
+            }),
         )?)
     }
 
@@ -461,7 +473,12 @@ impl Writable {
     }
 
     /// Restore one thumbnail without changing its media ID.
-    pub fn repair_thumbnail(&self, media_id: &str, media: &Media) -> Result<(), Failure> {
+    pub fn repair_thumbnail(
+        &self,
+        claim: &Claim,
+        media_id: &str,
+        media: &Media,
+    ) -> Result<(), ImportError> {
         let Some(thumbnail) = &media.thumbnail else {
             return Ok(());
         };
@@ -470,12 +487,13 @@ impl Writable {
         self.publish_thumbnail(&digest, &thumbnail.jpeg)?;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
+        jobs::require_running(&transaction, claim)?;
         attach_thumbnails(
             &transaction,
             &[json!({ "id": media_id, "properties": thumbnail_properties(media, &digest) })],
         )?;
         advance_revision(&transaction)?;
-        transaction.commit()
+        Ok(transaction.commit()?)
     }
 
     #[cfg(test)]
@@ -783,7 +801,7 @@ fn issue_rows(rows: &[Vec<Value>]) -> Result<Vec<IssueRow>, Failure> {
                 key: row[0].as_str()?.to_owned(),
                 position: row[1].as_i64()?,
                 code: row[2].as_str()?.to_owned(),
-                media_id: row[3].as_str().map(str::to_owned),
+                path: row[3].as_str().map(str::to_owned),
             })
         })
         .collect::<Option<_>>()

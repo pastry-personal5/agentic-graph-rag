@@ -1,5 +1,6 @@
 use crate::{
     app_log::{AppLog, Level},
+    job_worker::{Command, Ready},
     local_library::{Action, Connection, Failure, Status},
 };
 use agentic_graph_rag_core::library::Library;
@@ -8,10 +9,9 @@ use cxx_qt_lib::QString;
 use std::{
     cell::RefCell,
     io,
-    path::PathBuf,
     pin::Pin,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
@@ -189,12 +189,16 @@ thread_local! {
 pub struct LibraryWorker(Option<JoinHandle<()>>);
 
 impl LibraryWorker {
-    pub fn start(directory: PathBuf, log: Option<Arc<AppLog>>) -> io::Result<Self> {
+    /// `jobs` learns the result of each check, so the queue needs no window.
+    pub fn start(
+        connection: Arc<Mutex<Connection>>,
+        jobs: Sender<Command>,
+        log: Option<Arc<AppLog>>,
+    ) -> io::Result<Self> {
         let (sender, receiver) = mpsc::channel::<Request>();
         let worker = thread::Builder::new()
             .name("local-library".into())
             .spawn(move || {
-                let mut connection = Connection::new(directory);
                 let mut last_failure = None;
                 while let Ok(Request {
                     id,
@@ -205,7 +209,17 @@ impl LibraryWorker {
                     if receiver.is_destroyed() {
                         continue;
                     }
-                    let result = connection.perform(action);
+                    let result = connection
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .perform(action);
+                    let _ = jobs.send(Command::Library(match &result {
+                        Status::Open { library, .. } => Some(Ready {
+                            library_id: library.id.clone(),
+                            upgrade_required: library.upgrade_required,
+                        }),
+                        _ => None,
+                    }));
                     let failure = match &result {
                         Status::Failed(reason) => Some(*reason),
                         _ => None,

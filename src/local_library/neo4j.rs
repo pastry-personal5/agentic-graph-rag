@@ -4,8 +4,7 @@ use super::{
     settings::Target,
 };
 use agentic_graph_rag_core::library::{
-    Constraint, Decision, Graph, IDENTITY_SCHEMA_VERSION, Inspection, Record, SCHEMA_VERSION,
-    SERVER_VERSION,
+    Constraint, Decision, Graph, Inspection, Record, SCHEMA_VERSION, SERVER_VERSION, definitions_in,
 };
 use serde_json::{Value, json};
 use std::{
@@ -47,8 +46,8 @@ const fn index(
     }
 }
 
-/// Schema version 1 is the first two definitions. Version 2 is all of them.
-const DEFINITIONS: [Definition; 15] = [
+/// In the order that schema versions added them. See `definitions_in`.
+const DEFINITIONS: [Definition; 18] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -73,6 +72,9 @@ const DEFINITIONS: [Definition; 15] = [
         "AGRIssue",
         &["import_id", "position", "key"],
     ),
+    unique("agr_job_id", "AGRJob", &["id"]),
+    index("agr_job_queue", "AGRJob", &["state", "sequence"]),
+    index("agr_job_history", "AGRJob", &["kind", "created_ms", "id"]),
 ];
 
 impl Definition {
@@ -217,8 +219,12 @@ impl<'a> Store<'a> {
             "MATCH (l:AGRLibrary) RETURN labels(l), l.key, l.id, l.schema, l.revision, size(keys(l)) LIMIT 2",
         )?;
         // Every app node has one label, so stored counts reveal other nodes
-        // without a scan.
-        let labels = DEFINITIONS
+        // without a scan. A label from a later version is also unexpected.
+        let versioned = match records.as_slice() {
+            [row] => row.get(3).and_then(Value::as_u64).and_then(definitions_in),
+            _ => None,
+        };
+        let labels = DEFINITIONS[..versioned.unwrap_or(DEFINITIONS.len())]
             .iter()
             .map(|definition| definition.label)
             .collect::<BTreeSet<_>>()
@@ -263,7 +269,7 @@ impl<'a> Store<'a> {
                 .iter()
                 .any(|row| !planned(row) && !default_lookup(row));
         let other_graph_data = match &graph {
-            Graph::Library(record) if record.schema == SCHEMA_VERSION => counts[0] != counts[1],
+            Graph::Library(record) if record.schema > 1 => counts[0] != counts[1],
             _ => !identity_only,
         };
         Ok(Inspection {
@@ -324,16 +330,16 @@ impl<'a> Store<'a> {
         }
     }
 
-    /// Install the version 2 definitions on a version 1 library.
+    /// Install the current definitions on an earlier library.
     pub fn install_upgrade(&self, id: &str) -> Result<(), Failure> {
-        self.install(|inspection| Ok(inspection.check_upgrade(id, true)?))
+        self.install(|inspection| Ok(inspection.check_upgrade(id, true).map(|_| ())?))
     }
 
-    /// Publish version 2 after its definitions are online.
-    pub fn publish_upgrade(&self, id: &str) -> Result<(), Failure> {
+    /// Publish the current version after its definitions are online.
+    pub fn publish_upgrade(&self, id: &str, from: u64) -> Result<(), Failure> {
         let rows = self.query(&self.target.database,
-            "MATCH (l:AGRLibrary {key: 'library', id: $id, schema: $from}) WHERE COUNT { MATCH (n) } = 1 SET l.schema = $to RETURN l.schema",
-            json!({"id": id, "from": IDENTITY_SCHEMA_VERSION, "to": SCHEMA_VERSION}), REQUEST_TIMEOUT)?;
+            "MATCH (l:AGRLibrary {key: 'library', id: $id, schema: $from}) WHERE $from > 1 OR COUNT { MATCH (n) } = 1 SET l.schema = $to RETURN l.schema",
+            json!({"id": id, "from": from, "to": SCHEMA_VERSION}), REQUEST_TIMEOUT)?;
         if rows.as_slice() == [vec![json!(SCHEMA_VERSION)]] {
             Ok(())
         } else {
@@ -398,22 +404,22 @@ impl<'a> Store<'a> {
         self.read(&DEFINITIONS[0].statement()).map(|_| ())
     }
 
-    /// Build the library that P1-M4 created.
+    /// Build the library that an earlier version created.
     #[cfg(test)]
-    pub fn install_previous_fixture(&self, id: &str) -> Result<(), Failure> {
-        for definition in &DEFINITIONS[..agentic_graph_rag_core::library::IDENTITY_DEFINITIONS] {
+    pub fn install_previous_fixture(&self, id: &str, version: u64) -> Result<(), Failure> {
+        for definition in &DEFINITIONS[..definitions_in(version).unwrap()] {
             self.read(&definition.statement())?;
         }
         self.read(&format!(
-            "CREATE (l:AGRLibrary {{key: 'library', id: '{id}', schema: 1, revision: 0}})"
+            "CREATE (l:AGRLibrary {{key: 'library', id: '{id}', schema: {version}, revision: 0}})"
         ))
         .map(|_| ())
     }
 
     /// Install one definition beyond the previous schema.
     #[cfg(test)]
-    pub fn install_partial_upgrade_fixture(&self) -> Result<(), Failure> {
-        self.read(&DEFINITIONS[agentic_graph_rag_core::library::IDENTITY_DEFINITIONS].statement())
+    pub fn install_partial_upgrade_fixture(&self, version: u64) -> Result<(), Failure> {
+        self.read(&DEFINITIONS[definitions_in(version).unwrap()].statement())
             .map(|_| ())
     }
 

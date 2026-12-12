@@ -1,5 +1,9 @@
 mod app_log;
 #[cfg(target_os = "macos")]
+mod job_controller;
+#[cfg(target_os = "macos")]
+mod job_worker;
+#[cfg(target_os = "macos")]
 mod library_controller;
 #[cfg(target_os = "macos")]
 mod local_library;
@@ -67,7 +71,7 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
         None
     };
     #[cfg(target_os = "macos")]
-    let _library_worker = if preview {
+    let _workers = if preview {
         None
     } else {
         let directory = std::env::var_os("AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS")
@@ -76,13 +80,12 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
                 std::env::home_dir()
                     .map(|home| home.join("Library/Application Support/Agentic Graph RAG"))
             });
-        let Some(worker) = directory
-            .and_then(|directory| library_controller::LibraryWorker::start(directory, log).ok())
+        let Some(workers) = directory.and_then(|directory| start_workers(directory, log).ok())
         else {
-            eprintln!("Could not start the local library worker");
+            eprintln!("Could not start the local library workers");
             return ExitCode::FAILURE;
         };
-        Some(worker)
+        Some(workers)
     };
     #[cfg(not(target_os = "macos"))]
     let _ = log;
@@ -115,4 +118,20 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// The library checks and the job queue share one connection, so neither finds
+/// the other holding its lock. The library worker stops first.
+#[cfg(target_os = "macos")]
+fn start_workers(
+    directory: std::path::PathBuf,
+    log: Option<Arc<AppLog>>,
+) -> io::Result<(library_controller::LibraryWorker, job_worker::JobWorker)> {
+    let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
+        directory,
+    )));
+    let jobs = job_worker::JobWorker::start(connection.clone(), log.clone())?;
+    job_controller::connect(Some(jobs.commands()));
+    let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;
+    Ok((library, jobs))
 }

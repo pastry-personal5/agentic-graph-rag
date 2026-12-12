@@ -10,9 +10,19 @@ MainWindow {
     onPasswordSubmitted: password => controller.submitPassword(password)
     onSetupConfirmed: controller.confirm()
     onSetupCanceled: controller.cancel()
+    jobController: jobs
+    openPanel: panel
 
     LibraryController {
         id: controller
+    }
+
+    JobController {
+        id: jobs
+    }
+
+    OpenPanel {
+        id: panel
     }
 
     MainMenu {
@@ -26,9 +36,14 @@ MainWindow {
         onTriggered: controller.checkReady()
     }
 
-    Component.onCompleted: controller.retry()
+    Component.onCompleted: {
+        jobs.attach()
+        controller.retry()
+    }
     onShuttingDownChanged: {
-        if (shuttingDown)
+        if (shuttingDown) {
             controller.close()
+            jobs.close()
+        }
     }
 }

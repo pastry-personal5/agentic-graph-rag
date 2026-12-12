@@ -1,0 +1,340 @@
+//! Job records in Neo4j. Each change runs behind the library's write lock and
+//! goes through the core's transition rules.
+
+use super::{Failure, Fault, imports::receipt, interrupt, neo4j::Transaction, writable::Writable};
+use agentic_graph_rag_core::{
+    import::{Account, Interruption, Issue},
+    jobs::{
+        Claim, Event, Job, JobStore, Progress, Queued, Reason, Request, Selection, State,
+        StoreError,
+    },
+};
+use serde_json::{Value, json};
+use std::{
+    sync::{Arc, LazyLock},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Returns each job with its import session, if the export was checked.
+// shortcut: counting failed entries reads every issue of the import, about
+// half a second for 120,000. Store the count on the session if that grows.
+static FIELDS: LazyLock<String> = LazyLock::new(|| {
+    let failed = Issue::FAILED
+        .map(|issue| format!("'{}'", issue.code()))
+        .join(", ");
+    format!(
+        "OPTIONAL MATCH (i:AGRImport {{request_id: j.id}})
+         RETURN j.id, j.address, j.folder, j.paths, j.state, j.reason, j.sequence, j.generation,
+             j.created_ms, j.started_ms, j.settled_ms,
+             i.cursor, i.created, i.reused, i.skipped, i.issues, i.total,
+             COUNT {{ MATCH (x:AGRIssue {{import_id: i.id}}) WHERE x.code IN [{failed}] }}"
+    )
+});
+
+// shortcut: one page holds the whole Jobs list, add paging when an owner can
+// have more than 100 unfinished jobs.
+const ACTIVE: &str = "MATCH (j:AGRJob) WHERE j.state IN ['running', 'queued', 'stopped']
+    WITH j, CASE j.state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END AS place
+    ORDER BY place, CASE place WHEN 1 THEN j.sequence ELSE -j.settled_ms END, j.id LIMIT 100 WITH j, place";
+
+fn job(row: &[Value]) -> Result<Job, Failure> {
+    let parsed = (|| {
+        let text = |index: usize| row.get(index)?.as_str().map(str::to_owned);
+        let paths = row[3]
+            .as_array()?
+            .iter()
+            .map(|path| path.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        let reason = match &row[5] {
+            Value::Null => None,
+            code => Some(Reason::from_code(code.as_str()?)?),
+        };
+        let progress = match &row[16] {
+            Value::Null => None,
+            total => {
+                let receipt = receipt(&row[11..16])?;
+                Some(Progress {
+                    cursor: receipt.cursor,
+                    total: total.as_u64()?,
+                    totals: receipt.totals,
+                    failed: row.get(17)?.as_u64()?,
+                })
+            }
+        };
+        Some(Job {
+            id: text(0)?,
+            account: Account::new(row[1].as_str()?).ok()?,
+            selection: if row[2].as_bool()? {
+                Selection::Folder(paths.into_iter().next()?)
+            } else {
+                Selection::Archives(paths)
+            },
+            state: State::from_code(row[4].as_str()?)?,
+            reason,
+            sequence: row[6].as_i64()?,
+            generation: row[7].as_u64()?,
+            created_ms: row[8].as_u64()?,
+            started_ms: row[9].as_u64(),
+            settled_ms: row[10].as_u64(),
+            progress,
+        })
+    })();
+    parsed.ok_or(Failure::Protocol)
+}
+
+fn jobs(rows: &[Vec<Value>]) -> Result<Vec<Job>, Failure> {
+    rows.iter().map(|row| job(row)).collect()
+}
+
+fn load(transaction: &Transaction<'_>, id: &str) -> Result<Option<Job>, Failure> {
+    let rows = transaction.run(
+        &format!("MATCH (j:AGRJob {{id: $id}}) {}", *FIELDS),
+        json!({ "id": id }),
+    )?;
+    Ok(jobs(&rows)?.pop())
+}
+
+fn queued(transaction: &Transaction<'_>) -> Result<Queued, Failure> {
+    let rows = transaction.run(
+        "MATCH (j:AGRJob {state: 'queued'}) RETURN min(j.sequence), max(j.sequence)",
+        json!({}),
+    )?;
+    let row = rows.first().ok_or(Failure::Protocol)?;
+    Ok(row[0].as_i64().zip(row[1].as_i64()))
+}
+
+fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
+    let (folder, paths) = match &job.selection {
+        Selection::Folder(path) => (true, std::slice::from_ref(path)),
+        Selection::Archives(paths) => (false, paths.as_slice()),
+    };
+    transaction
+        .run(
+            "MERGE (j:AGRJob {id: $id}) SET j += $properties",
+            json!({ "id": job.id, "properties": {
+                "kind": Job::KIND, "address": job.account.address, "account_key": job.account.key,
+                "folder": folder, "paths": paths,
+                "state": job.state.code(), "reason": job.reason.map(Reason::code),
+                "sequence": job.sequence, "generation": job.generation,
+                "created_ms": job.created_ms, "started_ms": job.started_ms,
+                "settled_ms": job.settled_ms,
+            }}),
+        )
+        .map(|_| ())
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+/// Reject a write from a run that was stopped, canceled or replaced. Every
+/// batch asks, so leave out the issue count that `load` makes.
+pub(super) fn require_running(
+    transaction: &Transaction<'_>,
+    claim: &Claim,
+) -> Result<(), super::ImportError> {
+    let rows = transaction.run(
+        "MATCH (j:AGRJob {id: $id, state: $state, generation: $generation}) RETURN j.id",
+        json!({
+            "id": claim.job_id, "state": State::Running.code(), "generation": claim.generation,
+        }),
+    )?;
+    match rows.is_empty() {
+        true => Err(Interruption::NotRunning.into()),
+        false => Ok(()),
+    }
+}
+
+/// Mark the job Done in the transaction that finishes its import.
+pub(super) fn finish(
+    transaction: &Transaction<'_>,
+    claim: &Claim,
+) -> Result<(), super::ImportError> {
+    let mut job = load(transaction, &claim.job_id)?.ok_or(Interruption::NotRunning)?;
+    job.apply(claim.generation, &Event::Finish, None, now_ms())
+        .map_err(|_| Interruption::NotRunning)?;
+    Ok(save(transaction, &job)?)
+}
+
+/// The job store of an open library.
+pub struct Jobs(pub Arc<Writable>);
+
+impl Jobs {
+    /// Commit, then settle a lost reply by reading the job again. Another
+    /// command can follow ours before that read, so return what it finds.
+    fn commit(
+        &self,
+        transaction: Transaction<'_>,
+        before: Option<&Job>,
+        job: Job,
+    ) -> Result<Job, Failure> {
+        interrupt(Fault::BeforeCommit)?;
+        let sent = transaction
+            .commit()
+            .and_then(|()| interrupt(Fault::CommitReplyLost));
+        interrupt(Fault::StoppedAfterCommit)?;
+        if let Err(reason) = sent {
+            let store = self.0.store();
+            let found = load(&store.lock(&self.0.library_id)?, &job.id)?;
+            return found.filter(|found| Some(found) != before).ok_or(reason);
+        }
+        Ok(job)
+    }
+
+    fn read(&self, query: &str, parameters: Value) -> Result<Vec<Job>, StoreError> {
+        let rows = self
+            .0
+            .store()
+            .select(&format!("{query} {}", *FIELDS), parameters)?;
+        Ok(jobs(&rows)?)
+    }
+}
+
+impl From<Failure> for StoreError {
+    fn from(_: Failure) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl JobStore for Jobs {
+    fn recover(&self, app_closed: bool) -> Result<Vec<Job>, StoreError> {
+        let store = self.0.store();
+        let transaction = store.lock(&self.0.library_id)?;
+        let rows = transaction.run(
+            &format!(
+                "MATCH (j:AGRJob) WHERE j.state IN ['running', 'queued'] {}",
+                *FIELDS
+            ),
+            json!({}),
+        )?;
+        let mut changed = vec![];
+        for mut job in jobs(&rows)? {
+            if let Some(event) = job.leftover(app_closed) {
+                job.apply(job.generation, &event, None, now_ms())?;
+                save(&transaction, &job)?;
+                changed.push(job);
+            }
+        }
+        transaction.commit()?;
+        Ok(changed)
+    }
+
+    fn add(&self, request: &Request) -> Result<Job, StoreError> {
+        let store = self.0.store();
+        let transaction = store.lock(&self.0.library_id)?;
+        if let Some(job) = load(&transaction, &request.id)? {
+            return Ok(job);
+        }
+        let job = Job::new(request.clone(), queued(&transaction)?, now_ms());
+        save(&transaction, &job)?;
+        Ok(self.commit(transaction, None, job)?)
+    }
+
+    fn apply(&self, id: &str, generation: u64, event: &Event) -> Result<Job, StoreError> {
+        let store = self.0.store();
+        let transaction = store.lock(&self.0.library_id)?;
+        let before = load(&transaction, id)?.ok_or(StoreError::Rejected)?;
+        let mut job = before.clone();
+        job.apply(generation, event, queued(&transaction)?, now_ms())?;
+        if job == before {
+            return Ok(job);
+        }
+        save(&transaction, &job)?;
+        Ok(self.commit(transaction, Some(&before), job)?)
+    }
+
+    fn claim(&self) -> Result<Option<Job>, StoreError> {
+        let store = self.0.store();
+        let transaction = store.lock(&self.0.library_id)?;
+        let next = transaction.run(
+            &format!(
+                "MATCH (j:AGRJob {{state: 'queued'}}) WHERE NOT EXISTS {{ MATCH (:AGRJob {{state: 'running'}}) }}
+                 WITH j ORDER BY j.sequence LIMIT 1 {}",
+                *FIELDS
+            ),
+            json!({}),
+        )?;
+        let Some(before) = jobs(&next)?.pop() else {
+            return Ok(None);
+        };
+        let mut job = before.clone();
+        job.apply(job.generation, &Event::Claim, None, now_ms())?;
+        save(&transaction, &job)?;
+        let job = self.commit(transaction, Some(&before), job)?;
+        Ok((job.state == State::Running).then_some(job))
+    }
+
+    fn job(&self, id: &str) -> Result<Option<Job>, StoreError> {
+        Ok(self
+            .read("MATCH (j:AGRJob {id: $id})", json!({ "id": id }))?
+            .pop())
+    }
+
+    fn active(&self) -> Result<Vec<Job>, StoreError> {
+        let mut jobs = self.read(ACTIVE, json!({}))?;
+        // The optional match does not promise to keep the page's order.
+        jobs.sort_by_key(|job| match job.state {
+            State::Running => (0, 0),
+            State::Queued => (1, job.sequence),
+            _ => (2, -(job.settled_ms.unwrap_or_default() as i64)),
+        });
+        Ok(jobs)
+    }
+
+    fn latest(&self) -> Result<Vec<Job>, StoreError> {
+        self.read(
+            "MATCH (j:AGRJob) WHERE j.state IN ['done', 'failed'] WITH j ORDER BY j.settled_ms DESC, j.id
+             WITH j.account_key AS account, head(collect(j)) AS j",
+            json!({}),
+        )
+    }
+
+    fn history(&self, after: Option<(u64, &str)>, limit: usize) -> Result<Vec<Job>, StoreError> {
+        let (created, id) = after.unwrap_or((i64::MAX as u64, ""));
+        let mut jobs = self.read(
+            "MATCH (j:AGRJob {kind: $kind})
+             WHERE j.created_ms < $created OR (j.created_ms = $created AND j.id < $id)
+             WITH j ORDER BY j.created_ms DESC, j.id DESC LIMIT $limit",
+            json!({ "kind": Job::KIND, "created": created, "id": id, "limit": limit }),
+        )?;
+        jobs.sort_by(|a, b| (b.created_ms, &b.id).cmp(&(a.created_ms, &a.id)));
+        Ok(jobs)
+    }
+
+    fn missing_thumbnails(&self) -> Result<u64, StoreError> {
+        let rows = self.0.store().select(
+            "MATCH (i:AGRIssue) WHERE i.key STARTS WITH 'thumbnail:' AND NOT i.resolved RETURN count(i)",
+            json!({}),
+        )?;
+        Ok(rows
+            .first()
+            .and_then(|row| row[0].as_u64())
+            .ok_or(Failure::Protocol)?)
+    }
+}
+
+#[cfg(test)]
+impl Writable {
+    /// Give an import test the Running job that its writes require.
+    pub fn fixture_claim(&self, job_id: &str) -> Claim {
+        let request = Request {
+            id: job_id.into(),
+            account: Account::new("fixture@example.com").unwrap(),
+            selection: Selection::Folder("/fixture".into()),
+        };
+        let store = self.store();
+        let transaction = store.lock(&self.library_id).unwrap();
+        if load(&transaction, job_id).unwrap().is_none() {
+            let mut job = Job::new(request, None, 1);
+            job.apply(0, &Event::Claim, None, 1).unwrap();
+            save(&transaction, &job).unwrap();
+            transaction.commit().unwrap();
+        }
+        Claim {
+            job_id: job_id.into(),
+            generation: 0,
+        }
+    }
+}

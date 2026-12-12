@@ -1,0 +1,90 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+
+/// The commands that a job accepts now.
+GridLayout {
+    id: root
+
+    required property var job
+    property bool available: true
+    /// The buttons wrap to fit this width.
+    property real room: 560
+    readonly property bool hasFocus: buttons.some(button => button.activeFocus)
+    readonly property list<ShellButton> buttons: [stop, resume, choose, cancel]
+    signal commandRequested(string command, var job)
+    /// The focused control disappeared and no other is left.
+    signal focusLeft()
+
+    function focusFirst(): bool {
+        const next = buttons.find(button => button.visible && button.enabled)
+        next?.forceActiveFocus()
+        return next !== undefined
+    }
+
+    // Hide and show together, so focus can move before it is lost.
+    function sync(): void {
+        const actions = job?.actions ?? {}
+        const shown = [actions.stop, actions.resume || job?.state === "stopped", actions.choose, actions.cancel]
+        const focused = buttons.findIndex(button => button.activeFocus)
+        resume.allowed = actions.resume ?? false
+        const usable = index => shown[index] && (index !== 1 || resume.allowed)
+        buttons.forEach((button, index) => {
+            if (shown[index])
+                button.visible = true
+        })
+        if (focused >= 0 && !usable(focused)) {
+            const next = buttons.findIndex((button, index) => usable(index))
+            if (next >= 0)
+                buttons[next].forceActiveFocus()
+            else
+                focusLeft()
+        }
+        buttons.forEach((button, index) => button.visible = shown[index] ?? false)
+    }
+
+    function label(action: string): string {
+        return qsTr("%1, import for %2").arg(action).arg(job?.account ?? "")
+    }
+
+    columns: Math.max(1, Math.min(4, Math.floor(room / 140)))
+    columnSpacing: 8
+    rowSpacing: 8
+    onJobChanged: sync()
+    Component.onCompleted: sync()
+
+    ShellButton {
+        id: stop
+        objectName: "stopButton"
+        text: qsTr("Stop")
+        enabled: root.available
+        Accessible.name: root.label(text)
+        onClicked: root.commandRequested("stop_job", root.job)
+    }
+    ShellButton {
+        id: resume
+        property bool allowed: false
+        objectName: "resumeButton"
+        text: qsTr("Resume")
+        enabled: root.available && allowed
+        Accessible.name: root.label(text)
+        onClicked: root.commandRequested("resume_job", root.job)
+    }
+    ShellButton {
+        id: choose
+        objectName: "replaceExportButton"
+        text: qsTr("Choose Export…")
+        enabled: root.available
+        Accessible.name: root.label(text)
+        onClicked: root.commandRequested("replace_export", root.job)
+    }
+    ShellButton {
+        id: cancel
+        objectName: "cancelJobButton"
+        text: qsTr("Cancel job…")
+        enabled: root.available
+        Accessible.name: root.label(text)
+        onClicked: root.commandRequested("cancel_job", root.job)
+    }
+}

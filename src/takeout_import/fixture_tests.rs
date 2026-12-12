@@ -18,7 +18,7 @@ const TAKEN: i64 = 1_777_863_600;
 fn ready(opened: Result<Opened, ImportError>) -> Box<Attempt> {
     match opened.unwrap() {
         Opened::Ready(attempt) => attempt,
-        Opened::Finished(_) => panic!("import already finished"),
+        Opened::Finished => panic!("import already finished"),
     }
 }
 
@@ -30,14 +30,46 @@ fn interrupted<T>(result: Result<T, ImportError>) -> Interruption {
     }
 }
 
-fn begin(library: &Writable, request: &str, owner: &str, selection: &Selection) -> Box<Attempt> {
-    ready(start(
+/// Start the import of a Running job.
+fn open(
+    library: &Writable,
+    job: &str,
+    owner: &str,
+    selection: &Selection,
+) -> Result<Opened, ImportError> {
+    let claim = library.fixture_claim(job);
+    let account = Account::new(owner)?;
+    start(
         library,
-        request,
-        owner,
+        &claim,
+        &account,
         selection.clone(),
         Limits::default(),
-    ))
+    )
+}
+
+/// Resume the import of a job that already has a session.
+fn reopen(
+    library: &Writable,
+    job: &str,
+    owner: &str,
+    selection: &Selection,
+) -> Result<Opened, ImportError> {
+    resume(
+        &library.fixture_claim(job),
+        session(library, job),
+        &Account::new(owner)?,
+        selection.clone(),
+        Limits::default(),
+    )
+}
+
+fn session(library: &Writable, job: &str) -> Session {
+    library.import_session(job).unwrap().unwrap()
+}
+
+fn begin(library: &Writable, job: &str, owner: &str, selection: &Selection) -> Box<Attempt> {
+    ready(open(library, job, owner, selection))
 }
 
 fn run(library: &Writable, attempt: &mut Attempt, entries: u64) -> Receipt {
@@ -61,18 +93,31 @@ fn counts(created: u64, reused: u64, skipped: u64, issues: u64) -> Counts {
     }
 }
 
-fn codes(library: &Writable, import_id: &str) -> Vec<String> {
+/// Every notice, then every file that could not be imported.
+fn codes(library: &Writable, attempt: &Attempt) -> Vec<String> {
     let mut found = vec![];
-    let mut after = None;
-    // A page size of two also proves that paging neither skips nor repeats.
-    loop {
-        let page = library.import_issues(import_id, after.as_ref(), 2).unwrap();
-        found.extend(page.iter().map(|row| row.code.clone()));
-        match page.last() {
-            Some(last) => after = Some(last.clone()),
-            None => return found,
+    for failed in [false, true] {
+        let mut after = None;
+        // A page size of two also proves that paging neither skips nor repeats.
+        loop {
+            let page = library
+                .import_issues(&attempt.claim.job_id, failed, after.as_ref(), 2)
+                .unwrap();
+            for row in &page {
+                assert_eq!(
+                    Issue::FAILED.iter().any(|issue| issue.code() == row.code),
+                    failed
+                );
+                assert!(!failed || row.path.is_some());
+            }
+            found.extend(page.iter().map(|row| row.code.clone()));
+            match page.last() {
+                Some(last) => after = Some(last.clone()),
+                None => break,
+            }
         }
     }
+    found
 }
 
 /// Map each source path to its media ID for one account.
@@ -267,7 +312,7 @@ fn formats_and_accounts(library: &Writable, root: &Path) {
         let done = run(library, &mut attempt, 2);
         assert_eq!(done.totals, counts(5, 0, 0, 2));
         assert_eq!(
-            codes(library, &attempt.session.id),
+            codes(library, &attempt),
             ["completeness_unknown", "sidecar_missing"]
         );
         let media = media_by_path(library, &attempt.session.account_id);
@@ -305,7 +350,7 @@ fn identity(library: &Writable, root: &Path) {
         // Three standalone records carry an issue, plus the session's own.
         assert_eq!(done.totals, counts(5, 2, 0, 4));
         assert_eq!(
-            codes(library, &attempt.session.id),
+            codes(library, &attempt),
             [
                 "completeness_unknown",
                 "observation_conflict",
@@ -383,7 +428,7 @@ fn issues_and_outcomes(library: &Writable, root: &Path) {
     let done = run(library, &mut attempt, 50);
     assert_eq!(done.totals.created, 2);
     assert_eq!(done.totals.skipped, 1);
-    let mut found = codes(library, &attempt.session.id);
+    let mut found = codes(library, &attempt);
     found.sort();
     assert_eq!(
         found,
@@ -444,13 +489,7 @@ fn sessions(library: &Writable, root: &Path) {
     let other = folder(root, "sessions-other", &files[2..].to_vec());
     for (owner, selection) in [("else@example.com", &selection), (owner, &other)] {
         assert_eq!(
-            interrupted(start(
-                library,
-                "session",
-                owner,
-                selection.clone(),
-                Limits::default()
-            )),
+            interrupted(open(library, "session", owner, selection)),
             Interruption::RequestConflict
         );
     }
@@ -475,9 +514,7 @@ fn sessions(library: &Writable, root: &Path) {
     );
     assert_eq!(revision(library), before);
 
-    let resumed = |owner: &str, selection: &Selection| {
-        resume(library, &id, owner, selection.clone(), Limits::default())
-    };
+    let resumed = |owner: &str, selection: &Selection| reopen(library, "session", owner, selection);
     assert_eq!(
         interrupted(resumed("else@example.com", &selection)),
         Interruption::WrongAccount
@@ -491,16 +528,7 @@ fn sessions(library: &Writable, root: &Path) {
         interrupted(resumed(owner, &gone)),
         Interruption::SourceUnavailable
     );
-    assert_eq!(
-        interrupted(resume(
-            library,
-            "unknown",
-            owner,
-            selection.clone(),
-            Limits::default()
-        )),
-        Interruption::UnknownSession
-    );
+    assert_eq!(library.import_session("unknown"), Ok(None));
 
     // Two attempts share the cursor. The one that falls behind cannot write.
     fs::rename(root.join("sessions"), root.join("sessions-moved")).unwrap();
@@ -524,7 +552,7 @@ fn sessions(library: &Writable, root: &Path) {
         interrupted(current.run_batch(library, 4, "third", 2)),
         Interruption::SourceChanged
     );
-    assert_eq!(library.import_session(&id).unwrap().progress.cursor, 4);
+    assert_eq!(session(library, "session").progress.cursor, 4);
     fs::write(&changed, &original).unwrap();
     let last = current.run_batch(library, 4, "third", 2).unwrap();
 
@@ -534,7 +562,7 @@ fn sessions(library: &Writable, root: &Path) {
         interrupted(current.finish(library, 6, "finish")),
         Interruption::SourceChanged
     );
-    assert_eq!(library.import_session(&id).unwrap().progress, last);
+    assert_eq!(session(library, "session").progress, last);
     fs::write(&changed, &original).unwrap();
     let done = current.finish(library, 6, "finish").unwrap();
     assert_eq!(current.finish(library, 6, "finish"), Ok(done));
@@ -542,7 +570,7 @@ fn sessions(library: &Writable, root: &Path) {
 
     // A finished import needs no source.
     match resumed(owner, &gone).unwrap() {
-        Opened::Finished(session) => assert_eq!(session.progress, done),
+        Opened::Finished => assert_eq!(session(library, "session").progress, done),
         Opened::Ready(_) => panic!("finished import reopened"),
     }
     // A deliberate second import maps to the same records and adds nothing.
@@ -563,7 +591,7 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     pair(&mut files, ENGLISH, "90.heic", LOCAL_HEIC.to_vec());
     let selection = folder(root, "interruptions", &files);
     let owner = "interruptions@example.com";
-    let reopen = || {
+    let recovered = || {
         let library = fixture.open("app").unwrap();
         library.recover().unwrap();
         verify_integrity(&library);
@@ -571,30 +599,13 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     };
 
     FAULT.set(Some(Fault::StoppedAfterCommit));
-    assert!(
-        start(
-            library,
-            "stopped",
-            owner,
-            selection.clone(),
-            Limits::default()
-        )
-        .is_err()
-    );
-    let id = begin(library, "stopped", owner, &selection).session.id;
+    assert!(open(library, "stopped", owner, &selection).is_err());
+    begin(library, "stopped", owner, &selection);
     let sessions =
         library.fixture_rows("MATCH (i:AGRImport {request_id: 'stopped'}) RETURN count(i)");
     assert_eq!(sessions, [[json!(1)]]);
 
-    let attempt = |library: &Writable| {
-        ready(resume(
-            library,
-            &id,
-            owner,
-            selection.clone(),
-            Limits::default(),
-        ))
-    };
+    let attempt = |library: &Writable| ready(reopen(library, "stopped", owner, &selection));
     for fault in [Fault::ThumbnailsPublished, Fault::BeforeCommit] {
         let mut stopped = attempt(library);
         FAULT.set(Some(fault));
@@ -603,8 +614,8 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
             Err(ImportError::Library(Failure::Unavailable))
         );
         // Nothing was committed, so reopening only removes unused files.
-        let library = reopen();
-        assert_eq!(library.import_session(&id).unwrap().progress.cursor, 0);
+        let library = recovered();
+        assert_eq!(session(&library, "stopped").progress.cursor, 0);
     }
 
     // The reply is lost, but the receipt proves the commit.
@@ -616,7 +627,7 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     FAULT.set(Some(Fault::StoppedAfterCommit));
     assert!(current.run_batch(library, 1, "two", 2).is_err());
     let media = media_by_path(library, &current.session.account_id);
-    let mut current = attempt(&reopen());
+    let mut current = attempt(&recovered());
     assert_eq!(current.session.progress.cursor, 3);
     // The stopped batch returns its stored receipt and keeps its IDs.
     let two = current.run_batch(library, 1, "two", 2).unwrap();
@@ -627,8 +638,11 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     FAULT.set(Some(Fault::StoppedAfterCommit));
     assert!(current.finish(library, 5, "finish").is_err());
     let gone = Selection::Folder(root.join("absent"));
-    match resume(library, &id, owner, gone, Limits::default()).unwrap() {
-        Opened::Finished(session) => assert_eq!(session.progress.totals, counts(5, 0, 0, 1)),
+    match reopen(library, "stopped", owner, &gone).unwrap() {
+        Opened::Finished => assert_eq!(
+            session(library, "stopped").progress.totals,
+            counts(5, 0, 0, 1)
+        ),
         Opened::Ready(_) => panic!("committed finalization was lost"),
     }
 
@@ -752,24 +766,18 @@ fn resources(library: &Writable, root: &Path) {
             .run_batch(library, cursor, &format!("batch-{cursor}"), 50)
             .unwrap();
     }
-    let (first, id) = (attempt.tar_scans(), attempt.session.id.clone());
+    let first = attempt.tar_scans();
     drop(attempt);
     // A damaged archive cannot be listed, so the session keeps its cursor.
     let whole = fs::read(&parts[3]).unwrap();
     fs::write(&parts[3], &whole[..whole.len() / 2]).unwrap();
     assert_eq!(
-        interrupted(resume(
-            library,
-            &id,
-            owner,
-            selection.clone(),
-            Limits::default()
-        )),
+        interrupted(reopen(library, "resources", owner, &selection)),
         Interruption::SourceDamaged
     );
-    assert_eq!(library.import_session(&id).unwrap().progress.cursor, 300);
+    assert_eq!(session(library, "resources").progress.cursor, 300);
     fs::write(&parts[3], whole).unwrap();
-    let mut attempt = ready(resume(library, &id, owner, selection, Limits::default()));
+    let mut attempt = ready(reopen(library, "resources", owner, &selection));
     let done = run(library, &mut attempt, 50);
     assert_eq!(done.totals, counts(1000, 0, 0, 1));
     println!(

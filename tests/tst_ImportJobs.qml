@@ -1,0 +1,317 @@
+import QtQuick
+import QtTest
+
+Item {
+    id: host
+
+    width: 700
+    height: 450
+
+    Component {
+        id: stub
+        StubJobs {}
+    }
+
+    TestCase {
+        id: test
+        name: "ImportJobs"
+        when: windowShown
+        property var shell: null
+        property var component: null
+        property var jobs: null
+
+        function init() {
+            jobs = createTemporaryObject(stub, host);
+            component = Qt.createComponent(Qt.resolvedUrl("../qml/MainWindow.qml"));
+            verify(component.status === Component.Ready, component.errorString());
+            shell = component.createObject(null, {
+                libraryState: "ready", libraryTarget: "http://127.0.0.1:1 · photos",
+                jobController: jobs, openPanel: jobs.panel
+            });
+            verify(!!shell, "Component exists");
+            shell.requestActivate();
+            tryCompare(shell, "mainWindowActive", true);
+            tryCompare(shell, "foregroundRecovery", false);
+        }
+
+        function cleanup() {
+            if (shell) {
+                shell.close();
+                shell.destroy();
+                shell = null;
+            }
+            if (component)
+                component.destroy();
+        }
+
+        // Views create their rows when the window is next polished.
+        function control(name) {
+            tryVerify(() => findChild(shell.contentItem, name) !== null, 5000, name + " exists");
+            return findChild(shell.contentItem, name);
+        }
+
+        function within(parent, name) {
+            const child = findChild(parent, name);
+            verify(!!child, name + " exists");
+            return child;
+        }
+
+        function click(item) {
+            verify(waitForPolish(shell));
+            tryVerify(() => item.visible && item.enabled && item.width > 0 && item.height > 0);
+            mouseClick(item);
+        }
+
+        function lastCall() {
+            return jobs.calls[jobs.calls.length - 1];
+        }
+
+        function choose(names, error) {
+            jobs.setup = JSON.stringify({checking: false, error: error ?? null, folder: names.length === 1, names: names});
+        }
+
+        function test_setupExplainsWhatIsMissing() {
+            shell.run("open_import", null);
+            const start = control("startImportButton");
+            const hint = control("startHint");
+            compare(start.enabled, false);
+            compare(hint.text, "Enter the account and choose an export to start.");
+            const field = control("importAccountField");
+            click(field);
+            for (const key of "me@example.com")
+                keyClick(key);
+            compare(field.text, "me@example.com");
+            compare(hint.text, "Choose an export to start.");
+
+            jobs.panel.answer = JSON.stringify(["/exports/a.zip"]);
+            click(control("chooseTakeoutExportButton"));
+            compare(lastCall(), "chooseExport " + jobs.panel.answer);
+            for (const code of ["missing_part", "mixed_export", "unsupported_source", "repeated_part", "source_unavailable"]) {
+                choose([], code);
+                compare(start.enabled, false);
+                verify(control("exportSummary").visible);
+                verify(!control("exportSummary").text.includes("could not continue"), code);
+            }
+            choose(["a-001.zip", "a-002.zip"]);
+            compare(control("exportParts").text, "a-001.zip\na-002.zip");
+            compare(start.enabled, true);
+            compare(hint.visible, false);
+
+            jobs.publish([jobs.row("other", "running", {phase: "checking"})]);
+            tryCompare(hint, "visible", true);
+            compare(start.enabled, true);
+            // The entered account survives a visit to another destination.
+            shell.run("open_browse", null);
+            shell.run("open_import", null);
+            compare(control("importAccountField").text, "me@example.com");
+            click(control("startImportButton"));
+            compare(lastCall(), "start me@example.com");
+
+            jobs.history = JSON.stringify({rows: [jobs.row("new", "queued", {position: 1})], more: false});
+            jobs.started("new");
+            tryCompare(control("importAccount"), "text", "new@example.com");
+            jobs.open("");
+            tryCompare(control("importAccountField"), "text", "");
+        }
+
+        function test_controlsFollowTheAvailableActions_data() {
+            const shown = (stop, resume, choose, cancel) => [stop, resume, choose, cancel];
+            return [
+                {tag: "queued", state: "queued", extra: {position: 2}, status: "Queued · 2nd", shown: shown(false, false, false, true), resume: false},
+                {tag: "running", state: "running", extra: {phase: "importing", progress: {cursor: 1, total: 4, added: 1, reused: 0, skipped: 0, failed: 0}}, status: "Running · Importing · 25%", shown: shown(true, false, false, true), resume: false},
+                {tag: "stopped", state: "stopped", extra: {reason: "owner"}, status: "Stopped", shown: shown(false, true, false, true), resume: true},
+                {tag: "source", state: "stopped", extra: {reason: "source_changed", actions: {stop: false, resume: false, cancel: true, choose: true}}, status: "Stopped", shown: shown(false, true, true, true), resume: false},
+                {tag: "done", state: "done", extra: {}, status: "Done", shown: shown(false, false, false, false), resume: false},
+                {tag: "failed", state: "failed", extra: {reason: "source_damaged"}, status: "Failed", shown: shown(false, false, false, false), resume: false},
+                {tag: "canceled", state: "canceled", extra: {}, status: "Canceled", shown: shown(false, false, false, false), resume: false}
+            ];
+        }
+
+        function test_controlsFollowTheAvailableActions(data) {
+            const job = jobs.row("job", data.state, data.extra);
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            shell.runJob("view_progress", job);
+            const progress = control("importProgress");
+            tryCompare(within(progress, "importStatus"), "text", data.status);
+            const names = ["stopButton", "resumeButton", "replaceExportButton", "cancelJobButton"];
+            names.forEach((name, index) => compare(within(progress, name).visible, data.shown[index], name));
+            compare(within(progress, "resumeButton").enabled, data.resume);
+            compare(within(progress, "importReason").visible, data.extra.reason !== undefined);
+            compare(within(progress, "importProgressBar").visible, data.state === "running");
+            verify(control("history-job").highlighted);
+        }
+
+        function test_jobControlsNameTheirAccount() {
+            skip("Deferred to P1-M64");
+            const job = jobs.row("job", "running", {phase: "importing"});
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            shell.runJob("view_progress", job);
+            verify(within(control("importProgress"), "cancelJobButton").Accessible.name.includes("job@example.com"));
+        }
+
+        function test_focusStaysOnTheJobWhenControlsChange() {
+            const running = jobs.row("job", "running", {phase: "importing"});
+            jobs.publish([running, jobs.row("next", "queued", {position: 1})]);
+            shell.run("show_jobs", null);
+            const row = control("job-job");
+            const stop = within(row, "stopButton");
+            tryVerify(() => stop.visible && stop.width > 0);
+            stop.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            compare(lastCall(), "stop job 0");
+
+            const stopped = jobs.row("job", "stopped", {reason: "owner", generation: 1});
+            jobs.publish([jobs.row("next", "running", {phase: "checking"}), stopped]);
+            compare(control("job-job"), row);
+            tryCompare(within(row, "resumeButton"), "activeFocus", true);
+            keyClick(Qt.Key_Space);
+            compare(lastCall(), "resume job 1");
+            control("jobList").forceActiveFocus();
+            control("jobList").currentIndex = 1;
+            keyClick(Qt.Key_Return);
+            compare(lastCall(), "open job");
+            jobs.publish([]);
+            compare(control("jobList").count, 0);
+        }
+
+        function test_cancelSheetKeepsItsJob() {
+            const job = jobs.row("job", "running", {phase: "importing"});
+            const other = jobs.row("other", "queued", {position: 1});
+            jobs.publish([job, other]);
+            const sheet = findChild(shell, "jobCancelSheet");
+            verify(!!sheet, "Sheet exists");
+            shell.runJob("cancel_job", job);
+            tryCompare(sheet, "opened", true);
+            compare(shell.mainCommandsAvailable, false);
+            tryCompare(findChild(sheet.footer, "keepJobButton"), "activeFocus", true);
+            keyClick(Qt.Key_Escape);
+            tryCompare(sheet, "visible", false);
+            compare(jobs.calls.length, 0);
+
+            // The job stopped while the sheet was open, so use its new run.
+            shell.runJob("cancel_job", job);
+            tryCompare(sheet, "opened", true);
+            jobs.publish([other, jobs.row("job", "stopped", {generation: 3})]);
+            compare(sheet.visible, true);
+            click(findChild(sheet.footer, "confirmCancelJob"));
+            tryCompare(sheet, "visible", false);
+            compare(jobs.calls, ["cancel job 3"]);
+
+            shell.runJob("cancel_job", other);
+            tryCompare(sheet, "opened", true);
+            jobs.publish([]);
+            tryCompare(sheet, "visible", false);
+            compare(jobs.calls.length, 1);
+        }
+
+        function test_passiveUpdatesKeepTheOwnersPlace() {
+            const browse = control("open_browse");
+            mouseClick(browse);
+            tryCompare(browse, "activeFocus", true);
+            const activity = control("libraryActivity");
+            const before = activity.count;
+            for (const state of ["queued", "running", "done"]) {
+                const job = jobs.row("job", state, state === "done"
+                    ? {progress: {cursor: 3, total: 3, added: 1, reused: 0, skipped: 2, failed: 2}} : {});
+                jobs.publish(state === "done" ? [] : [job],
+                    state === "done" ? [{id: "job", kind: "entries", job: job}] : []);
+                jobs.jobChanged(JSON.stringify(job));
+            }
+            compare(activity.count, before + 3);
+            compare(activity.model.get(before).jobId, "job");
+            compare(control("show_problems").text, "Problems (1)");
+            compare(browse.activeFocus, true);
+            compare(shell.selectedDestination, 1);
+            compare(control("bottomPane").expanded, false);
+
+            shell.libraryState = "unavailable";
+            compare(control("show_problems").text, "Problems (2)");
+            shell.libraryState = "ready";
+            compare(control("show_problems").text, "Problems (1)");
+
+            shell.run("show_problems", null);
+            jobs.history = JSON.stringify({rows: [jobs.row("job", "done", {}), jobs.row("old", "done", {})], more: true});
+            click(within(control("problem-job"), "viewProblemButton"));
+            compare(lastCall(), "open job");
+            tryCompare(control("importHistoryList"), "activeFocus", true);
+            compare(control("importHistoryList").currentIndex, 0);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Return);
+            compare(lastCall(), "open old");
+            click(control("moreHistoryButton"));
+            compare(lastCall(), "moreHistory");
+
+            jobs.publish([]);
+            compare(control("show_problems").text, "Problems");
+        }
+
+        function test_historyUpdatesInPlace() {
+            const rows = [];
+            for (let index = 0; index < 40; ++index)
+                rows.push(jobs.row("job" + index, "done", {}));
+            jobs.history = JSON.stringify({rows: rows, more: false});
+            shell.run("open_import", null);
+            const list = control("importHistoryList");
+            tryCompare(list, "count", 40);
+            list.forceActiveFocus();
+            list.currentIndex = 20;
+            list.positionViewAtIndex(20, ListView.Beginning);
+            list.forceLayout();
+            const top = list.indexAt(1, list.contentY + 1);
+            rows[3] = jobs.row("job3", "failed", {reason: "source_damaged"});
+            jobs.history = JSON.stringify({rows: rows, more: false});
+            compare(list.currentIndex, 20);
+            compare(list.indexAt(1, list.contentY + 1), top);
+            // A new job moves the current row with its job.
+            jobs.history = JSON.stringify({rows: [jobs.row("new", "queued", {}), ...rows], more: false});
+            compare(list.currentItem.rowId, "job20");
+            compare(list.activeFocus, true);
+        }
+
+        function test_issuesSeparateFailuresFromNotices() {
+            const job = jobs.row("job", "done", {progress: {cursor: 3, total: 3, added: 1, reused: 0, skipped: 2, failed: 120}});
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            jobs.issues = JSON.stringify({
+                failed: {rows: [{id: "1", code: "damaged_entry", path: "<b>a.jpg</b>"}], more: true},
+                notices: {rows: [], more: false}
+            });
+            shell.runJob("view_progress", job);
+            const failed = control("failedEntries");
+            tryCompare(failed, "visible", true);
+            compare(failed.title, "Could not be imported (120)");
+            compare(control("importNotices").visible, false);
+            failed.moreRequested();
+            compare(lastCall(), "moreIssues true");
+            jobs.opened = JSON.stringify({id: "job", job: job, chooseError: "missing_part"});
+            compare(control("importChooseError").visible, true);
+        }
+
+        function test_upgradeNeedsAConfirmedBackup() {
+            jobs.queue = JSON.stringify({state: "upgrade_required", upgradeError: ""});
+            shell.run("open_import", null);
+            const upgrade = control("upgradeLibraryButton");
+            const confirm = control("confirmBackup");
+            compare(upgrade.enabled, false);
+            compare(confirm.enabled, false);
+            compare(control("listPane").active, false);
+            verify(control("backupCommands").text.includes("dump photos "));
+            jobs.panel.answer = JSON.stringify(["/backup/photos.dump"]);
+            click(control("chooseBackupButton"));
+            compare(upgrade.enabled, false);
+            click(confirm);
+            click(upgrade);
+            compare(lastCall(), "upgrade " + jobs.panel.answer);
+            jobs.queue = JSON.stringify({state: "upgrading", upgradeError: ""});
+            compare(upgrade.enabled, false);
+            jobs.queue = JSON.stringify({state: "upgrade_required", upgradeError: "backup_required"});
+            compare(control("upgradeProblem").visible, true);
+            jobs.queue = JSON.stringify({state: "ready", upgradeError: ""});
+            tryVerify(() => findChild(shell.contentItem, "importSetup") !== null);
+            // Other destinations stay open whatever the queue does.
+            jobs.queue = JSON.stringify({state: "in_use", upgradeError: ""});
+            compare(findChild(shell.contentItem, "importSetup"), null);
+            shell.run("open_browse", null);
+            compare(control("workspace").visible, true);
+        }
+    }
+}

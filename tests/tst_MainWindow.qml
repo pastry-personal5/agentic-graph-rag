@@ -12,6 +12,8 @@ Item {
         Item {}
     }
 
+    StubJobs { id: jobs }
+
     TestCase {
         id: test
         name: "MainWindow"
@@ -22,7 +24,7 @@ Item {
         function init() {
             component = Qt.createComponent(Qt.resolvedUrl("../qml/MainWindow.qml"));
             verify(component.status === Component.Ready, component.errorString());
-            shell = component.createObject(null, {libraryState: "ready", libraryTarget: ""});
+            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel});
             verify(!!shell, "Component exists");
             shell.requestActivate();
             tryCompare(shell, "mainWindowActive", true);
