@@ -20,6 +20,8 @@ fn main() {
         "qml/ShellButton.qml",
         "qml/ShellField.qml",
     ]))
+    // The default watches the whole repository, including `target`, so every build is stale.
+    .crate_include_root(None)
     .qt_module("Network")
     .qt_module("Quick")
     .file("src/search_controller.rs")
