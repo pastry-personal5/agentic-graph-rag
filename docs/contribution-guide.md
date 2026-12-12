@@ -11,7 +11,7 @@ The root run and build targets use the [two-crate Cargo workspace](phase-1/miles
 - A Rust toolchain with Cargo, rustfmt, and Clippy.
 - GNU Make for the development targets.
 - Qt development libraries and tools, plus a C++ compiler compatible with Qt and CXX-Qt.
-- Later library features use a local Neo4j service. The current synthetic search scaffold runs without it. Run `scripts/start-neo4j.sh` to start a separately installed service when needed.
+- The macOS app opens a separately installed local Neo4j service. See [library setup](user-guide.md#open-your-library). Run `cargo run --quiet -- --search-preview` to use the synthetic scaffold without Neo4j.
 
 ```sh
 make              # show available targets
@@ -40,11 +40,16 @@ cargo clippy --quiet --all-targets -- -D warnings
 cargo test --quiet
 ```
 
-Run the search view's Qt Quick tests with `qmltestrunner -input tests/tst_FindPhotos.qml`. Build the desktop app before linting QML so CXX-Qt generates its type information. Then run `qmllint -I target/cxxqt/qml_modules qml/*.qml`.
+Run Qt Quick tests with `qmltestrunner -input tests`. Build the desktop app before linting QML so CXX-Qt generates its type information. Then run `qmllint -I target/cxxqt/qml_modules qml/*.qml`.
 
 ## Test data
 
 Use synthetic photo metadata and keep personal photos and credentials out of the repository.
+
+For local library integration, provision a fresh disposable Neo4j Community 2026.11.0 instance. Give it a private temporary root under `/private/tmp/agentic-*`, loopback ports distinct from the real service, and isolated configuration, data, logs, and run paths. Put the app’s fixture settings in a private subdirectory and set `AGR_FIXTURE_SETTINGS` to that directory. Supply a synthetic password beginning with `Synthetic-` through `AGR_FIXTURE_PASSWORD`. The fixture test writes synthetic data and changes the fixture library identity. Use a fresh instance for each run.
+
+Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored`. Set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema`, or `lost_commit` to exercise recovery at that point. For the running app, `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` selects the private settings directory. The GUI uses the macOS Keychain, so use a dedicated fixture port and a synthetic password.
+
 
 ## GUI verification with Peekaboo
 

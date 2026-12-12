@@ -1,4 +1,8 @@
 mod app_log;
+#[cfg(target_os = "macos")]
+mod library_controller;
+#[cfg(target_os = "macos")]
+mod local_library;
 mod search_controller;
 mod synthetic_photos;
 
@@ -19,12 +23,13 @@ use synthetic_photos::SyntheticPhotos;
 fn main() -> ExitCode {
     let log = start_log()
         .inspect_err(|error| eprintln!("Application log unavailable ({:?})", error.kind()))
-        .ok();
+        .ok()
+        .map(Arc::new);
     if let Some(log) = &log {
         log.record(Level::Info, "app", "startup");
     }
 
-    let exit = run_gui();
+    let exit = run_gui(log.clone());
     if let Some(log) = &log {
         if exit != ExitCode::SUCCESS {
             log.record(Level::Error, "app", "gui_failed");
@@ -40,7 +45,7 @@ fn start_log() -> io::Result<AppLog> {
     AppLog::start(home.join("Library/Logs/Agentic Graph RAG"))
 }
 
-fn run_gui() -> ExitCode {
+fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
     let mut application = QGuiApplication::new();
     let Some(mut app) = application.as_mut() else {
         return ExitCode::FAILURE;
@@ -48,10 +53,37 @@ fn run_gui() -> ExitCode {
     app.as_mut()
         .set_application_name(&QString::from("Agentic Graph RAG"));
 
-    let Ok(_worker) = SearchWorker::start(SyntheticPhotos) else {
-        eprintln!("Could not start the photo search worker");
-        return ExitCode::FAILURE;
+    let preview =
+        std::env::args_os().any(|arg| arg == "--search-preview") || cfg!(not(target_os = "macos"));
+    let _search_worker = if preview {
+        let Ok(worker) = SearchWorker::start(SyntheticPhotos) else {
+            eprintln!("Could not start the photo search worker");
+            return ExitCode::FAILURE;
+        };
+        Some(worker)
+    } else {
+        None
     };
+    #[cfg(target_os = "macos")]
+    let _library_worker = if preview {
+        None
+    } else {
+        let directory = std::env::var_os("AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::home_dir()
+                    .map(|home| home.join("Library/Application Support/Agentic Graph RAG"))
+            });
+        let Some(worker) = directory
+            .and_then(|directory| library_controller::LibraryWorker::start(directory, log).ok())
+        else {
+            eprintln!("Could not start the local library worker");
+            return ExitCode::FAILURE;
+        };
+        Some(worker)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _ = log;
     cxx_qt::init_qml_module!("AgenticGraphRag");
     // Drop the engine and its controllers before joining the worker.
     let mut engine_owner = QQmlApplicationEngine::new();
@@ -64,9 +96,16 @@ fn run_gui() -> ExitCode {
     let _connection = engine.as_mut().on_object_created(move |_, object, _| {
         root_created.store(!object.is_null(), Ordering::Relaxed);
     });
-    engine.load(&QUrl::from("qrc:/qt/qml/AgenticGraphRag/qml/Main.qml"));
+    let entry = if preview {
+        "SearchPreview.qml"
+    } else {
+        "Main.qml"
+    };
+    engine.load(&QUrl::from(
+        format!("qrc:/qt/qml/AgenticGraphRag/qml/{entry}").as_str(),
+    ));
     if !created.load(Ordering::Relaxed) {
-        eprintln!("Could not open the search window");
+        eprintln!("Could not open the application window");
         return ExitCode::FAILURE;
     }
     if app.exec() == 0 {

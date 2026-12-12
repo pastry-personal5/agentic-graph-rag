@@ -17,14 +17,14 @@ The owner chose the database deployment, integrated vector search, video analysi
 3. **Enrichment.** Start with deterministic provider replies and a controllable clock. Verify the [description and triple extraction cases](#import-enrichment-acceptance-cases). Exercise out-of-order completions, stale writes, uncertain dispatch and source loss. Qualify each real connector and its billing behavior separately. Revisit [Qwen JPEG compatibility](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) with the owner when implementing local descriptions.
 4. **Retrieval and inspection.** Measure cold and warm p50/p95 to the first useful page while importing. Compare visual precision at five and theme precision and recall on held-out labeled examples against text and graph retrieval. Keep copies and bursts in one split. Compare Neo4j recall at ten against exact results on the same eligible items, including narrow filters and videos. Record memory use and update cost. Check selection, edits, cited IDs and responsiveness under delayed results.
 
-Only the scaffold is assigned to P1-M3. Later steps describe dependencies between capabilities and leave future milestone planning open.
+The [Phase 1 plan](phase-1.md#milestones) assigns these capabilities and checks to individual milestones.
 
 ## Review revision
 
 - [x] Specify how the owner chooses a review set, what Review checks and fixes, and how undo works. [Product behavior](../product-behavior.md#review)
 - [x] Design evidence gathering, validation, merges, atomic commits and undo. [Review and repair](../software-architecture.md#review-and-repair)
 - [x] Define the Review destination, multiple selection, progress and change list in the [GUI specification](../ux-gui.md#reviewing-the-graph), [information architecture](../ux-information-architecture.md), [terms](../ux-terms.md) and [action catalog](../ux-actions.md#action-catalog).
-- [x] Add [acceptance cases](#review-acceptance-cases) and schedule [P1-M26](phase-1.md#p1-m26--review).
+- [x] Add [acceptance cases](#review-acceptance-cases) and schedule [Review](phase-1.md#p1-m25--review).
 - [x] Add Review and multiple selection to the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked pointer and keyboard selection, the filters, items left out because they wait for analysis, progress, fixes shown in Graph, single and whole-review undo, undone fixes staying undone, and repeat analysis replacing fixes, with no page errors.
 - [x] Verify links, anchors and whitespace in the affected documentation. Local links and anchors resolved, apart from the two existing filename templates in the [development process](../development-process.md). The prototype's shortcut list matched the action catalog, and `git diff --check` passed.
 

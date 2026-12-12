@@ -1,16 +1,45 @@
 # User guide
 
-Status: Draft
+Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The desktop scaffold offers a synthetic search preview. The library workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The app opens a local Neo4j library and includes a synthetic search preview. Workflows after library setup describe the planned v1.0.0 app. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
-Run `make dev-run-mac` from the repository root. In **Find photos**, enter `coast` and press Return to see the first page of synthetic records. Select a result, then choose **Next page** to see the remaining match. The preview runs without a database or account.
+Run `cargo run --quiet -- --search-preview` from the repository root. In **Find photos**, enter `coast` and press Return to see the first page of synthetic records. Select a result, then choose **Next page** to see the remaining match. The preview runs without a database or account.
 
 ## Open your library
 
-Start your separately installed local Neo4j service before opening the app. On first use, confirm the library to open or choose **Initialize Library** when the app identifies an empty database. The app stores accepted credentials in macOS Keychain. If the app shows a connection problem, follow the action it displays and select **Retry**. [Local library](software-architecture.md#local-library)
+1. Install Neo4j Community 2026.11.0 separately with Homebrew. Set a nondefault password and run the service under your macOS account. Keep `dbms.security.auth_enabled=true` and set `server.default_listen_address=127.0.0.1` in `neo4j.conf`. Dedicate the standard database to this app and stop other writers during first use.
+2. Check that only your account can read the Neo4j data and logs and, for HTTPS, its private key. The app checks ownership, link targets, ACLs and the effective access through parent directories. Paths must have a private owner-controlled ancestor or owner-only access at the target. Keep transaction logs under the data directory. Remove group or other write access on writable ancestors of the protected directories. A default Homebrew installation can need changes to these permissions.
+3. Start your service. For the installed Homebrew layout, run `scripts/start-neo4j.sh` in a terminal, then start the app with `make dev-run-mac`.
+4. Enter your Neo4j password when prompted. The app saves accepted credentials in the login Keychain.
+5. Choose **Initialize Library** only after confirming the displayed endpoint and database are the dedicated empty store. Choose **Open Library** if offered for the existing library you want to use. **Cancel** leaves the database unchanged. Later launches check the saved identity automatically.
+
+The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/neo4j/libexec`, the `neo4j` account and standard database, and the endpoint `http://127.0.0.1:7474` by default. It expects Homebrew’s data in `/opt/homebrew/var/neo4j/data`, logs in `/opt/homebrew/var/log/neo4j`, and the PID file in `run/neo4j.pid` under the installation. [Local library architecture](software-architecture.md#local-library) · [Neo4j macOS installation](https://neo4j.com/docs/operations-manual/current/installation/osx/)
+
+### Customize the connection
+
+For a different local layout, create `connection.json` under `~/Library/Application Support/Agentic Graph RAG/`. Restrict that directory to mode `0700` and the file to `0600`. The settings are optional. Override only values that differ from the installed layout.
+
+| Setting | Value |
+| --- | --- |
+| `host` | An IPv4 loopback address, such as `127.0.0.1`. |
+| `port` | Neo4j’s local Query API port. HTTP defaults to `7474` and HTTPS to `7473`. |
+| `database`, `username` | The dedicated standard database and Neo4j account. |
+| `home`, `conf` | Absolute paths to the Neo4j installation and the running service’s configuration directory. |
+| `data`, `logs`, `pid_file` | Absolute paths to the running service’s data directory, log directory, and PID file. |
+| `tls` | An object with absolute `certificate` and `private_key` paths. The certificate is the pinned leaf in PEM format. The private key path is used for access checks. |
+
+For pinned HTTPS, enable Neo4j’s HTTPS connector. Set `dbms.ssl.policy.https.enabled=true` and `dbms.ssl.policy.https.base_directory`, then disable the plain HTTP connector with `server.http.enabled=false`. Use the configured HTTPS private key path in the app settings. Replace the pinned certificate in your settings when you rotate the server certificate. Store passwords only through the app’s password prompt. [Neo4j TLS configuration](https://neo4j.com/docs/operations-manual/current/security/ssl-framework/)
+
+### Recover a connection
+
+- If Neo4j is unavailable or the listener cannot be verified, start the configured service under your account and check the endpoint, PID file, and installation paths. Select **Retry** after correcting the service.
+- If the app rejects file access, check the resolved data, log, and TLS key paths, including permissions and ACLs on ancestors. Continue after the owner-only access checks pass.
+- If the password changed, enter the current value in the app. If Keychain access fails, unlock the login Keychain and allow access to the app’s item, then retry.
+- If startup or initialization was interrupted, restart the service and select **Retry**. Keep the original database and the app’s private `library-state.json` together. The app uses the recorded identity to resume the approved setup.
+- If the app reports a different library, reconnect the original database. For an incompatible schema or a failed required index, check your Neo4j database and use a compatible app version. Keep an occupied database or unresolved initialization intact while investigating.
 
 In **Settings**, choose the AI backends for descriptions, analysis, review, and answers. You can use one backend for all four. Remote backends receive the data needed for the tasks you assign to them. Set the default **Call limit** for new jobs here. [AI processing](product-behavior.md#ai-processing)
 
