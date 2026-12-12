@@ -1,0 +1,333 @@
+//! A verified library that accepts imports, with its private file storage.
+#![cfg_attr(
+    not(test),
+    expect(dead_code, reason = "P1-M7 connects imports to the queue")
+)]
+
+use super::{
+    Connection, Credentials, Failure, Fault, Keychain, interrupt,
+    native::{self, Password, Transport},
+    neo4j::{self, Store},
+    settings::{self, LocalState, Saved, Target},
+};
+use agentic_graph_rag_core::{
+    import::Digest,
+    library::{Decision, IDENTITY_SCHEMA_VERSION, Library, SCHEMA_VERSION},
+};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+
+const THUMBNAILS: &str = "thumbnails";
+const STAGING: &str = "staging";
+const UPGRADE: &str = "upgrade.json";
+
+pub struct Writable {
+    target: Target,
+    transport: Transport,
+    password: Password,
+    database_id: String,
+    pub library_id: String,
+    root: PathBuf,
+}
+
+impl Connection {
+    /// Open the bound library for imports after every P1-M4 check passes.
+    #[cfg_attr(test, expect(dead_code, reason = "tests supply credentials"))]
+    pub fn open_for_import(&self) -> Result<Writable, Failure> {
+        self.open_for_import_with(&Keychain)
+    }
+
+    pub(super) fn open_for_import_with(
+        &self,
+        credentials: &impl Credentials,
+    ) -> Result<Writable, Failure> {
+        let (writable, library) = self.attach(credentials)?;
+        if library.upgrade_required || writable.upgrade_intent()?.is_some() {
+            return Err(Failure::UpgradeRequired);
+        }
+        for name in [THUMBNAILS, STAGING] {
+            settings::private_directory(&writable.root.join(name))?;
+        }
+        Ok(writable)
+    }
+
+    /// Upgrade a P1-M4 library. `backup` is the dump that the owner made with
+    /// the service stopped.
+    #[cfg_attr(test, expect(dead_code, reason = "tests supply credentials"))]
+    pub fn upgrade(&self, backup: &Path) -> Result<(), Failure> {
+        self.upgrade_with(backup, &Keychain)
+    }
+
+    pub(super) fn upgrade_with(
+        &self,
+        backup: &Path,
+        credentials: &impl Credentials,
+    ) -> Result<(), Failure> {
+        let (writable, _) = self.attach(credentials)?;
+        let _lock = writable.lock_files()?;
+        let store = writable.store();
+        let id = &writable.library_id;
+        if store.identify()? != writable.database_id {
+            return Err(Failure::WrongLibrary);
+        }
+        let upgraded = || {
+            store
+                .inspect()?
+                .decide(Some(id), None)
+                .map(|decision| {
+                    matches!(decision, Decision::Open(library) if !library.upgrade_required)
+                })
+                .map_err(Failure::from)
+        };
+        let intent = writable.upgrade_intent()?;
+        // The version can already be published when the reply was lost.
+        if !upgraded()? {
+            store.inspect()?.check_upgrade(id, intent.is_some())?;
+            if intent.is_none() {
+                let (digest, bytes) = verify_backup(backup)?;
+                let intent = json!({
+                    "database_id": writable.database_id,
+                    "library_id": id,
+                    "from": IDENTITY_SCHEMA_VERSION,
+                    "to": SCHEMA_VERSION,
+                    "backup_sha256": digest.to_string(),
+                    "backup_bytes": bytes,
+                });
+                settings::write_private(&writable.root, UPGRADE, intent.to_string().as_bytes())
+                    .map_err(|_| Failure::Storage)?;
+            }
+            store.install_upgrade(id)?;
+            store.publish_upgrade(id)?;
+            interrupt(Fault::SchemaPublished)?;
+            if !upgraded()? {
+                return Err(Failure::RequiredIndex);
+            }
+        }
+        match fs::remove_file(writable.root.join(UPGRADE)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Failure::Storage),
+            _ => Ok(()),
+        }
+    }
+
+    fn attach(&self, credentials: &impl Credentials) -> Result<(Writable, Library), Failure> {
+        let local = LocalState::open(&self.directory)?;
+        let target = local.target()?;
+        let Saved::Bound(binding) = local.saved()? else {
+            return Err(Failure::WrongLibrary);
+        };
+        if binding.endpoint != target.endpoint() || binding.database != target.database {
+            return Err(Failure::WrongLibrary);
+        }
+        let transport = Transport::connect(&target)?;
+        neo4j::verify_authentication(&target, &transport)?;
+        let mut password = credentials.read(&target)?.ok_or(Failure::Credentials)?;
+        password.validate()?;
+        let store = Store::new(&target, &transport, &password);
+        if store.identify()? != binding.database_id {
+            return Err(Failure::WrongLibrary);
+        }
+        let Decision::Open(library) = store.inspect()?.decide(Some(&binding.library_id), None)?
+        else {
+            return Err(Failure::WrongLibrary);
+        };
+        let libraries = self.libraries.as_ref().ok_or(Failure::Storage)?;
+        settings::private_directory(libraries)?;
+        let root = libraries.join(&binding.library_id);
+        settings::private_directory(&root)?;
+        Ok((
+            Writable {
+                target,
+                transport,
+                password,
+                database_id: binding.database_id,
+                library_id: binding.library_id,
+                root,
+            },
+            library,
+        ))
+    }
+}
+
+/// Check that the dump is private and looks like one from `neo4j-admin`. Only
+/// the owner can confirm that it came from this library.
+fn verify_backup(path: &Path) -> Result<(Digest, u64), Failure> {
+    let required = |_| Failure::BackupRequired;
+    settings::verify_path(path, true).map_err(required)?;
+    let mut file = File::open(path).map_err(|_| Failure::BackupRequired)?;
+    let mut magic = [0; 4];
+    file.read_exact(&mut magic)
+        .map_err(|_| Failure::BackupRequired)?;
+    if !matches!(&magic, b"DZV1" | b"DGV1") {
+        return Err(Failure::BackupRequired);
+    }
+    let mut hasher = Sha256::new_with_prefix(magic);
+    let mut buffer = vec![0; 1 << 20];
+    let mut bytes = 4;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|_| Failure::BackupRequired)?;
+        if read == 0 {
+            return Ok((Digest(hasher.finalize().into()), bytes));
+        }
+        hasher.update(&buffer[..read]);
+        bytes += read as u64;
+    }
+}
+
+impl Writable {
+    pub(super) fn store(&self) -> Store<'_> {
+        Store::new(&self.target, &self.transport, &self.password)
+    }
+
+    /// Take this before the graph lock whenever both are needed.
+    pub(super) fn lock_files(&self) -> Result<File, Failure> {
+        self.target.lock_library()
+    }
+
+    fn upgrade_intent(&self) -> Result<Option<Value>, Failure> {
+        let intent = settings::document(&self.root.join(UPGRADE))?;
+        let matches = intent.as_ref().is_none_or(|intent| {
+            intent["database_id"] == self.database_id
+                && intent["library_id"] == self.library_id
+                && intent["from"] == IDENTITY_SCHEMA_VERSION
+                && intent["to"] == SCHEMA_VERSION
+        });
+        matches.then_some(intent).ok_or(Failure::Settings)
+    }
+
+    /// Create a private temporary file. Its lock marks it as active.
+    pub fn stage(&self, extension: &str) -> Result<Staged, Failure> {
+        let path = self
+            .root
+            .join(STAGING)
+            .join(format!("{}.{extension}", native::new_id()?));
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|_| Failure::Storage)?;
+        let staged = Staged { file, path };
+        native::lock(staged.file.as_raw_fd())
+            .then_some(staged)
+            .ok_or(Failure::Storage)
+    }
+
+    /// Remove files left by a stopped process. Active files stay locked.
+    pub(super) fn clean_staging(&self) -> Result<(), Failure> {
+        for path in files(&self.root.join(STAGING))? {
+            let file = File::open(&path).map_err(|_| Failure::Storage)?;
+            if native::lock(file.as_raw_fd()) {
+                fs::remove_file(path).map_err(|_| Failure::Storage)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Where a thumbnail lives relative to the library's private root. The name
+    /// is its content digest, so a retry finds the same file.
+    pub fn thumbnail_reference(digest: &str) -> String {
+        format!("{THUMBNAILS}/{}/{digest}.jpg", &digest[..2])
+    }
+
+    /// Persist a thumbnail before the graph refers to it. Hold the file lock.
+    pub(super) fn publish_thumbnail(&self, digest: &str, jpeg: &[u8]) -> Result<(), Failure> {
+        if self.thumbnail_intact(digest) {
+            return Ok(());
+        }
+        let reference = self.root.join(Self::thumbnail_reference(digest));
+        let directory = reference.parent().ok_or(Failure::Storage)?;
+        if !directory.exists() {
+            settings::private_directory(directory)?;
+            File::open(self.root.join(THUMBNAILS))
+                .and_then(|parent| parent.sync_all())
+                .map_err(|_| Failure::Storage)?;
+        }
+        settings::write_private(directory, &format!("{digest}.jpg"), jpeg)
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn thumbnail_intact(&self, digest: &str) -> bool {
+        let path = self.root.join(Self::thumbnail_reference(digest));
+        settings::private_file(&path)
+            && fs::read(path).is_ok_and(|bytes| Digest::of(&bytes).to_string() == digest)
+    }
+
+    /// Delete thumbnails that no committed record uses. Hold the file lock, and
+    /// read `referenced` behind the graph lock.
+    pub(super) fn remove_orphans(&self, referenced: &HashSet<String>) -> Result<(), Failure> {
+        let root = self.root.join(THUMBNAILS);
+        for entry in fs::read_dir(&root).map_err(|_| Failure::Storage)? {
+            let directory = entry.map_err(|_| Failure::Storage)?.path();
+            for path in files(&directory)? {
+                let used = path
+                    .file_name()
+                    .and_then(|name| name.to_str()?.strip_suffix(".jpg"))
+                    .is_some_and(|digest| referenced.contains(digest));
+                if !used {
+                    fs::remove_file(path).map_err(|_| Failure::Storage)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+fn files(directory: &Path) -> Result<Vec<PathBuf>, Failure> {
+    fs::read_dir(directory)
+        .and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect()
+        })
+        .map_err(|_| Failure::Storage)
+}
+
+/// A private temporary file that is removed when dropped.
+pub struct Staged {
+    file: File,
+    path: PathBuf,
+}
+
+impl Staged {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Give the file the extension its reader expects.
+    pub fn rename(&mut self, extension: &str) -> Result<(), Failure> {
+        let path = self.path.with_extension(extension);
+        fs::rename(&self.path, &path).map_err(|_| Failure::Storage)?;
+        self.path = path;
+        Ok(())
+    }
+}
+
+impl Write for Staged {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}

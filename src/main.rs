@@ -5,6 +5,8 @@ mod library_controller;
 mod local_library;
 mod search_controller;
 mod synthetic_photos;
+#[cfg(target_os = "macos")]
+mod takeout_import;
 
 use std::{
     io,

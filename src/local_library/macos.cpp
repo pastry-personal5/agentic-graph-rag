@@ -256,7 +256,8 @@ CFPtr<CFMutableDictionaryRef> credential_query(const char* service, const char* 
 } // namespace
 
 extern "C" int library_http(int fd, int pid, const char* home, const char* config,
-    const char* lock_path, const char* log_path, int port, const char* url, const char* cert, const char* statement, const char* username,
+    const char* lock_path, const char* log_path, int port, const char* method, const char* url, long timeout_ms,
+    const char* cert, const char* statement, const char* username,
     const char* password, char* response, size_t capacity, size_t* length) {
     if (!verified_peer(fd, pid, home, config, lock_path, log_path, port)) {
         close(fd);
@@ -286,12 +287,13 @@ extern "C" int library_http(int fd, int pid, const char* home, const char* confi
     bool configured = headers
         && set(CURLOPT_URL, url) && set(CURLOPT_PROXY, "")
         && set(CURLOPT_FOLLOWLOCATION, 0L) && set(CURLOPT_PROTOCOLS_STR, cert ? "https" : "http")
-        && set(CURLOPT_NOSIGNAL, 1L) && set(CURLOPT_TIMEOUT_MS, 4500L)
+        && set(CURLOPT_NOSIGNAL, 1L) && set(CURLOPT_TIMEOUT_MS, timeout_ms)
         && set(CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1))
         && set(CURLOPT_OPENSOCKETFUNCTION, supply_socket) && set(CURLOPT_OPENSOCKETDATA, &transfer)
         && set(CURLOPT_SOCKOPTFUNCTION, connected_socket)
         && set(CURLOPT_WRITEFUNCTION, receive) && set(CURLOPT_WRITEDATA, &transfer)
-        && set(CURLOPT_HTTPHEADER, headers.get()) && set(CURLOPT_POSTFIELDS, statement);
+        && set(CURLOPT_HTTPHEADER, headers.get()) && set(CURLOPT_POSTFIELDS, statement)
+        && set(CURLOPT_CUSTOMREQUEST, method);
     if (cert) {
         // The complete configured leaf is the trust anchor. Verify it after
         // the TLS handshake and before libcurl can send any HTTP request.

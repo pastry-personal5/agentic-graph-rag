@@ -274,6 +274,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             id: "fixture-id".into(),
             revision: 0,
             vector_ready: false,
+            upgrade_required: false,
         },
     };
     let deliver = |request: Request, status: Status| {

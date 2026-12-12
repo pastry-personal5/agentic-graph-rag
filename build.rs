@@ -49,10 +49,20 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         builder = builder
             .file("src/library_controller.rs")
-            .cpp_file("src/local_library/macos.cpp");
+            .cpp_file("src/local_library/macos.cpp")
+            .cpp_file("src/takeout_import/media.mm");
         println!("cargo:rustc-link-lib=curl");
-        println!("cargo:rustc-link-lib=framework=Security");
-        println!("cargo:rustc-link-lib=framework=CoreFoundation");
+        for framework in [
+            "Security",
+            "CoreFoundation",
+            "AVFoundation",
+            "CoreGraphics",
+            "CoreMedia",
+            "Foundation",
+            "ImageIO",
+        ] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
     }
     builder.build();
 }

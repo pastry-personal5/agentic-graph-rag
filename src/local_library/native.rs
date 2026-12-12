@@ -3,7 +3,7 @@ use super::{
     settings::{CheckedService, Target},
 };
 use std::{
-    ffi::{CString, c_char, c_int},
+    ffi::{CStr, CString, c_char, c_int, c_long},
     net::{SocketAddr, TcpStream},
     os::{fd::IntoRawFd, unix::ffi::OsStrExt},
     path::Path,
@@ -24,7 +24,9 @@ unsafe extern "C" {
         lock_path: *const c_char,
         log_path: *const c_char,
         port: c_int,
+        method: *const c_char,
         url: *const c_char,
+        timeout_ms: c_long,
         certificate: *const c_char,
         statement: *const c_char,
         username: *const c_char,
@@ -172,6 +174,8 @@ pub fn save_password(target: &Target, password: &Password) -> Result<(), Failure
     }
 }
 
+pub const REQUEST_TIMEOUT: Duration = Duration::from_millis(4500);
+
 pub struct Transport {
     target: Target,
     service: CheckedService,
@@ -209,7 +213,20 @@ impl Transport {
         body: &str,
         password: Option<&Password>,
     ) -> Result<(u16, Vec<u8>), Failure> {
-        let url = CString::new(format!("{}/db/{database}/query/v2", self.target.endpoint()))
+        let path = format!("/db/{database}/query/v2");
+        self.request(c"POST", &path, body, password, REQUEST_TIMEOUT)
+    }
+
+    /// Send one request over a newly verified connection.
+    pub fn request(
+        &self,
+        method: &CStr,
+        path: &str,
+        body: &str,
+        password: Option<&Password>,
+        timeout: Duration,
+    ) -> Result<(u16, Vec<u8>), Failure> {
+        let url = CString::new(format!("{}{path}", self.target.endpoint()))
             .map_err(|_| Failure::Settings)?;
         let body = CString::new(body).map_err(|_| Failure::Protocol)?;
         let address = SocketAddr::from((self.target.host, self.target.port));
@@ -228,7 +245,9 @@ impl Transport {
                 self.lock_path.as_ptr(),
                 self.log_path.as_ptr(),
                 self.target.port.into(),
+                method.as_ptr(),
                 url.as_ptr(),
+                timeout.as_millis() as c_long,
                 self.certificate
                     .as_ref()
                     .map_or(ptr::null(), |cert| cert.as_ptr()),

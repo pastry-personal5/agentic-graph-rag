@@ -16,3 +16,6 @@ CMakeLists.txt.user*
 
 # macOS
 .DS_Store
+
+# Private Takeout exports
+/data/

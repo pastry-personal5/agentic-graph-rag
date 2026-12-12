@@ -38,6 +38,16 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M5 architecture](phase-1/milestone-05-main-window-shell-architecture.md) | Window layout, shared commands, library recovery and bottom pane state. |
 | [P1-M6 overview](phase-1/milestone-06-takeout-ingestion-overview.md) | Takeout inputs, media matching, thumbnails and completion checklist. |
 | [P1-M6 architecture](phase-1/milestone-06-takeout-ingestion-architecture.md) | Account binding, bounded ingestion, Neo4j writes and batch recovery. |
+| [P1-M7 overview](phase-1/milestone-07-job-queue-and-import-controls-overview.md) | Durable queue, Import controls, history and recovery checks. |
+| [P1-M7 architecture](phase-1/milestone-07-job-queue-and-import-controls-architecture.md) | Queue transitions, receipt recovery and bottom pane integration. |
+| [P1-M8 overview](phase-1/milestone-08-browse-by-capture-time-overview.md) | Account filters, timeline, item details and acceptance checks. |
+| [P1-M8 architecture](phase-1/milestone-08-browse-by-capture-time-architecture.md) | Indexed paging, stable selection and private thumbnails. |
+| [P1-M9 overview](phase-1/milestone-09-google-photos-browser-overview.md) | Embedded sign-in, session continuity and viewer qualification. |
+| [P1-M9 architecture](phase-1/milestone-09-google-photos-browser-architecture.md) | Private profile, navigation controls and verified viewer observations. |
+| [P1-M10 overview](phase-1/milestone-10-update-library-overview.md) | Account-bound updates, Google Photos order and live acceptance. |
+| [P1-M10 architecture](phase-1/milestone-10-update-library-architecture.md) | Viewer job recovery, step reconciliation and independent order. |
+| [P1-M11 overview](phase-1/milestone-11-removal-and-reimport-overview.md) | Local removal, suppression, Allow reimport and acceptance checks. |
+| [P1-M11 architecture](phase-1/milestone-11-removal-and-reimport-architecture.md) | Atomic removal, asset cleanup and source marker checks. |
 
 ## Research archive
 

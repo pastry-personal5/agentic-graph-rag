@@ -1,0 +1,867 @@
+//! Runs complete imports against a disposable Neo4j instance.
+
+use super::{fixtures::*, *};
+use crate::local_library::{FAULT, Failure, Fault, import_fixture::FixtureLibrary};
+use agentic_graph_rag_core::import::Counts;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const OWNER: &str = "Owner@example.com";
+/// The capture instant in `offset.jpg`, in whole seconds.
+const TAKEN: i64 = 1_777_863_600;
+
+fn ready(opened: Result<Opened, ImportError>) -> Box<Attempt> {
+    match opened.unwrap() {
+        Opened::Ready(attempt) => attempt,
+        Opened::Finished(_) => panic!("import already finished"),
+    }
+}
+
+fn interrupted<T>(result: Result<T, ImportError>) -> Interruption {
+    match result {
+        Err(ImportError::Interrupted(reason)) => reason,
+        Err(other) => panic!("unexpected {other:?}"),
+        Ok(_) => panic!("expected an interruption"),
+    }
+}
+
+fn begin(library: &Writable, request: &str, owner: &str, selection: &Selection) -> Box<Attempt> {
+    ready(start(
+        library,
+        request,
+        owner,
+        selection.clone(),
+        Limits::default(),
+    ))
+}
+
+fn run(library: &Writable, attempt: &mut Attempt, entries: u64) -> Receipt {
+    while attempt.session.progress.cursor < attempt.session.total {
+        let cursor = attempt.session.progress.cursor;
+        attempt
+            .run_batch(library, cursor, &format!("batch-{cursor}"), entries)
+            .unwrap();
+    }
+    attempt
+        .finish(library, attempt.session.total, "finish")
+        .unwrap()
+}
+
+fn counts(created: u64, reused: u64, skipped: u64, issues: u64) -> Counts {
+    Counts {
+        created,
+        reused,
+        skipped,
+        issues,
+    }
+}
+
+fn codes(library: &Writable, import_id: &str) -> Vec<String> {
+    let mut found = vec![];
+    let mut after = None;
+    // A page size of two also proves that paging neither skips nor repeats.
+    loop {
+        let page = library.import_issues(import_id, after.as_ref(), 2).unwrap();
+        found.extend(page.iter().map(|row| row.code.clone()));
+        match page.last() {
+            Some(last) => after = Some(last.clone()),
+            None => return found,
+        }
+    }
+}
+
+/// Map each source path to its media ID for one account.
+fn media_by_path(library: &Writable, account_id: &str) -> BTreeMap<String, String> {
+    library
+        .fixture_rows(&format!(
+            "MATCH (s:AGRSource {{account_id: '{account_id}'}})-[:AGR_SOURCE_OF]->(m:AGRMedia {{account_id: '{account_id}'}}) RETURN s.locator, m.id"
+        ))
+        .into_iter()
+        .map(|row| {
+            (
+                row[0].as_str().unwrap().to_owned(),
+                row[1].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Replace IDs with the first path that uses them, so accounts compare equal.
+fn grouping(media: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    let mut first = BTreeMap::new();
+    media
+        .iter()
+        .map(|(path, id)| {
+            let group = first.entry(id).or_insert(path);
+            (path.clone(), (*group).clone())
+        })
+        .collect()
+}
+
+fn thumbnails(library: &Writable) -> Vec<PathBuf> {
+    let mut found = vec![];
+    for directory in fs::read_dir(library.root().join("thumbnails")).unwrap() {
+        for file in fs::read_dir(directory.unwrap().path()).unwrap() {
+            found.push(file.unwrap().path());
+        }
+    }
+    found.sort();
+    found
+}
+
+fn revision(library: &Writable) -> Value {
+    library.fixture_rows("MATCH (l:AGRLibrary) RETURN l.revision")[0][0].clone()
+}
+
+/// Every reference resolves, and stored totals equal the recorded rows.
+fn verify_integrity(library: &Writable) {
+    let used: BTreeSet<_> = library
+        .fixture_rows(
+            "MATCH (m:AGRMedia) WHERE m.thumbnail IS NOT NULL RETURN DISTINCT m.thumbnail",
+        )
+        .into_iter()
+        .map(|row| row[0].as_str().unwrap().to_owned())
+        .collect();
+    assert!(used.iter().all(|digest| library.thumbnail_intact(digest)));
+    let stored: BTreeSet<_> = thumbnails(library)
+        .iter()
+        .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(stored, used);
+    assert_eq!(
+        fs::read_dir(library.root().join("staging"))
+            .unwrap()
+            .count(),
+        0
+    );
+    for (statement, meaning) in [
+        (
+            "MATCH (m:AGRMedia) WHERE NOT (m)<-[:AGR_SOURCE_OF]-() RETURN count(m)",
+            "media without a source",
+        ),
+        (
+            "MATCH (s:AGRSource) WHERE COUNT { (s)-[:AGR_SOURCE_OF]->() } <> 1 RETURN count(s)",
+            "source without one media record",
+        ),
+        (
+            "MATCH (i:AGRImport) WHERE i.issues <> COUNT { MATCH (x:AGRIssue {import_id: i.id}) } RETURN count(i)",
+            "issue total that differs from its rows",
+        ),
+        (
+            "MATCH (i:AGRIssue) WHERE i.media_id IS NOT NULL AND NOT EXISTS { MATCH (:AGRMedia {id: i.media_id}) } RETURN count(i)",
+            "issue for unknown media",
+        ),
+        (
+            "MATCH (i:AGRImport {state: 'finished'}) WHERE i.cursor <> i.total RETURN count(i)",
+            "finished import with work left",
+        ),
+    ] {
+        assert_eq!(library.fixture_rows(statement), [[json!(0)]], "{meaning}");
+    }
+}
+
+fn folder(root: &Path, name: &str, files: &Files) -> Selection {
+    let path = root.join(name);
+    write_folder(&path, files);
+    Selection::Folder(path)
+}
+
+fn copy(files: &mut Files, album: &str, name: &str, bytes: &[u8], seconds: i64, extra: &str) {
+    file(files, format!("{ENGLISH}/{album}/{name}"), bytes.to_vec());
+    file(
+        files,
+        format!("{ENGLISH}/{album}/{name}.supplemental-metadata.json"),
+        sidecar(name, seconds, extra),
+    );
+}
+
+/// Copies whose grouping depends on observations added by earlier copies.
+fn identity_files() -> Files {
+    let mut files = vec![];
+    let photo = jpeg(1);
+    copy(&mut files, "1", "same.jpg", &photo, TAKEN, "");
+    copy(&mut files, "2", "same.jpg", &photo, TAKEN, "");
+    // The sidecar contradicts the embedded instant of the first copies.
+    copy(&mut files, "3", "same.jpg", &photo, TAKEN + 60, "");
+    // Two records now share these bytes.
+    copy(&mut files, "4", "same.jpg", &photo, TAKEN, "");
+    let image = LOCAL_HEIC;
+    copy(&mut files, "5", "late.heic", image, TAKEN, "");
+    copy(
+        &mut files,
+        "6",
+        "late.heic",
+        image,
+        TAKEN,
+        r#","description":"First","geoData":{"latitude":0.0,"longitude":12.5,"altitude":0.0}"#,
+    );
+    // Compatible with album 5, but not with what album 6 added.
+    copy(
+        &mut files,
+        "7",
+        "late.heic",
+        image,
+        TAKEN,
+        r#","description":"Second""#,
+    );
+    files
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_imports_and_recovers() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let library = fixture.open("app").unwrap();
+    let inputs = TempDirectory::new();
+    formats_and_accounts(&library, &inputs.0);
+    identity(&library, &inputs.0);
+    issues_and_outcomes(&library, &inputs.0);
+    sessions(&library, &inputs.0);
+    interruptions(&fixture, &library, &inputs.0);
+    thumbnails_repair(&fixture, &library, &inputs.0);
+    verify_integrity(&library);
+    resources(&library, &inputs.0);
+    verify_integrity(&library);
+    private_values(&fixture);
+    drop(library);
+    // Populated data reopens, also through another settings directory.
+    let second = fixture.second_settings();
+    assert_eq!(fixture.open(second).unwrap().recover(), Ok(0));
+    verify_integrity(&fixture.open(second).unwrap());
+}
+
+fn formats_and_accounts(library: &Writable, root: &Path) {
+    let mut files = vec![];
+    let album = format!("{KOREAN}/여행");
+    pair(&mut files, &album, "a.jpg", OFFSET_JPEG.to_vec());
+    pair(&mut files, &album, "b.heic", LOCAL_HEIC.to_vec());
+    pair(&mut files, &album, "c.mp4", CLIP_MP4.to_vec());
+    pair(&mut files, &album, "d.mov", CLIP_MOV.to_vec());
+    file(&mut files, format!("{album}/e.jpg"), jpeg(90));
+    let directory = folder(root, "formats", &files);
+    let zip = root.join("formats.zip");
+    write_zip(&zip, &files);
+    // The sidecar of `c.mp4` starts the second part.
+    let tgz: Vec<_> = files
+        .chunks(5)
+        .enumerate()
+        .map(|(index, files)| {
+            let path = root.join(format!("takeout-20260101T000000Z-{:03}.tgz", index + 1));
+            write_tgz(&path, &files.to_vec());
+            path
+        })
+        .collect();
+    let mut ids: Vec<BTreeSet<String>> = vec![];
+    for (owner, selection) in [
+        ("folder@example.com", directory.clone()),
+        ("zip@example.com", Selection::Archives(vec![zip])),
+        ("tgz@example.com", Selection::Archives(tgz)),
+    ] {
+        let mut attempt = begin(library, owner, owner, &selection);
+        let done = run(library, &mut attempt, 2);
+        assert_eq!(done.totals, counts(5, 0, 0, 2));
+        assert_eq!(
+            codes(library, &attempt.session.id),
+            ["completeness_unknown", "sidecar_missing"]
+        );
+        let media = media_by_path(library, &attempt.session.account_id);
+        ids.push(media.into_values().collect());
+        assert_eq!(
+            library.fixture_rows(&format!(
+                "MATCH (m:AGRMedia {{account_id: '{}'}}) RETURN m.filename, m.kind, m.format, m.width, m.height, m.duration_ms, m.capture_ms, m.local_time, m.thumbnail_frame_ms, m.viewer_position ORDER BY m.filename",
+                attempt.session.account_id
+            )),
+            [
+                json!(["a.jpg", "photo", "public.jpeg", 32, 64, null, TAKEN * 1000, null, null, "unverified"]),
+                json!(["b.heic", "photo", "public.heic", 64, 32, null, TAKEN * 1000, "2026-05-04T12:00:00", null, "unverified"]),
+                json!(["c.mp4", "video", "public.mpeg-4", 64, 32, 1000, TAKEN * 1000, null, 0, "unverified"]),
+                json!(["d.mov", "video", "com.apple.quicktime-movie", 32, 64, 1000, TAKEN * 1000, null, 0, "unverified"]),
+                json!(["e.jpg", "photo", "public.jpeg", 32, 64, null, TAKEN * 1000 + 250, null, null, "unverified"]),
+            ]
+            .map(|row| row.as_array().unwrap().clone())
+        );
+    }
+    // The same bytes stay separate for each account.
+    assert!(ids.iter().all(|ids| ids.len() == 5));
+    assert_eq!(ids.iter().flatten().collect::<BTreeSet<_>>().len(), 15);
+}
+
+fn identity(library: &Writable, root: &Path) {
+    let selection = folder(root, "identity", &identity_files());
+    let mut groups = vec![];
+    for (owner, entries) in [
+        ("one@example.com", 1),
+        ("three@example.com", 3),
+        (OWNER, 50),
+    ] {
+        let mut attempt = begin(library, &format!("identity-{entries}"), owner, &selection);
+        let done = run(library, &mut attempt, entries);
+        // Three standalone records carry an issue, plus the session's own.
+        assert_eq!(done.totals, counts(5, 2, 0, 4));
+        assert_eq!(
+            codes(library, &attempt.session.id),
+            [
+                "completeness_unknown",
+                "observation_conflict",
+                "ambiguous_media",
+                "observation_conflict",
+            ]
+        );
+        groups.push(grouping(&media_by_path(
+            library,
+            &attempt.session.account_id,
+        )));
+    }
+    assert!(groups.windows(2).all(|pair| pair[0] == pair[1]));
+    let first: Vec<_> = groups[0]
+        .iter()
+        .map(|(_, group)| group.split('/').rev().nth(1).unwrap())
+        .collect();
+    assert_eq!(first, ["1", "1", "3", "4", "5", "5", "7"]);
+
+    let account = Account::new(OWNER).unwrap();
+    // The reused copy added its caption and location. Zero latitude is valid.
+    assert_eq!(
+        library.fixture_rows(&format!(
+            "MATCH (a:AGRAccount {{key: '{}'}}) MATCH (m:AGRMedia {{account_id: a.id, caption: 'First'}}) RETURN a.address, a.imported, m.latitude, m.longitude, m.local_time",
+            account.key
+        )),
+        [[json!(OWNER), json!(true), json!(0.0), json!(12.5), json!("2026-05-04T12:00:00")]]
+    );
+    // Both origins stay recorded for every source.
+    assert_eq!(
+        library.fixture_rows(&format!(
+            "MATCH (a:AGRAccount {{key: '{}'}}) MATCH (s:AGRSource {{account_id: a.id}})<-[:AGR_OBSERVED_IN]-(o) RETURN o.origin, count(o) ORDER BY o.origin",
+            account.key
+        )),
+        [[json!("embedded"), json!(7)], [json!("sidecar"), json!(7)]]
+    );
+
+    // An overlapping export reuses the compatible record and keeps provenance.
+    let mut overlap = vec![];
+    copy(&mut overlap, "8", "late.heic", LOCAL_HEIC, TAKEN, "");
+    copy(&mut overlap, "8", "new.jpg", &jpeg(2), TAKEN, "");
+    let selection = folder(root, "overlap", &overlap);
+    let before = revision(library);
+    let mut attempt = begin(library, "overlap", "late@example.com", &selection);
+    run(library, &mut attempt, 50);
+    assert_ne!(revision(library), before);
+    let first = media_by_path(library, &attempt.session.account_id);
+    let mut wider = overlap.clone();
+    copy(&mut wider, "9", "late.heic", LOCAL_HEIC, TAKEN, "");
+    let selection = folder(root, "wider", &wider);
+    let mut attempt = begin(library, "wider", " LATE@example.com ", &selection);
+    let done = run(library, &mut attempt, 50);
+    assert_eq!(done.totals, counts(0, 3, 0, 1));
+    let all = media_by_path(library, &attempt.session.account_id);
+    assert_eq!(
+        all.values().collect::<BTreeSet<_>>(),
+        first.values().collect::<BTreeSet<_>>()
+    );
+}
+
+fn issues_and_outcomes(library: &Writable, root: &Path) {
+    let mut files = vec![];
+    file(
+        &mut files,
+        format!("{ENGLISH}/a.jpg"),
+        b"not an image".to_vec(),
+    );
+    file(&mut files, format!("{ENGLISH}/b.mp4"), broken_video());
+    file(&mut files, format!("{ENGLISH}/b.mp4.json"), b"{".to_vec());
+    pair(&mut files, &format!("{ENGLISH}/Trash"), "gone.jpg", jpeg(3));
+    pair(&mut files, ENGLISH, "z.jpg", jpeg(4));
+    let selection = folder(root, "issues", &files);
+    let owner = "issues@example.com";
+    let mut attempt = begin(library, "issues", owner, &selection);
+    let done = run(library, &mut attempt, 50);
+    assert_eq!(done.totals.created, 2);
+    assert_eq!(done.totals.skipped, 1);
+    let mut found = codes(library, &attempt.session.id);
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "completeness_unknown",
+            "sidecar_malformed",
+            "sidecar_missing",
+            "sidecar_missing",
+            "thumbnail_failed",
+            "trash_skipped",
+            "unsupported_media",
+        ]
+    );
+
+    // No usable item finishes the import without completing the account.
+    let selection = folder(
+        root,
+        "unusable",
+        &vec![(format!("{ENGLISH}/a.jpg"), b"not an image".to_vec())],
+    );
+    let mut attempt = begin(library, "unusable", "unusable@example.com", &selection);
+    let done = run(library, &mut attempt, 50);
+    assert_eq!(done.totals, counts(0, 0, 1, 3));
+    let imported = |id: &str| {
+        library.fixture_rows(&format!(
+            "MATCH (a:AGRAccount {{id: '{id}'}}) RETURN a.imported"
+        ))[0][0]
+            .clone()
+    };
+    assert_eq!(imported(&attempt.session.account_id), false);
+
+    // Reused items alone complete the account's first import.
+    let selection = folder(root, "reuse", &{
+        let mut files = vec![];
+        pair(&mut files, ENGLISH, "r.jpg", jpeg(5));
+        files
+    });
+    let owner = "reuse@example.com";
+    let mut unfinished = begin(library, "reuse-1", owner, &selection);
+    unfinished.run_batch(library, 0, "b", 50).unwrap();
+    assert_eq!(imported(&unfinished.session.account_id), false);
+    let mut attempt = begin(library, "reuse-2", owner, &selection);
+    let done = run(library, &mut attempt, 50);
+    assert_eq!(done.totals, counts(0, 1, 0, 1));
+    assert_eq!(imported(&attempt.session.account_id), true);
+}
+
+fn sessions(library: &Writable, root: &Path) {
+    let mut files = vec![];
+    for number in 10..16 {
+        pair(&mut files, ENGLISH, &format!("{number}.jpg"), jpeg(number));
+    }
+    let selection = folder(root, "sessions", &files);
+    let owner = "sessions@example.com";
+    let mut attempt = begin(library, "session", owner, &selection);
+    let id = attempt.session.id.clone();
+    assert_eq!(begin(library, "session", owner, &selection).session.id, id);
+    let other = folder(root, "sessions-other", &files[2..].to_vec());
+    for (owner, selection) in [("else@example.com", &selection), (owner, &other)] {
+        assert_eq!(
+            interrupted(start(
+                library,
+                "session",
+                owner,
+                selection.clone(),
+                Limits::default()
+            )),
+            Interruption::RequestConflict
+        );
+    }
+
+    let first = attempt.run_batch(library, 0, "first", 2).unwrap();
+    assert_eq!((first.cursor, first.totals.created), (2, 2));
+    let before = revision(library);
+    assert_eq!(attempt.run_batch(library, 0, "first", 2), Ok(first));
+    for (cursor, entries) in [(0, 3), (2, 2)] {
+        assert_eq!(
+            interrupted(attempt.run_batch(library, cursor, "first", entries)),
+            Interruption::BatchKeyConflict
+        );
+    }
+    assert_eq!(
+        interrupted(attempt.run_batch(library, 0, "again", 2)),
+        Interruption::StaleCursor
+    );
+    assert_eq!(
+        interrupted(attempt.finish(library, 2, "finish")),
+        Interruption::StaleCursor
+    );
+    assert_eq!(revision(library), before);
+
+    let resumed = |owner: &str, selection: &Selection| {
+        resume(library, &id, owner, selection.clone(), Limits::default())
+    };
+    assert_eq!(
+        interrupted(resumed("else@example.com", &selection)),
+        Interruption::WrongAccount
+    );
+    assert_eq!(
+        interrupted(resumed(owner, &other)),
+        Interruption::SourceChanged
+    );
+    let gone = Selection::Folder(root.join("absent"));
+    assert_eq!(
+        interrupted(resumed(owner, &gone)),
+        Interruption::SourceUnavailable
+    );
+    assert_eq!(
+        interrupted(resume(
+            library,
+            "unknown",
+            owner,
+            selection.clone(),
+            Limits::default()
+        )),
+        Interruption::UnknownSession
+    );
+
+    // Two attempts share the cursor. The one that falls behind cannot write.
+    fs::rename(root.join("sessions"), root.join("sessions-moved")).unwrap();
+    let moved = Selection::Folder(root.join("sessions-moved"));
+    let mut current = ready(resumed(owner, &moved));
+    let mut behind = ready(resumed(&owner.to_uppercase(), &moved));
+    assert_eq!(current.session.progress, first);
+    current.run_batch(library, 2, "second", 2).unwrap();
+    assert_eq!(
+        interrupted(behind.run_batch(library, 2, "rival", 2)),
+        Interruption::StaleCursor
+    );
+
+    // Altered bytes block their batch and leave earlier work in place.
+    let changed = root.join(format!("sessions-moved/{ENGLISH}/14.jpg"));
+    let original = fs::read(&changed).unwrap();
+    let mut bytes = original.clone();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&changed, bytes).unwrap();
+    assert_eq!(
+        interrupted(current.run_batch(library, 4, "third", 2)),
+        Interruption::SourceChanged
+    );
+    assert_eq!(library.import_session(&id).unwrap().progress.cursor, 4);
+    fs::write(&changed, &original).unwrap();
+    let last = current.run_batch(library, 4, "third", 2).unwrap();
+
+    // A change to bytes that were already imported still blocks completion.
+    fs::write(&changed, b"changed").unwrap();
+    assert_eq!(
+        interrupted(current.finish(library, 6, "finish")),
+        Interruption::SourceChanged
+    );
+    assert_eq!(library.import_session(&id).unwrap().progress, last);
+    fs::write(&changed, &original).unwrap();
+    let done = current.finish(library, 6, "finish").unwrap();
+    assert_eq!(current.finish(library, 6, "finish"), Ok(done));
+    let media = media_by_path(library, &current.session.account_id);
+
+    // A finished import needs no source.
+    match resumed(owner, &gone).unwrap() {
+        Opened::Finished(session) => assert_eq!(session.progress, done),
+        Opened::Ready(_) => panic!("finished import reopened"),
+    }
+    // A deliberate second import maps to the same records and adds nothing.
+    let before = revision(library);
+    let mut again = begin(library, "session-again", owner, &moved);
+    assert_ne!(again.session.id, id);
+    assert_eq!(run(library, &mut again, 50).totals, counts(0, 6, 0, 1));
+    assert_eq!(media_by_path(library, &again.session.account_id), media);
+    assert_eq!(revision(library), before);
+}
+
+fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
+    let mut files = vec![];
+    for number in 20..24 {
+        // Different shapes give each item its own thumbnail file.
+        pair(&mut files, ENGLISH, &format!("{number}.jpg"), jpeg(number));
+    }
+    pair(&mut files, ENGLISH, "90.heic", LOCAL_HEIC.to_vec());
+    let selection = folder(root, "interruptions", &files);
+    let owner = "interruptions@example.com";
+    let reopen = || {
+        let library = fixture.open("app").unwrap();
+        library.recover().unwrap();
+        verify_integrity(&library);
+        library
+    };
+
+    FAULT.set(Some(Fault::StoppedAfterCommit));
+    assert!(
+        start(
+            library,
+            "stopped",
+            owner,
+            selection.clone(),
+            Limits::default()
+        )
+        .is_err()
+    );
+    let id = begin(library, "stopped", owner, &selection).session.id;
+    let sessions =
+        library.fixture_rows("MATCH (i:AGRImport {request_id: 'stopped'}) RETURN count(i)");
+    assert_eq!(sessions, [[json!(1)]]);
+
+    let attempt = |library: &Writable| {
+        ready(resume(
+            library,
+            &id,
+            owner,
+            selection.clone(),
+            Limits::default(),
+        ))
+    };
+    for fault in [Fault::ThumbnailsPublished, Fault::BeforeCommit] {
+        let mut stopped = attempt(library);
+        FAULT.set(Some(fault));
+        assert_eq!(
+            stopped.run_batch(library, 0, "one", 1),
+            Err(ImportError::Library(Failure::Unavailable))
+        );
+        // Nothing was committed, so reopening only removes unused files.
+        let library = reopen();
+        assert_eq!(library.import_session(&id).unwrap().progress.cursor, 0);
+    }
+
+    // The reply is lost, but the receipt proves the commit.
+    let mut current = attempt(library);
+    FAULT.set(Some(Fault::CommitReplyLost));
+    let one = current.run_batch(library, 0, "one", 1).unwrap();
+    assert_eq!((one.cursor, one.totals.created), (1, 1));
+
+    FAULT.set(Some(Fault::StoppedAfterCommit));
+    assert!(current.run_batch(library, 1, "two", 2).is_err());
+    let media = media_by_path(library, &current.session.account_id);
+    let mut current = attempt(&reopen());
+    assert_eq!(current.session.progress.cursor, 3);
+    // The stopped batch returns its stored receipt and keeps its IDs.
+    let two = current.run_batch(library, 1, "two", 2).unwrap();
+    assert_eq!(two, current.session.progress);
+    assert_eq!(media_by_path(library, &current.session.account_id), media);
+    current.run_batch(library, 3, "three", 50).unwrap();
+
+    FAULT.set(Some(Fault::StoppedAfterCommit));
+    assert!(current.finish(library, 5, "finish").is_err());
+    let gone = Selection::Folder(root.join("absent"));
+    match resume(library, &id, owner, gone, Limits::default()).unwrap() {
+        Opened::Finished(session) => assert_eq!(session.progress.totals, counts(5, 0, 0, 1)),
+        Opened::Ready(_) => panic!("committed finalization was lost"),
+    }
+
+    // The server is still committing when recovery starts. Recovery waits and
+    // keeps the file that the commit refers to.
+    let file = thumbnails(library)[0].clone();
+    let digest = file.file_stem().unwrap().to_str().unwrap().to_owned();
+    library.fixture_rows(&format!(
+        "MATCH (m:AGRMedia {{thumbnail: '{digest}'}}) SET m.held = m.thumbnail REMOVE m.thumbnail"
+    ));
+    std::thread::scope(|scope| {
+        let recovery = library.fixture_delayed_commit(
+            "MATCH (m:AGRMedia) WHERE m.held IS NOT NULL SET m.thumbnail = m.held REMOVE m.held",
+            || {
+                let recovery = scope.spawn(|| fixture.open("app").unwrap().recover());
+                let started = Instant::now();
+                while started.elapsed() < Duration::from_secs(2) {
+                    assert!(!recovery.is_finished(), "recovery ignored the open commit");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                recovery
+            },
+        );
+        assert_eq!(recovery.join().unwrap(), Ok(0));
+    });
+    assert!(file.exists());
+
+    // Recovery removes abandoned files but leaves an active staged file.
+    let active = library.stage("part").unwrap();
+    let abandoned = library.root().join("staging/abandoned.part");
+    fs::write(&abandoned, b"left behind").unwrap();
+    let orphan = file.with_file_name(format!("{}.jpg", "0".repeat(64)));
+    fs::write(&orphan, b"unused").unwrap();
+    library.recover().unwrap();
+    assert!(active.path().exists() && !abandoned.exists() && !orphan.exists());
+}
+
+fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
+    let mut files = vec![];
+    pair(&mut files, ENGLISH, "r.mov", CLIP_MOV.to_vec());
+    let selection = folder(root, "repair", &files);
+    let owner = "repair@example.com";
+    let mut attempt = begin(library, "repair", owner, &selection);
+    run(library, &mut attempt, 50);
+    let query = format!(
+        "MATCH (m:AGRMedia {{account_id: '{}'}}) RETURN m.id, m.thumbnail",
+        attempt.session.account_id
+    );
+    let before = library.fixture_rows(&query);
+    let digest = before[0][1].as_str().unwrap().to_owned();
+    let path = library.root().join(Writable::thumbnail_reference(&digest));
+    let unresolved = || {
+        library.fixture_rows(
+            "MATCH (i:AGRIssue {code: 'thumbnail_missing', resolved: false}) RETURN count(i)",
+        )[0][0]
+            .as_u64()
+            .unwrap()
+    };
+    for damage in [None, Some(&b"damaged"[..])] {
+        match damage {
+            None => fs::remove_file(&path).unwrap(),
+            Some(bytes) => fs::write(&path, bytes).unwrap(),
+        }
+        // Without a source, the repair stays recorded across reopening.
+        let broken = library.recover().unwrap();
+        assert!(broken > 0);
+        assert_eq!(fixture.open("app").unwrap().recover(), Ok(0));
+        assert_eq!(unresolved(), broken);
+        assert_eq!(
+            library.fixture_rows(&query)[0],
+            [before[0][0].clone(), Value::Null]
+        );
+        // A new import of any export with these bytes can supply the thumbnail.
+        let mut again = begin(
+            library,
+            &format!("repair-{}", damage.is_some()),
+            owner,
+            &selection,
+        );
+        assert_eq!(again.repair_thumbnails(library), Ok(1));
+        assert_eq!(again.repair_thumbnails(library), Ok(0));
+        assert_eq!(library.fixture_rows(&query), before);
+        assert_eq!(unresolved(), broken - 1);
+        // Importing the same export again also restores another account's copy.
+        let formats = Selection::Folder(root.join("formats"));
+        let request = format!("formats-{}", damage.is_some());
+        let mut attempt = begin(library, &request, "folder@example.com", &formats);
+        run(library, &mut attempt, 50);
+        assert_eq!(unresolved(), broken - 2);
+        library.fixture_rows(&format!(
+            "MATCH (i:AGRIssue {{code: 'thumbnail_missing', resolved: false}}) MATCH (m:AGRMedia {{id: i.media_id}}) SET m.thumbnail = '{digest}', i.resolved = true"
+        ));
+    }
+}
+
+/// Measure a multipart TGZ import that stops halfway and resumes.
+fn resources(library: &Writable, root: &Path) {
+    let mut files = vec![];
+    for number in 0..1000 {
+        pair(
+            &mut files,
+            &format!("{ENGLISH}/{}", number % 10),
+            &format!("{number:04}.jpg"),
+            jpeg(1000 + number),
+        );
+    }
+    let parts: Vec<_> = files
+        .chunks(500)
+        .enumerate()
+        .map(|(index, files)| {
+            let path = root.join(format!("takeout-20260202T000000Z-{:03}.tgz", index + 1));
+            write_tgz(&path, &files.to_vec());
+            path
+        })
+        .collect();
+    let selection = Selection::Archives(parts.clone());
+    let owner = "resources@example.com";
+    let mut attempt = begin(library, "resources", owner, &selection);
+    for cursor in [0, 50, 100, 150, 200, 250] {
+        attempt
+            .run_batch(library, cursor, &format!("batch-{cursor}"), 50)
+            .unwrap();
+    }
+    let (first, id) = (attempt.tar_scans(), attempt.session.id.clone());
+    drop(attempt);
+    // A damaged archive cannot be listed, so the session keeps its cursor.
+    let whole = fs::read(&parts[3]).unwrap();
+    fs::write(&parts[3], &whole[..whole.len() / 2]).unwrap();
+    assert_eq!(
+        interrupted(resume(
+            library,
+            &id,
+            owner,
+            selection.clone(),
+            Limits::default()
+        )),
+        Interruption::SourceDamaged
+    );
+    assert_eq!(library.import_session(&id).unwrap().progress.cursor, 300);
+    fs::write(&parts[3], whole).unwrap();
+    let mut attempt = ready(resume(library, &id, owner, selection, Limits::default()));
+    let done = run(library, &mut attempt, 50);
+    assert_eq!(done.totals, counts(1000, 0, 0, 1));
+    println!(
+        "resources: inventory {} bytes, staging {} bytes, scans {first} then {}",
+        attempt.inventory_bytes(),
+        attempt.peak_staging,
+        attempt.tar_scans()
+    );
+    // Four inventory scans and one ingestion scan for each part it touches.
+    assert!(first <= 6 && attempt.tar_scans() <= 8);
+}
+
+/// Private values belong in the database and nowhere else.
+fn private_values(fixture: &FixtureLibrary) {
+    fn visit(path: &Path, files: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(path).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                visit(&path, files);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    let mut files = vec![];
+    for name in ["logs", "libraries", "app"] {
+        visit(&fixture.root.join(name), &mut files);
+    }
+    assert!(files.len() > 5);
+    for path in files {
+        let bytes = fs::read(&path).unwrap();
+        for private in ["example.com", "Google Photos", "supplemental", "same.jpg"] {
+            assert!(
+                !bytes
+                    .windows(private.len())
+                    .any(|window| window == private.as_bytes()),
+                "{} holds {private}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Import a private export. Prints counts only.
+#[test]
+#[ignore = "requires a disposable Neo4j instance and AGR_FIXTURE_EXPORT"]
+fn disposable_neo4j_imports_a_private_export() {
+    let export = std::env::var_os("AGR_FIXTURE_EXPORT").expect("export root");
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let library = fixture.open("app").unwrap();
+    let started = Instant::now();
+    let path = PathBuf::from(export);
+    let selection = if path.is_dir() {
+        Selection::Folder(path)
+    } else {
+        Selection::Archives(vec![path])
+    };
+    let mut attempt = begin(&library, "acceptance", OWNER, &selection);
+    println!(
+        "inventory: {} positions, {} bytes, {:?}",
+        attempt.session.total,
+        attempt.inventory_bytes(),
+        started.elapsed()
+    );
+    let done = run(&library, &mut attempt, 50);
+    println!(
+        "import: {:?}, staging {} bytes, {:?}",
+        done.totals,
+        attempt.peak_staging,
+        started.elapsed()
+    );
+    for (name, statement) in [
+        (
+            "issues",
+            "MATCH (i:AGRIssue) RETURN i.code, count(i) ORDER BY i.code",
+        ),
+        (
+            "formats",
+            "MATCH (m:AGRMedia) RETURN m.format, count(m), count(m.thumbnail) ORDER BY m.format",
+        ),
+        (
+            "media",
+            "MATCH (m:AGRMedia) RETURN count(m), count(m.capture_ms), count(m.local_time), count(m.latitude), count(m.caption)",
+        ),
+        (
+            "observations",
+            "MATCH (o:AGRObservation) RETURN o.origin, count(o), count(o.instant_ms), count(o.local_time), count(o.latitude), count(o.camera_latitude), count(o.caption) ORDER BY o.origin",
+        ),
+    ] {
+        println!("{name}: {}", json!(library.fixture_rows(statement)));
+    }
+    assert_eq!(library.recover(), Ok(0));
+    verify_integrity(&library);
+}

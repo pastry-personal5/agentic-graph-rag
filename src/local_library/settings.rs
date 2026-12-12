@@ -11,6 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The format of `library-state.json`, which is independent of the graph schema.
+const STATE_VERSION: u64 = 1;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct Target {
     pub host: Ipv4Addr,
@@ -132,6 +135,12 @@ impl Target {
         })
     }
 
+    /// Serialize initialization, upgrades and asset writes for this data
+    /// directory across settings directories.
+    pub fn lock_library(&self) -> Result<File, Failure> {
+        lock_file(&self.data.join(".agentic-graph-rag-init.lock"))
+    }
+
     pub fn checked_service(&self) -> Result<CheckedService, Failure> {
         verify_tree(&self.data)?;
         verify_tree(&self.logs)?;
@@ -217,18 +226,7 @@ pub enum Saved {
 
 impl LocalState {
     pub fn open(directory: &Path) -> Result<Self, Failure> {
-        let parent = directory.parent().ok_or(Failure::Settings)?;
-        verify_path(parent, false).map_err(|_| Failure::Settings)?;
-        match DirBuilder::new().mode(0o700).create(directory) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(_) => return Err(Failure::Settings),
-        }
-        verify_path(directory, true).map_err(|_| Failure::Settings)?;
-        let metadata = directory.metadata().map_err(|_| Failure::Settings)?;
-        if !metadata.is_dir() || metadata.uid() != native::uid() || metadata.mode() & 0o077 != 0 {
-            return Err(Failure::Settings);
-        }
+        private_directory(directory)?;
         let lock = lock_file(&directory.join("connection.lock"))?;
         Ok(Self {
             directory: directory.into(),
@@ -256,7 +254,7 @@ impl LocalState {
                 .filter(|text| !text.is_empty())
                 .ok_or(Failure::Settings)
         };
-        if value.get("schema").and_then(Value::as_u64) != Some(super::SCHEMA_VERSION) {
+        if value.get("schema").and_then(Value::as_u64) != Some(STATE_VERSION) {
             return Err(Failure::Settings);
         }
         let binding = Binding {
@@ -279,47 +277,79 @@ impl LocalState {
             "database": binding.database,
             "database_id": binding.database_id,
             "library_id": binding.library_id,
-            "schema": super::SCHEMA_VERSION,
+            "schema": STATE_VERSION,
         })
         .to_string();
-        let temporary = self.directory.join(format!(".{}.tmp", native::new_id()?));
-        let result = (|| -> std::io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)?;
-            file.write_all(bytes.as_bytes())?;
-            file.sync_all()?;
-            fs::rename(&temporary, self.directory.join("library-state.json"))?;
-            File::open(&self.directory)?.sync_all()
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result.map_err(|_| Failure::Settings)
+        write_private(&self.directory, "library-state.json", bytes.as_bytes())
+            .map_err(|_| Failure::Settings)
     }
 
     fn document(&self, name: &str) -> Result<Option<Value>, Failure> {
-        let path = self.directory.join(name);
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(Failure::Settings),
-        };
-        if !metadata.is_file()
-            || metadata.uid() != native::uid()
-            || metadata.mode() & 0o077 != 0
-            || metadata.nlink() != 1
-            || !native::no_allow_acl(&path)
-        {
-            return Err(Failure::Settings);
-        }
-        let bytes = read(&path).map_err(|_| Failure::Settings)?;
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|_| Failure::Settings)
+        document(&self.directory.join(name))
     }
+}
+
+/// Replace an owner-only file and persist its directory entry.
+pub fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let id = native::new_id().map_err(|_| std::io::ErrorKind::Other)?;
+    let temporary = directory.join(format!(".{id}.tmp"));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, directory.join(name))?;
+        File::open(directory)?.sync_all()
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
+/// Create an owner-only directory, or verify one that exists.
+pub fn private_directory(directory: &Path) -> Result<(), Failure> {
+    let parent = directory.parent().ok_or(Failure::Settings)?;
+    verify_path(parent, false).map_err(|_| Failure::Settings)?;
+    match DirBuilder::new().mode(0o700).create(directory) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(Failure::Settings),
+    }
+    verify_path(directory, true).map_err(|_| Failure::Settings)?;
+    let metadata = directory.metadata().map_err(|_| Failure::Settings)?;
+    if !metadata.is_dir() || metadata.uid() != native::uid() || metadata.mode() & 0o077 != 0 {
+        return Err(Failure::Settings);
+    }
+    Ok(())
+}
+
+pub fn document(path: &Path) -> Result<Option<Value>, Failure> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Failure::Settings),
+    }
+    if !private_file(path) {
+        return Err(Failure::Settings);
+    }
+    let bytes = read(path).map_err(|_| Failure::Settings)?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| Failure::Settings)
+}
+
+/// Whether the path is a single regular file that only the owner can open.
+pub fn private_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file()
+            && metadata.uid() == native::uid()
+            && metadata.mode() & 0o077 == 0
+            && metadata.nlink() == 1
+    }) && native::no_allow_acl(path)
 }
 
 pub fn lock_file(path: &Path) -> Result<File, Failure> {
@@ -380,7 +410,7 @@ fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn verify_path(path: &Path, private: bool) -> Result<(), Failure> {
+pub fn verify_path(path: &Path, private: bool) -> Result<(), Failure> {
     if !path.is_absolute() {
         return Err(Failure::Permissions);
     }

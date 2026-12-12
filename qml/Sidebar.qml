@@ -30,7 +30,7 @@ FocusScope {
             id: rows
             model: root.entries
 
-            delegate: Button {
+            delegate: CheckDelegate {
                 id: row
                 required property int index
                 required property var modelData
@@ -41,14 +41,16 @@ FocusScope {
                 rightPadding: 11
                 objectName: row.modelData.id
                 text: row.modelData.label
-                checked: index === root.selectedIndex
+                checkState: index === root.selectedIndex ? Qt.Checked : Qt.Unchecked
+                // Selection changes only after the destination accepts the action.
+                nextCheckState: () => row.checkState
+                indicator: null
                 focus: checked
                 activeFocusOnTab: checked
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: text
-                Accessible.checkable: true
-                Accessible.checked: checked
-                Accessible.onPressAction: root.chosen(index)
+                Accessible.onPressAction: row.click()
+                Accessible.onToggleAction: row.click()
                 onClicked: {
                     root.chosen(index)
                     row.forceActiveFocus()

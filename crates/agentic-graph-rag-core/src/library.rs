@@ -1,12 +1,18 @@
-/// P1-M4 supports the qualified Neo4j Community release and library schema.
+/// The qualified Neo4j Community release.
 pub const SERVER_VERSION: &str = "2026.11.0";
-pub const SCHEMA_VERSION: u64 = 1;
+/// The current graph schema. Version 1 held only the library's identity.
+pub const SCHEMA_VERSION: u64 = 2;
+pub const IDENTITY_SCHEMA_VERSION: u64 = 1;
+/// The leading definitions that version 1 already has.
+pub const IDENTITY_DEFINITIONS: usize = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Library {
     pub id: String,
     pub revision: u64,
     pub vector_ready: bool,
+    /// The library opens, but imports wait for a backed-up schema upgrade.
+    pub upgrade_required: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,8 +40,10 @@ pub enum Graph {
 #[derive(Clone, Debug)]
 pub struct Inspection {
     pub graph: Graph,
-    pub constraints: [Constraint; 2],
+    /// Every planned constraint and index, identity definitions first.
+    pub definitions: Vec<Constraint>,
     pub foreign_schema: bool,
+    /// Data that the recorded schema version does not include.
     pub other_graph_data: bool,
     pub vector_ready: bool,
 }
@@ -66,33 +74,32 @@ impl Inspection {
             Graph::Foreign => Err(Blocked::Occupied),
             Graph::Empty if expected_id.is_some() => Err(Blocked::WrongLibrary),
             Graph::Empty if self.foreign_schema => Err(Blocked::Occupied),
-            Graph::Empty if self.constraints.contains(&Constraint::Invalid) => {
+            Graph::Empty if self.definitions.contains(&Constraint::Invalid) => {
                 Err(Blocked::RequiredIndex)
             }
             Graph::Empty if pending_id.is_some() => Ok(Decision::Resume),
-            Graph::Empty if self.constraints == [Constraint::Missing; 2] => {
-                Ok(Decision::Initialize)
-            }
+            Graph::Empty if self.all(Constraint::Missing) => Ok(Decision::Initialize),
             Graph::Empty => Err(Blocked::Occupied),
             Graph::Library(record) => {
                 if expected_id.or(pending_id).is_some_and(|id| id != record.id) {
                     return Err(Blocked::WrongLibrary);
                 }
-                if record.schema != SCHEMA_VERSION {
-                    return Err(Blocked::UnsupportedSchema);
-                }
-                if self.constraints != [Constraint::Online; 2] {
+                let upgrade_required = match record.schema {
+                    SCHEMA_VERSION => false,
+                    IDENTITY_SCHEMA_VERSION => true,
+                    _ => return Err(Blocked::UnsupportedSchema),
+                };
+                if !self.identity_online() || (!upgrade_required && !self.all(Constraint::Online)) {
                     return Err(Blocked::RequiredIndex);
                 }
-                if pending_id.is_some()
-                    && (self.foreign_schema || self.other_graph_data || record.revision != 0)
-                {
+                if pending_id.is_some() && (self.foreign_schema || self.other_graph_data) {
                     return Err(Blocked::Occupied);
                 }
                 let library = Library {
                     id: record.id.clone(),
                     revision: record.revision,
                     vector_ready: self.vector_ready,
+                    upgrade_required,
                 };
                 if expected_id.or(pending_id).is_some() {
                     Ok(Decision::Open(library))
@@ -101,6 +108,38 @@ impl Inspection {
                 }
             }
         }
+    }
+
+    /// Check that the store is exactly the pre-upgrade library. Only a recorded
+    /// intent explains definitions left by an interrupted upgrade.
+    pub fn check_upgrade(&self, expected_id: &str, intent: bool) -> Result<(), Blocked> {
+        let Graph::Library(record) = &self.graph else {
+            return Err(Blocked::WrongLibrary);
+        };
+        if record.id != expected_id {
+            return Err(Blocked::WrongLibrary);
+        }
+        if record.schema != IDENTITY_SCHEMA_VERSION {
+            return Err(Blocked::UnsupportedSchema);
+        }
+        if !self.identity_online() || self.definitions.contains(&Constraint::Invalid) {
+            return Err(Blocked::RequiredIndex);
+        }
+        let started = self.definitions[IDENTITY_DEFINITIONS..]
+            .iter()
+            .any(|state| *state != Constraint::Missing);
+        if self.foreign_schema || self.other_graph_data || (started && !intent) {
+            return Err(Blocked::Occupied);
+        }
+        Ok(())
+    }
+
+    pub fn all(&self, expected: Constraint) -> bool {
+        self.definitions.iter().all(|state| *state == expected)
+    }
+
+    fn identity_online(&self) -> bool {
+        self.definitions[..IDENTITY_DEFINITIONS] == [Constraint::Online; IDENTITY_DEFINITIONS]
     }
 }
 
@@ -111,7 +150,7 @@ mod tests {
     fn empty() -> Inspection {
         Inspection {
             graph: Graph::Empty,
-            constraints: [Constraint::Missing; 2],
+            definitions: vec![Constraint::Missing; 4],
             foreign_schema: false,
             other_graph_data: false,
             vector_ready: false,
@@ -123,7 +162,7 @@ mod tests {
         let mut store = empty();
         assert_eq!(store.decide(None, None), Ok(Decision::Initialize));
         assert_eq!(store.decide(Some("old"), None), Err(Blocked::WrongLibrary));
-        store.constraints[0] = Constraint::Building;
+        store.definitions[0] = Constraint::Building;
         assert_eq!(store.decide(None, None), Err(Blocked::Occupied));
         assert_eq!(store.decide(None, Some("new")), Ok(Decision::Resume));
         store.foreign_schema = true;
@@ -140,11 +179,12 @@ mod tests {
             schema: SCHEMA_VERSION,
             revision: 0,
         });
-        store.constraints = [Constraint::Online; 2];
+        store.definitions = vec![Constraint::Online; 4];
         let library = Library {
             id: "new".into(),
             revision: 0,
             vector_ready: false,
+            upgrade_required: false,
         };
         assert_eq!(
             store.decide(None, None),
@@ -156,9 +196,9 @@ mod tests {
         );
         assert_eq!(store.decide(Some("new"), None), Ok(Decision::Open(library)));
         assert_eq!(store.decide(Some("old"), None), Err(Blocked::WrongLibrary));
-        store.constraints[1] = Constraint::Invalid;
+        store.definitions[1] = Constraint::Invalid;
         assert_eq!(store.decide(Some("new"), None), Err(Blocked::RequiredIndex));
-        store.constraints[1] = Constraint::Online;
+        store.definitions[1] = Constraint::Online;
         if let Graph::Library(record) = &mut store.graph {
             record.schema += 1;
         }
@@ -166,5 +206,42 @@ mod tests {
             store.decide(Some("new"), None),
             Err(Blocked::UnsupportedSchema)
         );
+    }
+
+    #[test]
+    fn upgrades_only_the_exact_previous_library_or_its_recorded_partial_schema() {
+        let mut store = empty();
+        store.graph = Graph::Library(Record {
+            id: "old".into(),
+            schema: IDENTITY_SCHEMA_VERSION,
+            revision: 0,
+        });
+        store.definitions[..2].fill(Constraint::Online);
+        assert!(matches!(
+            store.decide(Some("old"), None),
+            Ok(Decision::Open(Library {
+                upgrade_required: true,
+                ..
+            }))
+        ));
+        assert_eq!(store.check_upgrade("old", false), Ok(()));
+        assert_eq!(
+            store.check_upgrade("new", false),
+            Err(Blocked::WrongLibrary)
+        );
+        store.definitions[2] = Constraint::Online;
+        assert_eq!(store.check_upgrade("old", false), Err(Blocked::Occupied));
+        assert_eq!(store.check_upgrade("old", true), Ok(()));
+        store.definitions[3] = Constraint::Invalid;
+        assert_eq!(
+            store.check_upgrade("old", true),
+            Err(Blocked::RequiredIndex)
+        );
+        store.definitions[3] = Constraint::Missing;
+        store.other_graph_data = true;
+        assert_eq!(store.check_upgrade("old", true), Err(Blocked::Occupied));
+        store.other_graph_data = false;
+        store.foreign_schema = true;
+        assert_eq!(store.check_upgrade("old", true), Err(Blocked::Occupied));
     }
 }

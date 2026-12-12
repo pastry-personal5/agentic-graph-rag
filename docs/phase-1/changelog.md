@@ -6,6 +6,20 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-12 — Completed P1-M6. Verified imports from folders, ZIP and TGZ, recovery, and the library upgrade with disposable Neo4j instances, then imported the owner's extracted export on the target Mac. [Acceptance evidence](milestone-06-takeout-ingestion-overview.md#acceptance-evidence)
+
+- 2026-12-12 — The owner chose to leave Trash and Locked Folder items out of Takeout imports and to report each skipped folder. [Import and timeline order](../product-behavior.md#import-and-timeline-order)
+
+- 2026-12-12 — Planned P1-M7 through P1-M11. Specified durable Import queue recovery, capture-time paging, embedded viewer qualification, incremental reconciliation and local removal. Recorded live viewer access as an open P1-M10 acceptance dependency. [Milestones](phase-1.md#milestones)
+
+- 2026-12-12 — Completed P1-M5 after verifying the macOS appearance matrix, keyboard focus, accessible divider values, and Problems count. [Acceptance evidence](milestone-05-main-window-shell-overview.md#acceptance-evidence)
+
+- 2026-12-12 — The owner confirmed that VoiceOver support and verification are out of scope project-wide. Updated the GUI specification and milestone acceptance plans. [Project constraints](../product-behavior.md#owner-approved-constraints)
+
+- 2026-12-12 — Qualified the owner-selected extracted Takeout layout and sidecar mapping through a read-only inventory. Added the Korean Google Photos root and retained the same export for target-Mac import acceptance. [Sample qualification](milestone-06-takeout-ingestion-architecture.md#extracted-sample-qualification)
+
+- 2026-12-12 — Reviewed the P1-M6 plan against P1-M4 and the later job and browsing contracts. Specified settings compatibility, source verification, ranked sidecar matching, session replay, and receipt-based recovery. Expanded the acceptance cases for the disposable library. [Overview](milestone-06-takeout-ingestion-overview.md) · [Architecture](milestone-06-takeout-ingestion-architecture.md)
+
 - 2026-12-12 — Matched the P1-M5 shell styling to the archived HTML prototype, including its toolbar, symbols, navigation, and bottom pane. Reused sample photos in the standalone synthetic search preview. [Prototype](../archive/prototypes/README.md) · [P1-M5](milestone-05-main-window-shell-overview.md)
 
 - 2026-12-12 — Implemented the P1-M5 shell, native commands, Settings, and library status and recovery panels. Automated validation passed. The milestone remains Active while remaining target Mac acceptance checks are open. [Evidence](milestone-05-main-window-shell-overview.md#acceptance-evidence)

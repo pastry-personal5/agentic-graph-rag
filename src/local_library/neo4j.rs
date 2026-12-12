@@ -1,29 +1,150 @@
 use super::{
-    Failure, SCHEMA_VERSION,
-    native::{Password, Transport},
+    Failure,
+    native::{Password, REQUEST_TIMEOUT, Transport},
     settings::Target,
 };
 use agentic_graph_rag_core::library::{
-    Constraint, Decision, Graph, Inspection, Record, SERVER_VERSION,
+    Constraint, Decision, Graph, IDENTITY_SCHEMA_VERSION, Inspection, Record, SCHEMA_VERSION,
+    SERVER_VERSION,
 };
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     thread,
     time::{Duration, Instant},
 };
 
-const CONSTRAINTS: [(&str, &str, &str); 2] = [
-    (
-        "agr_library_key",
-        "key",
-        "CREATE CONSTRAINT agr_library_key IF NOT EXISTS FOR (l:AGRLibrary) REQUIRE l.key IS UNIQUE",
+struct Definition {
+    name: &'static str,
+    label: &'static str,
+    properties: &'static [&'static str],
+    unique: bool,
+}
+
+const fn unique(
+    name: &'static str,
+    label: &'static str,
+    properties: &'static [&'static str],
+) -> Definition {
+    Definition {
+        name,
+        label,
+        properties,
+        unique: true,
+    }
+}
+
+const fn index(
+    name: &'static str,
+    label: &'static str,
+    properties: &'static [&'static str],
+) -> Definition {
+    Definition {
+        name,
+        label,
+        properties,
+        unique: false,
+    }
+}
+
+/// Schema version 1 is the first two definitions. Version 2 is all of them.
+const DEFINITIONS: [Definition; 15] = [
+    unique("agr_library_key", "AGRLibrary", &["key"]),
+    unique("agr_library_id", "AGRLibrary", &["id"]),
+    unique("agr_account_id", "AGRAccount", &["id"]),
+    unique("agr_account_key", "AGRAccount", &["key"]),
+    unique("agr_import_id", "AGRImport", &["id"]),
+    unique("agr_import_request", "AGRImport", &["request_id"]),
+    unique("agr_media_id", "AGRMedia", &["id"]),
+    unique("agr_source_key", "AGRSource", &["key"]),
+    unique("agr_observation_key", "AGRObservation", &["key"]),
+    unique("agr_issue_key", "AGRIssue", &["key"]),
+    unique("agr_receipt_key", "AGRReceipt", &["key"]),
+    // Several records can hold the same bytes, so this lookup is not unique.
+    index("agr_media_digest", "AGRMedia", &["account_id", "digest"]),
+    index("agr_media_capture", "AGRMedia", &["capture_ms", "id"]),
+    index(
+        "agr_media_account_capture",
+        "AGRMedia",
+        &["account_id", "capture_ms", "id"],
     ),
-    (
-        "agr_library_id",
-        "id",
-        "CREATE CONSTRAINT agr_library_id IF NOT EXISTS FOR (l:AGRLibrary) REQUIRE l.id IS UNIQUE",
+    index(
+        "agr_issue_position",
+        "AGRIssue",
+        &["import_id", "position", "key"],
     ),
 ];
+
+impl Definition {
+    fn statement(&self) -> String {
+        let Self { name, label, .. } = self;
+        let properties = self
+            .properties
+            .iter()
+            .map(|property| format!("n.{property}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if self.unique {
+            format!(
+                "CREATE CONSTRAINT {name} IF NOT EXISTS FOR (n:{label}) REQUIRE ({properties}) IS UNIQUE"
+            )
+        } else {
+            format!("CREATE INDEX {name} IF NOT EXISTS FOR (n:{label}) ON ({properties})")
+        }
+    }
+
+    fn state(&self, constraints: &[Vec<Value>], indexes: &[Vec<Value>]) -> Constraint {
+        let named = |rows: &[Vec<Value>]| {
+            rows.iter()
+                .find(|row| row.first().is_some_and(|name| name == self.name))
+                .cloned()
+        };
+        let exact = |row: &[Value]| {
+            row[2] == "NODE" && row[3] == json!([self.label]) && row[4] == json!(self.properties)
+        };
+        let constraint = named(constraints);
+        let Some(index) = named(indexes) else {
+            return if constraint.is_none() {
+                Constraint::Missing
+            } else {
+                Constraint::Invalid
+            };
+        };
+        let constraint_matches = match constraint {
+            Some(row) => {
+                self.unique
+                    && row.len() == 6
+                    && (row[1] == "UNIQUENESS" || row[1] == "NODE_PROPERTY_UNIQUENESS")
+                    && exact(&row)
+                    && row[5] == self.name
+            }
+            None => !self.unique,
+        };
+        let owner = if self.unique {
+            json!(self.name)
+        } else {
+            Value::Null
+        };
+        if !constraint_matches
+            || index.len() != 7
+            || index[1] != "RANGE"
+            || !exact(&index)
+            || index[5] != owner
+        {
+            return Constraint::Invalid;
+        }
+        match index[6].as_str() {
+            Some("ONLINE") => Constraint::Online,
+            Some("POPULATING") => Constraint::Building,
+            _ => Constraint::Invalid,
+        }
+    }
+}
+
+/// A lock waiter can follow a transaction abandoned for the server's 60-second
+/// idle limit.
+const LOCK_TIMEOUT: Duration = Duration::from_secs(75);
+const STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Store<'a> {
     target: &'a Target,
@@ -67,11 +188,12 @@ impl<'a> Store<'a> {
             "system",
             "CALL dbms.components() YIELD name, versions, edition WHERE name = 'Neo4j Kernel' RETURN versions[0], edition",
             json!({}),
+            REQUEST_TIMEOUT,
         )?;
         verify_server_version(&version)?;
         let databases = self.query("system",
             "SHOW DATABASES YIELD name, type, currentStatus WHERE type = 'standard' RETURN name, currentStatus",
-            json!({}))?;
+            json!({}), REQUEST_TIMEOUT)?;
         if databases.as_slice() != [vec![json!(self.target.database), json!("online")]] {
             return Err(Failure::Database);
         }
@@ -94,17 +216,29 @@ impl<'a> Store<'a> {
         let records = self.read(
             "MATCH (l:AGRLibrary) RETURN labels(l), l.key, l.id, l.schema, l.revision, size(keys(l)) LIMIT 2",
         )?;
-        let occupation = self
-            .read("RETURN EXISTS { MATCH (n) WHERE NOT n:AGRLibrary }, EXISTS { MATCH ()-->() }")?;
-        let other_graph_data = match occupation.as_slice() {
-            [row] if row.len() == 2 => {
-                row[0].as_bool().ok_or(Failure::Protocol)?
-                    || row[1].as_bool().ok_or(Failure::Protocol)?
-            }
+        // Every app node has one label, so stored counts reveal other nodes
+        // without a scan.
+        let labels = DEFINITIONS
+            .iter()
+            .map(|definition| definition.label)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|label| format!("COUNT {{ (:{label}) }}"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let counts = self.read(&format!(
+            "RETURN COUNT {{ MATCH (n) }}, {labels}, COUNT {{ MATCH ()-->() }}"
+        ))?;
+        let counts = match counts.as_slice() {
+            [row] if row.len() == 3 => row
+                .iter()
+                .map(|count| count.as_u64().ok_or(Failure::Protocol))
+                .collect::<Result<Vec<_>, _>>()?,
             _ => return Err(Failure::Protocol),
         };
+        let identity_only = counts[0] == records.len() as u64 && counts[2] == 0;
         let graph = match records.as_slice() {
-            [] if !other_graph_data => Graph::Empty,
+            [] if identity_only => Graph::Empty,
             [row]
                 if row.len() == 6
                     && row[0] == json!(["AGRLibrary"])
@@ -124,85 +258,134 @@ impl<'a> Store<'a> {
             }
             _ => Graph::Foreign,
         };
-        let foreign_schema = constraints.iter().any(|row| !named_constraint(row))
+        let foreign_schema = constraints.iter().any(|row| !planned(row))
             || indexes
                 .iter()
-                .any(|row| !named_constraint(row) && !default_lookup(row));
-        let mut states = [Constraint::Missing; 2];
-        for (slot, (name, property, _)) in states.iter_mut().zip(CONSTRAINTS) {
-            let constraint = constraints
-                .iter()
-                .find(|row| row.first().is_some_and(|v| v == name));
-            let index = indexes
-                .iter()
-                .find(|row| row.first().is_some_and(|v| v == name));
-            *slot = match (constraint, index) {
-                (None, None) => Constraint::Missing,
-                (Some(constraint), Some(index))
-                    if constraint.len() == 6
-                        && (constraint[1] == "UNIQUENESS"
-                            || constraint[1] == "NODE_PROPERTY_UNIQUENESS")
-                        && constraint[2] == "NODE"
-                        && constraint[3] == json!(["AGRLibrary"])
-                        && constraint[4] == json!([property])
-                        && constraint[5] == name
-                        && index.len() == 7
-                        && index[1] == "RANGE"
-                        && index[2] == "NODE"
-                        && index[3] == json!(["AGRLibrary"])
-                        && index[4] == json!([property])
-                        && index[5] == name =>
-                {
-                    match index[6].as_str() {
-                        Some("ONLINE") => Constraint::Online,
-                        Some("POPULATING") => Constraint::Building,
-                        _ => Constraint::Invalid,
-                    }
-                }
-                _ => Constraint::Invalid,
-            };
-        }
+                .any(|row| !planned(row) && !default_lookup(row));
+        let other_graph_data = match &graph {
+            Graph::Library(record) if record.schema == SCHEMA_VERSION => counts[0] != counts[1],
+            _ => !identity_only,
+        };
         Ok(Inspection {
             graph,
-            constraints: states,
+            definitions: DEFINITIONS
+                .iter()
+                .map(|definition| definition.state(&constraints, &indexes))
+                .collect(),
             foreign_schema,
             other_graph_data,
             vector_ready: false,
         })
     }
 
-    pub fn initialize(&self, id: &str) -> Result<(), Failure> {
-        for (index, (_, _, statement)) in CONSTRAINTS.iter().enumerate() {
+    /// Create the missing definitions and wait until all are online. `check`
+    /// must still hold before each change.
+    fn install(&self, check: impl Fn(&Inspection) -> Result<(), Failure>) -> Result<(), Failure> {
+        for (index, definition) in DEFINITIONS.iter().enumerate() {
             let inspection = self.inspect()?;
-            if inspection.decide(None, Some(id))? != Decision::Resume {
-                return Err(Failure::Occupied);
-            }
-            if inspection.constraints[index] == Constraint::Missing {
-                self.query(&self.target.database, statement, json!({}))?;
+            check(&inspection)?;
+            if inspection.definitions[index] == Constraint::Missing {
+                self.query(
+                    &self.target.database,
+                    &definition.statement(),
+                    json!({}),
+                    STATEMENT_TIMEOUT,
+                )?;
+                super::interrupt(super::Fault::PartialSchema)?;
             }
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let inspection = self.inspect()?;
-            if inspection.decide(None, Some(id))? != Decision::Resume {
-                return Err(Failure::Occupied);
-            }
-            if inspection.constraints == [Constraint::Online; 2] {
-                break;
+            check(&inspection)?;
+            if inspection.all(Constraint::Online) {
+                return Ok(());
             }
             if Instant::now() >= deadline {
                 return Err(Failure::RequiredIndex);
             }
             thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    pub fn initialize(&self, id: &str) -> Result<(), Failure> {
+        self.install(|inspection| {
+            (inspection.decide(None, Some(id))? == Decision::Resume)
+                .then_some(())
+                .ok_or(Failure::Occupied)
+        })?;
         let rows = self.query(&self.target.database,
             "WITH 1 AS guard WHERE NOT EXISTS { MATCH (n) } CREATE (l:AGRLibrary {key: 'library', id: $id, schema: $schema, revision: 0}) RETURN l.id",
-            json!({"id": id, "schema": SCHEMA_VERSION}))?;
+            json!({"id": id, "schema": SCHEMA_VERSION}), REQUEST_TIMEOUT)?;
         if rows.as_slice() == [vec![json!(id)]] {
             Ok(())
         } else {
             Err(Failure::Occupied)
         }
+    }
+
+    /// Install the version 2 definitions on a version 1 library.
+    pub fn install_upgrade(&self, id: &str) -> Result<(), Failure> {
+        self.install(|inspection| Ok(inspection.check_upgrade(id, true)?))
+    }
+
+    /// Publish version 2 after its definitions are online.
+    pub fn publish_upgrade(&self, id: &str) -> Result<(), Failure> {
+        let rows = self.query(&self.target.database,
+            "MATCH (l:AGRLibrary {key: 'library', id: $id, schema: $from}) WHERE COUNT { MATCH (n) } = 1 SET l.schema = $to RETURN l.schema",
+            json!({"id": id, "from": IDENTITY_SCHEMA_VERSION, "to": SCHEMA_VERSION}), REQUEST_TIMEOUT)?;
+        if rows.as_slice() == [vec![json!(SCHEMA_VERSION)]] {
+            Ok(())
+        } else {
+            Err(Failure::Occupied)
+        }
+    }
+
+    /// Begin a transaction and take the library's write lock. The transaction
+    /// opens empty first so a waiter that times out can still be rolled back.
+    pub fn lock(&self, id: &str) -> Result<Transaction<'_>, Failure> {
+        let path = format!("/db/{}/query/v2/tx", self.target.database);
+        let (status, response) =
+            self.transport
+                .request(c"POST", &path, "{}", Some(self.password), REQUEST_TIMEOUT)?;
+        let value = accepted(status, &response)?;
+        let transaction_id = value
+            .pointer("/transaction/id")
+            .and_then(Value::as_str)
+            .filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            })
+            .ok_or(Failure::Protocol)?;
+        let transaction = Transaction {
+            store: self,
+            path: format!("{path}/{transaction_id}"),
+            finished: false,
+        };
+        // Writing the node takes its lock even when the value stays the same.
+        let rows = transaction.run_for(
+            "MATCH (l:AGRLibrary {key: 'library'}) SET l.revision = l.revision RETURN l.id, l.schema",
+            json!({}),
+            LOCK_TIMEOUT,
+        )?;
+        match rows.as_slice() {
+            [row] if row[0] != json!(id) => Err(Failure::WrongLibrary),
+            [row] if row[1] == json!(SCHEMA_VERSION) => Ok(transaction),
+            [_] => Err(Failure::UpgradeRequired),
+            _ => Err(Failure::WrongLibrary),
+        }
+    }
+
+    pub fn select(&self, statement: &str, parameters: Value) -> Result<Vec<Vec<Value>>, Failure> {
+        self.query(
+            &self.target.database,
+            statement,
+            parameters,
+            STATEMENT_TIMEOUT,
+        )
     }
 
     #[cfg(test)]
@@ -212,11 +395,30 @@ impl<'a> Store<'a> {
 
     #[cfg(test)]
     pub fn install_first_fixture_constraint(&self) -> Result<(), Failure> {
-        self.read(CONSTRAINTS[0].2).map(|_| ())
+        self.read(&DEFINITIONS[0].statement()).map(|_| ())
+    }
+
+    /// Build the library that P1-M4 created.
+    #[cfg(test)]
+    pub fn install_previous_fixture(&self, id: &str) -> Result<(), Failure> {
+        for definition in &DEFINITIONS[..agentic_graph_rag_core::library::IDENTITY_DEFINITIONS] {
+            self.read(&definition.statement())?;
+        }
+        self.read(&format!(
+            "CREATE (l:AGRLibrary {{key: 'library', id: '{id}', schema: 1, revision: 0}})"
+        ))
+        .map(|_| ())
+    }
+
+    /// Install one definition beyond the previous schema.
+    #[cfg(test)]
+    pub fn install_partial_upgrade_fixture(&self) -> Result<(), Failure> {
+        self.read(&DEFINITIONS[agentic_graph_rag_core::library::IDENTITY_DEFINITIONS].statement())
+            .map(|_| ())
     }
 
     fn read(&self, statement: &str) -> Result<Vec<Vec<Value>>, Failure> {
-        self.query(&self.target.database, statement, json!({}))
+        self.query(&self.target.database, statement, json!({}), REQUEST_TIMEOUT)
     }
 
     fn query(
@@ -224,10 +426,75 @@ impl<'a> Store<'a> {
         database: &str,
         statement: &str,
         parameters: Value,
+        timeout: Duration,
     ) -> Result<Vec<Vec<Value>>, Failure> {
         let body = json!({ "statement": statement, "parameters": parameters }).to_string();
-        let (status, response) = self.transport.post(database, &body, Some(self.password))?;
+        let path = format!("/db/{database}/query/v2");
+        let (status, response) =
+            self.transport
+                .request(c"POST", &path, &body, Some(self.password), timeout)?;
         parse_response(status, &response)
+    }
+}
+
+/// An open graph transaction that holds the library's write lock. Dropping it
+/// rolls it back.
+pub struct Transaction<'a> {
+    store: &'a Store<'a>,
+    path: String,
+    finished: bool,
+}
+
+impl Transaction<'_> {
+    pub fn run(&self, statement: &str, parameters: Value) -> Result<Vec<Vec<Value>>, Failure> {
+        self.run_for(statement, parameters, STATEMENT_TIMEOUT)
+    }
+
+    fn run_for(
+        &self,
+        statement: &str,
+        parameters: Value,
+        timeout: Duration,
+    ) -> Result<Vec<Vec<Value>>, Failure> {
+        let body = json!({ "statement": statement, "parameters": parameters }).to_string();
+        let (status, response) = self.store.transport.request(
+            c"POST",
+            &self.path,
+            &body,
+            Some(self.store.password),
+            timeout,
+        )?;
+        parse_response(status, &response)
+    }
+
+    /// An error leaves the outcome unknown. Resolve it through a receipt. The
+    /// acknowledgment has no rows.
+    pub fn commit(mut self) -> Result<(), Failure> {
+        self.finished = true;
+        let path = format!("{}/commit", self.path);
+        let (status, response) = self.store.transport.request(
+            c"POST",
+            &path,
+            "{}",
+            Some(self.store.password),
+            STATEMENT_TIMEOUT,
+        )?;
+        accepted(status, &response).map(|_| ())
+    }
+}
+
+impl Drop for Transaction<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            // The server also rolls back an idle transaction by itself.
+            let _ = self.store.transport.request(
+                c"DELETE",
+                &self.path,
+                "",
+                Some(self.store.password),
+                REQUEST_TIMEOUT,
+            );
+        }
     }
 }
 
@@ -238,7 +505,8 @@ fn verify_server_version(rows: &[Vec<Value>]) -> Result<(), Failure> {
     }
 }
 
-fn parse_response(status: u16, response: &[u8]) -> Result<Vec<Vec<Value>>, Failure> {
+/// Check the status and the errors that an accepted response can still carry.
+fn accepted(status: u16, response: &[u8]) -> Result<Value, Failure> {
     if status == 401 {
         return Err(Failure::Credentials);
     }
@@ -251,6 +519,11 @@ fn parse_response(status: u16, response: &[u8]) -> Result<Vec<Vec<Value>>, Failu
     {
         return Err(Failure::Query);
     }
+    Ok(value)
+}
+
+fn parse_response(status: u16, response: &[u8]) -> Result<Vec<Vec<Value>>, Failure> {
+    let value = accepted(status, response)?;
     let fields = value
         .pointer("/data/fields")
         .and_then(Value::as_array)
@@ -283,9 +556,9 @@ fn default_lookup(row: &[Value]) -> bool {
             || (row[0] == "index_1b9dcc97" && row[2] == "RELATIONSHIP"))
 }
 
-fn named_constraint(row: &[Value]) -> bool {
+fn planned(row: &[Value]) -> bool {
     row.first()
-        .is_some_and(|value| CONSTRAINTS.iter().any(|(name, _, _)| value == *name))
+        .is_some_and(|name| DEFINITIONS.iter().any(|definition| name == definition.name))
 }
 
 fn valid_library_id(id: &str) -> bool {

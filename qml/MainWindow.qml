@@ -207,8 +207,17 @@ ScaffoldWindow {
                         text: qsTr("Settings")
                         quiet: true
                         icon.source: "icons/settings.png"
+                        hoverEnabled: true
                         enabled: !root.consentOpen
                         onClicked: root.run("open_settings", settingsButton)
+
+                        ToolTip {
+                            parent: settingsButton
+                            palette: root.palette
+                            text: qsTr("Open Settings (⌘,)")
+                            delay: 800
+                            visible: settingsButton.hovered && root.mainCommandsAvailable
+                        }
                     }
                 }
             }

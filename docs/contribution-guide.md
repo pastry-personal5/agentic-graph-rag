@@ -61,6 +61,13 @@ For local library integration, provision a fresh disposable Neo4j Community 2026
 
 Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored`. Set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema`, or `lost_commit` to exercise recovery at that point. For the running app, `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` selects the private settings directory. The GUI uses the macOS Keychain, so use a dedicated fixture port and a synthetic password.
 
+Import tests use the same two variables and require the settings directory to be named `app`. Each run needs a fresh instance.
+
+- Run `cargo test --quiet disposable_neo4j_imports_and_recovers -- --ignored` for formats, identity, interruptions, recovery and repair.
+- Run `cargo test --quiet disposable_neo4j_upgrades_a_previous_library -- --ignored` twice on one instance. The first run creates a P1-M4 library. Stop the service, create a dump with `neo4j-admin database dump`, restart the service, and set `AGR_FIXTURE_BACKUP` to the dump for the second run.
+- Run `cargo test --release --quiet disposable_neo4j_imports_a_private_export -- --ignored --nocapture` with `AGR_FIXTURE_EXPORT` set to an export. It prints counts only. Delete the instance afterward because it holds private metadata and thumbnails.
+
+The media files in `tests/fixtures` are synthetic and were made with Image I/O and AVFoundation, except a one-pixel WebP sample that Image I/O cannot write.
 
 ## GUI verification with Peekaboo
 

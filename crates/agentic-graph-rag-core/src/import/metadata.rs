@@ -1,0 +1,598 @@
+use super::{Digest, Issue};
+use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Sidecar,
+    Embedded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub altitude: Option<f64>,
+}
+
+impl Place {
+    pub fn new(latitude: f64, longitude: f64, altitude: Option<f64>) -> Option<Self> {
+        (latitude.abs() <= 90.0 && longitude.abs() <= 180.0).then(|| Self {
+            latitude,
+            longitude,
+            altitude: altitude.filter(|value| value.is_finite()),
+        })
+    }
+}
+
+/// What one sidecar or one media file states, kept unchanged as provenance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Observation {
+    pub origin: Origin,
+    /// Unix milliseconds from a source that fixes the UTC instant.
+    pub instant_ms: Option<i64>,
+    /// Wall-clock time without an offset, at its original precision.
+    pub local_time: Option<String>,
+    /// Takeout's own location for the item.
+    pub place: Option<Place>,
+    /// The camera's location, from EXIF or Takeout's copy of it.
+    pub camera_place: Option<Place>,
+    pub caption: Option<String>,
+}
+
+impl Observation {
+    pub fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            instant_ms: None,
+            local_time: None,
+            place: None,
+            camera_place: None,
+            caption: None,
+        }
+    }
+}
+
+/// Lower ranks win. Equal ranks fall back to the lower source key.
+type Winner = Option<(u64, String)>;
+
+/// Normalized evidence retained with a media record for compatibility checks.
+/// Compatible records hold equal sets, so a summary stays as small as the
+/// observations of one source. Captions are stored as digests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Summary {
+    instants: BTreeSet<i64>,
+    local_times: BTreeSet<String>,
+    places: Vec<(f64, f64)>,
+    captions: BTreeSet<String>,
+    winners: [Winner; 4],
+}
+
+/// Effective values that changed. `None` leaves the recorded value alone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Effective {
+    pub instant_ms: Option<i64>,
+    pub local_time: Option<String>,
+    pub place: Option<Place>,
+    pub caption: Option<String>,
+}
+
+/// A field that only one side supplies is not evidence of a conflict.
+fn agree<T: PartialEq>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool {
+    a.is_empty() || b.is_empty() || a == b
+}
+
+impl Summary {
+    pub fn of(observations: &[Observation]) -> Self {
+        let mut summary = Self::default();
+        summary.extend(observations);
+        summary
+    }
+
+    fn extend(&mut self, observations: &[Observation]) {
+        for seen in observations {
+            // Takeout instants carry whole seconds, so compare at that precision.
+            self.instants
+                .extend(seen.instant_ms.map(|ms| ms.div_euclid(1000)));
+            self.local_times.extend(seen.local_time.clone());
+            self.captions.extend(seen.caption.as_ref().map(|text| {
+                let text = text.replace("\r\n", "\n").replace('\r', "\n");
+                Digest::of(text.as_bytes()).to_string()
+            }));
+            for place in [seen.place, seen.camera_place].into_iter().flatten() {
+                let place = (place.latitude, place.longitude);
+                if !contains(&self.places, &place) {
+                    self.places.push(place);
+                }
+            }
+        }
+    }
+
+    pub fn compatible(&self, other: &Self) -> bool {
+        agree(&self.instants, &other.instants)
+            && agree(&self.local_times, &other.local_times)
+            && agree(&self.captions, &other.captions)
+            && (self.places.is_empty()
+                || other.places.is_empty()
+                || (self.places.iter().all(|p| contains(&other.places, p))
+                    && other.places.iter().all(|p| contains(&self.places, p))))
+    }
+
+    /// Add a source's observations and return the effective values it now wins.
+    pub fn absorb(&mut self, source_key: &str, observations: &[Observation]) -> Effective {
+        self.extend(observations);
+        let mut effective = Effective::default();
+        for seen in observations {
+            let embedded = u64::from(seen.origin == Origin::Embedded);
+            let [instant, local, place, caption] = &mut self.winners;
+            if seen.instant_ms.is_some() && wins(instant, embedded, source_key) {
+                effective.instant_ms = seen.instant_ms;
+            }
+            if seen.local_time.is_some() && wins(local, embedded, source_key) {
+                effective.local_time.clone_from(&seen.local_time);
+            }
+            if seen.place.is_some() && wins(place, 0, source_key) {
+                effective.place = seen.place;
+            }
+            if seen.camera_place.is_some() && wins(place, 1 + embedded, source_key) {
+                effective.place = seen.camera_place;
+            }
+            if seen.caption.is_some() && wins(caption, embedded, source_key) {
+                effective.caption.clone_from(&seen.caption);
+            }
+        }
+        effective
+    }
+
+    pub fn to_json(&self) -> String {
+        json!({
+            "instants": self.instants,
+            "local_times": self.local_times,
+            "places": self.places,
+            "captions": self.captions,
+            "winners": self.winners,
+        })
+        .to_string()
+    }
+
+    pub fn from_json(text: &str) -> Option<Self> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        let list = |name: &str| value.get(name)?.as_array();
+        let texts = |name: &str| {
+            list(name)?
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect::<Option<BTreeSet<_>>>()
+        };
+        let mut winners = <[Winner; 4]>::default();
+        for (winner, item) in winners.iter_mut().zip(list("winners")?) {
+            if !item.is_null() {
+                *winner = Some((item.get(0)?.as_u64()?, item.get(1)?.as_str()?.to_owned()));
+            }
+        }
+        Some(Self {
+            instants: list("instants")?
+                .iter()
+                .map(Value::as_i64)
+                .collect::<Option<_>>()?,
+            local_times: texts("local_times")?,
+            places: list("places")?
+                .iter()
+                .map(|item| Some((item.get(0)?.as_f64()?, item.get(1)?.as_f64()?)))
+                .collect::<Option<_>>()?,
+            captions: texts("captions")?,
+            winners,
+        })
+    }
+}
+
+/// Five decimal places is about one meter, which absorbs the rounding between
+/// EXIF degrees and Takeout decimals.
+fn contains(places: &[(f64, f64)], place: &(f64, f64)) -> bool {
+    places
+        .iter()
+        .any(|known| (known.0 - place.0).abs() < 1e-5 && (known.1 - place.1).abs() < 1e-5)
+}
+
+fn wins(winner: &mut Winner, rank: u64, key: &str) -> bool {
+    let won = winner
+        .as_ref()
+        .is_none_or(|(current, holder)| (rank, key) < (*current, holder.as_str()));
+    if won {
+        *winner = Some((rank, key.to_owned()));
+    }
+    won
+}
+
+/// An existing or newly created media record with the same bytes.
+#[derive(Clone, Debug)]
+pub struct Candidate {
+    pub media_id: String,
+    pub summary: Summary,
+    /// Set once this batch adds observations to the record.
+    pub changes: Option<Effective>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    pub media_id: String,
+    pub created: bool,
+    pub issue: Option<Issue>,
+}
+
+/// Applies the reuse rule in work order. Records created earlier in the batch
+/// count as candidates, so grouping does not depend on batch size.
+#[derive(Default)]
+pub struct Resolver {
+    candidates: HashMap<Digest, Vec<Candidate>>,
+}
+
+impl Resolver {
+    /// Add stored records. Two per digest are enough to show ambiguity.
+    pub fn add(&mut self, digest: Digest, media_id: String, summary: Summary) {
+        self.candidates.entry(digest).or_default().push(Candidate {
+            media_id,
+            summary,
+            changes: None,
+        });
+    }
+
+    pub fn resolve(
+        &mut self,
+        digest: Digest,
+        source_key: &str,
+        observations: &[Observation],
+        new_id: String,
+    ) -> Resolution {
+        let candidates = self.candidates.entry(digest).or_default();
+        let issue = match candidates.as_mut_slice() {
+            [] => None,
+            [only] if only.summary.compatible(&Summary::of(observations)) => {
+                let won = only.summary.absorb(source_key, observations);
+                let changes = only.changes.get_or_insert_default();
+                changes.instant_ms = won.instant_ms.or(changes.instant_ms);
+                changes.local_time = won.local_time.or(changes.local_time.take());
+                changes.place = won.place.or(changes.place);
+                changes.caption = won.caption.or(changes.caption.take());
+                return Resolution {
+                    media_id: only.media_id.clone(),
+                    created: false,
+                    issue: None,
+                };
+            }
+            [_] => Some(Issue::ObservationConflict),
+            _ => Some(Issue::AmbiguousMedia),
+        };
+        let mut summary = Summary::default();
+        let changes = summary.absorb(source_key, observations);
+        candidates.push(Candidate {
+            media_id: new_id.clone(),
+            summary,
+            changes: Some(changes),
+        });
+        Resolution {
+            media_id: new_id,
+            created: true,
+            issue,
+        }
+    }
+
+    /// Records this batch created or changed.
+    pub fn changed(&self) -> impl Iterator<Item = &Candidate> {
+        self.candidates
+            .values()
+            .flatten()
+            .filter(|candidate| candidate.changes.is_some())
+    }
+}
+
+/// Days from 1970-01-01 in the proleptic Gregorian calendar.
+fn days(year: i64, month: i64, day: i64) -> Option<i64> {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let length = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    if !(1..=9999).contains(&year) || !(1..=length).contains(&day) {
+        return None;
+    }
+    // Count from March so the leap day falls at the end of the year.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let whole = y * 365 + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400);
+    Some(whole + (153 * m + 2) / 5 + day - 1 - 719_468)
+}
+
+fn number(text: &str, length: usize) -> Option<i64> {
+    (text.len() == length && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+/// `+09:00`, `+0900` or `Z` in seconds.
+fn offset_seconds(text: &str) -> Option<i64> {
+    if text == "Z" {
+        return Some(0);
+    }
+    let (sign, digits) = if let Some(digits) = text.strip_prefix('+') {
+        (1, digits)
+    } else {
+        (-1, text.strip_prefix('-')?)
+    };
+    let value = number(&digits.replacen(':', "", 1), 4)?;
+    let (hours, minutes) = (value / 100, value % 100);
+    (hours <= 14 && minutes < 60).then_some(sign * (hours * 3600 + minutes * 60))
+}
+
+/// Read EXIF capture fields as `(instant, local time)`. Only one is set.
+pub fn exif_time(
+    time: &str,
+    fraction: Option<&str>,
+    offset: Option<&str>,
+) -> (Option<i64>, Option<String>) {
+    let Some((seconds, text)) = civil(time.trim()) else {
+        return (None, None);
+    };
+    let fraction = fraction.map(str::trim).filter(|text| {
+        (1..=9).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    if let Some(offset) = offset.and_then(|text| offset_seconds(text.trim())) {
+        let millis = fraction.map_or(0, |text| {
+            format!("{text:0<3}")[..3].parse::<i64>().unwrap_or(0)
+        });
+        (Some((seconds - offset) * 1000 + millis), None)
+    } else {
+        let text = match fraction {
+            Some(fraction) => format!("{text}.{fraction}"),
+            None => text,
+        };
+        (None, Some(text))
+    }
+}
+
+/// `YYYY:MM:DD HH:MM:SS` as seconds without an offset, and as ISO 8601.
+fn civil(text: &str) -> Option<(i64, String)> {
+    let (date, time) = text.split_once(' ')?;
+    let fields = |text: &str, lengths: [usize; 3]| -> Option<[i64; 3]> {
+        let mut parts = text.split(':');
+        let mut values = [0; 3];
+        for (value, length) in values.iter_mut().zip(lengths) {
+            *value = number(parts.next()?, length)?;
+        }
+        parts.next().is_none().then_some(values)
+    };
+    let [year, month, day] = fields(date, [4, 2, 2])?;
+    let [hour, minute, second] = fields(time, [2, 2, 2])?;
+    (hour < 24 && minute < 60 && second < 60).then_some(())?;
+    Some((
+        days(year, month, day)? * 86_400 + hour * 3600 + minute * 60 + second,
+        format!("{year:04}-{month:02}-{day:02}T{time}"),
+    ))
+}
+
+/// Read a QuickTime creation date. It counts only with an explicit offset.
+pub fn quicktime_time(text: &str) -> Option<i64> {
+    let (date, rest) = text.split_once('T')?;
+    let (time, offset) = rest.split_at(rest.find(['Z', '+', '-'])?);
+    let (time, fraction) = match time.split_once('.') {
+        Some((time, fraction)) => (time, Some(fraction)),
+        None => (time, None),
+    };
+    let exif = format!("{} {time}", date.replace('-', ":"));
+    exif_time(&exif, fraction, Some(offset)).0
+}
+
+/// Read an ISO 6709 decimal-degree location such as `+37.5665+126.9780+045/`.
+pub fn iso6709(text: &str) -> Option<Place> {
+    let text = text.split("CRS").next()?.trim_end_matches('/');
+    let starts: Vec<_> = text
+        .match_indices(['+', '-'])
+        .map(|(index, _)| index)
+        .collect();
+    if starts.first() != Some(&0) || !(2..=3).contains(&starts.len()) {
+        return None;
+    }
+    let value = |index: usize, whole: usize| {
+        let end = starts.get(index + 1).copied().unwrap_or(text.len());
+        let part = &text[starts[index]..end];
+        // A longer whole part holds degrees and minutes, which is not supported.
+        (part[1..].split('.').next()?.len() <= whole)
+            .then(|| part.parse::<f64>().ok())
+            .flatten()
+    };
+    let altitude = (starts.len() == 3).then(|| value(2, 8)).flatten();
+    Place::new(value(0, 2)?, value(1, 3)?, altitude)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIGEST: Digest = Digest([7; 32]);
+
+    fn sidecar(seconds: i64) -> Observation {
+        Observation {
+            instant_ms: Some(seconds * 1000),
+            ..Observation::new(Origin::Sidecar)
+        }
+    }
+
+    fn embedded(ms: i64) -> Observation {
+        Observation {
+            instant_ms: Some(ms),
+            ..Observation::new(Origin::Embedded)
+        }
+    }
+
+    fn captioned(seconds: i64, caption: &str) -> Observation {
+        Observation {
+            caption: Some(caption.into()),
+            ..sidecar(seconds)
+        }
+    }
+
+    /// Resolve in batches, carrying state between them the way storage does.
+    fn group(items: &[Vec<Observation>], batch: usize) -> Vec<(String, Option<Issue>)> {
+        let mut stored: Vec<(String, String)> = vec![];
+        let mut results = vec![];
+        for items in items.chunks(batch) {
+            let mut resolver = Resolver::default();
+            for (id, summary) in stored.iter().take(2) {
+                resolver.add(DIGEST, id.clone(), Summary::from_json(summary).unwrap());
+            }
+            for item in items {
+                let name = format!("m{}", results.len());
+                let done = resolver.resolve(DIGEST, &name, item, name.clone());
+                results.push((done.media_id, done.issue));
+            }
+            for changed in resolver.changed() {
+                let summary = changed.summary.to_json();
+                match stored.iter_mut().find(|(id, _)| *id == changed.media_id) {
+                    Some(known) => known.1 = summary,
+                    None => stored.push((changed.media_id.clone(), summary)),
+                }
+            }
+        }
+        results
+    }
+
+    #[test]
+    fn reuses_one_compatible_match_and_keeps_conflicts_apart_at_any_batch_size() {
+        let items = [
+            vec![embedded(100_530)],
+            // The sidecar's whole second agrees with the embedded fraction.
+            vec![embedded(100_530), captioned(100, "a\r\nb")],
+            vec![embedded(100_530), captioned(100, "a\nb")],
+            // This conflicts only with the caption that reuse added.
+            vec![captioned(100, "other")],
+            // Two records now share these bytes.
+            vec![embedded(100_530)],
+        ];
+        let expected = [
+            ("m0".into(), None),
+            ("m0".into(), None),
+            ("m0".into(), None),
+            ("m3".into(), Some(Issue::ObservationConflict)),
+            ("m4".into(), Some(Issue::AmbiguousMedia)),
+        ];
+        for batch in 1..=items.len() {
+            assert_eq!(group(&items, batch), expected, "batch size {batch}");
+        }
+    }
+
+    #[test]
+    fn embedded_and_sidecar_values_conflict_across_copies() {
+        let items = [
+            vec![embedded(100_000)],
+            vec![embedded(100_000), sidecar(200)],
+        ];
+        assert_eq!(group(&items, 1)[1].1, Some(Issue::ObservationConflict));
+        let local = |text: &str| Observation {
+            local_time: Some(text.into()),
+            ..Observation::new(Origin::Embedded)
+        };
+        // An offset-free time is not comparable with an instant.
+        let items = [vec![local("2026-01-02T03:04:05")], vec![sidecar(200)]];
+        assert_eq!(group(&items, 2)[1], ("m0".into(), None));
+        let items = [
+            vec![local("2026-01-02T03:04:05")],
+            vec![local("2026-01-02T03:04:05.10")],
+        ];
+        assert_eq!(group(&items, 2)[1].1, Some(Issue::ObservationConflict));
+        let at = |latitude| Observation {
+            place: Place::new(latitude, 0.0, None),
+            ..Observation::new(Origin::Sidecar)
+        };
+        assert_eq!(
+            group(&[vec![at(0.0)], vec![at(0.000_004)], vec![at(0.1)]], 1)
+                .iter()
+                .map(|(_, issue)| *issue)
+                .collect::<Vec<_>>(),
+            [None, None, Some(Issue::ObservationConflict)]
+        );
+    }
+
+    #[test]
+    fn effective_values_follow_precedence_then_source_key() {
+        let mut summary = Summary::default();
+        let camera = Place::new(1.0, 2.0, None);
+        let takeout = Place::new(3.0, 4.0, None);
+        let first = summary.absorb(
+            "k5",
+            &[Observation {
+                camera_place: camera,
+                caption: Some("embedded".into()),
+                ..embedded(9_000)
+            }],
+        );
+        assert_eq!(first.instant_ms, Some(9_000));
+        assert_eq!(first.place, camera);
+        let second = summary.absorb(
+            "k9",
+            &[Observation {
+                place: takeout,
+                ..captioned(8, "sidecar")
+            }],
+        );
+        assert_eq!(second.instant_ms, Some(8_000));
+        assert_eq!(second.place, takeout);
+        assert_eq!(second.caption.as_deref(), Some("sidecar"));
+        assert_eq!(
+            summary.absorb("k1", &[embedded(7_000)]),
+            Effective::default()
+        );
+        assert_eq!(summary.absorb("k7", &[sidecar(6)]).instant_ms, Some(6_000));
+        assert_eq!(summary.absorb("k8", &[sidecar(5)]).instant_ms, None);
+        assert_eq!(Summary::from_json(&summary.to_json()), Some(summary));
+    }
+
+    #[test]
+    fn capture_times_need_an_offset_to_become_instants() {
+        assert_eq!(
+            exif_time("2026:12:12 09:00:01", Some("5"), Some("+09:00")),
+            (Some(1_797_033_601_500), None)
+        );
+        assert_eq!(
+            exif_time("2026:12:12 09:00:01", Some("50"), None),
+            (None, Some("2026-12-12T09:00:01.50".into()))
+        );
+        assert_eq!(exif_time("1970:01:01 00:00:00", None, Some("Z")).0, Some(0));
+        for invalid in [
+            "0000:00:00 00:00:00",
+            "2025:02:29 00:00:00",
+            "2025:01:01 24:00:00",
+            "2025:01:01",
+            "    :  :     :  :  ",
+        ] {
+            assert_eq!(exif_time(invalid, None, None), (None, None));
+        }
+        for valid in [
+            "2026-12-12T09:00:01+0900",
+            "2026-12-12T09:00:01+09:00",
+            "2026-12-12T00:00:01Z",
+        ] {
+            assert_eq!(quicktime_time(valid), Some(1_797_033_601_000));
+        }
+        assert_eq!(quicktime_time("2026-12-12T09:00:01"), None);
+        assert_eq!(quicktime_time("2026-12-12"), None);
+    }
+
+    #[test]
+    fn locations_reject_invalid_coordinates_and_keep_zero() {
+        assert_eq!(
+            iso6709("+37.5665-126.9780+045.000/"),
+            Place::new(37.5665, -126.978, Some(45.0))
+        );
+        assert_eq!(iso6709("+00.0000+000.0000/"), Place::new(0.0, 0.0, None));
+        for invalid in ["", "+91+000/", "+3712.5+12658.1/", "37.1+12.1/", "é+1+2/"] {
+            assert_eq!(iso6709(invalid), None);
+        }
+        assert_eq!(Place::new(f64::NAN, 0.0, None), None);
+    }
+}

@@ -1,10 +1,15 @@
+mod imports;
 mod native;
 mod neo4j;
 mod settings;
+mod writable;
+
+pub use imports::{Batch, ImportError, Outcome, Prepared, Session};
+pub use writable::Writable;
 
 pub(crate) use native::{no_allow_acl, uid};
 
-use agentic_graph_rag_core::library::{Blocked, Decision, Library, SCHEMA_VERSION};
+use agentic_graph_rag_core::library::{Blocked, Decision, Library};
 use native::{Password, Transport};
 use neo4j::Store;
 use settings::{Binding, LocalState, Saved, Target};
@@ -13,6 +18,7 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     AuthenticationDisabled,
+    BackupRequired,
     Busy,
     Certificate,
     Credentials,
@@ -27,8 +33,10 @@ pub enum Failure {
     RequiredIndex,
     ServerVersion,
     Settings,
+    Storage,
     UnsupportedSchema,
     Unavailable,
+    UpgradeRequired,
     WrongLibrary,
 }
 
@@ -47,6 +55,7 @@ impl Failure {
     pub fn code(self) -> &'static str {
         match self {
             Self::AuthenticationDisabled => "authentication_disabled",
+            Self::BackupRequired => "backup_required",
             Self::Busy => "busy",
             Self::Certificate => "certificate",
             Self::Credentials => "credentials",
@@ -61,11 +70,40 @@ impl Failure {
             Self::RequiredIndex => "required_index",
             Self::ServerVersion => "server_version",
             Self::Settings => "settings",
+            Self::Storage => "storage",
             Self::UnsupportedSchema => "unsupported_schema",
             Self::Unavailable => "unavailable",
+            Self::UpgradeRequired => "upgrade_required",
             Self::WrongLibrary => "wrong_library",
         }
     }
+}
+
+/// Points where integration tests stop work to prove recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    PartialSchema,
+    SchemaPublished,
+    ThumbnailsPublished,
+    BeforeCommit,
+    CommitReplyLost,
+    StoppedAfterCommit,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FAULT: std::cell::Cell<Option<Fault>> = const { std::cell::Cell::new(None) };
+}
+
+/// Fail once at a point that a test selected. Other builds always continue.
+pub(crate) fn interrupt(point: Fault) -> Result<(), Failure> {
+    #[cfg(test)]
+    if FAULT.get() == Some(point) {
+        FAULT.set(None);
+        return Err(Failure::Unavailable);
+    }
+    let _ = point;
+    Ok(())
 }
 
 trait Credentials {
@@ -115,6 +153,9 @@ struct Confirmation {
 
 pub struct Connection {
     directory: PathBuf,
+    /// Holds thumbnails and upgrade state by library ID, shared by every
+    /// settings directory that opens the library.
+    libraries: Option<PathBuf>,
     confirmation: Option<Confirmation>,
 }
 
@@ -122,6 +163,8 @@ impl Connection {
     pub fn new(directory: PathBuf) -> Self {
         Self {
             directory,
+            libraries: std::env::home_dir()
+                .map(|home| home.join("Library/Application Support/Agentic Graph RAG Libraries")),
             confirmation: None,
         }
     }
@@ -241,7 +284,7 @@ impl Connection {
             }
         };
         // Also serialize across private settings folders pointed at the same store.
-        let _lock = settings::lock_file(&target.data.join(".agentic-graph-rag-init.lock"))?;
+        let _lock = target.lock_library()?;
         if store.identify()? != bound.database_id {
             return Err(Failure::WrongLibrary);
         }
@@ -273,3 +316,6 @@ impl Connection {
 
 #[cfg(test)]
 mod fixture_tests;
+
+#[cfg(test)]
+pub(crate) mod import_fixture;

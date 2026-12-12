@@ -203,6 +203,8 @@ Item {
 
         function test_settingsGatesMainCommandsAndDoesNotPresentPassiveConsent() {
             const gear = control("settingsButton");
+            const search = control("open_search");
+            const graph = control("open_graph");
             const settings = findChild(shell, "settingsWindow");
             verify(!!settings, "Object exists");
             mouseClick(gear);
@@ -210,6 +212,10 @@ Item {
             tryCompare(shell, "mainCommandsAvailable", false);
             shell.run("open_graph", null);
             compare(shell.selectedDestination, 0);
+            graph.Accessible.toggleAction();
+            compare(shell.selectedDestination, 0);
+            compare(search.checked, true);
+            compare(graph.checked, false);
             shell.run("open_settings", null);
             compare(settings.visible, true);
 
@@ -228,6 +234,9 @@ Item {
             settings.close();
             tryCompare(shell, "mainWindowActive", true);
             tryCompare(gear, "activeFocus", true);
+            graph.Accessible.toggleAction();
+            compare(shell.selectedDestination, 2);
+            compare(graph.checked, true);
             shell.run("open_settings", gear);
             tryCompare(settings, "visible", true);
             compare(settings.selectedCategory, 1);

@@ -1,0 +1,156 @@
+//! Recognizes staged media with Image I/O and AVFoundation.
+
+use agentic_graph_rag_core::import::{
+    Issue, Observation, Origin, Place, exif_time, iso6709, quicktime_time,
+};
+use serde_json::Value;
+use std::{
+    ffi::{CString, c_char, c_int},
+    fs::File,
+    io::Read,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+};
+
+/// Changes when the same media would produce a different thumbnail.
+pub const THUMBNAIL_RECIPE: u64 = 1;
+const THUMBNAIL_SIDE: c_int = 512;
+const MAX_PIXELS: u64 = 250_000_000;
+const MAX_FRAMES: usize = 10_000;
+const MAX_SECONDS: f64 = 24.0 * 3600.0;
+
+unsafe extern "C" {
+    fn takeout_read_media(
+        path: *const c_char,
+        video: bool,
+        max_pixels: u64,
+        max_frames: usize,
+        max_seconds: f64,
+        side: c_int,
+        json: *mut u8,
+        json_capacity: usize,
+        json_length: *mut usize,
+        thumbnail: *mut u8,
+        thumbnail_capacity: usize,
+        thumbnail_length: *mut usize,
+    ) -> c_int;
+}
+
+#[derive(Clone, Debug)]
+pub struct Thumbnail {
+    pub jpeg: Vec<u8>,
+    /// Presentation offset of the frame used for a video.
+    pub frame_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Media {
+    pub kind: &'static str,
+    pub format: String,
+    pub width: u64,
+    pub height: u64,
+    pub duration_ms: Option<i64>,
+    pub observation: Observation,
+    pub thumbnail: Option<Thumbnail>,
+}
+
+/// The video format from the file's leading bytes, or `None` for anything that
+/// Image I/O should try.
+fn video_format(head: &[u8]) -> Option<&'static str> {
+    match (head.get(4..8)?, head.get(8..12)) {
+        (b"ftyp", Some(b"qt  ")) | (b"moov" | b"mdat" | b"wide" | b"free" | b"skip", _) => {
+            Some("com.apple.quicktime-movie")
+        }
+        (
+            b"ftyp",
+            Some(
+                b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"hevx" | b"mif1" | b"msf1"
+                | b"avif" | b"avis",
+            ),
+        ) => None,
+        (b"ftyp", Some(_)) => Some("public.mpeg-4"),
+        _ => None,
+    }
+}
+
+/// The staging extension AVFoundation needs to select its reader.
+pub fn extension(head: &[u8]) -> &'static str {
+    match video_format(head) {
+        Some("public.mpeg-4") => "mp4",
+        Some(_) => "mov",
+        None => "image",
+    }
+}
+
+pub fn read(path: &Path) -> Result<Media, Issue> {
+    let mut head = vec![];
+    File::open(path)
+        .and_then(|file| file.take(12).read_to_end(&mut head))
+        .map_err(|_| Issue::UnsupportedMedia)?;
+    let video = video_format(&head);
+    let path = CString::new(path.as_os_str().as_bytes()).map_err(|_| Issue::UnsupportedMedia)?;
+    let mut json = vec![0; 256 << 10];
+    let mut jpeg = vec![0; 1 << 20];
+    let (mut json_length, mut jpeg_length) = (0, 0);
+    // The adapter reads the path and writes at most each buffer's capacity.
+    let status = unsafe {
+        takeout_read_media(
+            path.as_ptr(),
+            video.is_some(),
+            MAX_PIXELS,
+            MAX_FRAMES,
+            MAX_SECONDS,
+            THUMBNAIL_SIDE,
+            json.as_mut_ptr(),
+            json.len(),
+            &mut json_length,
+            jpeg.as_mut_ptr(),
+            jpeg.len(),
+            &mut jpeg_length,
+        )
+    };
+    match status {
+        0 => {}
+        2 => return Err(Issue::MediaTooLarge),
+        _ => return Err(Issue::UnsupportedMedia),
+    }
+    let found: Value =
+        serde_json::from_slice(&json[..json_length]).map_err(|_| Issue::UnsupportedMedia)?;
+    let text = |name| found.get(name).and_then(Value::as_str);
+    let number = |name| found.get(name).and_then(Value::as_f64);
+    let mut observation = Observation::new(Origin::Embedded);
+    if let Some(time) = text("time") {
+        (observation.instant_ms, observation.local_time) =
+            exif_time(time, text("fraction"), text("offset"));
+    } else {
+        observation.instant_ms = text("quicktime_time").and_then(quicktime_time);
+    }
+    observation.camera_place = match (number("latitude"), number("longitude")) {
+        (Some(latitude), Some(longitude)) => Place::new(latitude, longitude, number("altitude")),
+        _ => text("iso6709").and_then(iso6709),
+    };
+    observation.caption = text("caption")
+        .filter(|caption| !caption.trim().is_empty())
+        .map(str::to_owned);
+    let size = |name| found.get(name).and_then(Value::as_u64);
+    jpeg.truncate(jpeg_length);
+    Ok(Media {
+        kind: if video.is_some() { "video" } else { "photo" },
+        format: video
+            .or(text("format"))
+            .ok_or(Issue::UnsupportedMedia)?
+            .into(),
+        width: size("width").ok_or(Issue::UnsupportedMedia)?,
+        height: size("height").ok_or(Issue::UnsupportedMedia)?,
+        duration_ms: found.get("duration_ms").and_then(Value::as_i64),
+        observation,
+        thumbnail: (!jpeg.is_empty()).then(|| Thumbnail {
+            jpeg,
+            frame_ms: found.get("frame_ms").and_then(Value::as_i64),
+        }),
+    })
+}
+
+#[cfg(test)]
+#[path = "media_tests.rs"]
+mod tests;

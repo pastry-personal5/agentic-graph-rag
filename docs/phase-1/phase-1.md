@@ -44,7 +44,7 @@ Plan: [Overview](milestone-04-local-library-connection-overview.md) · [Architec
 
 ### P1-M5 — Main Window Shell
 
-Status: Active
+Status: Done
 
 Goal: Provide the navigation, menus, dark appearance and bottom pane that later features use.
 
@@ -52,7 +52,7 @@ Plan: [Overview](milestone-05-main-window-shell-overview.md) · [Architecture](m
 
 ### P1-M6 — Takeout Ingestion
 
-Status: Planned
+Status: Done
 
 Goal: Ingest account-bound Takeout exports with retry-safe batches, stable media IDs, metadata, and thumbnails.
 
@@ -64,6 +64,8 @@ Status: Planned
 
 Goal: Run jobs one at a time from a queue. Start, stop, resume and cancel imports from the GUI and follow their progress, history and problems.
 
+Plan: [Overview](milestone-07-job-queue-and-import-controls-overview.md) · [Architecture](milestone-07-job-queue-and-import-controls-architecture.md)
+
 Notes: Verify queue order, restart behavior, and checkpoint recovery with Import. Update library, Analyze, and Review use the same queue as they are added.
 
 ### P1-M8 — Browse by Capture Time
@@ -72,11 +74,17 @@ Status: Planned
 
 Goal: Page through thumbnails and item details by capture date and time across accounts.
 
+Plan: [Overview](milestone-08-browse-by-capture-time-overview.md) · [Architecture](milestone-08-browse-by-capture-time-architecture.md)
+
 ### P1-M9 — Google Photos Browser
 
 Status: Planned
 
 Goal: Sign in through the embedded viewer and verify the account and open item.
+
+Plan: [Overview](milestone-09-google-photos-browser-overview.md) · [Architecture](milestone-09-google-photos-browser-architecture.md)
+
+Notes: Qt WebEngine is proposed and requires owner approval before adoption.
 
 ### P1-M10 — Update Library
 
@@ -84,11 +92,17 @@ Status: Planned
 
 Goal: Queue incremental updates bound to an account and starting item, reconcile the visited range, and browse verified Google Photos order independently for each account.
 
+Plan: [Overview](milestone-10-update-library-overview.md) · [Architecture](milestone-10-update-library-architecture.md)
+
+Notes: Fixture-based verification can proceed while [live viewer access](milestone-10-update-library-architecture.md#live-viewer-qualification) is unresolved.
+
 ### P1-M11 — Removal and Reimport
 
 Status: Planned
 
 Goal: Remove items with their private evidence and suppress later imports and updates until the owner allows reimport. Extend cleanup coverage as later milestones add generated text, vectors, and review history.
+
+Plan: [Overview](milestone-11-removal-and-reimport-overview.md) · [Architecture](milestone-11-removal-and-reimport-architecture.md)
 
 ### P1-M12 — Settings and AI Backends
 

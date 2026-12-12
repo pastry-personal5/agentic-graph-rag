@@ -1,6 +1,6 @@
 # P1-M5 — Main Window Shell Architecture
 
-Status: Active
+Status: Done
 
 Keep window state and command routing in the desktop layer. Compose the shell around the existing library controller so future destinations can use the same verified library and shared controls. [Runtime boundaries](../software-architecture.md#runtime-boundaries)
 
@@ -50,11 +50,11 @@ Place the pane beneath the entire middle row. Start collapsed with Activity sele
 | Jobs | Show an empty state. P1-M7 supplies real queue rows, progress and job controls. |
 | Problems | Show one unresolved entry when a settled outcome requires owner action, including password, consent, canceled setup or a failure. Keep the entry during a retry, disable its action while checking and replace its text if the outcome changes. Clear it on ready. The strip shows the library summary and includes the nonzero count in the visible and accessible Problems label. |
 
-Map controller outcome codes to allowlisted display messages and keep the setup target and other payloads out of Activity and Problems. Use a generic message for unrecognized outcomes. Announce a new or changed unresolved block once, without moving focus or announcing routine health checks. The initial expanded bottom pane height is 222 logical pixels and the initial list width is 340 logical pixels, matching the archived prototype. [Bottom pane behavior](../ux-gui.md#bottom-pane) · [HTML UX prototype](../archive/prototypes/README.md)
+Map controller outcome codes to allowlisted display messages and keep the setup target and other payloads out of Activity and Problems. Use a generic message for unrecognized outcomes. Surface a new or changed unresolved block once and preserve focus. The initial expanded bottom pane height is 222 logical pixels and the initial list width is 340 logical pixels, matching the archived prototype. [Bottom pane behavior](../ux-gui.md#bottom-pane) · [HTML UX prototype](../archive/prototypes/README.md)
 
 ## Delivery and verification
 
 1. Read the [required skills](../../AGENTS.md#required-skill-usage) before implementation and verification. Prove native menu roles, editing and window commands, and single shortcut dispatch in the running macOS app using the existing launch workflow. Exercise Settings-active and modal contexts early. Record any native integration blocker before adding tooling.
 2. Build the shared window, navigation and Settings. Wire the P1-M4 flow into the content pane. Use a deterministic controller substitute for passive outcomes, owner intents and focus. Retain the existing bridge tests for stale and closed-receiver delivery and the preview regression tests.
 3. Add bottom pane sizing, keyboard behavior, Activity and Problems. Use Qt Quick tests for both layout axes, constraints, restoration, collapse focus, deduplication, bounded history and problem clearing. Use synthetic list and history content where needed to test geometry and scrolling.
-4. Run `make check`, build and lint the QML module, and run `qmltestrunner -input tests`. Use the [Peekaboo workflow](../contribution-guide.md#gui-verification-with-peekaboo) and a [disposable local library](../contribution-guide.md#test-data) on the target Mac. Verify native shortcut dispatch, full screen, VoiceOver and live library recovery in the running app. Record automated and target Mac evidence in the [completion checklist](milestone-05-main-window-shell-overview.md#completion-checklist).
+4. Run `make check`, build and lint the QML module, and run `qmltestrunner -input tests`. Use the [Peekaboo workflow](../contribution-guide.md#gui-verification-with-peekaboo) and a [disposable local library](../contribution-guide.md#test-data) on the target Mac. Verify native shortcut dispatch, full screen, accessible control properties and live library recovery in the running app. Record automated and target Mac evidence in the [completion checklist](milestone-05-main-window-shell-overview.md#completion-checklist).

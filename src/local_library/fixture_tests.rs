@@ -65,7 +65,7 @@ fn disposable_neo4j_recovers_planned_initialization() {
     let db = store.identify().expect("fixture database id");
     let initial = store.inspect().expect("empty inspection");
     assert_eq!(initial.graph, Graph::Empty);
-    assert_eq!(initial.constraints, [Constraint::Missing; 2]);
+    assert!(initial.all(Constraint::Missing));
     assert!(!initial.foreign_schema);
 
     let mut connection = Connection::new(directory.clone());
