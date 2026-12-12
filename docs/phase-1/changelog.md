@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-12 — The owner asked to keep queue management out of UI code. The P1-M7 queue now lives in the core behind storage and runner ports, and the Qt controller and QML only send commands and show snapshots. [Layers](milestone-07-job-queue-and-import-controls-architecture.md#layers)
+
+- 2026-12-12 — The owner approved linking AppKit for the single **Choose Export…** picker, and letting a newer finished import for an account clear the older import's problems without a Dismiss action. [P1-M7 prerequisites](milestone-07-job-queue-and-import-controls-overview.md#implementation-prerequisites)
+
+- 2026-12-12 — Reviewed the P1-M7 plan against the P1-M6 implementation. Added the library upgrade screen and schema version 3, saved export selections, write fencing, cancellation, single queue ownership, an outcome table and rules for Problems. Job state is no longer written on quit, because reopening handles a quit and a crash the same way. [Overview](milestone-07-job-queue-and-import-controls-overview.md) · [Architecture](milestone-07-job-queue-and-import-controls-architecture.md)
+
 - 2026-12-12 — Completed P1-M6. Verified imports from folders, ZIP and TGZ, recovery, and the library upgrade with disposable Neo4j instances, then imported the owner's extracted export on the target Mac. [Acceptance evidence](milestone-06-takeout-ingestion-overview.md#acceptance-evidence)
 
 - 2026-12-12 — The owner chose to leave Trash and Locked Folder items out of Takeout imports and to report each skipped folder. [Import and timeline order](../product-behavior.md#import-and-timeline-order)

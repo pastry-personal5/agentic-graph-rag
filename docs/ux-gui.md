@@ -33,7 +33,7 @@ Give the divider the accessible name **Resize bottom pane** and expose its curre
 |-----|---------|
 | **Activity** | Chronological log of import, library update, analysis and review messages. Include a timestamp and a readable severity label. Append new entries at the bottom and preserve the reader's position while they review earlier entries. If an entry refers to a job, offer **View progress**. |
 | **Jobs** | The running job first, then queued jobs in order with their position, then stopped jobs with the reason. Show the job kind, account scope and status, with **Stop**, **Resume** and **Cancel job…** as available. Show a percentage only when the total is known. **View progress** opens the job for its checkpoint, call usage and controls. Finished jobs move to their destination's history. |
-| **Problems** | Unresolved failures and blocks that require attention. Show what happened, the affected job or item when known, and the next available action. When everything is clear, show “No unresolved problems.” |
+| **Problems** | Unresolved failures and blocks that require attention. Show what happened, the affected job or item when known, and the next available action. A newer finished import for an account clears the problems of its older finished imports. When everything is clear, show “No unresolved problems.” |
 
 Keep a short status summary visible in the collapsed strip. Include the number of unresolved problems in the **Problems** tab's visible and accessible label when the count is nonzero. Let the owner move between tabs with the arrow keys and reach the selected tab's content with Tab. Apply the same dark appearance and focus treatment as the rest of the window.
 
