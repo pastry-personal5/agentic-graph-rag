@@ -75,7 +75,6 @@ fn main() {
         println!("cargo:rustc-link-lib=curl");
         for framework in [
             "AppKit",
-            "Security",
             "CoreFoundation",
             "AVFoundation",
             "CoreGraphics",

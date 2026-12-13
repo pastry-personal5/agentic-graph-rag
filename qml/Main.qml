@@ -7,7 +7,6 @@ MainWindow {
     libraryState: controller.state
     libraryTarget: controller.target
     onRetryRequested: controller.retry()
-    onPasswordSubmitted: password => controller.submitPassword(password)
     onSetupConfirmed: controller.confirm()
     onSetupCanceled: controller.cancel()
     jobController: jobs

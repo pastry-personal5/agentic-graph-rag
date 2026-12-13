@@ -1,7 +1,7 @@
 //! A verified library that accepts imports, with its private file storage.
 
 use super::{
-    Connection, Credentials, Failure, Fault, Keychain, interrupt,
+    Connection, Failure, Fault, interrupt,
     native::{self, Password, Transport},
     neo4j::{self, Store},
     settings::{self, LocalState, Saved, Target},
@@ -37,14 +37,7 @@ pub struct Writable {
 impl Connection {
     /// Open the bound library for imports after every P1-M4 check passes.
     pub fn open_for_import(&self) -> Result<Writable, Failure> {
-        self.open_for_import_with(&Keychain)
-    }
-
-    pub(super) fn open_for_import_with(
-        &self,
-        credentials: &impl Credentials,
-    ) -> Result<Writable, Failure> {
-        let (writable, library) = self.attach(credentials, true)?;
+        let (writable, library) = self.attach(true)?;
         if library.upgrade_required || writable.upgrade_intent()?.is_some() {
             return Err(Failure::UpgradeRequired);
         }
@@ -57,15 +50,7 @@ impl Connection {
     /// Upgrade an earlier library. `backup` is the dump that the owner made with
     /// the service stopped.
     pub fn upgrade(&self, backup: &Path) -> Result<(), Failure> {
-        self.upgrade_with(backup, &Keychain)
-    }
-
-    pub(super) fn upgrade_with(
-        &self,
-        backup: &Path,
-        credentials: &impl Credentials,
-    ) -> Result<(), Failure> {
-        let (writable, _) = self.attach(credentials, true)?;
+        let (writable, _) = self.attach(true)?;
         let _queue = writable.lock_queue()?;
         let _lock = writable.lock_files()?;
         let store = writable.store();
@@ -129,13 +114,9 @@ impl Connection {
         }
     }
 
-    pub(super) fn attach(
-        &self,
-        credentials: &impl Credentials,
-        create_storage: bool,
-    ) -> Result<(Writable, Library), Failure> {
+    pub(super) fn attach(&self, create_storage: bool) -> Result<(Writable, Library), Failure> {
         let local = LocalState::open(&self.directory)?;
-        let target = local.target()?;
+        let (target, mut password) = settings::configured(&self.config)?;
         let Saved::Bound(binding) = local.saved()? else {
             return Err(Failure::WrongLibrary);
         };
@@ -144,7 +125,6 @@ impl Connection {
         }
         let transport = Transport::connect(&target)?;
         neo4j::verify_authentication(&target, &transport)?;
-        let mut password = credentials.read(&target)?.ok_or(Failure::Credentials)?;
         password.validate()?;
         let store = Store::new(&target, &transport, &password);
         if store.identify()? != binding.database_id {

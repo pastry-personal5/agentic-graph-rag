@@ -227,8 +227,8 @@ Item {
             tryCompare(settings, "selectedCategory", 1);
 
             shell.libraryState = "password";
-            tryCompare(control("neo4jPassword"), "visible", true);
-            compare(control("neo4jPassword").activeFocus, false);
+            tryCompare(control("retryLibrary"), "visible", true);
+            compare(control("retryLibrary").activeFocus, false);
             shell.libraryState = "confirm";
             tryVerify(() => control("librarySetup").confirmation !== null);
             compare(shell.consentOpen, false);

@@ -53,7 +53,6 @@ ScaffoldWindow {
         {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")}
     ]
     signal retryRequested()
-    signal passwordSubmitted(string password)
     signal setupConfirmed()
     signal setupCanceled()
 
@@ -520,10 +519,6 @@ ScaffoldWindow {
                     target: root.libraryTarget
                     automaticFocus: false
                     onRetryRequested: root.requestRetry()
-                    onPasswordSubmitted: password => {
-                        root.foregroundRecovery = true
-                        root.passwordSubmitted(password)
-                    }
                     onSetupConfirmed: {
                         root.foregroundRecovery = true
                         root.setupConfirmed()

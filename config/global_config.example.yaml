@@ -1,0 +1,24 @@
+# Copy this file to config/global_config.yaml, set the password, and run:
+#   chmod 600 config/global_config.yaml
+# The app refuses the file if another account can open it.
+config:
+  backend:
+    neo4j:
+      # Required. Keep the quotes. YAML changes some unquoted passwords.
+      password: "your-neo4j-password"
+
+      # Optional. The values below are the defaults for Homebrew on Apple silicon.
+      # host: 127.0.0.1
+      # port: 7474
+      # database: neo4j
+      # username: neo4j
+      # home: /opt/homebrew/opt/neo4j/libexec
+      # conf: /opt/homebrew/opt/neo4j/libexec/conf
+      # data: /opt/homebrew/var/neo4j/data
+      # logs: /opt/homebrew/var/log/neo4j
+      # pid_file: /opt/homebrew/opt/neo4j/libexec/run/neo4j.pid
+
+      # Optional pinned HTTPS. The default port becomes 7473.
+      # tls:
+      #   certificate: /absolute/path/to/public.crt
+      #   private_key: /absolute/path/to/private.key

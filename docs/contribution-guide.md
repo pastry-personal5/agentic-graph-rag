@@ -67,7 +67,7 @@ On a managed shell without access to the macOS display, run the automated suite 
 
 Use synthetic photo metadata and keep personal photos and credentials out of the repository.
 
-For local library integration, provision a fresh disposable Neo4j Community 2026.11.0 instance. Give it a private temporary root under `/private/tmp/agentic-*`, loopback ports distinct from the real service, and isolated configuration, data, logs, and run paths. Put the app’s fixture settings in a private subdirectory and set `AGR_FIXTURE_SETTINGS` to that directory. Supply a synthetic password beginning with `Synthetic-` through `AGR_FIXTURE_PASSWORD`. The fixture test writes synthetic data and changes the fixture library identity. Use a fresh instance for each run.
+For local library integration, provision a fresh disposable Neo4j Community 2026.11.0 instance. Give it a private temporary root under `/private/tmp/agentic-*`, loopback ports distinct from the real service, and isolated configuration, data, logs, and run paths. Put the app’s fixture settings in a private subdirectory and set `AGR_FIXTURE_SETTINGS` to that directory. Add a `global_config.yaml` with mode `0600` there. It holds the fixture’s ports and paths, and a synthetic password beginning with `Synthetic-`. The fixture test writes synthetic data and changes the fixture library identity. Use a fresh instance for each run.
 
 Run only the tests [related to the milestone](#test-scope-by-milestone).
 
@@ -80,9 +80,9 @@ Run only the tests [related to the milestone](#test-scope-by-milestone).
 | `disposable_neo4j_browses_capture_time` | Capture order, account filters, read isolation, or the Browse indexes |
 | `disposable_neo4j_imports_a_private_export` | Nothing before P1-M64, where it is an acceptance check |
 
-Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored`. Set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema`, or `lost_commit` to exercise recovery at that point. For the running app, `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` selects the private settings directory. The GUI uses the macOS Keychain, so use a dedicated fixture port and a synthetic password.
+Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored`. Set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema`, or `lost_commit` to exercise recovery at that point. For the running app, `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` selects the private settings directory. The app then reads `global_config.yaml` from that directory and ignores the one in `config/`.
 
-Import tests use the same two variables and require the settings directory to be named `app`. Each run needs a fresh instance.
+Import tests use the same variable and require the settings directory to be named `app`. Each run needs a fresh instance.
 
 - Run `cargo test --quiet disposable_neo4j_imports_and_recovers -- --ignored` for formats, identity, interruptions, recovery and repair.
 - Run `cargo test --quiet disposable_neo4j_runs_the_job_queue -- --ignored` for queue order, stop, cancel, reopening, commit races and a second queue owner.

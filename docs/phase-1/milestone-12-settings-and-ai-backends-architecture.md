@@ -12,6 +12,6 @@ Use the existing Settings shell with a desktop controller backed by private pref
 
 ## Delivery
 
-1. Implement the typed configuration and validation with a fake credential store, then wire private persistence and Keychain using the existing native boundary as a reference. Verify persistence and interrupted replacement before wiring QML.
+1. Implement the typed configuration and validation with a fake credential store, then wire private persistence and a new Keychain adapter. The earlier Neo4j adapter was removed on 2026-12-13. Verify persistence and interrupted replacement before wiring QML.
 2. Extend [SettingsWindow.qml](../../qml/SettingsWindow.qml) in place. Put **Call limit** in General and related selectors in AI backends. Run credential I/O off the GUI thread and deliver saved state through CXX-Qt. Preserve category focus and show which changes need owner action. [Settings GUI](../ux-gui.md#settings)
 3. Give [P1-M13](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md) a typed default, qualified profile identity and capability result. Settings changes update setup defaults and future selections. Job dispatch resolves its saved profile and rechecks permission before sending data.

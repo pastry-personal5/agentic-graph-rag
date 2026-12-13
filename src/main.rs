@@ -80,13 +80,19 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
     let _workers = if preview {
         None
     } else {
-        let directory = std::env::var_os("AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::home_dir()
-                    .map(|home| home.join("Library/Application Support/Agentic Graph RAG"))
-            });
-        let Some(workers) = directory.and_then(|directory| start_workers(directory, log).ok())
+        // Fixture settings bring their own config, so they never reach the owner's service.
+        let paths = match std::env::var_os("AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS") {
+            Some(fixture) => {
+                let directory = std::path::PathBuf::from(fixture);
+                let config = directory.join("global_config.yaml");
+                Some((directory, config))
+            }
+            None => std::env::home_dir()
+                .map(|home| home.join("Library/Application Support/Agentic Graph RAG"))
+                .zip(std::path::absolute("config/global_config.yaml").ok()),
+        };
+        let Some(workers) =
+            paths.and_then(|(directory, config)| start_workers(directory, config, log).ok())
         else {
             eprintln!("Could not start the local library workers");
             return ExitCode::FAILURE;
@@ -134,6 +140,7 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
 #[cfg(target_os = "macos")]
 fn start_workers(
     directory: std::path::PathBuf,
+    config: std::path::PathBuf,
     log: Option<Arc<AppLog>>,
 ) -> io::Result<(
     library_controller::LibraryWorker,
@@ -141,7 +148,7 @@ fn start_workers(
     browse_worker::BrowseWorker,
 )> {
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
-        directory,
+        directory, config,
     )));
     let jobs = job_worker::JobWorker::start(connection.clone(), log.clone())?;
     job_controller::connect(Some(jobs.commands()));

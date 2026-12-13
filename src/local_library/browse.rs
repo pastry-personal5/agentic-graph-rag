@@ -1,6 +1,6 @@
 //! Indexed, side-effect-free reads against a verified library.
 
-use super::{Connection, Credentials, Failure, Keychain, Writable, settings};
+use super::{Connection, Failure, Writable, settings};
 use crate::takeout_import::{THUMBNAIL_RECIPE, media::THUMBNAIL_BYTES};
 use agentic_graph_rag_core::{
     browse::{
@@ -33,16 +33,7 @@ pub struct Observed<T> {
 
 impl Connection {
     pub fn open_for_browse(&self, library: &str, session: u64) -> Result<Browse, Failure> {
-        self.open_for_browse_with(library, session, &Keychain)
-    }
-
-    pub(super) fn open_for_browse_with(
-        &self,
-        library: &str,
-        session: u64,
-        credentials: &impl Credentials,
-    ) -> Result<Browse, Failure> {
-        let (binding, opened) = self.attach(credentials, false)?;
+        let (binding, opened) = self.attach(false)?;
         if binding.library_id != library {
             return Err(Failure::WrongLibrary);
         }

@@ -33,7 +33,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M3 overview](phase-1/milestone-03-scaffolding-overview.md) | Scaffold scope, dependency approval and completion checklist. |
 | [P1-M3 architecture](phase-1/milestone-03-scaffolding-architecture.md) | Workspace boundaries, synthetic search contract, queued delivery and verification. |
 | [P1-M4 overview](phase-1/milestone-04-local-library-connection-overview.md) | Secure Neo4j connection, first-use setup and completion checklist. |
-| [P1-M4 architecture](phase-1/milestone-04-local-library-connection-architecture.md) | Listener and library checks, Keychain, initialization and recovery. |
+| [P1-M4 architecture](phase-1/milestone-04-local-library-connection-architecture.md) | Listener and library checks, initialization and recovery. |
 | [P1-M5 overview](phase-1/milestone-05-main-window-shell-overview.md) | Main window scope, feature handoffs and completion checklist. |
 | [P1-M5 architecture](phase-1/milestone-05-main-window-shell-architecture.md) | Window layout, shared commands, library recovery and bottom pane state. |
 | [P1-M6 overview](phase-1/milestone-06-takeout-ingestion-overview.md) | Takeout inputs, media matching, thumbnails and completion checklist. |

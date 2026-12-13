@@ -42,9 +42,6 @@ mod ffi {
         #[cxx_name = "checkReady"]
         fn check_ready(self: Pin<&mut LibraryController>);
         #[qinvokable]
-        #[cxx_name = "submitPassword"]
-        fn submit_password(self: Pin<&mut LibraryController>, password: &QString);
-        #[qinvokable]
         fn confirm(self: Pin<&mut LibraryController>);
         #[qinvokable]
         fn cancel(self: Pin<&mut LibraryController>);
@@ -95,12 +92,6 @@ impl ffi::LibraryController {
     fn check_ready(self: Pin<&mut Self>) {
         if self.library.is_some() && !self.in_flight {
             self.request(Action::Check, false);
-        }
-    }
-
-    fn submit_password(self: Pin<&mut Self>, password: &QString) {
-        if matches!(self.rust().state, "password" | "credentials" | "keychain") {
-            self.request(Action::credentials(password.to_string()), true);
         }
     }
 
@@ -166,7 +157,6 @@ impl ffi::LibraryController {
             return;
         }
         let (state, target, library) = match status {
-            Status::PasswordRequired { target } => ("password", target, None),
             Status::Confirmation { target, initialize } => (
                 if initialize { "initialize" } else { "confirm" },
                 target,

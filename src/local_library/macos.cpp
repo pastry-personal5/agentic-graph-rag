@@ -1,5 +1,3 @@
-#include <CoreFoundation/CoreFoundation.h>
-#include <Security/Security.h>
 #include <arpa/inet.h>
 #include <curl/curl.h>
 #include <fcntl.h>
@@ -234,25 +232,6 @@ int verify_pin(void* data, char*, char*, int, int) {
     return CURL_PREREQFUNC_ABORT;
 }
 
-template <typename T>
-using CFPtr = std::unique_ptr<const std::remove_pointer_t<T>, decltype(&CFRelease)>;
-
-CFPtr<CFMutableDictionaryRef> credential_query(const char* service, const char* account) {
-    CFPtr<CFStringRef> service_name(CFStringCreateWithCString(nullptr, service, kCFStringEncodingUTF8), CFRelease);
-    CFPtr<CFStringRef> user(CFStringCreateWithCString(nullptr, account, kCFStringEncodingUTF8), CFRelease);
-    if (!service_name || !user) {
-        return {nullptr, CFRelease};
-    }
-    auto dictionary = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
-        &kCFTypeDictionaryValueCallBacks);
-    if (dictionary) {
-        CFDictionarySetValue(dictionary, kSecClass, kSecClassGenericPassword);
-        CFDictionarySetValue(dictionary, kSecAttrService, service_name.get());
-        CFDictionarySetValue(dictionary, kSecAttrAccount, user.get());
-    }
-    return {dictionary, CFRelease};
-}
-
 } // namespace
 
 extern "C" int library_http(int fd, int pid, const char* home, const char* config,
@@ -315,53 +294,6 @@ extern "C" int library_http(int fd, int pid, const char* home, const char* confi
     }
     *length = transfer.length;
     return transfer.pin_failed ? -3 : (status ? static_cast<int>(status) : -2);
-}
-
-extern "C" int library_keychain_read(const char* service, const char* account,
-    unsigned char* password, size_t capacity, size_t* length) {
-    auto query = credential_query(service, account);
-    if (!query) {
-        return -1;
-    }
-    CFDictionarySetValue(const_cast<CFMutableDictionaryRef>(query.get()), kSecReturnData, kCFBooleanTrue);
-    CFTypeRef result = nullptr;
-    const auto status = SecItemCopyMatching(query.get(), &result);
-    CFPtr<CFTypeRef> data(result, CFRelease);
-    if (status == errSecItemNotFound) {
-        return 0;
-    }
-    if (status != errSecSuccess || !data || CFGetTypeID(data.get()) != CFDataGetTypeID()) {
-        return -1;
-    }
-    const auto value = static_cast<CFDataRef>(data.get());
-    const auto size = static_cast<size_t>(CFDataGetLength(value));
-    if (size > capacity) {
-        return -1;
-    }
-    std::memcpy(password, CFDataGetBytePtr(value), size);
-    *length = size;
-    return 1;
-}
-
-extern "C" bool library_keychain_save(const char* service, const char* account,
-    const unsigned char* password, size_t length) {
-    auto query = credential_query(service, account);
-    CFPtr<CFDataRef> value(CFDataCreate(nullptr, password, length), CFRelease);
-    if (!query || !value) {
-        return false;
-    }
-    auto dictionary = const_cast<CFMutableDictionaryRef>(query.get());
-    CFDictionarySetValue(dictionary, kSecValueData, value.get());
-    const auto status = SecItemAdd(dictionary, nullptr);
-    if (status != errSecDuplicateItem) {
-        return status == errSecSuccess;
-    }
-    CFDictionaryRemoveValue(dictionary, kSecValueData);
-    const void* key = kSecValueData;
-    const void* data = value.get();
-    CFPtr<CFDictionaryRef> update(CFDictionaryCreate(nullptr, &key, &data, 1,
-        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks), CFRelease);
-    return update && SecItemUpdate(dictionary, update.get()) == errSecSuccess;
 }
 
 extern "C" bool library_no_allow_acl(const char* path) {

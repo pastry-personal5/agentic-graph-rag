@@ -2,6 +2,8 @@
 
 Status: Done
 
+On 2026-12-13, `config/global_config.yaml` replaced Keychain, the private connection settings and the password field described here. [Current design](../software-architecture.md#local-library)
+
 Add a library-open path to the two-crate workspace from [P1-M3](milestone-03-scaffolding-architecture.md). Use the existing [runtime boundaries](../software-architecture.md#runtime-boundaries) and make verified readiness a prerequisite for later storage operations.
 
 ## Runtime boundaries

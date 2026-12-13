@@ -13,7 +13,7 @@ pub use writable::Writable;
 pub(crate) use native::{new_id, no_allow_acl, uid};
 
 use agentic_graph_rag_core::library::{Blocked, Decision, Library};
-use native::{Password, Transport};
+use native::Transport;
 use neo4j::Store;
 use settings::{Binding, LocalState, Saved, Target};
 use std::path::PathBuf;
@@ -29,8 +29,8 @@ pub enum Failure {
     Endpoint,
     /// Another process runs this library's jobs.
     InUse,
-    Keychain,
     Occupied,
+    PasswordMissing,
     Peer,
     Permissions,
     Protocol,
@@ -67,8 +67,8 @@ impl Failure {
             Self::Database => "database",
             Self::Endpoint => "endpoint",
             Self::InUse => "in_use",
-            Self::Keychain => "keychain",
             Self::Occupied => "occupied",
+            Self::PasswordMissing => "password",
             Self::Peer => "peer",
             Self::Permissions => "permissions",
             Self::Protocol => "protocol",
@@ -113,38 +113,13 @@ pub(crate) fn interrupt(point: Fault) -> Result<(), Failure> {
     Ok(())
 }
 
-trait Credentials {
-    fn read(&self, target: &Target) -> Result<Option<Password>, Failure>;
-    fn save(&self, target: &Target, password: &Password) -> Result<(), Failure>;
-}
-
-struct Keychain;
-
-impl Credentials for Keychain {
-    fn read(&self, target: &Target) -> Result<Option<Password>, Failure> {
-        native::read_password(target)
-    }
-
-    fn save(&self, target: &Target, password: &Password) -> Result<(), Failure> {
-        native::save_password(target, password)
-    }
-}
-
 pub enum Action {
     Check,
-    Credentials(Password),
     Confirm,
     Cancel,
 }
 
-impl Action {
-    pub fn credentials(password: String) -> Self {
-        Self::Credentials(Password::from_input(password))
-    }
-}
-
 pub enum Status {
-    PasswordRequired { target: String },
     Confirmation { target: String, initialize: bool },
     Open { target: String, library: Library },
     Canceled,
@@ -160,6 +135,8 @@ struct Confirmation {
 
 pub struct Connection {
     directory: PathBuf,
+    /// Holds the Neo4j service settings and password.
+    config: PathBuf,
     /// Holds thumbnails and upgrade state by library ID, shared by every
     /// settings directory that opens the library.
     libraries: Option<PathBuf>,
@@ -167,9 +144,10 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub fn new(directory: PathBuf) -> Self {
+    pub fn new(directory: PathBuf, config: PathBuf) -> Self {
         Self {
             directory,
+            config,
             libraries: std::env::home_dir()
                 .map(|home| home.join("Library/Application Support/Agentic Graph RAG Libraries")),
             confirmation: None,
@@ -177,16 +155,12 @@ impl Connection {
     }
 
     pub fn perform(&mut self, action: Action) -> Status {
-        self.perform_with(action, &Keychain)
-    }
-
-    fn perform_with(&mut self, action: Action, credentials: &impl Credentials) -> Status {
         if matches!(action, Action::Cancel) {
             self.confirmation = None;
             return Status::Canceled;
         }
         let previous = self.confirmation.take();
-        let result = self.inspect(action, previous, credentials);
+        let result = self.inspect(action, previous);
         result.unwrap_or_else(Status::Failed)
     }
 
@@ -194,10 +168,9 @@ impl Connection {
         &mut self,
         action: Action,
         previous: Option<Confirmation>,
-        credentials: &impl Credentials,
     ) -> Result<Status, Failure> {
         let local = LocalState::open(&self.directory)?;
-        let target = local.target()?;
+        let (target, mut password) = settings::configured(&self.config)?;
         let saved = local.saved()?;
         let binding = match &saved {
             Saved::New => None,
@@ -210,19 +183,7 @@ impl Connection {
         }
         let transport = Transport::connect(&target)?;
         neo4j::verify_authentication(&target, &transport)?;
-        let supplied = matches!(action, Action::Credentials(_));
         let confirmed = matches!(action, Action::Confirm);
-        let mut password = match action {
-            Action::Credentials(password) => password,
-            _ => match credentials.read(&target)? {
-                Some(password) => password,
-                None => {
-                    return Ok(Status::PasswordRequired {
-                        target: target.description(),
-                    });
-                }
-            },
-        };
         password.validate()?;
         let store = Store::new(&target, &transport, &password);
         let database_id = store.identify()?;
@@ -236,9 +197,6 @@ impl Connection {
             Saved::Bound(binding) => inspection.decide(Some(&binding.library_id), None),
             Saved::Initializing(binding) => inspection.decide(None, Some(&binding.library_id)),
         }?;
-        if supplied {
-            credentials.save(&target, &password)?;
-        }
         let bound = match decision {
             Decision::Open(library) => {
                 if matches!(saved, Saved::Initializing(_)) {

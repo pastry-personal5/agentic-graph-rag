@@ -1,4 +1,7 @@
-use super::{Failure, native};
+use super::{
+    Failure,
+    native::{self, Password},
+};
 use serde_json::{Value, json};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
@@ -224,6 +227,39 @@ pub enum Saved {
     Bound(Binding),
 }
 
+/// Read the service and password from the `config.backend.neo4j` section.
+pub fn configured(path: &Path) -> Result<(Target, Password), Failure> {
+    let Some(bytes) = private_bytes(path)? else {
+        return Err(Failure::PasswordMissing);
+    };
+    parse_config(&bytes)
+}
+
+fn parse_config(bytes: &[u8]) -> Result<(Target, Password), Failure> {
+    let options = serde_saphyr::options! {
+        with_snippet: false,
+        reject_unsupported_tags: true,
+    };
+    // A parser error can quote the file, so it is dropped here.
+    let mut file: Value =
+        serde_saphyr::from_slice_with_options(bytes, options).map_err(|_| Failure::Settings)?;
+    let Some(section) = file
+        .pointer_mut("/config/backend/neo4j")
+        .and_then(Value::as_object_mut)
+    else {
+        return Err(Failure::PasswordMissing);
+    };
+    // YAML reads some unquoted passwords as numbers or booleans, which loses their spelling.
+    let password = match section.remove("password") {
+        None | Some(Value::Null) => return Err(Failure::PasswordMissing),
+        Some(Value::String(text)) if text.is_empty() => return Err(Failure::PasswordMissing),
+        Some(Value::String(text)) => Password::from_input(text),
+        Some(_) => return Err(Failure::Settings),
+    };
+    let target = Target::from_settings(&Value::Object(std::mem::take(section)))?;
+    Ok((target, password))
+}
+
 impl LocalState {
     pub fn open(directory: &Path) -> Result<Self, Failure> {
         private_directory(directory)?;
@@ -232,14 +268,6 @@ impl LocalState {
             directory: directory.into(),
             _lock: lock,
         })
-    }
-
-    pub fn target(&self) -> Result<Target, Failure> {
-        Target::from_settings(
-            &self
-                .document("connection.json")?
-                .unwrap_or_else(|| json!({})),
-        )
     }
 
     pub fn saved(&self) -> Result<Saved, Failure> {
@@ -342,6 +370,13 @@ pub fn private_directory(directory: &Path) -> Result<(), Failure> {
 }
 
 pub fn document(path: &Path) -> Result<Option<Value>, Failure> {
+    private_bytes(path)?
+        .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| Failure::Settings))
+        .transpose()
+}
+
+/// Read an owner-only file, or nothing if it does not exist.
+fn private_bytes(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     match fs::symlink_metadata(path) {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -350,10 +385,7 @@ pub fn document(path: &Path) -> Result<Option<Value>, Failure> {
     if !private_file(path) {
         return Err(Failure::Settings);
     }
-    let bytes = read(path).map_err(|_| Failure::Settings)?;
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|_| Failure::Settings)
+    read(path).map(Some).map_err(|_| Failure::Settings)
 }
 
 /// Whether the path is a single regular file that only the owner can open.
@@ -507,6 +539,71 @@ mod tests {
                 Err(Failure::Settings)
             ));
         }
+    }
+
+    fn config(neo4j: &str) -> Result<(Target, String), Failure> {
+        let text = format!("config:\n  other: 1\n  backend:\n    neo4j: {neo4j}\n");
+        let (target, password) = parse_config(text.as_bytes())?;
+        Ok((target, password.text().to_owned()))
+    }
+
+    #[test]
+    fn reads_the_neo4j_section() {
+        let (target, password) = config("{password: 'a #b: \"c\"'}").ok().unwrap();
+        assert_eq!(password, "a #b: \"c\"");
+        assert_eq!(target.endpoint(), "http://127.0.0.1:7474");
+        assert_eq!(target.username, "neo4j");
+        let (target, _) = config("{password: p, port: 17474, database: photos}")
+            .ok()
+            .unwrap();
+        assert_eq!(target.description(), "http://127.0.0.1:17474 · photos");
+    }
+
+    #[test]
+    fn rejects_a_missing_or_ambiguous_password() {
+        for missing in ["", "{}", "{password: }", "{password: ~}", "{password: ''}"] {
+            assert_eq!(config(missing).err(), Some(Failure::PasswordMissing));
+        }
+        assert_eq!(
+            parse_config(b"config:").err(),
+            Some(Failure::PasswordMissing)
+        );
+        for changed in ["1234567890", "1e5", "true", "[p]", "!p", "{p: 1}"] {
+            let section = format!("{{password: {changed}}}");
+            assert_eq!(config(&section).err(), Some(Failure::Settings), "{changed}");
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_duplicate_and_malformed_settings() {
+        for section in [
+            "{password: p, hots: 127.0.0.1}",
+            "{password: p, password: q}",
+            "{password: p",
+            "{password: p, port: '7474'}",
+        ] {
+            assert_eq!(config(section).err(), Some(Failure::Settings), "{section}");
+        }
+        assert_eq!(
+            config("{password: p, host: 192.0.2.10}").err(),
+            Some(Failure::Endpoint)
+        );
+    }
+
+    #[test]
+    fn requires_an_owner_only_config_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("agentic-{}.yaml", native::new_id().unwrap()));
+        let missing = configured(&path).err();
+        std::fs::write(&path, "config: {backend: {neo4j: {password: p}}}").unwrap();
+        let check = |mode| {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            configured(&path).err()
+        };
+        let results = [check(0o644), check(0o600)];
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(missing, Some(Failure::PasswordMissing));
+        assert_eq!(results, [Some(Failure::Settings), None]);
     }
 
     #[test]

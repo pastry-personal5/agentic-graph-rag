@@ -14,9 +14,7 @@ Item {
     function focusRecovery(openConsent: bool): void {
         if (!visible || checking)
             return
-        if (needsPassword)
-            passwordField.forceActiveFocus()
-        else if (needsConsent) {
+        if (needsConsent) {
             continueButton.forceActiveFocus()
             if (openConsent)
                 confirmation?.open()
@@ -24,34 +22,23 @@ Item {
             retryButton.forceActiveFocus()
     }
 
-    readonly property bool needsPassword: ["password", "credentials", "keychain"].includes(root.libraryState)
     readonly property bool needsConsent: ["initialize", "confirm"].includes(root.libraryState)
     readonly property bool checking: root.libraryState === "checking" || root.libraryState === ""
     readonly property LibraryConfirmation confirmation: consentLoader.status === Loader.Ready
         ? consentLoader.item as LibraryConfirmation : null
 
     signal retryRequested()
-    signal passwordSubmitted(string password)
     signal setupConfirmed()
     signal setupCanceled()
-
-    function submitPassword(): void {
-        if (passwordField.text.length > 0) {
-            root.passwordSubmitted(passwordField.text)
-            passwordField.clear()
-        }
-    }
 
     function message(state: string): string {
         switch (state) {
         case "": case "checking":
             return qsTr("Checking the local Neo4j service…")
         case "password":
-            return qsTr("Enter the password for the configured Neo4j account. Accepted credentials are saved in Keychain.")
+            return qsTr("Add your Neo4j password to config/global_config.yaml, then retry.")
         case "credentials":
-            return qsTr("Neo4j rejected the credentials. Enter the current password for the configured account.")
-        case "keychain":
-            return qsTr("Unlock the login Keychain and allow access to the Neo4j item, then retry or enter the password again.")
+            return qsTr("Neo4j rejected the username or password. Correct them in config/global_config.yaml, then retry.")
         case "initialize":
             return qsTr("This database is empty. Initialize it to create the library.")
         case "confirm":
@@ -65,7 +52,7 @@ Item {
         case "peer":
             return qsTr("The configured Neo4j process could not be verified. Check the service, run directory, and endpoint.")
         case "endpoint":
-            return qsTr("Set the Neo4j endpoint to an IPv4 loopback address in the private connection settings.")
+            return qsTr("Set the Neo4j host to an IPv4 loopback address in config/global_config.yaml, then retry.")
         case "certificate":
             return qsTr("Neo4j’s TLS connection could not be verified. Check the configured HTTPS port and pinned certificate.")
         case "authentication_disabled":
@@ -83,7 +70,7 @@ Item {
         case "required_index":
             return qsTr("A required library constraint or index is unavailable. Check schema and index health in Neo4j, then retry.")
         case "settings":
-            return qsTr("Check the application’s private connection settings and directory permissions.")
+            return qsTr("Check the settings in config/global_config.yaml. Put the password in quotes, and allow only your account to read the file. Also check access to the app’s settings folder, then retry.")
         case "busy":
             return qsTr("Another app instance is checking or initializing the library. Wait for it to finish, then retry.")
         case "unavailable":
@@ -140,38 +127,7 @@ Item {
                     wrapMode: Text.Wrap
                 }
 
-                ShellField {
-                    id: passwordField
-
-                    objectName: "neo4jPassword"
-                    visible: root.needsPassword
-                    Layout.fillWidth: true
-                    echoMode: TextInput.Password
-                    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                    maximumLength: 4096
-                    placeholderText: qsTr("Neo4j password")
-                    Accessible.name: placeholderText
-                    onAccepted: root.submitPassword()
-                    onVisibleChanged: {
-                        if (visible && root.automaticFocus)
-                            Qt.callLater(() => {
-                                if (passwordField.visible)
-                                    passwordField.forceActiveFocus()
-                            })
-                        else if (!visible)
-                            passwordField.clear()
-                    }
-                }
-
                 RowLayout {
-                    ShellButton {
-                        visible: root.needsPassword
-                        enabled: passwordField.text.length > 0
-                        text: qsTr("Connect")
-                        highlighted: true
-                        onClicked: root.submitPassword()
-                    }
-
                     ShellButton {
                         id: retryButton
 
@@ -180,9 +136,9 @@ Item {
                         text: root.libraryState === "ready" ? qsTr("Recheck") : qsTr("Retry")
                         onClicked: root.retryRequested()
                         onVisibleChanged: {
-                            if (visible && !root.needsPassword && root.automaticFocus)
+                            if (visible && root.automaticFocus)
                                 Qt.callLater(() => {
-                                    if (retryButton.visible && !root.needsPassword)
+                                    if (retryButton.visible)
                                         retryButton.forceActiveFocus()
                                 })
                         }

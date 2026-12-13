@@ -12,8 +12,8 @@ Run `cargo run --quiet -- --search-preview` from the repository root. Press Comm
 
 1. Install Neo4j Community 2026.11.0 separately with Homebrew. Set a nondefault password and run the service under your macOS account. Keep `dbms.security.auth_enabled=true` and set `server.default_listen_address=127.0.0.1` in `neo4j.conf`. Dedicate the standard database to this app and stop other writers during first use.
 2. Check that only your account can read the Neo4j data and logs and, for HTTPS, its private key. The app checks ownership, link targets, ACLs and the effective access through parent directories. Paths must have a private owner-controlled ancestor or owner-only access at the target. Keep transaction logs under the data directory. Remove group or other write access on writable ancestors of the protected directories. A default Homebrew installation can need changes to these permissions.
-3. Start your service. For the installed Homebrew layout, run `scripts/start-neo4j.sh` in a terminal, then start the app with `make dev-run-mac`.
-4. Check the endpoint and database shown in the password prompt, then enter your Neo4j password. The app saves accepted credentials in the login Keychain after checking that the database is eligible for setup or matches the saved library. Selecting **Retry** clears any unsubmitted password.
+3. Copy `config/global_config.example.yaml` to `config/global_config.yaml` and set your Neo4j password in quotes. Run `chmod 600 config/global_config.yaml`. The app refuses the file if another account can open it. The password is stored as plain text, so keep the file out of shared backups.
+4. Start your service. For the installed Homebrew layout, run `scripts/start-neo4j.sh` in a terminal, then start the app from the repository root with `make dev-run-mac`. The app looks for `config/` in the folder it starts from.
 5. Choose **Initialize Library** only after confirming the displayed endpoint and database are the dedicated empty store. Choose **Open Library** if offered for the existing library you want to use. **Cancel** leaves the database unchanged. Later launches check the saved identity automatically.
 
 The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/neo4j/libexec`, the `neo4j` account and standard database, and the endpoint `http://127.0.0.1:7474` by default. It expects Homebrew’s data in `/opt/homebrew/var/neo4j/data`, logs in `/opt/homebrew/var/log/neo4j`, and the PID file in `run/neo4j.pid` under the installation. [Local library architecture](software-architecture.md#local-library) · [Neo4j macOS installation](https://neo4j.com/docs/operations-manual/current/installation/osx/)
@@ -36,18 +36,19 @@ If the upgrade is interrupted, repeat step 3.
 
 ### Customize the connection
 
-For a different local layout, create `connection.json` under `~/Library/Application Support/Agentic Graph RAG/`. Restrict that directory to mode `0700` and the file to `0600`. The settings are optional. Override only values that differ from the installed layout.
+For a different local layout, add settings next to `password` under `config.backend.neo4j` in `config/global_config.yaml`. Only `password` is required. Override only values that differ from the installed layout. The app rejects unknown settings. It no longer reads `connection.json` or the Keychain item from earlier versions, so move any settings over and delete both.
 
 | Setting | Value |
 | --- | --- |
+| `password` | The Neo4j password, in quotes. |
 | `host` | An IPv4 loopback address, such as `127.0.0.1`. |
 | `port` | Neo4j’s local Query API port. HTTP defaults to `7474` and HTTPS to `7473`. |
 | `database`, `username` | The dedicated standard database and Neo4j account. |
 | `home`, `conf` | Absolute paths to the Neo4j installation and the running service’s configuration directory. |
 | `data`, `logs`, `pid_file` | Absolute paths to the running service’s data directory, log directory, and PID file. |
-| `tls` | An object with absolute `certificate` and `private_key` paths. The certificate is the pinned leaf in PEM format. The private key path is used for access checks. |
+| `tls` | A mapping with absolute `certificate` and `private_key` paths. The certificate is the pinned leaf in PEM format. The private key path is used for access checks. |
 
-For pinned HTTPS, enable Neo4j’s HTTPS connector. Set `dbms.ssl.policy.https.enabled=true` and `dbms.ssl.policy.https.base_directory`, then disable the plain HTTP connector with `server.http.enabled=false`. Use the configured HTTPS private key path in the app settings. Replace the pinned certificate in your settings when you rotate the server certificate. Store passwords only through the app’s password prompt. [Neo4j TLS configuration](https://neo4j.com/docs/operations-manual/current/security/ssl-framework/)
+For pinned HTTPS, enable Neo4j’s HTTPS connector. Set `dbms.ssl.policy.https.enabled=true` and `dbms.ssl.policy.https.base_directory`, then disable the plain HTTP connector with `server.http.enabled=false`. Use the configured HTTPS private key path in the app settings. Replace the pinned certificate in your settings when you rotate the server certificate. [Neo4j TLS configuration](https://neo4j.com/docs/operations-manual/current/security/ssl-framework/)
 
 ### Recover a connection
 
@@ -55,7 +56,7 @@ Select **Recheck** next to **Library connected** to run a manual check. If the s
 
 - If Neo4j is unavailable or the listener cannot be verified, start the configured service under your account and check the endpoint, PID file, and installation paths. Select **Retry** after correcting the service.
 - If the app rejects file access, check the resolved data, log, and TLS key paths, including permissions and ACLs on ancestors. Continue after the owner-only access checks pass.
-- If the password changed, enter the current value in the app. If Keychain access fails, unlock the login Keychain and allow access to the app’s item, then retry.
+- If the password changed, update `config/global_config.yaml` and select **Retry**. The app rereads the file for every check.
 - If startup or initialization was interrupted, restart the service and select **Retry**. Keep the original database and the app’s private `library-state.json` together. The app uses the recorded identity to resume the approved setup.
 - If the app reports a different library, reconnect the original database. For an incompatible schema or a failed required index, check your Neo4j database and use a compatible app version. Keep an occupied database or unresolved initialization intact while investigating.
 

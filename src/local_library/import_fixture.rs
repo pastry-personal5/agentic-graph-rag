@@ -7,21 +7,20 @@ use std::{os::unix::fs::PermissionsExt, path::Path};
 
 pub(super) const ID: &str = "00000000-0000-4000-8000-000000000001";
 
-struct Synthetic(String);
+pub(super) fn fixture_connection(directory: &Path) -> Connection {
+    Connection::new(directory.into(), directory.join("global_config.yaml"))
+}
 
-impl Credentials for Synthetic {
-    fn read(&self, _: &Target) -> Result<Option<Password>, Failure> {
-        Ok(Some(Password::from_input(self.0.clone())))
-    }
-
-    fn save(&self, _: &Target, _: &Password) -> Result<(), Failure> {
-        Ok(())
-    }
+/// Refuse a config that does not hold a synthetic password.
+pub(super) fn fixture_target(directory: &Path) -> Target {
+    let (target, password) =
+        settings::configured(&directory.join("global_config.yaml")).expect("fixture config");
+    assert!(password.text().starts_with("Synthetic-"));
+    target
 }
 
 pub struct FixtureLibrary {
     pub root: PathBuf,
-    password: String,
 }
 
 impl FixtureLibrary {
@@ -34,40 +33,31 @@ impl FixtureLibrary {
         let name = root.file_name().unwrap().to_string_lossy();
         assert!(name.starts_with("agentic-"));
         assert_eq!(directory, root.join("app"));
-        let target = LocalState::open(&directory).unwrap().target().unwrap();
+        let target = fixture_target(&directory);
         assert!(!matches!(target.port, 7473 | 7474));
         for path in [&target.conf, &target.data, &target.logs, &target.pid_file] {
             assert!(path.starts_with(&root), "path escapes the temporary root");
         }
-        let password = std::env::var("AGR_FIXTURE_PASSWORD").expect("synthetic password");
-        assert!(password.starts_with("Synthetic-"));
-        Self { root, password }
+        Self { root }
     }
 
     fn connection(&self, settings: &str) -> Connection {
         Connection {
             libraries: Some(self.root.join("libraries")),
-            ..Connection::new(self.root.join(settings))
+            ..fixture_connection(&self.root.join(settings))
         }
     }
 
-    fn credentials(&self) -> Synthetic {
-        Synthetic(self.password.clone())
-    }
-
     pub(super) fn with_store<T>(&self, run: impl FnOnce(&Store<'_>) -> T) -> T {
-        let target = LocalState::open(&self.root.join("app"))
-            .unwrap()
-            .target()
-            .unwrap();
+        let (target, password) =
+            settings::configured(&self.root.join("app/global_config.yaml")).unwrap();
         let transport = Transport::connect(&target).unwrap();
-        let password = Password::from_input(self.password.clone());
         run(&Store::new(&target, &transport, &password))
     }
 
     pub fn initialize(&self) {
         let mut connection = self.connection("app");
-        let checked = connection.perform_with(Action::Check, &self.credentials());
+        let checked = connection.perform(Action::Check);
         assert!(matches!(
             checked,
             Status::Confirmation {
@@ -76,7 +66,7 @@ impl FixtureLibrary {
             }
         ));
         assert!(matches!(
-            connection.perform_with(Action::Confirm, &self.credentials()),
+            connection.perform(Action::Confirm),
             Status::Open { library, .. } if !library.upgrade_required
         ));
     }
@@ -88,7 +78,7 @@ impl FixtureLibrary {
             store.identify().unwrap()
         });
         let local = LocalState::open(&self.root.join("app")).unwrap();
-        let target = local.target().unwrap();
+        let target = fixture_target(&self.root.join("app"));
         let binding = Binding {
             endpoint: target.endpoint(),
             database: target.database,
@@ -103,15 +93,14 @@ impl FixtureLibrary {
         let second = self.root.join("app-second");
         std::fs::create_dir(&second).unwrap();
         std::fs::set_permissions(&second, std::fs::Permissions::from_mode(0o700)).unwrap();
-        for name in ["connection.json", "library-state.json"] {
+        for name in ["global_config.yaml", "library-state.json"] {
             std::fs::copy(self.root.join("app").join(name), second.join(name)).unwrap();
         }
         "app-second"
     }
 
     pub fn open(&self, settings: &str) -> Result<Writable, Failure> {
-        self.connection(settings)
-            .open_for_import_with(&self.credentials())
+        self.connection(settings).open_for_import()
     }
 
     pub fn browse(&self, session: u64) -> super::browse::Browse {
@@ -119,19 +108,17 @@ impl FixtureLibrary {
             panic!("fixture library did not open");
         };
         self.connection("app")
-            .open_for_browse_with(&library.id, session, &self.credentials())
+            .open_for_browse(&library.id, session)
             .unwrap()
     }
 
     pub fn upgrade(&self, settings: &str, backup: &Path) -> Result<(), Failure> {
-        self.connection(settings)
-            .upgrade_with(backup, &self.credentials())
+        self.connection(settings).upgrade(backup)
     }
 
     /// What the app shows for this library.
     pub fn status(&self) -> Status {
-        self.connection("app")
-            .perform_with(Action::Check, &self.credentials())
+        self.connection("app").perform(Action::Check)
     }
 
     pub fn query(&self, statement: &str) -> Vec<Vec<Value>> {

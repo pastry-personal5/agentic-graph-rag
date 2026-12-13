@@ -35,19 +35,6 @@ unsafe extern "C" {
         capacity: usize,
         length: *mut usize,
     ) -> c_int;
-    fn library_keychain_read(
-        service: *const c_char,
-        account: *const c_char,
-        password: *mut u8,
-        capacity: usize,
-        length: *mut usize,
-    ) -> c_int;
-    fn library_keychain_save(
-        service: *const c_char,
-        account: *const c_char,
-        password: *const u8,
-        length: usize,
-    ) -> bool;
 }
 
 pub fn uid() -> u32 {
@@ -93,8 +80,9 @@ impl Password {
         Self(password.into_bytes())
     }
 
-    fn as_bytes(&self) -> Result<&[u8], Failure> {
-        self.0.strip_suffix(&[0]).ok_or(Failure::Credentials)
+    #[cfg(test)]
+    pub fn text(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap()
     }
 
     pub fn validate(&mut self) -> Result<(), Failure> {
@@ -121,56 +109,6 @@ impl Drop for Password {
             // Keep the overwrite observable even when the allocation is freed.
             unsafe { ptr::write_volatile(byte, 0) };
         }
-    }
-}
-
-fn key(target: &Target) -> Result<(CString, CString), Failure> {
-    let service = format!("Agentic Graph RAG Neo4j {}", target.endpoint());
-    Ok((
-        CString::new(service).map_err(|_| Failure::Settings)?,
-        CString::new(target.username.as_str()).map_err(|_| Failure::Settings)?,
-    ))
-}
-
-pub fn read_password(target: &Target) -> Result<Option<Password>, Failure> {
-    let (service, account) = key(target)?;
-    let mut password = Password(vec![0; 4096]);
-    let mut length = 0;
-    // The adapter initializes length and writes at most the given capacity.
-    let status = unsafe {
-        library_keychain_read(
-            service.as_ptr(),
-            account.as_ptr(),
-            password.0.as_mut_ptr(),
-            password.0.len(),
-            &mut length,
-        )
-    };
-    match status {
-        0 => Ok(None),
-        1 if length <= password.0.len() => {
-            password.0.truncate(length);
-            Ok(Some(password))
-        }
-        _ => Err(Failure::Keychain),
-    }
-}
-
-pub fn save_password(target: &Target, password: &Password) -> Result<(), Failure> {
-    let (service, account) = key(target)?;
-    let bytes = password.as_bytes()?;
-    // The adapter reads the live buffers synchronously.
-    if unsafe {
-        library_keychain_save(
-            service.as_ptr(),
-            account.as_ptr(),
-            bytes.as_ptr(),
-            bytes.len(),
-        )
-    } {
-        Ok(())
-    } else {
-        Err(Failure::Keychain)
     }
 }
 
