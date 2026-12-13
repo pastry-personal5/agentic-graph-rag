@@ -50,6 +50,23 @@ pub struct Details {
     pub poster_ms: Option<i64>,
 }
 
+/// An item that several accounts hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Duplicate {
+    pub row: Row,
+    /// What each account recorded, if they disagree.
+    pub values: Vec<AccountValues>,
+}
+
+/// One page of the copies that an import found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Duplicates {
+    pub rows: Vec<Duplicate>,
+    pub total: u64,
+    /// Other accounts with items in the library.
+    pub other_accounts: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Earlier,

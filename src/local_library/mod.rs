@@ -1,4 +1,5 @@
 pub(crate) mod browse;
+mod duplicates;
 mod imports;
 mod jobs;
 mod merge;
