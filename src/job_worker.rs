@@ -7,6 +7,7 @@ use crate::{
     takeout_import::{ImportRunner, source},
 };
 use agentic_graph_rag_core::{
+    browse::{Duplicates, Position},
     import::Interruption,
     jobs::{Job, JobQueue, Notice, Request, Selection, StoreError, View},
 };
@@ -25,6 +26,7 @@ use std::{
 
 pub const HISTORY_PAGE: usize = 50;
 pub const ISSUE_PAGE: usize = 100;
+pub const DUPLICATE_PAGE: usize = 48;
 
 pub type Sink = Box<dyn Fn(Update) + Send + Sync>;
 
@@ -52,6 +54,10 @@ pub enum Command {
         id: String,
         failed: bool,
         after: Option<IssueRow>,
+    },
+    Duplicates {
+        id: String,
+        after: Option<Position>,
     },
     /// Check an export that the owner chose.
     Check {
@@ -100,6 +106,15 @@ pub enum Update {
         id: String,
         failed: bool,
         rows: Vec<IssueRow>,
+        first: bool,
+    },
+    Duplicates {
+        epoch: u64,
+        id: String,
+        /// Where the previews are stored.
+        root: PathBuf,
+        /// Nothing until the import has finished.
+        page: Option<Duplicates>,
         first: bool,
     },
     Checked {
@@ -374,6 +389,21 @@ impl Service {
                             id,
                             failed,
                             rows,
+                            first,
+                        });
+                    })
+                    .map_err(StoreError::from)
+            }
+            Command::Duplicates { id, after } => {
+                let first = after.is_none();
+                open.library
+                    .duplicates(&id, after.as_ref(), DUPLICATE_PAGE)
+                    .map(|page| {
+                        self.send(Update::Duplicates {
+                            epoch,
+                            id,
+                            root: open.library.browse_assets().to_owned(),
+                            page,
                             first,
                         });
                     })

@@ -715,8 +715,8 @@ impl BrowseControllerRust {
     }
 
     fn bump_images(&mut self) {
-        self.image_epoch += 1;
-        browse_images::reset(self.image_epoch);
+        browse_images::release(self.image_epoch);
+        self.image_epoch = browse_images::next_epoch();
     }
 
     fn restore_selection(&mut self, current: Located<Position>, range: SelectionBase) {

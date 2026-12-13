@@ -288,6 +288,60 @@ Item {
             compare(control("importChooseError").visible, true);
         }
 
+        function showDuplicates(page) {
+            jobs.duplicates = JSON.stringify(Object.assign({ready: true, total: 0, otherAccounts: 1, more: false, rows: []}, page));
+        }
+
+        function test_duplicatesListEveryAccount() {
+            const job = jobs.row("job", "done", {});
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            const dated = {id: "dated", kind: "photo", instant: 0, localTime: null, image: "", filename: "secret.jpg",
+                accounts: ["a@example.com", "<b>b@example.com</b>"], differs: true};
+            const undated = {id: "undated", kind: "video", instant: null, localTime: null, image: "", filename: "secret.mp4",
+                accounts: ["a@example.com", "c@example.com"], differs: false};
+            showDuplicates({total: 2, more: true, rows: [dated, undated]});
+            shell.runJob("view_progress", job);
+            const section = control("importDuplicates");
+            tryCompare(section, "visible", true);
+            compare(within(section, "duplicatesSummary").text, "2 items in this export are also in another account.");
+
+            const first = control("duplicate-dated");
+            compare(within(first, "duplicateTitle").text, "1970-01-01 00:00:00 UTC");
+            const accounts = within(first, "duplicateAccounts");
+            compare(accounts.text, "a@example.com, <b>b@example.com</b>");
+            compare(accounts.textFormat, Text.PlainText);
+            compare(within(first, "duplicateDiffers").visible, true);
+            compare(within(first, "duplicateDiffers").text, "The accounts recorded different dates or captions.");
+            const second = control("duplicate-undated");
+            compare(within(second, "duplicateTitle").text, "Video");
+            compare(within(second, "duplicateDiffers").visible, false);
+            compare(second.Accessible.name, "Video, a@example.com, c@example.com");
+            const shown = item => [item.text ?? "", ...Array.from(item.children).map(shown)].join(" ");
+            verify(shown(section).includes("a@example.com"));
+            compare(shown(section).includes("secret"), false);
+
+            within(section, "moreDuplicatesButton").clicked();
+            compare(lastCall(), "moreDuplicates");
+            showDuplicates({total: 1, rows: [undated]});
+            compare(within(section, "duplicatesSummary").text, "1 item in this export is also in another account.");
+            compare(within(section, "moreDuplicatesButton").visible, false);
+        }
+
+        function test_duplicatesExplainAnEmptyReport() {
+            const job = jobs.row("job", "done", {});
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            shell.runJob("view_progress", job);
+            const section = control("importDuplicates");
+            compare(section.visible, false);
+            showDuplicates({});
+            tryCompare(section, "visible", true);
+            compare(within(section, "duplicatesSummary").text, "No copies found in other accounts.");
+            showDuplicates({otherAccounts: 0});
+            compare(within(section, "duplicatesSummary").text, "There is no other imported account to compare.");
+            jobs.show(jobs.row("job", "running", {}));
+            tryCompare(section, "visible", false);
+        }
+
         function test_upgradeNeedsAConfirmedBackup() {
             jobs.queue = JSON.stringify({state: "upgrade_required", upgradeError: ""});
             shell.run("open_import", null);

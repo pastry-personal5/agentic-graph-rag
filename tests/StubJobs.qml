@@ -9,6 +9,7 @@ QtObject {
     property string history: JSON.stringify({rows: [], more: false})
     property string opened: JSON.stringify({id: "", job: null, chooseError: null})
     property string issues: JSON.stringify({failed: {rows: [], more: false}, notices: {rows: [], more: false}})
+    property string duplicates: JSON.stringify({ready: false, total: 0, otherAccounts: 0, more: false, rows: []})
     property string setup: JSON.stringify({checking: false, error: null, folder: false, names: []})
     property var calls: []
     signal jobChanged(string job)
@@ -46,6 +47,7 @@ QtObject {
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }
     function moreHistory(): void { call("moreHistory") }
     function moreIssues(failed: bool): void { call("moreIssues", failed) }
+    function moreDuplicates(): void { call("moreDuplicates") }
     function upgrade(paths: string): void { call("upgrade", paths) }
     function open(id: string): void {
         call("open", id)

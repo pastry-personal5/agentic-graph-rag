@@ -1,0 +1,138 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Fusion
+import QtQuick.Layouts
+
+/// Items of a finished import that other accounts also hold.
+ColumnLayout {
+    id: root
+
+    required property var page
+    readonly property string summary: page.total === 1
+        ? qsTr("1 item in this export is also in another account.")
+        : page.total > 1 ? qsTr("%L1 items in this export are also in another account.").arg(page.total)
+        : page.otherAccounts > 0 ? qsTr("No copies found in other accounts.")
+        : qsTr("There is no other imported account to compare.")
+    signal moreRequested()
+
+    spacing: 6
+
+    Label {
+        text: qsTr("Duplicates")
+        font.weight: Font.DemiBold
+        Accessible.role: Accessible.Heading
+    }
+    Label {
+        objectName: "duplicatesSummary"
+        Layout.fillWidth: true
+        text: root.summary
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+    }
+
+    Repeater {
+        model: root.page.rows
+
+        delegate: RowLayout {
+            id: row
+
+            required property var modelData
+            readonly property string title: capture.instantText || capture.localText || capture.kindText
+            readonly property string accounts: modelData.accounts.join(", ")
+
+            objectName: "duplicate-" + modelData.id
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            spacing: 10
+            Accessible.role: Accessible.ListItem
+            Accessible.name: [title, accounts, differs.visible ? differs.text : ""].filter(Boolean).join(", ")
+
+            BrowseCapture {
+                id: capture
+                photo: row.modelData
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                Layout.alignment: Qt.AlignTop
+                radius: 4
+                color: palette.dark
+                Accessible.ignored: true
+
+                Image {
+                    id: thumbnail
+                    anchors.fill: parent
+                    source: row.modelData.image
+                    asynchronous: true
+                    cache: false
+                    sourceSize: Qt.size(88, 88)
+                    fillMode: Image.PreserveAspectFit
+                    Accessible.ignored: true
+                }
+                Label {
+                    anchors.centerIn: parent
+                    visible: thumbnail.status !== Image.Ready
+                    text: capture.kindText
+                    font.pixelSize: 10
+                    color: palette.placeholderText
+                    Accessible.ignored: true
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Label {
+                    objectName: "duplicateTitle"
+                    Layout.fillWidth: true
+                    text: row.title
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    Accessible.ignored: true
+                }
+                Label {
+                    objectName: "duplicateAccounts"
+                    Layout.fillWidth: true
+                    text: row.accounts
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: palette.placeholderText
+                    font.pixelSize: 11
+                    Accessible.ignored: true
+                }
+                Label {
+                    id: differs
+                    objectName: "duplicateDiffers"
+                    Layout.fillWidth: true
+                    visible: row.modelData.differs
+                    text: qsTr("The accounts recorded different dates or captions.")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: palette.placeholderText
+                    font.pixelSize: 11
+                    Accessible.ignored: true
+                }
+            }
+        }
+    }
+
+    ShellButton {
+        objectName: "moreDuplicatesButton"
+        visible: root.page.more
+        text: qsTr("Show more")
+        Accessible.name: qsTr("%1, %2").arg(text).arg(qsTr("Duplicates"))
+        onClicked: root.moreRequested()
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: root.page.total > 0
+        text: qsTr("This list reflects imported exports. It cannot see photos you delete later in Google Photos.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: palette.placeholderText
+        font.pixelSize: 12
+    }
+}

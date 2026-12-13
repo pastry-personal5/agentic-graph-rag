@@ -28,6 +28,7 @@ ScaffoldWindow {
     readonly property var importHistory: JSON.parse(jobController.history)
     readonly property var openedImport: JSON.parse(jobController.opened)
     readonly property var importIssues: JSON.parse(jobController.issues)
+    readonly property var importDuplicates: JSON.parse(jobController.duplicates)
     readonly property var importSelection: JSON.parse(jobController.setup)
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
@@ -290,10 +291,12 @@ ScaffoldWindow {
         ImportProgress {
             job: root.openedImport.job
             issues: root.importIssues
+            duplicates: root.importDuplicates
             chooseError: root.openedImport.chooseError ?? ""
             available: root.jobsAvailable
             onCommandRequested: (command, job) => root.runJob(command, job)
             onMoreIssuesRequested: failed => root.jobController.moreIssues(failed)
+            onMoreDuplicatesRequested: root.jobController.moreDuplicates()
         }
     }
 

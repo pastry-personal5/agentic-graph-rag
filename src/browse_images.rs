@@ -1,11 +1,14 @@
-//! Only assets registered by the active Browse window can reach the provider.
+//! Only assets that an open view registered can reach the provider.
 
 use crate::{local_library::browse::thumbnail_bytes, takeout_import::media::THUMBNAIL_SIDE};
 use agentic_graph_rag_core::browse::ThumbnailRef;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 #[cxx::bridge(namespace = "agr")]
@@ -15,7 +18,7 @@ mod ffi {
         #[namespace = ""]
         type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
         fn install_browse_images(engine: Pin<&mut QQmlApplicationEngine>);
-        fn reset_browse_images(epoch: u64);
+        fn clear_browse_images();
     }
 
     extern "Rust" {
@@ -28,12 +31,17 @@ mod ffi {
 pub use ffi::install_browse_images;
 
 struct Assets {
-    epoch: u64,
     root: PathBuf,
     versions: HashMap<String, ThumbnailRef>,
 }
 
-static ASSETS: Mutex<Option<Assets>> = Mutex::new(None);
+/// Each view registers its rows under an epoch of its own.
+static ASSETS: Mutex<BTreeMap<u64, Assets>> = Mutex::new(BTreeMap::new());
+static EPOCHS: AtomicU64 = AtomicU64::new(1);
+
+pub fn next_epoch() -> u64 {
+    EPOCHS.fetch_add(1, Ordering::Relaxed)
+}
 
 pub fn version(asset: &ThumbnailRef) -> String {
     format!("{}/{}/{}", asset.digest, asset.recipe, asset.bytes)
@@ -50,25 +58,33 @@ pub fn register<'a>(
     root: Option<&Path>,
     assets: impl Iterator<Item = &'a ThumbnailRef>,
 ) {
-    *ASSETS.lock().unwrap_or_else(PoisonError::into_inner) = root.map(|root| Assets {
+    let mut held = ASSETS.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(root) = root else {
+        held.remove(&epoch);
+        return;
+    };
+    let versions = assets
+        .map(|asset| (version(asset), asset.clone()))
+        .collect();
+    held.insert(
         epoch,
-        root: root.to_owned(),
-        versions: assets
-            .map(|asset| (version(asset), asset.clone()))
-            .collect(),
-    });
+        Assets {
+            root: root.to_owned(),
+            versions,
+        },
+    );
 }
 
-pub fn reset(epoch: u64) {
+/// Forget a view's assets. Its image sources stop loading.
+pub fn release(epoch: u64) {
     register(epoch, None, std::iter::empty());
-    ffi::reset_browse_images(epoch);
+    ffi::clear_browse_images();
 }
 
 fn browse_thumbnail(epoch: u64, version: &str) -> Vec<u8> {
     let asset = {
         let held = ASSETS.lock().unwrap_or_else(PoisonError::into_inner);
-        held.as_ref()
-            .filter(|assets| assets.epoch == epoch)
+        held.get(&epoch)
             .and_then(|assets| Some((assets.root.clone(), assets.versions.get(version)?.clone())))
     };
     asset
@@ -84,8 +100,8 @@ fn browse_thumbnail_registered(epoch: u64, version: &str) -> bool {
     ASSETS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .is_some_and(|assets| assets.epoch == epoch && assets.versions.contains_key(version))
+        .get(&epoch)
+        .is_some_and(|assets| assets.versions.contains_key(version))
 }
 
 #[cfg(test)]
@@ -136,27 +152,37 @@ pub(crate) fn verify_provider() {
     large[frame + 5..frame + 7].copy_from_slice(&1024u16.to_be_bytes());
     let (large, _) = store(&large);
 
-    reset(100);
+    let first = next_epoch();
     register(
-        100,
+        first,
         Some(&root.0),
         [&valid, &corrupt, &oversized, &large].into_iter(),
     );
-    assert!(image_bytes(100, &valid, 64) > 0);
+    assert!(image_bytes(first, &valid, 64) > 0);
+    // Two views can show previews at once.
+    let other = next_epoch();
+    register(other, Some(&root.0), [&valid].into_iter());
+    assert!(image_bytes(other, &valid, 64) > 0);
+    assert!(image_bytes(first, &valid, 64) > 0);
+    release(other);
+    assert_eq!(image_bytes(other, &valid, 64), 0);
+    assert!(image_bytes(first, &valid, 64) > 0);
     for rejected in [&corrupt, &oversized, &large] {
-        assert_eq!(image_bytes(100, rejected, 64), 0);
+        assert_eq!(image_bytes(first, rejected, 64), 0);
     }
     fs::remove_file(&file).unwrap();
-    reset(101);
-    register(101, Some(&root.0), [&valid].into_iter());
-    assert_eq!(image_bytes(100, &valid, 64), 0);
-    assert_eq!(image_bytes(101, &valid, 64), 0);
+    release(first);
+    let second = next_epoch();
+    register(second, Some(&root.0), [&valid].into_iter());
+    assert_eq!(image_bytes(first, &valid, 64), 0);
+    assert_eq!(image_bytes(second, &valid, 64), 0);
     store(OFFSET_JPEG);
-    assert!(image_bytes(101, &valid, 64) > 0);
-    register(101, Some(&root.0), std::iter::empty());
-    assert_eq!(image_bytes(101, &valid, 64), 0);
+    assert!(image_bytes(second, &valid, 64) > 0);
+    register(second, Some(&root.0), std::iter::empty());
+    assert_eq!(image_bytes(second, &valid, 64), 0);
 
-    reset(102);
+    release(second);
+    let third = next_epoch();
     let square = include_bytes!("../qml/preview/harbor.jpg");
     let fixtures: Vec<_> = (0u8..24)
         .map(|suffix| {
@@ -165,10 +191,14 @@ pub(crate) fn verify_provider() {
             store(&bytes)
         })
         .collect();
-    register(102, Some(&root.0), fixtures.iter().map(|(asset, _)| asset));
+    register(
+        third,
+        Some(&root.0),
+        fixtures.iter().map(|(asset, _)| asset),
+    );
     let mut decoded = 0;
     for (asset, _) in &fixtures {
-        let size = image_bytes(102, asset, THUMBNAIL_SIDE);
+        let size = image_bytes(third, asset, THUMBNAIL_SIDE);
         assert!(size > 0);
         decoded += size;
         // The fixture reads the same cache accounting used by the provider.
@@ -177,6 +207,6 @@ pub(crate) fn verify_provider() {
     assert!(decoded > 16 * 1024 * 1024);
     let (oldest, path) = &fixtures[0];
     fs::remove_file(path).unwrap();
-    assert_eq!(image_bytes(102, oldest, THUMBNAIL_SIDE), 0);
-    reset(103);
+    assert_eq!(image_bytes(third, oldest, THUMBNAIL_SIDE), 0);
+    release(third);
 }

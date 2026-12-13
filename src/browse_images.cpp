@@ -12,7 +12,6 @@ constexpr qsizetype cacheBytes = 16 * 1024 * 1024;
 
 QMutex cacheLock;
 QCache<QString, QImage> cache(cacheBytes);
-std::uint64_t activeEpoch = 0;
 
 class BrowseImages final : public QQuickImageProvider {
 public:
@@ -33,7 +32,7 @@ public:
         const rust::Str asset(version.constData(), version.size());
         {
             QMutexLocker lock(&cacheLock);
-            if (epoch != activeEpoch || !agr::browse_thumbnail_registered(epoch, asset))
+            if (!agr::browse_thumbnail_registered(epoch, asset))
                 return {};
             if (const auto* image = cache.object(key)) {
                 *size = image->size();
@@ -58,7 +57,7 @@ public:
             return {};
 
         QMutexLocker lock(&cacheLock);
-        if (epoch != activeEpoch || !agr::browse_thumbnail_registered(epoch, asset))
+        if (!agr::browse_thumbnail_registered(epoch, asset))
             return {};
         cache.insert(key, new QImage(image), image.sizeInBytes());
         *size = image.size();
@@ -71,9 +70,8 @@ void agr::install_browse_images(QQmlApplicationEngine& engine) {
     engine.addImageProvider(QStringLiteral("browse"), new BrowseImages);
 }
 
-void agr::reset_browse_images(std::uint64_t epoch) {
+void agr::clear_browse_images() {
     QMutexLocker lock(&cacheLock);
-    activeEpoch = epoch;
     cache.clear();
 }
 

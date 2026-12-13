@@ -22,6 +22,7 @@ fn main() {
         "qml/BottomPane.qml",
         "qml/LibraryActivity.qml",
         "qml/LibraryUpgrade.qml",
+        "qml/ImportDuplicates.qml",
         "qml/ImportHistory.qml",
         "qml/ImportProgress.qml",
         "qml/ImportSetup.qml",

@@ -217,7 +217,7 @@ impl Writable {
         matches.then_some(intent).ok_or(Failure::Settings)
     }
 
-    pub(super) fn browse_assets(&self) -> &Path {
+    pub fn browse_assets(&self) -> &Path {
         &self.root
     }
 

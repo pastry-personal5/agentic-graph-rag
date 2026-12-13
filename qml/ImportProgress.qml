@@ -9,12 +9,14 @@ ScrollView {
 
     required property var job
     required property var issues
+    required property var duplicates
     required property string chooseError
     property bool available: true
     readonly property bool running: job.state === "running"
     readonly property bool measured: job.phase === "importing" && (job.progress?.total ?? 0) > 0
     signal commandRequested(string command, var job)
     signal moreIssuesRequested(bool failed)
+    signal moreDuplicatesRequested()
 
     function focusControls(): void {
         if (!controls.focusFirst())
@@ -217,6 +219,13 @@ ScrollView {
                 }
             }
 
+            ImportDuplicates {
+                objectName: "importDuplicates"
+                Layout.fillWidth: true
+                visible: root.job.state === "done" && root.duplicates.ready
+                page: root.duplicates
+                onMoreRequested: root.moreDuplicatesRequested()
+            }
             IssueList {
                 objectName: "failedEntries"
                 title: qsTr("Could not be imported (%L1)").arg(root.job.progress?.failed ?? page.rows.length)
