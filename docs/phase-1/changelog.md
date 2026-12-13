@@ -10,6 +10,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 - 2026-12-13 — Started P1-M8. Clarified how to resume a pending v3 upgrade, retain partial capture dates, and reconcile Browse reads with concurrent commits. [Architecture](milestone-08-browse-by-capture-time-architecture.md)
 
+- 2026-12-13 — Refined the P1-M9 through P1-M11 implementation handoffs and planned Settings, recoverable AI tasks, and Analyze. Recorded the existing photo-description contracts and acceptance checks under P1-M14, pending the owner's JPEG compatibility decision. [Milestones](phase-1.md#p1-m9--google-photos-browser)
+
 - 2026-12-13 — Reviewed P1-M8 against the Takeout and queue implementations. Specified indexed paging for undated rows, a backed-up schema upgrade, refresh during imports, private thumbnail reads, and selection across pages. Expanded the acceptance checklist. [Overview](milestone-08-browse-by-capture-time-overview.md) · [Architecture](milestone-08-browse-by-capture-time-architecture.md)
 
 - 2026-12-13 — The owner exempted accessibility tests until P1-M64 and asked to skip disposable Neo4j tests in milestones unrelated to them. Moved the accessible name checks and the private export import to P1-M64, and removed a synthetic search test that the search controller test already covers. [Test scope](../contribution-guide.md#test-scope-by-milestone) · [Deferred tests](phase-1.md#p1-m64--version-100-acceptance)

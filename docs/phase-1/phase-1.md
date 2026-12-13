@@ -112,11 +112,15 @@ Status: Planned
 
 Goal: Save backend choices per AI task, credentials, backend permissions, and the default job call limit in Settings.
 
+Plan: [Overview](milestone-12-settings-and-ai-backends-overview.md) · [Architecture](milestone-12-settings-and-ai-backends-architecture.md)
+
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
 Status: Planned
 
 Goal: Use deterministic providers to verify per-job estimates and limit overrides, call accounting through stop and resume, and safe handling of late results.
+
+Plan: [Overview](milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) · [Architecture](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md)
 
 ### P1-M14 — Photo Titles and Descriptions
 
@@ -124,13 +128,19 @@ Status: Planned
 
 Goal: Generate and store versioned photo titles and descriptions during Import and Update library. Make described photos available before Analyze runs.
 
-Notes: See the [deferred Qwen compatibility decision](../product-behavior.md#deferred-owner-decisions).
+Plan: [Overview](milestone-14-photo-titles-and-descriptions-overview.md) · [Architecture handoff](milestone-14-photo-titles-and-descriptions-architecture.md)
+
+Notes: Detailed planning depends on the [owner's Qwen compatibility decision](milestone-14-photo-titles-and-descriptions-overview.md#owner-decision).
 
 ### P1-M15 — Analyze
 
 Status: Planned
 
 Goal: Run Analyze on waiting or all described items for one or all accounts, publishing validated, connected triples with evidence and replacing prior AI findings after successful reanalysis.
+
+Plan: [Overview](milestone-15-analyze-overview.md) · [Architecture](milestone-15-analyze-architecture.md)
+
+Notes: Seed descriptions to verify Analyze independently while P1-M14's connector is being qualified. End-to-end acceptance uses descriptions produced by P1-M14.
 
 ### P1-M16 — Video Descriptions and Evidence
 

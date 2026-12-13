@@ -48,6 +48,14 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M10 architecture](phase-1/milestone-10-update-library-architecture.md) | Viewer job recovery, step reconciliation and independent order. |
 | [P1-M11 overview](phase-1/milestone-11-removal-and-reimport-overview.md) | Local removal, suppression, Allow reimport and acceptance checks. |
 | [P1-M11 architecture](phase-1/milestone-11-removal-and-reimport-architecture.md) | Atomic removal, asset cleanup and source marker checks. |
+| [P1-M12 overview](phase-1/milestone-12-settings-and-ai-backends-overview.md) | Task profiles, credentials, permissions and default call limit. |
+| [P1-M12 architecture](phase-1/milestone-12-settings-and-ai-backends-architecture.md) | Private preferences, Keychain and capability checks. |
+| [P1-M13 overview](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) | Job estimates, limits and deterministic recovery checks. |
+| [P1-M13 architecture](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md) | Task leases, attempt settlement and shared controls. |
+| [P1-M14 overview](phase-1/milestone-14-photo-titles-and-descriptions-overview.md) | Photo description scope, JPEG decision and acceptance checks. |
+| [P1-M14 architecture handoff](phase-1/milestone-14-photo-titles-and-descriptions-architecture.md) | Existing rendition, recovery and versioned text contracts. |
+| [P1-M15 overview](phase-1/milestone-15-analyze-overview.md) | Analyze setup, evidence-backed triples and reanalysis checks. |
+| [P1-M15 architecture](phase-1/milestone-15-analyze-architecture.md) | Durable work sets, evidence validation and atomic publication. |
 
 ## Research archive
 

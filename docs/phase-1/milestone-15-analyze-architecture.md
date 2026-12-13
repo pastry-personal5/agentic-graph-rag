@@ -1,0 +1,16 @@
+# P1-M15 — Analyze Architecture
+
+Status: Planned
+
+Extend the shared queue with an Analyze job that reads versioned descriptions and publishes evidence-backed claims. The Rust core owns eligibility, output validation, and claim replacement. Neo4j stores the work set, evidence and receipts.
+
+## Work set and evidence
+
+- Extend the core job request with Analyze and its account and item filters. An item is eligible when it has a current description. **Waiting items** includes items whose current description has no successful analysis. **All items** also includes those already analyzed successfully. Count from the same indexed predicate used to select items and label the count as an estimate until claim. Freeze ordered media IDs and description revisions on the first transition to Running. Page the work set and its tasks by stable identity. Resume reuses those rows. Items added afterward wait for another job. Skip removed items and leave items with changed descriptions waiting for a later job. [Queue lifecycle](../software-architecture.md#job-queue)
+- Pass the current title, description and allowed metadata to the selected extraction profile. Expose only bounded typed reads for nearby evidence and existing concepts. Record the IDs and revisions of the evidence read. Validate output size, type, predicate, UTF-8 spans, and evidence support for entities and relationships. Shared entity identity needs corroboration before linking. Keep uncertain associations provisional and avoid identifying or merging people. Route dispatch through [P1-M13](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md). [Analysis and publication](../software-architecture.md#analysis-and-publication)
+
+## Commit and delivery
+
+1. In one writer transaction per item, check the receipt, generation, lease, media and evidence revisions. Resolve entities, publish evidence and claims, retire superseded AI findings, and commit analysis state and progress. A valid empty result can complete analysis and retire earlier AI findings. Apply the existing precedence rules for owner corrections and applicable review fixes. Keep conflicts separately from effective values. Treat validation failures as item-level Problems. [Records and invariants](../software-architecture.md#records-and-invariants) · [Review and repair](../software-architecture.md#review-and-repair)
+2. Add indexed work-set and evidence storage through the backed-up upgrade flow. Extend the P1-M11 removal transaction to clear item-specific work, claims and private evidence, and to invalidate results that depend on the removed evidence. Preserve any shared entity and support from surviving items. Test both orders of removal and publication. [Writes and recovery](../software-architecture.md#writes-and-recovery)
+3. Wire Analyze to the existing workspace, job controller and history. Show frozen totals, items analyzed, triples published, failures and call usage from committed snapshots. Keep **Start analysis** disabled when the current selection has no eligible items. Verify the whole path first with deterministic inputs, then with saved descriptions produced by P1-M14 and a qualified extraction profile. [Analyze GUI](../ux-gui.md#analyzing-the-library)
