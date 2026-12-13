@@ -4,7 +4,9 @@ use crate::{browse::AccountOption, import::Account};
 use serde_json::Value;
 
 /// Hosts that Google uses for sign-in, account switching and sign-out.
-const SIGN_IN_HOSTS: [&str; 1] = ["accounts.google.com"];
+/// After a password, Google can also redirect through a country domain.
+// shortcut: only Korea's domain is allowed, add another once live sign-in shows it blocked.
+const SIGN_IN_HOSTS: [&str; 2] = ["accounts.google.com", "accounts.google.co.kr"];
 const REPLY_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -204,6 +206,10 @@ mod tests {
             Page::Other { item: true }
         );
         assert_eq!(page("accounts.google.com", "/signin"), Page::SignIn);
+        assert_eq!(
+            page("accounts.google.co.kr", "/accounts/SetSID"),
+            Page::SignIn
+        );
         assert_eq!(page("www.google.com", "/photos/about/"), Page::SignIn);
         assert_eq!(
             page("accounts.youtube.com", "/accounts/SetSID"),
@@ -224,6 +230,7 @@ mod tests {
             "photos.google.com.example",
             "evil-photos.google.com",
             "accounts.google.com.",
+            "accounts.google.co.kr.example",
             "google.com",
             "",
         ] {

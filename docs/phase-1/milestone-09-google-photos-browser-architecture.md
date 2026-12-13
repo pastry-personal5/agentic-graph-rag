@@ -36,10 +36,10 @@ Keep the embedded browser and its session in the desktop layer. The core decides
 | `Timeline` | `photos.google.com` with path `/` or `/u/<n>/` |
 | `Item(id)` | `photos.google.com` with path `/photo/<id>` or `/u/<n>/photo/<id>`. The ID is 1 to 256 characters from `A–Z`, `a–z`, `0–9`, `_` and `-`. |
 | `Other` | Any other path on `photos.google.com`, including album, shared, search and archive pages. `item` is true when the path opens an item. |
-| `SignIn` | `accounts.google.com`, the signed-out landing page `www.google.com/photos/about/`, and the sign-in redirect `accounts.youtube.com/accounts/SetSID`. Other origins found during [qualification](#delivery-order) are added here. |
+| `SignIn` | `accounts.google.com`, its Korean domain `accounts.google.co.kr`, the signed-out landing page `www.google.com/photos/about/`, and the sign-in redirect `accounts.youtube.com/accounts/SetSID`. Other origins found during [qualification](#delivery-order) are added here. |
 | `Outside` | Everything else |
 
-- In `navigationRequested`, reject a main-frame request whose page is `Outside`. Qt sends this signal again for each redirect. Leave subframes alone, because Google's pages embed their own. Show the blocked host in the status row and keep the current page.
+- In `navigationRequested`, reject a main-frame request whose page is `Outside`. Qt sends this signal again for each redirect. Leave subframes alone, because Google's pages embed their own. Show the blocked host in the status row and keep the current page. A request from an active `SignIn` page to `https://myaccount.google.com` on the default port, without user information, returns the browser to Google Photos after the refusal. Google uses that destination when sign-in has no return address.
 - In `newWindowRequested`, never open a window. If the owner started the request and its address is allowed, load it in the current view, since account pages may open a new tab. Otherwise ignore it.
 - Deny every `permissionRequested`. Cancel every `downloadRequested`. Reject `fileSystemAccessRequested`, `desktopMediaRequested`, `registerProtocolHandlerRequested`, `selectClientCertificate` and `fullScreenRequested`. Leave certificate errors unhandled, which rejects them. Handle `javaScriptConsoleMessage` with an empty handler, because page console text can contain private addresses and would reach standard error.
 - Start at `https://photos.google.com/?hl=en` on first open. Prefer page structure over label text, since the account language can differ.

@@ -44,6 +44,10 @@ mod ffi {
         /// Whether the page may navigate to this address.
         #[qinvokable]
         fn allows(self: &ViewerController, url: &QUrl) -> bool;
+        /// Whether this refused address means that sign-in is complete.
+        #[qinvokable]
+        #[cxx_name = "finishesSignIn"]
+        fn finishes_sign_in(self: &ViewerController, url: &QUrl) -> bool;
         #[qinvokable]
         #[cxx_name = "setLibrary"]
         fn set_library(self: Pin<&mut ViewerController>, library: &QString, accounts: &QString);
@@ -170,6 +174,18 @@ impl Tracker {
         self.page = page;
         self.host = host;
         self.advance();
+    }
+
+    /// Without a return address, Google ends a sign-in on its account page.
+    fn finishes_sign_in(&self, url: &QUrl) -> bool {
+        self.page == Page::SignIn
+            && (self.state == Document::Open || (self.state == Document::Loading && self.previous))
+            && url
+                .scheme()
+                .is_some_and(|scheme| scheme.to_string() == "https")
+            && url.user_info_or_default().is_empty()
+            && url.host_or_default().to_string() == "myaccount.google.com"
+            && matches!(url.port_or(-1), -1 | 443)
     }
 
     fn probing(&self) -> bool {
@@ -353,6 +369,10 @@ impl ffi::ViewerController {
 
     fn allows(&self, url: &QUrl) -> bool {
         page(url) != Page::Outside
+    }
+
+    fn finishes_sign_in(&self, url: &QUrl) -> bool {
+        self.tracker.finishes_sign_in(url)
     }
 
     fn set_library(self: Pin<&mut Self>, library: &QString, accounts: &QString) {
@@ -592,6 +612,26 @@ mod tests {
             assert_eq!(tracker.code(), "account_unclear");
             assert_eq!(tracker.view()["item"], kept);
         }
+    }
+
+    #[test]
+    fn sign_in_ends_at_the_account_page() {
+        let account = QUrl::from("https://myaccount.google.com/");
+        let mut tracker = open(Page::SignIn);
+        assert!(tracker.finishes_sign_in(&account));
+        for address in [
+            "https://myaccount.google.com.example/",
+            "http://myaccount.google.com/",
+            "https://myaccount.google.com:8443/",
+            "https://user@myaccount.google.com/",
+        ] {
+            assert!(!tracker.finishes_sign_in(&QUrl::from(address)));
+        }
+        tracker.load_started();
+        assert!(tracker.finishes_sign_in(&account));
+        tracker.page_lost();
+        assert!(!tracker.finishes_sign_in(&account));
+        assert!(!open(Page::Timeline).finishes_sign_in(&account));
     }
 
     #[test]

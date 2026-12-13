@@ -7,7 +7,7 @@ use crate::{
     local_library::{self, IssueRow},
 };
 use agentic_graph_rag_core::{
-    browse::Duplicates,
+    browse::{Duplicates, Position},
     import::{Account, Interruption},
     jobs::{Actions, Job, Notice, Reason, Request, Selection, Snapshot, State, Trouble, View},
 };
@@ -193,6 +193,12 @@ struct Copies {
     images: u64,
 }
 
+impl Copies {
+    fn last(&self) -> Option<&Position> {
+        Some(&self.page.as_ref()?.rows.last()?.row.position)
+    }
+}
+
 /// What an export check was for.
 struct Target {
     id: String,
@@ -214,6 +220,7 @@ pub struct JobControllerRust {
     failed: Issues,
     notices: Issues,
     copies: Copies,
+    copies_request: u64,
     /// The setup's checked export.
     selection: Option<Selection>,
     selection_error: Option<Interruption>,
@@ -315,15 +322,18 @@ fn paths(list: &QString) -> Vec<String> {
 
 impl JobControllerRust {
     fn clear_copies(&mut self) {
-        browse_images::release(self.copies.images);
+        if self.copies.images != 0 {
+            browse_images::release(self.copies.images);
+        }
         self.copies = Copies::default();
     }
 
     fn show_copies(&mut self, root: &Path, page: Option<Duplicates>, first: bool) {
         let copies = &mut self.copies;
-        copies.more = page
+        let full = page
             .as_ref()
             .is_some_and(|page| page.rows.len() == DUPLICATE_PAGE);
+        let previous_len = copies.page.as_ref().map_or(0, |page| page.rows.len());
         match (&mut copies.page, page) {
             (Some(shown), Some(page)) if !first => {
                 shown.total = page.total;
@@ -338,6 +348,10 @@ impl JobControllerRust {
             }
             (shown, page) => *shown = page,
         }
+        copies.more = full
+            && copies.page.as_ref().is_some_and(|page| {
+                (first || page.rows.len() > previous_len) && (page.rows.len() as u64) < page.total
+            });
         if copies.images == 0 {
             copies.images = browse_images::next_epoch();
         }
@@ -541,16 +555,16 @@ impl ffi::JobController {
             state.notices = Issues::default();
             state.clear_copies();
         }
-        self.load_open();
+        self.as_mut().load_open();
         self.as_mut().opened_changed();
         self.as_mut().duplicates_changed();
         self.issues_changed();
     }
 
-    fn load_open(&self) {
+    fn load_open(mut self: Pin<&mut Self>) {
         if !self.open_id.is_empty() {
             self.send(Command::View(self.open_id.clone()));
-            self.load_duplicates();
+            self.as_mut().load_duplicates();
             for failed in [true, false] {
                 self.send(Command::Issues {
                     id: self.open_id.clone(),
@@ -578,18 +592,23 @@ impl ffi::JobController {
         }
     }
 
-    fn load_duplicates(&self) {
+    fn load_duplicates(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().copies_request += 1;
         self.send(Command::Duplicates {
             id: self.open_id.clone(),
+            request: self.copies_request,
             after: None,
         });
     }
 
     fn more_duplicates(self: Pin<&mut Self>) {
-        if let Some(last) = self.copies.page.iter().flat_map(|page| &page.rows).last() {
+        if self.copies.more
+            && let Some(last) = self.copies.last()
+        {
             self.send(Command::Duplicates {
                 id: self.open_id.clone(),
-                after: Some(last.row.position.clone()),
+                request: self.copies_request,
+                after: Some(last.clone()),
             });
         }
     }
@@ -664,11 +683,18 @@ impl ffi::JobController {
             Update::Duplicates {
                 epoch,
                 id,
+                request,
+                after,
                 root,
                 page,
-                first,
-            } if epoch == current && id == self.open_id => {
-                self.as_mut().rust_mut().show_copies(&root, page, first);
+            } if epoch == current
+                && id == self.open_id
+                && request == self.copies_request
+                && (after.is_none() || after.as_ref() == self.copies.last()) =>
+            {
+                self.as_mut()
+                    .rust_mut()
+                    .show_copies(&root, page, after.is_none());
                 self.duplicates_changed();
             }
             Update::Checked { request, result } if request == self.request => self.checked(result),
@@ -745,10 +771,10 @@ impl ffi::JobController {
                 }
                 self.as_mut().history_changed();
                 if job.id == self.open_id {
-                    self.load_open();
+                    self.as_mut().load_open();
                 } else if job.state == State::Done && !self.open_id.is_empty() {
                     // Another import can add copies of these items.
-                    self.load_duplicates();
+                    self.as_mut().load_duplicates();
                 }
                 let row = text(&job_row(&job));
                 self.job_changed(row);
@@ -995,9 +1021,11 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     with_controller(&mut |controller| assert!(!explained(controller)));
 
     // Only the open import's copies show, and opening another one drops them.
-    let copies = |id: &str, media: &[&str], first| Update::Duplicates {
+    let copies = |id: &str, request, media: &[&str], after, total| Update::Duplicates {
         epoch: 1,
         id: id.into(),
+        request,
+        after,
         root: "/private/library".into(),
         page: Some(Duplicates {
             rows: media
@@ -1017,10 +1045,9 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
                     values: vec![],
                 })
                 .collect(),
-            total: 3,
+            total,
             other_accounts: 1,
         }),
-        first,
     };
     let shown = |controller: &ffi::JobController| {
         let page = parse(controller.duplicates());
@@ -1029,16 +1056,55 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         (page["ready"] == true, ids.join(" "))
     };
     with_controller(&mut |controller| controller.open(&QString::from("c")));
-    deliver(copies("b", &["other"], true));
+    let request = |id| loop {
+        if let Command::Duplicates {
+            id: opened,
+            request,
+            after: None,
+        } = receive()
+        {
+            assert_eq!(opened, id);
+            break request;
+        }
+    };
+    let first = request("c");
+    deliver(copies("b", first, &["other"], None, 1));
     with_controller(&mut |controller| assert_eq!(shown(&controller), (false, String::new())));
-    deliver(copies("c", &["z", "y"], true));
-    deliver(copies("c", &["y", "x"], false));
+    deliver(copies("c", first, &["z", "y"], None, 3));
+    let after = |id: &str| {
+        Some(Position {
+            id: id.into(),
+            instant_ms: None,
+        })
+    };
+    deliver(copies("c", first, &["y", "x"], after("y"), 3));
+    deliver(copies("c", first, &["repeated"], after("y"), 4));
     with_controller(&mut |controller| {
         assert_eq!(shown(&controller), (true, "z y x".into()));
         assert!(!controller.duplicates().to_string().contains("/private"));
         controller.open(&QString::from("b"));
     });
+    request("b");
     with_controller(&mut |controller| assert_eq!(shown(&controller), (false, String::new())));
+    with_controller(&mut |controller| controller.open(&QString::from("c")));
+    let reopened = request("c");
+    deliver(copies("c", first, &["old"], None, 1));
+    with_controller(&mut |controller| assert_eq!(shown(&controller), (false, String::new())));
+
+    let ids_on_page: Vec<_> = (0..DUPLICATE_PAGE).map(|i| i.to_string()).collect();
+    let ids_on_page: Vec<_> = ids_on_page.iter().map(String::as_str).collect();
+    deliver(copies(
+        "c",
+        reopened,
+        &ids_on_page,
+        None,
+        DUPLICATE_PAGE as u64,
+    ));
+    with_controller(&mut |controller| {
+        let page = parse(controller.duplicates());
+        assert_eq!(page["rows"].as_array().unwrap().len(), DUPLICATE_PAGE);
+        assert_eq!(page["more"], false);
+    });
 
     // Another library drops every row.
     deliver(state(2, "two", "ready"));

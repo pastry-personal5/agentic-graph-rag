@@ -57,6 +57,7 @@ pub enum Command {
     },
     Duplicates {
         id: String,
+        request: u64,
         after: Option<Position>,
     },
     /// Check an export that the owner chose.
@@ -111,11 +112,12 @@ pub enum Update {
     Duplicates {
         epoch: u64,
         id: String,
+        request: u64,
+        after: Option<Position>,
         /// Where the previews are stored.
         root: PathBuf,
         /// Nothing until the import has finished.
         page: Option<Duplicates>,
-        first: bool,
     },
     Checked {
         request: u64,
@@ -394,21 +396,20 @@ impl Service {
                     })
                     .map_err(StoreError::from)
             }
-            Command::Duplicates { id, after } => {
-                let first = after.is_none();
-                open.library
-                    .duplicates(&id, after.as_ref(), DUPLICATE_PAGE)
-                    .map(|page| {
-                        self.send(Update::Duplicates {
-                            epoch,
-                            id,
-                            root: open.library.browse_assets().to_owned(),
-                            page,
-                            first,
-                        });
-                    })
-                    .map_err(StoreError::from)
-            }
+            Command::Duplicates { id, request, after } => open
+                .library
+                .duplicates(&id, after.as_ref(), DUPLICATE_PAGE)
+                .map(|page| {
+                    self.send(Update::Duplicates {
+                        epoch,
+                        id,
+                        request,
+                        after,
+                        root: open.library.browse_assets().to_owned(),
+                        page,
+                    });
+                })
+                .map_err(StoreError::from),
             _ => Ok(()),
         };
         if let Err(reason) = result {

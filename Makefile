@@ -2,12 +2,13 @@
 
 CARGO ?= cargo
 
-.PHONY: help dev-run-mac rel-run-mac dev-build rel-build fmt fmt-check lint test check clean
+.PHONY: help run dev-run-mac rel-run-mac dev-build rel-build fmt fmt-check lint test check clean
 
 help:
 	@printf '%-16s %s\n' \
 		'Usage:' 'make <target>' \
 		'help' 'Show this help' \
+		'run' 'Alias for dev-run-mac' \
 		'dev-run-mac' 'Build and run the macOS app in debug mode' \
 		'rel-run-mac' 'Build and run the macOS app in release mode' \
 		'dev-build' 'Build in debug mode' \
@@ -21,6 +22,8 @@ help:
 	@printf '\n%s\n%s\n' \
 		'AGENTIC_GRAPH_RAG_LOG_LEVEL accepts debug, info, warn, or error.' \
 		'Defaults to debug for dev-run-mac and info for rel-run-mac.'
+
+run: dev-run-mac
 
 dev-run-mac:
 	@AGENTIC_GRAPH_RAG_LOG_LEVEL="$${AGENTIC_GRAPH_RAG_LOG_LEVEL-debug}" $(CARGO) run --quiet

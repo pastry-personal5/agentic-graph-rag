@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — Fixed **Duplicates** pagination at the last full page and when a reply arrives after reopening or refreshing the report. [Report design](milestone-28-one-record-per-photo-architecture.md#duplicates-report)
+
 - 2026-12-13 — Built P1-M28. Imports keep one record for byte-identical files across accounts, Browse lists every account that holds an item, and a finished import lists its copies under **Duplicates**. The upgrade to schema version 5 merges existing duplicates. The owner's library still has to be upgraded. [Evidence and unverified parts](milestone-28-one-record-per-photo-overview.md#acceptance-evidence)
 
 - 2026-12-13 — The owner decided to keep one record for byte-identical files across accounts and to report the copies, which replaces separate records for each account. Added P1-M28 before P1-M10. [Plan](milestone-28-one-record-per-photo-overview.md)
@@ -17,6 +19,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 - 2026-12-13 — The owner approved opening items, pressing **Next** and fetching images in Google Photos from **Update library** jobs. The owner also decided that a Takeout import must not add an item again after **Update library** added it. Planned how an import finds and reuses that item, with one more index in schema version 5. [Owner decisions](../product-behavior.md#owner-approved-constraints) · [Import reuse](milestone-10-update-library-architecture.md#reuse-viewer-items-during-import)
 
 - 2026-12-13 — Reviewed the P1-M10 plan again after P1-M9 was completed. Replaced the link-by-link loop search with one path query, measured on a synthetic 100,000-item chain. Corrected filename matching, repeated imports, capture time after a later import, position markers, eligibility after an import, and items of a second signed-in account. Listed the job code and interface that still assume Import. [Architecture](milestone-10-update-library-architecture.md)
+
+- 2026-12-13 — Allowed `accounts.google.co.kr` in the Google Photos browser. Sign-in stopped after the password because the app blocked Google's redirect to that domain. When a sign-in ends on the blocked `myaccount.google.com`, the app now opens Google Photos. A completed sign-in with this change is not yet verified. [Page policy](milestone-09-google-photos-browser-architecture.md#page-policy)
 
 - 2026-12-13 — Completed P1-M9. The embedded Google Photos browser signs in, recognizes the account and the open item, and keeps its session. The owner exempted the remaining owner-run checks. [Evidence and unverified parts](milestone-09-google-photos-browser-overview.md#acceptance-evidence)
 

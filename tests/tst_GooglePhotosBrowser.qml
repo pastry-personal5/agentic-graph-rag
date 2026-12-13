@@ -47,6 +47,7 @@ Item {
             viewer.profilePath = setup.root + "/profile"
             viewer.cachePath = setup.root + "/cache"
             viewer.show("no_item", {address: "one@example.com"})
+            viewer.signingIn = false
             // An earlier test can leave the same event behind.
             viewer.calls = []
             browser = createTemporaryObject(browserComponent, host)
@@ -87,6 +88,16 @@ Item {
             }
             compare(String(browser.page.url), host.pages + "/start")
             compare(js("document.body.innerText.includes('fixture')"), true)
+            verify(!fetch("/hits").some(hit => hit.startsWith("18732")))
+        }
+
+        function test_opensPhotosWhenSignInEndsOnTheAccountPage(): void {
+            click("location.href = '/allowed'")
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/allowed"))
+            viewer.signingIn = true
+            click("location.href = '/redirect'")
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"))
+            compare(browser.blockedHost, "")
             verify(!fetch("/hits").some(hit => hit.startsWith("18732")))
         }
 

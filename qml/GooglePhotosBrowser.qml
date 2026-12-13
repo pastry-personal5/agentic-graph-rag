@@ -226,6 +226,12 @@ FocusScope {
                 } else {
                     // Reject first. Qt leaves the address empty if it cannot parse it, and URL() throws on that.
                     request.reject()
+                    if (root.controller.finishesSignIn(request.url)) {
+                        root.blockedHost = ""
+                        // Let Qt finish the refused navigation first.
+                        Qt.callLater(() => { url = root.startUrl })
+                        return
+                    }
                     const address = String(request.url)
                     root.blockedHost = (address && new URL(address).host) || qsTr("an unsupported address")
                 }

@@ -86,7 +86,7 @@ Goal: Sign in through the embedded viewer and verify the account and open item.
 
 Plan: [Overview](milestone-09-google-photos-browser-overview.md) · [Architecture](milestone-09-google-photos-browser-architecture.md)
 
-Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Live sign-in and account identification [passed on the target Mac](milestone-09-google-photos-browser-overview.md#acceptance-evidence).
+Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Live sign-in and account identification [passed on the target Mac](milestone-09-google-photos-browser-overview.md#acceptance-evidence). Sign-in through `accounts.google.co.kr` is [not yet verified](changelog.md#entries).
 
 ### P1-M28 — One Record per Photo
 
