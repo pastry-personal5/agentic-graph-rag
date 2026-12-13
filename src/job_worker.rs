@@ -18,7 +18,7 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender},
+        mpsc::{self, Receiver, Sender, SyncSender},
     },
     thread::{self, JoinHandle},
 };
@@ -134,7 +134,7 @@ struct Service {
     open: Shared<Arc<OpenQueue>>,
     /// The previous opening, until the runner lets go of its lock file.
     closing: Weak<OpenQueue>,
-    wake: Sender<()>,
+    wake: SyncSender<()>,
     ready: Option<Ready>,
     /// Libraries that this process already opened.
     seen: HashSet<String>,
@@ -213,13 +213,19 @@ impl Service {
         };
         let same = self
             .current()
-            .filter(|open| open.library.library_id == ready.library_id);
+            .filter(|open| !ready.upgrade_required && open.library.library_id == ready.library_id);
         self.ready = Some(ready);
         if let Some(open) = same {
+            // A restarted service leaves this opening bound to its old process.
+            if open.suspended.load(Ordering::Relaxed) && open.queue.publish().is_err() {
+                drop(open);
+                self.retire();
+                return self.reopen();
+            }
             if open.suspended.swap(false, Ordering::Relaxed) || self.state != "ready" {
                 self.set_state("ready");
             }
-            let _ = self.wake.send(());
+            let _ = self.wake.try_send(());
             return;
         }
         self.retire();
@@ -254,7 +260,7 @@ impl Service {
                 *lock(&self.open) = Some(open);
                 self.set_state("ready");
                 self.with_queue(Command::History(None));
-                let _ = self.wake.send(());
+                let _ = self.wake.try_send(());
             }
             Err(reason) => self.set_state(reason.code()),
         }
@@ -326,7 +332,7 @@ impl Service {
         let (epoch, queue) = (open.epoch, &open.queue);
         let result = match command {
             Command::Start(request) => queue.start(&request).map(|job| {
-                let _ = self.wake.send(());
+                let _ = self.wake.try_send(());
                 self.send(Update::Started(job));
             }),
             Command::Act {
@@ -340,7 +346,7 @@ impl Service {
                 Act::Choose(selection) => queue.choose(&id, generation, selection),
             }
             .map(|_| {
-                let _ = self.wake.send(());
+                let _ = self.wake.try_send(());
             })
             .inspect_err(|reason| {
                 // The job changed first, so show what it is now.
@@ -397,10 +403,8 @@ fn run_jobs(open: &Shared<Arc<OpenQueue>>, wake: &Receiver<()>, commands: &Sende
         // holds so many thumbnails that the wait is noticeable.
         let ready = recovered.contains(id)
             || (current.library.recover().is_ok() && recovered.insert(id.clone()));
-        let mut lost = !ready;
-        if ready {
-            let _ = current.queue.publish();
-        }
+        let mut lost = !ready
+            || (!current.suspended.load(Ordering::Relaxed) && current.queue.publish().is_err());
         while !lost && !current.suspended.load(Ordering::Relaxed) {
             match current.queue.run_next() {
                 Ok(true) => {}
@@ -425,7 +429,8 @@ pub struct JobWorker {
 impl JobWorker {
     pub fn start(connection: Arc<Mutex<Connection>>, log: Option<Arc<AppLog>>) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
-        let (wake, waiting) = mpsc::channel();
+        // One pending wake covers all starts and checks during a long job.
+        let (wake, waiting) = mpsc::sync_channel(1);
         let open = Shared::default();
         let service = Service {
             connection,
