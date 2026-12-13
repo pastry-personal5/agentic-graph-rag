@@ -1,6 +1,6 @@
 use super::{Digest, Issue};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
@@ -57,8 +57,7 @@ impl Observation {
 type Winner = Option<(u64, String)>;
 
 /// Normalized evidence retained with a media record for compatibility checks.
-/// Compatible records hold equal sets, so a summary stays as small as the
-/// observations of one source. Captions are stored as digests.
+/// Copies that disagree add their values here. Captions are stored as digests.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {
     instants: BTreeSet<i64>,
@@ -77,9 +76,65 @@ pub struct Effective {
     pub caption: Option<String>,
 }
 
-/// A field that only one side supplies is not evidence of a conflict.
-fn agree<T: PartialEq>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool {
-    a.is_empty() || b.is_empty() || a == b
+impl Effective {
+    fn update(&mut self, won: Self) {
+        self.instant_ms = won.instant_ms.or(self.instant_ms);
+        self.local_time = won.local_time.or(self.local_time.take());
+        self.place = won.place.or(self.place);
+        self.caption = won.caption.or(self.caption.take());
+    }
+}
+
+/// What one account recorded for an item that several accounts hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountValues {
+    pub address: String,
+    pub instant_ms: Option<i64>,
+    pub local_time: Option<String>,
+    pub caption: Option<String>,
+}
+
+/// One entry per account, sorted by address, or nothing when they agree. Each
+/// item is an address, a source key and that source's observations.
+pub fn account_values(sources: &[(String, String, Vec<Observation>)]) -> Vec<AccountValues> {
+    let mut accounts: BTreeMap<&str, (Summary, Effective)> = BTreeMap::new();
+    for (address, key, observations) in sources {
+        let (summary, effective) = accounts.entry(address).or_default();
+        effective.update(summary.absorb(key, observations));
+    }
+    let differs = |value: fn(&Effective) -> Option<String>| {
+        accounts
+            .values()
+            .filter_map(|(_, effective)| value(effective))
+            .collect::<BTreeSet<_>>()
+            .len()
+            > 1
+    };
+    let differ = differs(|seen| seen.instant_ms.map(|ms| ms.div_euclid(1000).to_string()))
+        || differs(|seen| seen.local_time.clone())
+        || differs(|seen| seen.caption.as_deref().map(newlines));
+    if !differ {
+        return vec![];
+    }
+    accounts
+        .into_iter()
+        .map(|(address, (_, seen))| AccountValues {
+            address: address.to_owned(),
+            instant_ms: seen.instant_ms,
+            local_time: seen.local_time,
+            caption: seen.caption,
+        })
+        .collect()
+}
+
+fn newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// A field that only one side supplies is not evidence of a conflict. A value
+/// that is already recorded is not a new one either.
+fn agree<T: Ord>(recorded: &BTreeSet<T>, new: &BTreeSet<T>) -> bool {
+    recorded.is_empty() || new.is_subset(recorded)
 }
 
 impl Summary {
@@ -106,10 +161,11 @@ impl Summary {
             self.instants
                 .extend(seen.instant_ms.map(|ms| ms.div_euclid(1000)));
             self.local_times.extend(seen.local_time.clone());
-            self.captions.extend(seen.caption.as_ref().map(|text| {
-                let text = text.replace("\r\n", "\n").replace('\r', "\n");
-                Digest::of(text.as_bytes()).to_string()
-            }));
+            self.captions.extend(
+                seen.caption
+                    .as_ref()
+                    .map(|text| Digest::of(newlines(text).as_bytes()).to_string()),
+            );
             for place in [seen.place, seen.camera_place].into_iter().flatten() {
                 let place = (place.latitude, place.longitude);
                 if !contains(&self.places, &place) {
@@ -119,14 +175,35 @@ impl Summary {
         }
     }
 
-    pub fn compatible(&self, other: &Self) -> bool {
-        agree(&self.instants, &other.instants)
-            && agree(&self.local_times, &other.local_times)
-            && agree(&self.captions, &other.captions)
-            && (self.places.is_empty()
-                || other.places.is_empty()
-                || (self.places.iter().all(|p| contains(&other.places, p))
-                    && other.places.iter().all(|p| contains(&self.places, p))))
+    /// Whether `new` states nothing that contradicts this record.
+    pub fn compatible(&self, new: &Self) -> bool {
+        agree(&self.instants, &new.instants)
+            && agree(&self.local_times, &new.local_times)
+            && agree(&self.captions, &new.captions)
+            && (self.places.is_empty() || new.places.iter().all(|p| contains(&self.places, p)))
+    }
+
+    /// Union the evidence. Returns whether `other` now supplies the effective
+    /// instant, local time, place and caption.
+    pub fn merge(&mut self, other: &Self) -> [bool; 4] {
+        self.instants.extend(&other.instants);
+        self.local_times.extend(other.local_times.iter().cloned());
+        self.captions.extend(other.captions.iter().cloned());
+        for place in &other.places {
+            if !contains(&self.places, place) {
+                self.places.push(*place);
+            }
+        }
+        // The result must not depend on which record is merged into the other.
+        self.places
+            .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut won = [false; 4];
+        for ((winner, theirs), won) in self.winners.iter_mut().zip(&other.winners).zip(&mut won) {
+            if let Some((rank, key)) = theirs {
+                *won = wins(winner, *rank, key);
+            }
+        }
+        won
     }
 
     /// Add a source's observations and return the effective values it now wins.
@@ -231,7 +308,7 @@ pub struct Resolution {
     pub issue: Option<Issue>,
 }
 
-/// Applies the reuse rule in work order. Records created earlier in the batch
+/// Keeps one record for each digest, in work order. Records created earlier in the batch
 /// count as candidates, so grouping does not depend on batch size.
 #[derive(Default)]
 pub struct Resolver {
@@ -239,7 +316,7 @@ pub struct Resolver {
 }
 
 impl Resolver {
-    /// Add stored records. Two per digest are enough to show ambiguity.
+    /// Add a stored record.
     pub fn add(&mut self, digest: Digest, media_id: String, summary: Summary) {
         self.candidates.entry(digest).or_default().push(Candidate {
             media_id,
@@ -256,24 +333,16 @@ impl Resolver {
         new_id: String,
     ) -> Resolution {
         let candidates = self.candidates.entry(digest).or_default();
-        let issue = match candidates.as_mut_slice() {
-            [] => None,
-            [only] if only.summary.compatible(&Summary::of(observations)) => {
-                let won = only.summary.absorb(source_key, observations);
-                let changes = only.changes.get_or_insert_default();
-                changes.instant_ms = won.instant_ms.or(changes.instant_ms);
-                changes.local_time = won.local_time.or(changes.local_time.take());
-                changes.place = won.place.or(changes.place);
-                changes.caption = won.caption.or(changes.caption.take());
-                return Resolution {
-                    media_id: only.media_id.clone(),
-                    created: false,
-                    issue: None,
-                };
-            }
-            [_] => Some(Issue::ObservationConflict),
-            _ => Some(Issue::AmbiguousMedia),
-        };
+        if let Some(only) = candidates.first_mut() {
+            let agrees = only.summary.compatible(&Summary::of(observations));
+            let won = only.summary.absorb(source_key, observations);
+            only.changes.get_or_insert_default().update(won);
+            return Resolution {
+                media_id: only.media_id.clone(),
+                created: false,
+                issue: (!agrees).then_some(Issue::ObservationConflict),
+            };
+        }
         let mut summary = Summary::default();
         let changes = summary.absorb(source_key, observations);
         candidates.push(Candidate {
@@ -284,7 +353,7 @@ impl Resolver {
         Resolution {
             media_id: new_id,
             created: true,
-            issue,
+            issue: None,
         }
     }
 
@@ -497,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    fn reuses_one_compatible_match_and_keeps_conflicts_apart_at_any_batch_size() {
+    fn reuses_one_record_and_reports_new_conflicts_at_any_batch_size() {
         let items = [
             vec![embedded(100_530)],
             // The sidecar's whole second agrees with the embedded fraction.
@@ -505,15 +574,15 @@ mod tests {
             vec![embedded(100_530), captioned(100, "a\nb")],
             // This conflicts only with the caption that reuse added.
             vec![captioned(100, "other")],
-            // Two records now share these bytes.
+            // Its values are already recorded.
             vec![embedded(100_530)],
         ];
         let expected = [
             ("m0".into(), None),
             ("m0".into(), None),
             ("m0".into(), None),
-            ("m3".into(), Some(Issue::ObservationConflict)),
-            ("m4".into(), Some(Issue::AmbiguousMedia)),
+            ("m0".into(), Some(Issue::ObservationConflict)),
+            ("m0".into(), None),
         ];
         for batch in 1..=items.len() {
             assert_eq!(group(&items, batch), expected, "batch size {batch}");
@@ -584,6 +653,51 @@ mod tests {
         assert_eq!(summary.absorb("k7", &[sidecar(6)]).instant_ms, Some(6_000));
         assert_eq!(summary.absorb("k8", &[sidecar(5)]).instant_ms, None);
         assert_eq!(Summary::from_json(&summary.to_json()), Some(summary));
+    }
+
+    #[test]
+    fn merged_summaries_do_not_depend_on_order() {
+        let (mut a, mut b) = (Summary::default(), Summary::default());
+        let at = |latitude| Observation {
+            place: Place::new(latitude, 0.0, None),
+            ..Observation::new(Origin::Sidecar)
+        };
+        a.absorb("k2", &[embedded(9_000), at(2.0)]);
+        b.absorb("k1", &[captioned(8, "b"), at(1.0)]);
+        let (mut ab, mut ba) = (a.clone(), b.clone());
+        assert_eq!(ab.merge(&b), [true, false, true, true]);
+        assert_eq!(ba.merge(&a), [false; 4]);
+        assert_eq!(ab, ba);
+    }
+
+    #[test]
+    fn account_values_appear_only_when_accounts_differ() {
+        let source =
+            |address: &str, key: &str, seen| (address.to_owned(), key.to_owned(), vec![seen]);
+        // An embedded fraction agrees with a sidecar's whole second.
+        assert!(
+            account_values(&[
+                source("a", "1", sidecar(5)),
+                source("b", "2", embedded(5_250))
+            ])
+            .is_empty()
+        );
+        // A missing caption is not a difference.
+        assert!(
+            account_values(&[
+                source("a", "1", captioned(5, "x")),
+                source("b", "2", sidecar(5))
+            ])
+            .is_empty()
+        );
+        let found = account_values(&[source("b", "2", sidecar(6)), source("a", "1", sidecar(5))]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|values| (values.address.as_str(), values.instant_ms))
+                .collect::<Vec<_>>(),
+            [("a", Some(5_000)), ("b", Some(6_000))]
+        );
     }
 
     #[test]

@@ -6,8 +6,8 @@ mod sidecar;
 
 pub use identity::{Account, Digest, Hasher, PartName, check_parts, fingerprint};
 pub use metadata::{
-    Candidate, Effective, Observation, Origin, Place, Resolution, Resolver, Summary, exif_time,
-    iso6709, quicktime_capture, quicktime_time,
+    AccountValues, Candidate, Effective, Observation, Origin, Place, Resolution, Resolver, Summary,
+    account_values, exif_time, iso6709, quicktime_capture, quicktime_time,
 };
 pub use sidecar::{Attachment, Problem, Sidecar, associate, parse_sidecar};
 
