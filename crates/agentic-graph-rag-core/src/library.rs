@@ -51,6 +51,8 @@ pub struct Inspection {
     pub foreign_schema: bool,
     /// Data that the recorded schema version does not include.
     pub other_graph_data: bool,
+    /// Data that no version up to the current one includes.
+    pub upgrade_graph_data: bool,
     pub vector_ready: bool,
 }
 
@@ -132,7 +134,13 @@ impl Inspection {
         let started = self.definitions[planned..]
             .iter()
             .any(|state| *state != Constraint::Missing);
-        if self.foreign_schema || self.other_graph_data || (started && !intent) {
+        // An interrupted upgrade can already hold records of the new version.
+        let foreign_data = if intent {
+            self.upgrade_graph_data
+        } else {
+            self.other_graph_data
+        };
+        if self.foreign_schema || foreign_data || (started && !intent) {
             return Err(Blocked::Occupied);
         }
         Ok(record.schema)
@@ -159,6 +167,7 @@ mod tests {
             definitions: vec![Constraint::Missing; definitions_in(SCHEMA_VERSION).unwrap()],
             foreign_schema: false,
             other_graph_data: false,
+            upgrade_graph_data: false,
             vector_ready: false,
         }
     }
@@ -244,9 +253,16 @@ mod tests {
             Err(Blocked::RequiredIndex)
         );
         store.definitions[3] = Constraint::Missing;
+        // An interrupted upgrade leaves records that only its target version
+        // has. Anything beyond those is foreign.
         store.other_graph_data = true;
+        assert_eq!(store.check_upgrade("old", true), Ok(1));
+        store.definitions[2] = Constraint::Missing;
+        assert_eq!(store.check_upgrade("old", false), Err(Blocked::Occupied));
+        store.upgrade_graph_data = true;
         assert_eq!(store.check_upgrade("old", true), Err(Blocked::Occupied));
         store.other_graph_data = false;
+        store.upgrade_graph_data = false;
         store.foreign_schema = true;
         assert_eq!(store.check_upgrade("old", true), Err(Blocked::Occupied));
     }

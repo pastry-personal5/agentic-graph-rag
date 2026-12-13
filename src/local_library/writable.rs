@@ -1,7 +1,7 @@
 //! A verified library that accepts imports, with its private file storage.
 
 use super::{
-    Connection, Failure, Fault, interrupt,
+    Connection, Failure, Fault, interrupt, merge,
     native::{self, Password, Transport},
     neo4j::{self, Store},
     settings::{self, LocalState, Saved, Target},
@@ -73,7 +73,7 @@ impl Connection {
             let from = store.inspect()?.check_upgrade(id, intent.is_some())?;
             if intent
                 .as_ref()
-                .is_some_and(|intent| intent["from"] != from && !(intent["to"] == 3 && from == 3))
+                .is_some_and(|intent| intent["from"] != from && intent["to"] != from)
             {
                 return Err(Failure::Settings);
             }
@@ -101,7 +101,10 @@ impl Connection {
                     .map_err(|_| Failure::Storage)?;
             }
             store.install_upgrade(id)?;
-            store.backfill_capture_unknown(id, from)?;
+            if from < 4 {
+                store.backfill_capture_unknown(id, from)?;
+            }
+            merge::merge_duplicates(&store, id, from)?;
             store.publish_upgrade(id, from)?;
             interrupt(Fault::SchemaPublished)?;
             if !upgraded()? {
@@ -205,8 +208,11 @@ impl Writable {
         let matches = intent.as_ref().is_none_or(|intent| {
             intent["database_id"] == self.database_id
                 && intent["library_id"] == self.library_id
-                && (intent["to"] == SCHEMA_VERSION
-                    || (intent["to"] == 3 && matches!(intent["from"].as_u64(), Some(1 | 2))))
+                // Earlier app versions recorded upgrades to 3 and 4.
+                && intent["to"].as_u64().is_some_and(|to| {
+                    (3..=SCHEMA_VERSION).contains(&to)
+                        && intent["from"].as_u64().is_some_and(|from| (1..to).contains(&from))
+                })
         });
         matches.then_some(intent).ok_or(Failure::Settings)
     }

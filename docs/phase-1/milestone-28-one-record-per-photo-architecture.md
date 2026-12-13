@@ -65,7 +65,7 @@ Use the existing upgrade, which requires the owner's backup and records its inte
 
 1. Run the capture backfill if the source is older than version 4.
 2. Create an `AGRCopy` for every record from its `account_id`.
-3. For each digest with several records, in one transaction per digest: keep the record with the smallest ID, and move the sources and issues of the others to it. Give it one copy per account and delete the rest. Merge the summaries, then take each effective value from the record whose source wins. Fill in a missing thumbnail. Delete the emptied records.
+3. For each digest with several records, at most 200 digests in one transaction: keep the record with the smallest ID, and move the sources and issues of the others to it. Give it one copy per account and delete the rest. Merge the summaries, then take each effective value from the record whose source wins. Fill in a missing thumbnail. Delete the emptied records.
 4. Check that no digest has two records, that every record has a copy, and that the source and observation counts are unchanged.
 5. Remove `account_id` from the media records and publish version 5.
 

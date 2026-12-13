@@ -249,19 +249,23 @@ impl<'a> Store<'a> {
             [row] => row.get(3).and_then(Value::as_u64).and_then(definitions_in),
             _ => None,
         };
-        let labels = DEFINITIONS[..versioned.unwrap_or(DEFINITIONS.len())]
-            .iter()
-            .map(|definition| definition.label)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(|label| format!("COUNT {{ (:{label}) }}"))
-            .collect::<Vec<_>>()
-            .join(" + ");
+        let labels = |definitions: usize| {
+            DEFINITIONS[..definitions]
+                .iter()
+                .map(|definition| definition.label)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(|label| format!("COUNT {{ (:{label}) }}"))
+                .collect::<Vec<_>>()
+                .join(" + ")
+        };
+        let recorded = labels(versioned.unwrap_or(DEFINITIONS.len()));
+        let current = labels(DEFINITIONS.len());
         let counts = self.read(&format!(
-            "RETURN COUNT {{ MATCH (n) }}, {labels}, COUNT {{ MATCH ()-->() }}"
+            "RETURN COUNT {{ MATCH (n) }}, {recorded} AS recorded, COUNT {{ MATCH ()-->() }}, {current} AS current"
         ))?;
         let counts = match counts.as_slice() {
-            [row] if row.len() == 3 => row
+            [row] if row.len() == 4 => row
                 .iter()
                 .map(|count| count.as_u64().ok_or(Failure::Protocol))
                 .collect::<Result<Vec<_>, _>>()?,
@@ -293,10 +297,11 @@ impl<'a> Store<'a> {
             || indexes
                 .iter()
                 .any(|row| !planned(row) && !default_lookup(row));
-        let other_graph_data = match &graph {
-            Graph::Library(record) if record.schema > 1 => counts[0] != counts[1],
+        let unexpected = |known: u64| match &graph {
+            Graph::Library(record) if record.schema > 1 => counts[0] != known,
             _ => !identity_only,
         };
+        let (other_graph_data, upgrade_graph_data) = (unexpected(counts[1]), unexpected(counts[3]));
         Ok(Inspection {
             graph,
             definitions: DEFINITIONS
@@ -305,6 +310,7 @@ impl<'a> Store<'a> {
                 .collect(),
             foreign_schema,
             other_graph_data,
+            upgrade_graph_data,
             vector_ready: false,
         })
     }
@@ -405,6 +411,11 @@ impl<'a> Store<'a> {
     /// Begin a transaction and take the library's write lock. The transaction
     /// opens empty first so a waiter that times out can still be rolled back.
     pub fn lock(&self, id: &str) -> Result<Transaction<'_>, Failure> {
+        self.lock_version(id, SCHEMA_VERSION)
+    }
+
+    /// Lock a library that an upgrade has not published yet.
+    pub fn lock_version(&self, id: &str, version: u64) -> Result<Transaction<'_>, Failure> {
         let path = format!("/db/{}/query/v2/tx", self.target.database);
         let (status, response) =
             self.transport
@@ -434,7 +445,7 @@ impl<'a> Store<'a> {
         )?;
         match rows.as_slice() {
             [row] if row[0] != json!(id) => Err(Failure::WrongLibrary),
-            [row] if row[1] == json!(SCHEMA_VERSION) => Ok(transaction),
+            [row] if row[1] == json!(version) => Ok(transaction),
             [_] => Err(Failure::UpgradeRequired),
             _ => Err(Failure::WrongLibrary),
         }

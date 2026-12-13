@@ -1,6 +1,7 @@
 pub(crate) mod browse;
 mod imports;
 mod jobs;
+mod merge;
 mod native;
 mod neo4j;
 mod settings;
@@ -91,6 +92,8 @@ impl Failure {
 pub(crate) enum Fault {
     PartialSchema,
     CaptureBackfill,
+    CopiesCreated,
+    DuplicatesMerged,
     SchemaPublished,
     ThumbnailsPublished,
     BeforeCommit,

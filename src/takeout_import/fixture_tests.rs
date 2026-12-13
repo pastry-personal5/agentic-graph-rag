@@ -2,7 +2,10 @@
 
 use super::{fixtures::*, *};
 use crate::local_library::browse::thumbnail_bytes;
-use crate::local_library::{FAULT, Failure, Fault, import_fixture::FixtureLibrary};
+use crate::local_library::{
+    FAULT, Failure, Fault,
+    import_fixture::{FixtureLibrary, RECORD_CHECKS},
+};
 use agentic_graph_rag_core::browse::Located;
 use agentic_graph_rag_core::import::Counts;
 use serde_json::{Value, json};
@@ -197,18 +200,6 @@ fn verify_integrity(library: &Writable) {
             "source without one media record",
         ),
         (
-            "MATCH (m:AGRMedia) WHERE m.digest IS NOT NULL WITH m.digest AS d, count(*) AS c WHERE c > 1 RETURN count(d)",
-            "identical files with several records",
-        ),
-        (
-            "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m) WHERE COUNT { (m)<-[:AGR_COPY_OF]-(:AGRCopy {account_id: s.account_id}) } <> 1 RETURN count(s)",
-            "source whose account does not hold the item",
-        ),
-        (
-            "MATCH (c:AGRCopy) WHERE COUNT { (c)-[:AGR_COPY_OF]->(m:AGRMedia) WHERE m.id = c.media_id AND c.key = m.id + ':' + c.account_id AND coalesce(c.capture_ms, -1) = coalesce(m.capture_ms, -1) AND coalesce(c.capture_unknown, false) = coalesce(m.capture_unknown, false) } <> 1 RETURN count(c)",
-            "copy that differs from its item",
-        ),
-        (
             "MATCH (i:AGRImport) WHERE i.issues <> COUNT { MATCH (x:AGRIssue {import_id: i.id}) } RETURN count(i)",
             "issue total that differs from its rows",
         ),
@@ -220,7 +211,10 @@ fn verify_integrity(library: &Writable) {
             "MATCH (i:AGRImport {state: 'finished'}) WHERE i.cursor <> i.total RETURN count(i)",
             "finished import with work left",
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(RECORD_CHECKS)
+    {
         assert_eq!(library.fixture_rows(statement), [[json!(0)]], "{meaning}");
     }
 }

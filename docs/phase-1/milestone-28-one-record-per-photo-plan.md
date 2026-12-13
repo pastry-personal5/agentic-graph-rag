@@ -31,6 +31,11 @@ Status: Planned
 4. Accounts that recorded different dates for one photo: it appears once, at the same place in each view. Task 2.
 5. Another account's import stopped halfway: the report lists only files already committed. Task 4.
 
+## Problems found while planning
+
+- An interrupted upgrade could not have resumed. The library check would have mistaken its half-finished records for someone else's data. Covered in Task 3, Step 1.
+- Previews work in only one view at a time. Browse and the **Duplicates** list would have cleared each other's images. Covered in Task 5, Steps 1 and 4.
+
 ## Files
 
 | File | Responsibility |
@@ -164,7 +169,7 @@ MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m) WHERE c.media_id <> m.id OR c.key <> m.id 
 
 **Interfaces:**
 - Consumes: `Summary::merge`.
-- Produces: `Store::lock_version(&self, id: &str, version: u64) -> Result<Transaction<'_>, Failure>`, which `lock` now calls with `SCHEMA_VERSION`. `Inspection.upgrade_graph_data: bool`. In `merge.rs`, `pub(super) fn merge_duplicates(store: &Store<'_>, id: &str, from: u64) -> Result<(), Failure>`. Test faults `Fault::CopiesCreated` and `Fault::DuplicateMerged`.
+- Produces: `Store::lock_version(&self, id: &str, version: u64) -> Result<Transaction<'_>, Failure>`, which `lock` now calls with `SCHEMA_VERSION`. `Inspection.upgrade_graph_data: bool`. In `merge.rs`, `pub(super) fn merge_duplicates(store: &Store<'_>, id: &str, from: u64) -> Result<(), Failure>`. Test faults `Fault::CopiesCreated` and `Fault::DuplicatesMerged`.
 
 - [ ] **Step 1: Core test.** An interrupted upgrade leaves `AGRCopy` records while the stored version is still 4. The current check counts only version 4 labels, so it would refuse to resume. Test that `check_upgrade(id, true)` accepts `other_graph_data: true, upgrade_graph_data: false`, that `check_upgrade(id, false)` rejects it as `Occupied`, and that `upgrade_graph_data: true` is always rejected.
 - [ ] **Step 2: Fixture test.** Add the source `4-duplicates`. Build it with schema 4 definitions and records as version 4 wrote them, with summaries:
@@ -183,10 +188,10 @@ MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m) WHERE c.media_id <> m.id OR c.key <> m.id 
 - [ ] **Step 4: Checks.** Set `upgrade_graph_data` by comparing the node count with the labels of **all** definitions. `check_upgrade` uses it in place of `other_graph_data` when there is an intent. Accept a pending intent to any earlier version from 3 on, in `upgrade_intent` and in `upgrade`, provided that the stored version equals its `from` or its `to`.
 - [ ] **Step 5: Implement `merge_duplicates`,** called after `backfill_capture_unknown` and before `publish_upgrade`. Run the backfill only when `from < 4`. Every part must be safe to repeat.
   1. In batches of 512 by media ID, merge a copy for each record that still has an `account_id`. Then raise `CopiesCreated`.
-  2. Read up to 256 digests with several records. For each one, in its own `lock_version` transaction: keep the smallest ID. Fold the other summaries in with `merge`, and take each field that it reports from that record. `capture_unknown` is true only if no instant remains. Move the sources and issues. Merge one copy per account onto the survivor and delete the others. Take the four thumbnail properties together if the survivor has none. Keep at most one `thumbnail:` issue, with the survivor's ID in its key, resolved if a thumbnail exists. Delete the emptied records. Raise `DuplicateMerged` after each commit. Repeat until no digest is left.
+  2. Read up to 200 digests with several records and merge them in one `lock_version` transaction. Issues have no media index, so a transaction per digest would scan them once for each. For each digest: keep the smallest ID. Fold the other summaries in with `merge`, and take each field that it reports from that record. `capture_unknown` is true only if no instant remains. Move the sources and issues. Merge one copy per account onto the survivor and delete the others. Take the four thumbnail properties together if the survivor has none. Keep at most one `thumbnail:` issue, with the survivor's ID in its key, resolved if a thumbnail exists. Delete the emptied records. Raise `DuplicatesMerged` after each commit. Repeat until no digest is left.
   3. Return `Failure::Protocol` if any digest still has two records, any record with a source has no copy, or a source has no media record.
   4. Remove `account_id` from media in batches of 512.
-- [ ] **Step 6: Text.** In `LibraryUpgrade.qml`, replace the introduction with `qsTr("This upgrade keeps one item for each identical photo or video and lists every account that holds it. Dates and captions from each account are kept. To undo it, restore the backup. Nothing changes in Google Photos. Other destinations keep working without the upgrade.")`.
+- [ ] **Step 6: Text.** In `LibraryUpgrade.qml`, replace the introduction with `qsTr("This upgrade keeps one item for each identical photo or video and lists every account that holds it. Dates and captions from each account are kept. To undo it, restore the backup. Nothing changes in Google Photos. Browse and imports need the upgrade.")`.
 - [ ] **Step 7:** Run the upgrade test from `1`, `2`, `2-populated`, `2-pending-v3`, `3-populated` and `4-duplicates`, then `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored` and `make check`. Expect PASS. Add `4-duplicates` to the contribution guide.
 - [ ] **Step 8:** Commit `feat(library): merge identical records during upgrade`.
 

@@ -74,7 +74,7 @@ ScrollView {
             }
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Imports need a newer library schema. Your photos, accounts and earlier imports stay as they are. Other destinations keep working without the upgrade.")
+                text: qsTr("This upgrade keeps one item for each identical photo or video and lists every account that holds it. Dates and captions from each account are kept. To undo it, restore the backup. Nothing changes in Google Photos. Browse and imports need the upgrade.")
                 wrapMode: Text.WordWrap
             }
 
