@@ -10,6 +10,10 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 - 2026-12-13 — The owner decided not to show filenames of library items. Browse now names an item by its capture time and leaves out the filename and source path, which changes the filename fallback accepted in P1-M8. P1-M14 will add the generated title and description. [Owner decision](../product-behavior.md#owner-approved-constraints)
 
+- 2026-12-13 — The owner approved opening items, pressing **Next** and fetching images in Google Photos from **Update library** jobs. The owner also decided that a Takeout import must not add an item again after **Update library** added it. Planned how an import finds and reuses that item, with one more index in schema version 5. [Owner decisions](../product-behavior.md#owner-approved-constraints) · [Import reuse](milestone-10-update-library-architecture.md#reuse-viewer-items-during-import)
+
+- 2026-12-13 — Reviewed the P1-M10 plan again after P1-M9 was completed. Replaced the link-by-link loop search with one path query, measured on a synthetic 100,000-item chain. Corrected filename matching, repeated imports, capture time after a later import, position markers, eligibility after an import, and items of a second signed-in account. Listed the job code and interface that still assume Import. [Architecture](milestone-10-update-library-architecture.md)
+
 - 2026-12-13 — Completed P1-M9. The embedded Google Photos browser signs in, recognizes the account and the open item, and keeps its session. The owner exempted the remaining owner-run checks. [Evidence and unverified parts](milestone-09-google-photos-browser-overview.md#acceptance-evidence)
 
 - 2026-12-13 — The owner exempted keyboard navigation tests until P1-M64. [Test scope](../contribution-guide.md#test-scope-by-milestone)

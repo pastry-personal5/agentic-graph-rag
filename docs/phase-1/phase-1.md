@@ -86,7 +86,7 @@ Goal: Sign in through the embedded viewer and verify the account and open item.
 
 Plan: [Overview](milestone-09-google-photos-browser-overview.md) · [Architecture](milestone-09-google-photos-browser-architecture.md)
 
-Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Live sign-in and account identification are still unverified.
+Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Live sign-in and account identification [passed on the target Mac](milestone-09-google-photos-browser-overview.md#acceptance-evidence).
 
 ### P1-M10 — Update Library
 
@@ -96,7 +96,7 @@ Goal: Queue incremental updates bound to an account and starting item, reconcile
 
 Plan: [Overview](milestone-10-update-library-overview.md) · [Architecture](milestone-10-update-library-architecture.md)
 
-Notes: Fixture-based work can proceed while [live viewer access](milestone-10-update-library-architecture.md#live-viewer-qualification) awaits an [owner decision](../product-behavior.md#deferred-owner-decisions).
+Notes: The owner [approved live access](../product-behavior.md#owner-approved-constraints) on 2026-12-13. It stays off until the [page checks](milestone-10-update-library-architecture.md#live-viewer-qualification) pass. Fixture-based work can proceed before that.
 
 ### P1-M11 — Removal and Reimport
 
