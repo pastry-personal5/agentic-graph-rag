@@ -111,6 +111,7 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Upgrade library button | Upgrade Library | `upgradeLibraryButton` | `upgrade_library_button` | Upgrades the library after the owner confirms where the backup came from. |
 | Import history | Import history | `importHistory` | `import_history` | Current and previous Takeout imports, listed with their source accounts. |
 | Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |
+| Import duplicates | Duplicates | `importDuplicates` | `import_duplicates` | Items of a finished import that other accounts also hold. |
 | Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |
 | Start update button | Start update | `startUpdateButton` | `start_update_button` | Starts updating the account from the open Google Photos item. |
 | Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |

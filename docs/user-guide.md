@@ -69,6 +69,12 @@ In **Settings**, choose the AI backends for descriptions, analysis, review, and 
 
 The planned jobs save AI-generated titles and descriptions. The planned **Google Photos order** follows one signed-in account's viewer timeline. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
+### Duplicates between accounts
+
+The library keeps one item for identical files, even when several accounts hold them. **Browse** shows that item under each of those accounts. A finished import lists such items under **Duplicates** in **Import progress**. Only identical files count, so an edited or recompressed copy is not listed.
+
+The app never deletes anything in Google Photos. To remove a copy, do it yourself in Google Photos. First open the photo in the account you want to keep and check that it is there. The list reflects your imported exports, so it does not change after you delete a photo there.
+
 ### Google Photos browser
 
 **Open Google Photos** is available once your library is open. You sign in on Google's own page. The line above the page names the signed-in account and the open photo or video, or tells you what to do next. **Close Google Photos** returns to where you were and keeps the page open in the background.

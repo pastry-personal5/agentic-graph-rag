@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — Built P1-M28. Imports keep one record for byte-identical files across accounts, Browse lists every account that holds an item, and a finished import lists its copies under **Duplicates**. The upgrade to schema version 5 merges existing duplicates. The owner's library still has to be upgraded. [Evidence and unverified parts](milestone-28-one-record-per-photo-overview.md#acceptance-evidence)
+
 - 2026-12-13 — The owner decided to keep one record for byte-identical files across accounts and to report the copies, which replaces separate records for each account. Added P1-M28 before P1-M10. [Plan](milestone-28-one-record-per-photo-overview.md)
 
 - 2026-12-13 — The owner decided that AI-generated titles can repeat across items. [Describe](../product-behavior.md#ai-processing)

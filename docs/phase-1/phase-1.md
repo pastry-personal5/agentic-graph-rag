@@ -90,7 +90,7 @@ Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-c
 
 ### P1-M28 — One Record per Photo
 
-Status: Planned
+Status: Active
 
 Goal: Store each byte-identical photo or video once across accounts and list the copies that an import finds.
 

@@ -1,6 +1,6 @@
 # P1-M28 — One Record per Photo
 
-Status: Planned
+Status: Active
 
 Store each byte-identical photo or video once, however many Google accounts hold it. After an import, list the items that other accounts also hold so the owner can clean up in Google Photos. Deliver this before [P1-M10](milestone-10-update-library-overview.md), which builds on its records.
 
@@ -42,12 +42,27 @@ Out of scope: edited or recompressed copies, deleting from Google Photos, export
 
 ## Completion checklist
 
-- [ ] **Import.** Import identical files into two accounts, in either order and within one batch. One record exists, and both accounts' sources, dates and captions remain. Repeat with conflicting dates and captions, and with a repeated import, a stopped and resumed import, and a lost commit reply.
-- [ ] **Report.** Verify the count, paging, three accounts, an album copy within one account, no matches and a single account. Importing the same export again still shows its list. No filename or path appears, and the log contains no private values.
-- [ ] **Browse.** Verify each account filter, **All accounts**, selection, Shift ranges, counts and paging with items that several accounts hold. An item never appears twice in one view.
-- [ ] **Upgrade.** On a disposable library, merge records within and across accounts after a backup. Interrupt each step and resume. No source, observation, issue or usable thumbnail is lost, and no digest has two records afterwards. Verify upgrades from every earlier schema version.
-- [ ] **Scale.** On 100,000 synthetic items, record the time for the upgrade, a Browse page by account and a report page. Check that the queries use the planned indexes.
+- [x] **Import.** Import identical files into two accounts, in either order and within one batch. One record exists, and both accounts' sources, dates and captions remain. Repeat with conflicting dates and captions, and with a repeated import, a stopped and resumed import, and a lost commit reply.
+- [x] **Report.** Verify the count, paging, three accounts, an album copy within one account, no matches and a single account. Importing the same export again still shows its list. No filename or path appears, and the log contains no private values.
+- [x] **Browse.** Verify each account filter, **All accounts**, selection, Shift ranges, counts and paging with items that several accounts hold. An item never appears twice in one view.
+- [x] **Upgrade.** On a disposable library, merge records within and across accounts after a backup. Interrupt each step and resume. No source, observation, issue or usable thumbnail is lost, and no digest has two records afterwards. Verify upgrades from every earlier schema version.
+- [x] **Scale.** On 100,000 synthetic items, record the time for the upgrade, a Browse page by account and a report page. Check that the queries use the planned indexes.
 - [ ] **App.** Check the **Duplicates** section and Browse on the target Mac with synthetic data, and run the [required validation](../contribution-guide.md#required-validation).
+
+## Acceptance evidence
+
+Recorded on 2026-12-13 on the target Mac with Neo4j 2026.11.0, disposable databases and synthetic data.
+
+| Check | Result |
+|---|---|
+| Import, report and Browse | The ignored Neo4j tests for imports, the job queue and Browse passed. They cover the cases above. |
+| Upgrade | The upgrade test passed from `1`, `2`, `2-populated`, `2-pending-v3`, `3-populated` and `4-duplicates`, with an interruption after the copies, after one batch of merges and after publishing. |
+| Scale: upgrade | 100,000 version 4 records with 10,000 cross-account duplicates took 15.0 s and left 90,000 records. |
+| Scale: Browse | The first page took 94 ms for the large account, 4 ms for the small one and 50 ms for all accounts. Page 400 took under 8 ms. |
+| Scale: report | A list of 10,000 items took about 150 ms for each page once Neo4j had warmed up. **Cold pages exceeded the planned 400 ms:** up to 517 ms in the test, and 0.8 s for the first page after a restart of Neo4j. The list loads off the interface thread. Both queries use `agr_source_export`. |
+| App | With two synthetic exports, the **Duplicates** list, its previews next to those of Browse, item details with both accounts' captions, **All accounts** and the upgrade page appeared as planned. The app log held no address, filename, caption or date. |
+
+Not verified in the live app: the account filter in Browse, choosing an export or a backup in the system picker, and an upgrade started from the upgrade page. Automated tests cover the filter and the upgrade itself. The owner's library has not been upgraded.
 
 ## Plan
 
