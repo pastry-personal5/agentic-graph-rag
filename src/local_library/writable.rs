@@ -302,14 +302,31 @@ impl Writable {
     pub(super) fn remove_orphans(&self, referenced: &HashSet<String>) -> Result<(), Failure> {
         let root = self.root.join(THUMBNAILS);
         for entry in fs::read_dir(&root).map_err(|_| Failure::Storage)? {
-            let directory = entry.map_err(|_| Failure::Storage)?.path();
-            for path in files(&directory)? {
-                let used = path
-                    .file_name()
-                    .and_then(|name| name.to_str()?.strip_suffix(".jpg"))
-                    .is_some_and(|digest| referenced.contains(digest));
-                if !used {
-                    fs::remove_file(path).map_err(|_| Failure::Storage)?;
+            let entry = entry.map_err(|_| Failure::Storage)?;
+            let name = entry.file_name();
+            let Some(shard) = name
+                .to_str()
+                .filter(|name| name.len() == 2 && lower_hex(name))
+            else {
+                continue;
+            };
+            if !entry.file_type().map_err(|_| Failure::Storage)?.is_dir() {
+                continue;
+            }
+            for asset in fs::read_dir(entry.path()).map_err(|_| Failure::Storage)? {
+                let asset = asset.map_err(|_| Failure::Storage)?;
+                let name = asset.file_name();
+                let Some(name) = name.to_str() else { continue };
+                let orphan = name.strip_suffix(".jpg").is_some_and(|digest| {
+                    digest.len() == 64
+                        && digest.starts_with(shard)
+                        && lower_hex(digest)
+                        && !referenced.contains(digest)
+                });
+                if (orphan || settings::is_private_write_temp(name))
+                    && asset.file_type().map_err(|_| Failure::Storage)?.is_file()
+                {
+                    fs::remove_file(asset.path()).map_err(|_| Failure::Storage)?;
                 }
             }
         }
@@ -320,6 +337,11 @@ impl Writable {
     pub fn root(&self) -> &Path {
         &self.root
     }
+}
+
+fn lower_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn files(directory: &Path) -> Result<Vec<PathBuf>, Failure> {

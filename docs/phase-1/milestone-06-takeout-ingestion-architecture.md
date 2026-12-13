@@ -33,6 +33,8 @@ Read one Google Photos export as a bounded, account-scoped source and commit it 
 
 The owner-selected export uses `Takeout/Google 포토/`, the Korean Google Photos service directory. Add it alongside `Takeout/Google Photos/` as an explicit source root. Treat localized year folders and ordinary album folders alike for enumeration. Their names contribute to the source locator and carry no capture-time or account evidence.
 
+Inventory version 3 compares canonically equivalent Unicode filenames and JSON titles when pairing sidecars within a directory. Preserve the original paths in fingerprints and source locators. Tied normalized matches remain ambiguous. Resume version 2 sessions with their original filename comparisons and work positions.
+
 A read-only inventory found 2,610 media files and 2,607 sidecars across four leaf directories. Every sidecar used `<complete media filename>.supplemental-metadata.json`, matched exactly one sibling by that name, and had a JSON `title` equal to the sibling filename. Qualify that exact, title-corroborated match at the highest rank. A synthetic extracted fixture should cover the Korean service directory, a year folder, a generic album folder and a media entry without a sidecar. Use synthetic fixtures for legacy suffixes, truncated names and edited renditions, and qualify those rules separately before enabling them.
 
 | Observed field | Planned handling |

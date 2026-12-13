@@ -10,7 +10,7 @@ pub use runner::ImportRunner;
 
 use crate::local_library::{Batch, ImportError, Outcome, Prepared, Session, Writable};
 use agentic_graph_rag_core::{
-    import::{Account, Digest, Hasher, INVENTORY_VERSION, Interruption, Issue, Receipt},
+    import::{Account, Digest, Hasher, Interruption, Issue, Receipt},
     jobs::Claim,
 };
 use source::{CopyError, Item, Limits, Selection, Source, Work};
@@ -74,10 +74,7 @@ fn resume(
     if session.finished {
         return Ok(Opened::Finished);
     }
-    if session.inventory_version != INVENTORY_VERSION {
-        return Err(Interruption::UnsupportedInventory.into());
-    }
-    let source = Source::open(selection, limits)?;
+    let source = Source::open_version(selection, limits, session.inventory_version)?;
     if source.kind != session.kind
         || source.fingerprint.to_string() != session.fingerprint
         || source.work.len() as u64 != session.total

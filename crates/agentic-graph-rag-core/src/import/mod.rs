@@ -11,9 +11,9 @@ pub use metadata::{
 };
 pub use sidecar::{Attachment, Problem, Sidecar, associate, parse_sidecar};
 
-/// Changes whenever parsing, matching or work ordering changes. An unfinished
-/// session made by another version cannot resume.
-pub const INVENTORY_VERSION: u64 = 2;
+/// Inventory format used for new sessions. An unfinished session must resume
+/// with the same parsing, matching and work ordering rules it started with.
+pub const INVENTORY_VERSION: u64 = 3;
 
 /// Conditions recorded in the library. They never contain private values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

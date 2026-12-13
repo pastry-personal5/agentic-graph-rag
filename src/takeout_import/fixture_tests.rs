@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    os::unix::fs::symlink,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -562,7 +563,7 @@ fn sessions(library: &Writable, root: &Path) {
     }
     let selection = folder(root, "sessions", &files);
     let owner = "sessions@example.com";
-    let mut attempt = begin(library, "session", owner, &selection);
+    let attempt = begin(library, "session", owner, &selection);
     let id = attempt.session.id.clone();
     assert_eq!(begin(library, "session", owner, &selection).session.id, id);
     let other = folder(root, "sessions-other", &files[2..].to_vec());
@@ -573,6 +574,12 @@ fn sessions(library: &Writable, root: &Path) {
         );
     }
 
+    // This ASCII fixture has the same work under version 2. Seed a legacy
+    // session and reopen it again after it has committed its first batch.
+    library.fixture_rows(
+        "MATCH (i:AGRImport {request_id: 'session'}) SET i.inventory_version = 2 RETURN i.id",
+    );
+    let mut attempt = ready(reopen(library, "session", owner, &selection));
     let first = attempt.run_batch(library, 0, "first", 2).unwrap();
     assert_eq!((first.cursor, first.totals.created), (2, 2));
     let before = revision(library);
@@ -614,6 +621,7 @@ fn sessions(library: &Writable, root: &Path) {
     let moved = Selection::Folder(root.join("sessions-moved"));
     let mut current = ready(resumed(owner, &moved));
     let mut behind = ready(resumed(&owner.to_uppercase(), &moved));
+    assert_eq!(current.session.inventory_version, 2);
     assert_eq!(current.session.progress, first);
     current.run_batch(library, 2, "second", 2).unwrap();
     assert_eq!(
@@ -753,10 +761,36 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     let active = library.stage("part").unwrap();
     let abandoned = library.root().join("staging/abandoned.part");
     fs::write(&abandoned, b"left behind").unwrap();
-    let orphan = file.with_file_name(format!("{}.jpg", "0".repeat(64)));
+    let thumbnails = library.root().join("thumbnails");
+    let shard = file.parent().unwrap();
+    let prefix = shard.file_name().unwrap().to_str().unwrap();
+    let orphan = shard.join(format!("{prefix}{}.jpg", "0".repeat(62)));
     fs::write(&orphan, b"unused").unwrap();
+    let abandoned_thumbnail = shard.join(".00000000-0000-4000-8000-000000000000.tmp");
+    fs::write(&abandoned_thumbnail, b"left behind").unwrap();
+    let finder = [thumbnails.join(".DS_Store"), shard.join(".DS_Store")];
+    for metadata in &finder {
+        fs::write(metadata, b"finder").unwrap();
+    }
+    let outside = root.join("outside-thumbnails");
+    fs::create_dir(&outside).unwrap();
+    let other_prefix = (0..=255)
+        .map(|byte| format!("{byte:02x}"))
+        .find(|name| !thumbnails.join(name).exists())
+        .unwrap();
+    let sentinel = outside.join(format!("{other_prefix}{}.jpg", "0".repeat(62)));
+    fs::write(&sentinel, b"keep").unwrap();
+    let link = thumbnails.join(other_prefix);
+    symlink(&outside, &link).unwrap();
     library.recover().unwrap();
     assert!(active.path().exists() && !abandoned.exists() && !orphan.exists());
+    assert!(!abandoned_thumbnail.exists());
+    assert!(finder.iter().all(|metadata| metadata.exists()));
+    assert_eq!(fs::read(sentinel).unwrap(), b"keep");
+    fs::remove_file(link).unwrap();
+    for metadata in finder {
+        fs::remove_file(metadata).unwrap();
+    }
 }
 
 fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) {

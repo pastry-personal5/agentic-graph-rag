@@ -1,16 +1,18 @@
 //! Reads one Takeout export from archives or an extracted folder. The first pass
 //! records a digest for everything it accepts. Later reads must match it.
 
+use super::media::composed;
 use agentic_graph_rag_core::{
     import::{
-        Account, Digest, Hasher, Interruption, Issue, Observation, PartName, Problem, Sidecar,
-        associate, check_parts, fingerprint, parse_sidecar,
+        Account, Digest, Hasher, INVENTORY_VERSION, Interruption, Issue, Observation, PartName,
+        Problem, Sidecar, associate, check_parts, fingerprint, parse_sidecar,
     },
     jobs::{self, Cancel},
 };
 use flate2::read::MultiGzDecoder;
 use sha2::{Digest as _, Sha256};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -232,6 +234,7 @@ pub struct Source {
     exporter: Option<String>,
     selection: Selection,
     limits: Limits,
+    version: u64,
     reader: Reader,
 }
 
@@ -247,8 +250,19 @@ enum Reader {
 impl Source {
     /// Verify the selection and build its inventory. Nothing is written.
     pub fn open(selection: Selection, limits: Limits) -> Result<Self, Interruption> {
+        Self::open_version(selection, limits, INVENTORY_VERSION)
+    }
+
+    pub(super) fn open_version(
+        selection: Selection,
+        limits: Limits,
+        version: u64,
+    ) -> Result<Self, Interruption> {
+        if !matches!(version, 2 | INVENTORY_VERSION) {
+            return Err(Interruption::UnsupportedInventory);
+        }
         let cancel = limits.cancel.clone();
-        let source = Self::inventory(selection, limits);
+        let source = Self::inventory(selection, limits, version);
         // A canceled read looks like a source fault, so this comes first.
         if cancel.is_set() {
             return Err(Interruption::NotRunning);
@@ -256,17 +270,17 @@ impl Source {
         source
     }
 
-    fn inventory(selection: Selection, limits: Limits) -> Result<Self, Interruption> {
+    fn inventory(selection: Selection, limits: Limits, version: u64) -> Result<Self, Interruption> {
         match &selection {
             Selection::Folder(root) => {
                 let base = service_parent(root)?;
-                let mut builder = Builder::new(&limits);
+                let mut builder = Builder::new(&limits, version);
                 builder.folder(&base)?;
                 let mut files = std::mem::take(&mut builder.files);
                 let fingerprint = fingerprint("folder", &mut files);
                 builder.finish("folder", fingerprint, selection, 0, Reader::Folder(base))
             }
-            Selection::Archives(paths) => Self::archives(paths.clone(), selection, limits),
+            Selection::Archives(paths) => Self::archives(paths.clone(), selection, limits, version),
         }
     }
 
@@ -274,6 +288,7 @@ impl Source {
         paths: Vec<PathBuf>,
         selection: Selection,
         limits: Limits,
+        version: u64,
     ) -> Result<Self, Interruption> {
         let (kind, files) = open_parts(&paths, &limits)?;
         let mut parts = files
@@ -289,7 +304,7 @@ impl Source {
                 .map(|(digest, _)| (String::new(), *digest))
                 .collect::<Vec<_>>(),
         );
-        let mut builder = Builder::new(&limits);
+        let mut builder = Builder::new(&limits, version);
         for (_, file) in &parts {
             builder.charge(file.blocks.len() * size_of::<Digest>())?;
         }
@@ -418,7 +433,8 @@ impl Source {
     pub fn verify_unchanged(&self) -> Result<(), Interruption> {
         let found = match &self.selection {
             Selection::Folder(_) => {
-                Self::open(self.selection.clone(), self.limits.clone())?.fingerprint
+                Self::open_version(self.selection.clone(), self.limits.clone(), self.version)?
+                    .fingerprint
             }
             Selection::Archives(paths) => {
                 let mut digests = vec![];
@@ -886,6 +902,7 @@ struct Entry {
 
 struct Builder<'a> {
     limits: &'a Limits,
+    version: u64,
     entries: Vec<Entry>,
     /// Folder paths and digests that form the fingerprint.
     files: Vec<(String, Digest)>,
@@ -953,9 +970,10 @@ fn extension_is(path: &str, extension: &str) -> bool {
 }
 
 impl<'a> Builder<'a> {
-    fn new(limits: &'a Limits) -> Self {
+    fn new(limits: &'a Limits, version: u64) -> Self {
         Self {
             limits,
+            version,
             entries: vec![],
             files: vec![],
             noticed: HashSet::new(),
@@ -1314,13 +1332,14 @@ impl<'a> Builder<'a> {
         Ok(Source {
             kind,
             fingerprint,
-            work: order(self.entries),
+            work: order(self.entries, self.version),
             #[cfg(test)]
             inventory_bytes: self.memory,
             tar_scans,
             exporter: self.exporter,
             selection,
             limits: self.limits.clone(),
+            version: self.version,
             reader,
         })
     }
@@ -1376,7 +1395,7 @@ fn stated_exporter(html: &str) -> Option<String> {
 }
 
 /// Attach sidecars within each directory and keep the inventory order.
-fn order(entries: Vec<Entry>) -> Vec<Work> {
+fn order(entries: Vec<Entry>, version: u64) -> Vec<Work> {
     let mut paths: HashMap<&str, usize> = HashMap::new();
     for entry in &entries {
         if !matches!(entry.content, Content::Notice(_)) {
@@ -1410,6 +1429,13 @@ fn order(entries: Vec<Entry>) -> Vec<Work> {
     let mut unattached: HashMap<usize, Issue> = HashMap::new();
     // A localized Trash or Locked Folder marks every one of its sidecars.
     let mut flagged: HashMap<&str, Issue> = HashMap::new();
+    // Version 2 used raw names. Keep those associations and work positions
+    // when rebuilding an inventory for an existing checkpoint.
+    let matching_name = if version == 2 {
+        Cow::Borrowed
+    } else {
+        composed
+    };
     for (parent, directory) in &directories {
         let sidecars: Vec<_> = directory
             .sidecars
@@ -1435,13 +1461,19 @@ fn order(entries: Vec<Entry>) -> Vec<Work> {
         let names: Vec<_> = directory
             .media
             .iter()
-            .map(|index| file_name(&entries[*index].path))
+            .map(|index| matching_name(file_name(&entries[*index].path)))
             .collect();
         let titles: Vec<_> = sidecars
             .iter()
-            .map(|(name, sidecar)| (*name, sidecar.title.as_str()))
+            .map(|(name, sidecar)| (matching_name(name), matching_name(&sidecar.title)))
             .collect();
-        let result = associate(&names, &titles);
+        let result = associate(
+            &names.iter().map(Cow::as_ref).collect::<Vec<_>>(),
+            &titles
+                .iter()
+                .map(|(name, title)| (name.as_ref(), title.as_ref()))
+                .collect::<Vec<_>>(),
+        );
         for (index, found) in directory.media.iter().zip(result.media) {
             attached.insert(*index, found.map(|sidecar| directory.sidecars[sidecar]));
         }

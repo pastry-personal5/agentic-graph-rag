@@ -520,6 +520,47 @@ fn trash_and_locked_folder_items_stay_out() {
 }
 
 #[test]
+fn decomposed_file_names_keep_their_sidecars() {
+    let directory = TempDirectory::new();
+    // HFS+ volumes return names like these, while the JSON title stays composed.
+    let album = "Takeout/Google \u{1111}\u{1169}\u{1110}\u{1169}/2026";
+    let mut files = vec![];
+    for (stem, title) in [
+        ("\u{1109}\u{1161}", "\u{c0ac}.jpg"),
+        ("cafe\u{301}", "caf\u{e9}.jpg"),
+    ] {
+        file(&mut files, format!("{album}/{stem}.jpg"), jpeg(1));
+        file(
+            &mut files,
+            format!("{album}/{stem}.jpg.supplemental-metadata.json"),
+            sidecar(title, 1, ""),
+        );
+    }
+    write_folder(&directory.0, &files);
+    let mut source = open(Selection::Folder(directory.0.clone())).unwrap();
+    assert_eq!(states(&source), ["media paired", "media paired"]);
+    assert_eq!(copied(&mut source, 0).unwrap(), jpeg(1));
+
+    // ZIP preserves the original spelling independently of the test volume.
+    let zip = directory.0.join("decomposed.zip");
+    write_zip(&zip, &files);
+    let selection = Selection::Archives(vec![zip]);
+    let current = open(selection.clone()).unwrap();
+    let legacy = Source::open_version(selection, Limits::default(), 2).unwrap();
+    assert_eq!(legacy.fingerprint, current.fingerprint);
+    assert_eq!(states(&current), ["media paired", "media paired"]);
+    assert_eq!(
+        states(&legacy),
+        [
+            "media alone sidecar_missing",
+            "notice sidecar_unmatched",
+            "media alone sidecar_missing",
+            "notice sidecar_unmatched",
+        ]
+    );
+}
+
+#[test]
 fn duplicate_zip_paths_stay_distinct_and_unpaired() {
     let directory = TempDirectory::new();
     let mut files = vec![];

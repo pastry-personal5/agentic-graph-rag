@@ -49,6 +49,12 @@ fn reads_photo_observations_and_turns_the_thumbnail_upright() {
 }
 
 #[test]
+fn sends_canon_raw_photos_to_image_io() {
+    assert_eq!(extension(b"\0\0\0\x18ftypcrx "), "image");
+    assert_eq!(extension(b"\0\0\0\x18ftypisom"), "mp4");
+}
+
+#[test]
 fn reads_webp() {
     let photo = decode(include_bytes!("../../tests/fixtures/pixel.webp")).unwrap();
     assert_eq!(photo.format, "org.webmproject.webp");

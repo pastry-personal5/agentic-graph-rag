@@ -269,3 +269,15 @@ extern "C" int takeout_read_media(const char* path, bool video, uint64_t max_pix
         }
     }
 }
+
+extern "C" bool takeout_compose(const uint8_t* text, size_t length, uint8_t* output,
+    size_t capacity, size_t* output_length) {
+    @autoreleasepool {
+        NSString* found = [[[NSString alloc] initWithBytes:text
+                                                    length:length
+                                                  encoding:NSUTF8StringEncoding] autorelease];
+        NSData* composed = [found.precomposedStringWithCanonicalMapping
+            dataUsingEncoding:NSUTF8StringEncoding];
+        return copy(composed, output, capacity, output_length);
+    }
+}

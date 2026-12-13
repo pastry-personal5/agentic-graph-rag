@@ -310,6 +310,20 @@ pub fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> std::io::Res
     result
 }
 
+/// Recognize an abandoned file from `write_private`.
+pub(super) fn is_private_write_temp(name: &str) -> bool {
+    let Some(id) = name
+        .strip_prefix('.')
+        .and_then(|name| name.strip_suffix(".tmp"))
+    else {
+        return false;
+    };
+    id.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && id
+            .bytes()
+            .all(|byte| matches!(byte, b'-' | b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Create an owner-only directory, or verify one that exists.
 pub fn private_directory(directory: &Path) -> Result<(), Failure> {
     let parent = directory.parent().ok_or(Failure::Settings)?;
