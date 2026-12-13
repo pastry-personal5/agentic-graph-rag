@@ -23,7 +23,7 @@ Item {
                 id: controller
                 property string rows: JSON.stringify(Array.from({length: 48}, (_, i) => ({
                     id: "row-" + i, kind: "photo",
-                    instant: i < 28 ? 1700000000000 : null, account: "fixture@example.invalid",
+                    instant: i < 28 ? 1700000000000 : null, accounts: ["fixture@example.invalid"],
                     localTime: null, image: ""
                 })))
                 property var state: ({
@@ -126,7 +126,7 @@ Item {
             verify(!!app, "Component exists")
             // Extra values that a library row holds must not reach the screen.
             const photo = {id: "one", filename: "IMG_1.jpg", kind: "video", instant: 0, localTime: null,
-                account: "fixture@example.invalid", image: ""}
+                accounts: ["fixture@example.invalid"], image: ""}
             app.stub.rows = JSON.stringify([photo, Object.assign({}, photo, {id: "two", instant: null})])
             const list = findChild(app, "browseTimeline")
             tryCompare(list, "count", 2)
@@ -137,6 +137,26 @@ Item {
                 duration: null, poster: null}, "")
             verify(!JSON.stringify(rows).includes("IMG_1"))
             compare(rows.find(row => row.name === "Capture source").value, "Google Takeout sidecar")
+        }
+
+        function test_sharedItemListsEveryAccount() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(!!app, "Component exists")
+            const photo = {id: "one", kind: "photo", instant: 0, localTime: null,
+                accounts: ["a@example.invalid", "b@example.invalid"], image: ""}
+            app.stub.rows = JSON.stringify([photo])
+            const list = findChild(app, "browseTimeline")
+            tryCompare(list, "count", 1)
+            tryVerify(() => list.itemAtIndex(0))
+            compare(findChild(list.itemAtIndex(0), "browseRowAccounts").text, "a@example.invalid, b@example.invalid")
+            const details = {row: photo, duration: null, poster: null, accountValues: [
+                {account: "a@example.invalid", instant: 0, localTime: null, caption: "First"},
+                {account: "b@example.invalid", instant: null, localTime: "2026-12-12", caption: null}]}
+            const rows = app.details.detailRows(details, "")
+            const value = name => rows.find(row => row.name === name)?.value
+            compare(value("Source accounts"), "a@example.invalid, b@example.invalid")
+            compare(value("Recorded in a@example.invalid"), "1970-01-01 00:00:00 UTC · First")
+            compare(value("Recorded in b@example.invalid"), "2026-12-12 (date only)")
         }
 
         function test_windowReplacementRestoresViewportAndFocus() {
@@ -174,7 +194,7 @@ Item {
             const app = createTemporaryObject(browseFixture, root)
             verify(!!app, "Component exists")
             let photo = {id: "one", kind: "video",
-                instant: null, localTime: "2026-12-12", account: "fixture@example.invalid", image: ""}
+                instant: null, localTime: "2026-12-12", accounts: ["fixture@example.invalid"], image: ""}
             app.stub.update({details: {row: photo, origin: "embedded", duration: null, poster: null}})
             tryVerify(() => app.details.captureText === "2026-12-12 (date only)")
             const placeholder = findChild(app, "browsePreviewPlaceholder")

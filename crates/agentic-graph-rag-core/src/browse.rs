@@ -1,6 +1,6 @@
 //! Capture timeline contracts shared by the desktop and local read adapter.
 
-use crate::import::{Origin, Place};
+use crate::import::{AccountValues, Origin, Place};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +27,8 @@ pub struct ThumbnailRef {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub position: Position,
-    pub account: AccountOption,
+    /// Every account that holds the item, by address.
+    pub accounts: Vec<AccountOption>,
     pub filename: String,
     pub kind: String,
     pub local_time: Option<String>,
@@ -37,6 +38,8 @@ pub struct Row {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Details {
     pub row: Row,
+    /// What each account recorded, if they disagree.
+    pub account_values: Vec<AccountValues>,
     pub capture_origin: Option<Origin>,
     pub capture_source: Option<String>,
     pub caption: Option<String>,

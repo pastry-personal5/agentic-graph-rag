@@ -127,7 +127,7 @@ fn codes(library: &Writable, attempt: &Attempt) -> Vec<String> {
 fn media_by_path(library: &Writable, account_id: &str) -> BTreeMap<String, String> {
     library
         .fixture_rows(&format!(
-            "MATCH (s:AGRSource {{account_id: '{account_id}'}})-[:AGR_SOURCE_OF]->(m:AGRMedia {{account_id: '{account_id}'}}) RETURN s.locator, m.id"
+            "MATCH (s:AGRSource {{account_id: '{account_id}'}})-[:AGR_SOURCE_OF]->(m:AGRMedia) RETURN s.locator, m.id"
         ))
         .into_iter()
         .map(|row| {
@@ -195,6 +195,18 @@ fn verify_integrity(library: &Writable) {
         (
             "MATCH (s:AGRSource) WHERE COUNT { (s)-[:AGR_SOURCE_OF]->() } <> 1 RETURN count(s)",
             "source without one media record",
+        ),
+        (
+            "MATCH (m:AGRMedia) WHERE m.digest IS NOT NULL WITH m.digest AS d, count(*) AS c WHERE c > 1 RETURN count(d)",
+            "identical files with several records",
+        ),
+        (
+            "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m) WHERE COUNT { (m)<-[:AGR_COPY_OF]-(:AGRCopy {account_id: s.account_id}) } <> 1 RETURN count(s)",
+            "source whose account does not hold the item",
+        ),
+        (
+            "MATCH (c:AGRCopy) WHERE COUNT { (c)-[:AGR_COPY_OF]->(m:AGRMedia) WHERE m.id = c.media_id AND c.key = m.id + ':' + c.account_id AND coalesce(c.capture_ms, -1) = coalesce(m.capture_ms, -1) AND coalesce(c.capture_unknown, false) = coalesce(m.capture_unknown, false) } <> 1 RETURN count(c)",
+            "copy that differs from its item",
         ),
         (
             "MATCH (i:AGRImport) WHERE i.issues <> COUNT { MATCH (x:AGRIssue {import_id: i.id}) } RETURN count(i)",
@@ -286,14 +298,13 @@ fn disposable_neo4j_imports_and_recovers() {
 }
 
 fn browse_committed_batches(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
+    // An empty box makes these files differ from the ones in other cases.
+    let unique = |bytes: &[u8]| [bytes, b"\0\0\0\x08free"].concat();
+    let (late, clip) = (unique(LOCAL_HEIC), unique(CLIP_MOV));
     let mut files = vec![];
-    file(
-        &mut files,
-        format!("{ENGLISH}/1/late.heic"),
-        LOCAL_HEIC.to_vec(),
-    );
-    copy(&mut files, "2", "late.heic", LOCAL_HEIC, TAKEN, "");
-    copy(&mut files, "3", "clip.mov", CLIP_MOV, TAKEN, "");
+    file(&mut files, format!("{ENGLISH}/1/late.heic"), late.clone());
+    copy(&mut files, "2", "late.heic", &late, TAKEN, "");
+    copy(&mut files, "3", "clip.mov", &clip, TAKEN, "");
     let selection = folder(root, "browse-batches", &files);
     let owner = "browse-batches@example.com";
     let mut attempt = begin(library, "browse-batches", owner, &selection);
@@ -390,7 +401,8 @@ fn formats_and_accounts(library: &Writable, root: &Path) {
     ] {
         let mut attempt = begin(library, owner, owner, &selection);
         let done = run(library, &mut attempt, 2);
-        assert_eq!(done.totals, counts(5, 0, 0, 2));
+        let created = if ids.is_empty() { 5 } else { 0 };
+        assert_eq!(done.totals, counts(created, 5 - created, 0, 2));
         assert_eq!(
             codes(library, &attempt),
             ["completeness_unknown", "sidecar_missing"]
@@ -399,7 +411,7 @@ fn formats_and_accounts(library: &Writable, root: &Path) {
         ids.push(media.into_values().collect());
         assert_eq!(
             library.fixture_rows(&format!(
-                "MATCH (m:AGRMedia {{account_id: '{}'}}) RETURN m.filename, m.kind, m.format, m.width, m.height, m.duration_ms, m.capture_ms, m.local_time, m.thumbnail_frame_ms, m.viewer_position ORDER BY m.filename",
+                "MATCH (:AGRCopy {{account_id: '{}'}})-[:AGR_COPY_OF]->(m) RETURN m.filename, m.kind, m.format, m.width, m.height, m.duration_ms, m.capture_ms, m.local_time, m.thumbnail_frame_ms, m.viewer_position ORDER BY m.filename",
                 attempt.session.account_id
             )),
             [
@@ -412,9 +424,8 @@ fn formats_and_accounts(library: &Writable, root: &Path) {
             .map(|row| row.as_array().unwrap().clone())
         );
     }
-    // The same bytes stay separate for each account.
-    assert!(ids.iter().all(|ids| ids.len() == 5));
-    assert_eq!(ids.iter().flatten().collect::<BTreeSet<_>>().len(), 15);
+    // Every account holds the same five records.
+    assert!(ids.iter().all(|found| found.len() == 5 && *found == ids[0]));
 }
 
 fn identity(library: &Writable, root: &Path) {
@@ -427,17 +438,12 @@ fn identity(library: &Writable, root: &Path) {
     ] {
         let mut attempt = begin(library, &format!("identity-{entries}"), owner, &selection);
         let done = run(library, &mut attempt, entries);
-        // Three standalone records carry an issue, plus the session's own.
-        assert_eq!(done.totals, counts(5, 2, 0, 4));
-        assert_eq!(
-            codes(library, &attempt),
-            [
-                "completeness_unknown",
-                "observation_conflict",
-                "ambiguous_media",
-                "observation_conflict",
-            ]
-        );
+        assert_eq!(done.totals.usable(), 7);
+        // Only the first account adds values that were not recorded yet.
+        let conflicts = if groups.is_empty() { 2 } else { 0 };
+        let mut expected = vec!["completeness_unknown"];
+        expected.extend(vec!["observation_conflict"; conflicts]);
+        assert_eq!(codes(library, &attempt), expected);
         groups.push(grouping(&media_by_path(
             library,
             &attempt.session.account_id,
@@ -448,13 +454,13 @@ fn identity(library: &Writable, root: &Path) {
         .iter()
         .map(|(_, group)| group.split('/').rev().nth(1).unwrap())
         .collect();
-    assert_eq!(first, ["1", "1", "3", "4", "5", "5", "7"]);
+    assert_eq!(first, ["1", "1", "1", "1", "5", "5", "5"]);
 
     let account = Account::new(OWNER).unwrap();
     // The reused copy added its caption and location. Zero latitude is valid.
     assert_eq!(
         library.fixture_rows(&format!(
-            "MATCH (a:AGRAccount {{key: '{}'}}) MATCH (m:AGRMedia {{account_id: a.id, caption: 'First'}}) RETURN a.address, a.imported, m.latitude, m.longitude, m.local_time",
+            "MATCH (a:AGRAccount {{key: '{}'}}) MATCH (:AGRCopy {{account_id: a.id}})-[:AGR_COPY_OF]->(m) WHERE m.caption IN ['First', 'Second'] RETURN a.address, a.imported, m.latitude, m.longitude, m.local_time",
             account.key
         )),
         [[json!(OWNER), json!(true), json!(0.0), json!(12.5), json!("2026-05-04T12:00:00")]]
@@ -728,7 +734,7 @@ fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     match reopen(library, "stopped", owner, &gone).unwrap() {
         Opened::Finished => assert_eq!(
             session(library, "stopped").progress.totals,
-            counts(5, 0, 0, 1)
+            counts(4, 1, 0, 1)
         ),
         Opened::Ready(_) => panic!("committed finalization was lost"),
     }
@@ -801,7 +807,7 @@ fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) 
     let mut attempt = begin(library, "repair", owner, &selection);
     run(library, &mut attempt, 50);
     let query = format!(
-        "MATCH (m:AGRMedia {{account_id: '{}'}}) RETURN m.id, m.thumbnail",
+        "MATCH (:AGRCopy {{account_id: '{}'}})-[:AGR_COPY_OF]->(m) RETURN m.id, m.thumbnail",
         attempt.session.account_id
     );
     let before = library.fixture_rows(&query);
@@ -839,24 +845,21 @@ fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) 
             library.fixture_rows(&query)[0],
             [before[0][0].clone(), Value::Null]
         );
-        // A new import of any export with these bytes can supply the thumbnail.
-        let mut again = begin(
-            library,
-            &format!("repair-{}", damage.is_some()),
-            owner,
-            &selection,
-        );
-        assert_eq!(again.repair_thumbnails(library), Ok(1));
-        assert_eq!(again.repair_thumbnails(library), Ok(0));
+        // A new import of these bytes can supply the thumbnail, whichever
+        // account it belongs to.
+        let request = format!("repair-{}", damage.is_some());
+        if damage.is_none() {
+            let mut again = begin(library, &request, owner, &selection);
+            assert_eq!(again.repair_thumbnails(library), Ok(1));
+            assert_eq!(again.repair_thumbnails(library), Ok(0));
+        } else {
+            let formats = Selection::Folder(root.join("formats"));
+            let mut other = begin(library, &request, "folder@example.com", &formats);
+            run(library, &mut other, 50);
+        }
         assert_eq!(library.fixture_rows(&query), before);
         assert!(thumbnail_bytes(browse.root(), &asset).is_some());
         assert_eq!(unresolved(), broken - 1);
-        // Importing the same export again also restores another account's copy.
-        let formats = Selection::Folder(root.join("formats"));
-        let request = format!("formats-{}", damage.is_some());
-        let mut attempt = begin(library, &request, "folder@example.com", &formats);
-        run(library, &mut attempt, 50);
-        assert_eq!(unresolved(), broken - 2);
         library.fixture_rows(&format!(
             "MATCH (i:AGRIssue {{code: 'thumbnail_missing', resolved: false}}) MATCH (m:AGRMedia {{id: i.media_id}}) SET m.thumbnail = '{digest}', i.resolved = true"
         ));

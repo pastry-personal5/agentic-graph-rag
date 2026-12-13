@@ -18,10 +18,10 @@ fn row(id: &str, instant: i64) -> Row {
             instant_ms: Some(instant),
             id: id.into(),
         },
-        account: AccountOption {
+        accounts: vec![AccountOption {
             id: "account".into(),
             address: "fixture@example.invalid".into(),
-        },
+        }],
         filename: format!("{id}.jpg"),
         kind: "photo".into(),
         local_time: None,
@@ -49,6 +49,7 @@ fn reload(rows: Vec<Row>, current: Located<Position>) -> Data {
 fn detail(row: Row) -> Data {
     Data::Details(Box::new(Located::Found(Details {
         row,
+        account_values: vec![],
         capture_origin: None,
         capture_source: None,
         caption: None,
@@ -190,12 +191,12 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         if id == "far" && account == "far-account")
     );
     let mut far = row("far", -1);
-    far.account.id = "far-account".into();
+    far.accounts[0].id = "far-account".into();
     deliver(
         request,
         Data::Revealed {
             found: Located::Found(page(vec![far.clone()])),
-            accounts: vec![far.account.clone()],
+            accounts: far.accounts.clone(),
         },
     );
     deliver(receive(), detail(far));

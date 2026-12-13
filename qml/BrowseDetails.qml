@@ -24,7 +24,8 @@ Item {
             return []
         const item = details.row
         const data = [
-            {name: qsTr("Source account"), value: item.account},
+            {name: item.accounts.length > 1 ? qsTr("Source accounts") : qsTr("Source account"),
+                value: item.accounts.join(", ")},
             {name: qsTr("Capture date and time"), value: captureText}
         ]
         if (details.origin)
@@ -33,6 +34,10 @@ Item {
                     : qsTr("Embedded metadata")})
         if (details.caption)
             data.push({name: qsTr("Caption"), value: details.caption})
+        // The accounts recorded different dates or captions.
+        for (const seen of details.accountValues ?? [])
+            data.push({name: qsTr("Recorded in %1").arg(seen.account),
+                value: [capture.describe(seen), seen.caption].filter(Boolean).join(" · ")})
         if (details.location) {
             const coordinates = qsTr("%1°, %2°").arg(details.location.lat).arg(details.location.lon)
             const altitude = details.location.alt === null ? "" : qsTr(" · %1 m").arg(details.location.alt)

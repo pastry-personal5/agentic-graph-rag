@@ -832,7 +832,7 @@ fn row_json(row: &Row, image_epoch: u64) -> Value {
         "instant": row.position.instant_ms,
         "localTime": row.local_time,
         "kind": row.kind,
-        "account": row.account.address,
+        "accounts": row.accounts.iter().map(|account| &account.address).collect::<Vec<_>>(),
         "image": browse_images::source(image_epoch, row.thumbnail.as_ref()),
     })
 }
@@ -844,6 +844,10 @@ fn details_json(details: &Details, image_epoch: u64) -> Value {
             Origin::Sidecar => "sidecar",
             Origin::Embedded => "embedded",
         }),
+        "accountValues": details.account_values.iter().map(|seen| json!({
+            "account": seen.address, "instant": seen.instant_ms,
+            "localTime": seen.local_time, "caption": seen.caption,
+        })).collect::<Vec<_>>(),
         "caption": details.caption,
         "location": details.location.map(|p| json!({"lat": p.latitude, "lon": p.longitude, "alt": p.altitude})),
         "format": details.format,

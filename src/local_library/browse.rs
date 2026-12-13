@@ -7,16 +7,28 @@ use agentic_graph_rag_core::{
         AccountOption, Cursor, Details, Direction, Located, Page, Position, Row, Selection,
         SelectionBase, ThumbnailRef,
     },
-    import::{Digest, Origin, Place, Summary},
+    import::{self, AccountValues, Digest, Observation, Origin, Place, Summary},
     library::SCHEMA_VERSION,
 };
 use serde_json::{Value, json};
-use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+use std::{collections::HashMap, fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
 
 pub const PAGE_SIZE: usize = 48;
 
-const ROW: &str = "m {.id, .account_id, .filename, .kind, .capture_ms, .local_time,
-    .thumbnail, .thumbnail_recipe, .thumbnail_bytes, address: a.address}";
+/// The accounts that hold item `m`, in no particular order.
+const ACCOUNTS: &str = "accounts: COLLECT {
+    MATCH (m)<-[:AGR_COPY_OF]-(held:AGRCopy)
+    MATCH (a:AGRAccount {id: held.account_id})
+    RETURN a {.id, .address}
+}";
+
+/// What `read_row` expects for item `m`.
+pub(super) fn row_fields() -> String {
+    format!(
+        "m {{.id, .filename, .kind, .capture_ms, .local_time,
+            .thumbnail, .thumbnail_recipe, .thumbnail_bytes, {ACCOUNTS}}}"
+    )
+}
 
 pub struct Browse {
     binding: Writable,
@@ -114,27 +126,15 @@ impl Browse {
     }
 
     pub fn accounts(&self) -> Result<Vec<AccountOption>, Failure> {
-        self.query(
+        let rows = self.query(
             "MATCH (a:AGRAccount)
              WHERE EXISTS {
-                 MATCH (m:AGRMedia)
-                 WHERE m.account_id = a.id AND m.digest IS NOT NULL
+                 MATCH (c:AGRCopy) WHERE c.account_id = a.id
              }
              RETURN {id: a.id, address: a.address} AS result",
             json!({}),
-        )?
-        .iter()
-        .map(|row| {
-            Ok(AccountOption {
-                id: string(&row[0]["id"])?,
-                address: string(&row[0]["address"])?,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(|mut accounts| {
-            accounts.sort_unstable_by(|a, b| (&a.address, &a.id).cmp(&(&b.address, &b.id)));
-            accounts
-        })
+        )?;
+        accounts(rows.iter().map(|row| &row[0]))
     }
 
     pub fn page(&self, scope: Option<&str>, cursor: Option<&Cursor>) -> Result<Page, Failure> {
@@ -275,9 +275,8 @@ impl Browse {
     pub fn find_row(&self, scope: Option<&str>, id: &str) -> Result<Located<Row>, Failure> {
         let rows = self.query(
             &format!(
-                "MATCH (m:AGRMedia {{id: $id}})
-                 MATCH (a:AGRAccount {{id: m.account_id}})
-                 RETURN {ROW} AS result"
+                "MATCH (m:AGRMedia {{id: $id}}) RETURN {} AS result",
+                row_fields()
             ),
             json!({"id": id}),
         )?;
@@ -286,9 +285,7 @@ impl Browse {
 
     pub fn details(&self, scope: Option<&str>, id: &str) -> Result<Located<Details>, Failure> {
         let rows = self.query(
-            "MATCH (m:AGRMedia {id: $id})
-             MATCH (a:AGRAccount {id: m.account_id})
-             RETURN m {.*, address: a.address} AS result",
+            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {ACCOUNTS}}} AS result"),
             json!({"id": id}),
         )?;
         locate(rows, scope, |value| {
@@ -326,8 +323,18 @@ impl Browse {
             };
             let (capture_origin, capture_source) =
                 origin()?.map_or((None, None), |(origin, path)| (Some(origin), path));
+            let account_values = if row.accounts.len() > 1 {
+                let seen = self.query(
+                    &format!("MATCH (m:AGRMedia {{id: $id}}) {OBSERVED} AS result"),
+                    json!({"id": id}),
+                )?;
+                account_values(&seen)?.remove(id).unwrap_or_default()
+            } else {
+                vec![]
+            };
             Ok(Details {
                 row,
+                account_values,
                 capture_origin,
                 capture_source,
                 caption: optional_string(&value["caption"]),
@@ -357,7 +364,7 @@ impl Browse {
             let rows = self.query(
                 "UNWIND $ids AS requested
                  MATCH (m:AGRMedia {id: requested})
-                 WHERE $account IS NULL OR m.account_id = $account
+                 WHERE $account IS NULL OR EXISTS { (:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m) }
                  RETURN {id: m.id, instant: m.capture_ms} AS result",
                 json!({"ids": ids, "account": scope}),
             )?;
@@ -384,26 +391,29 @@ impl Browse {
         scope: Option<&str>,
         range: Option<(&Position, &Position)>,
     ) -> Result<u64, Failure> {
-        let account = if scope.is_some() {
-            "m.account_id = $account"
+        // A copy carries the same capture time as its item.
+        let (label, id, account) = if scope.is_some() {
+            ("AGRCopy", "m.media_id", "m.account_id = $account")
         } else {
-            "true"
+            ("AGRMedia", "m.id", "true")
         };
         let bounds = if range.is_some() {
-            "AND (
-                ($loTime IS NULL AND (m.capture_ms IS NOT NULL OR m.id >= $loId)) OR
+            format!(
+                "AND (
+                ($loTime IS NULL AND (m.capture_ms IS NOT NULL OR {id} >= $loId)) OR
                 ($loTime IS NOT NULL AND (m.capture_ms > $loTime OR
-                    (m.capture_ms = $loTime AND m.id >= $loId)))
+                    (m.capture_ms = $loTime AND {id} >= $loId)))
              ) AND (
-                ($hiTime IS NULL AND m.capture_ms IS NULL AND m.id <= $hiId) OR
+                ($hiTime IS NULL AND m.capture_ms IS NULL AND {id} <= $hiId) OR
                 ($hiTime IS NOT NULL AND (m.capture_ms IS NULL OR m.capture_ms < $hiTime OR
-                    (m.capture_ms = $hiTime AND m.id <= $hiId)))
+                    (m.capture_ms = $hiTime AND {id} <= $hiId)))
              )"
+            )
         } else {
-            ""
+            String::new()
         };
         let rows = self.query(
-            &format!("MATCH (m:AGRMedia) WHERE {account} {bounds} RETURN count(m) AS result"),
+            &format!("MATCH (m:{label}) WHERE {account} {bounds} RETURN count(m) AS result"),
             json!({
                 "account": scope,
                 "loTime": range.and_then(|(lo, _)| lo.instant_ms),
@@ -432,25 +442,35 @@ impl Segment {
             Direction::Earlier => ("<", "DESC"),
             Direction::Later => (">", "ASC"),
         };
+        // One account pages its copies, which carry the item's capture time.
+        let (label, key, item) = if scoped {
+            (
+                "AGRCopy",
+                "media_id",
+                "MATCH (n)-[:AGR_COPY_OF]->(m:AGRMedia)",
+            )
+        } else {
+            ("AGRMedia", "id", "WITH n AS m")
+        };
         let (time, id) = match self {
             Self::Dated => (
-                "m.capture_ms IS NOT NULL".to_owned(),
-                "m.id IS NOT NULL".to_owned(),
+                "n.capture_ms IS NOT NULL".to_owned(),
+                format!("n.{key} IS NOT NULL"),
             ),
             Self::SameInstant => (
-                "m.capture_ms = $instant".to_owned(),
-                format!("m.id {cmp} $after"),
+                "n.capture_ms = $instant".to_owned(),
+                format!("n.{key} {cmp} $after"),
             ),
             Self::DifferentInstant => (
-                format!("m.capture_ms {cmp} $instant"),
-                "m.id IS NOT NULL".to_owned(),
+                format!("n.capture_ms {cmp} $instant"),
+                format!("n.{key} IS NOT NULL"),
             ),
             Self::Unknown => (
-                "m.capture_unknown = true".to_owned(),
+                "n.capture_unknown = true".to_owned(),
                 if bound {
-                    format!("m.id {cmp} $after")
+                    format!("n.{key} {cmp} $after")
                 } else {
-                    "m.id IS NOT NULL".to_owned()
+                    format!("n.{key} IS NOT NULL")
                 },
             ),
         };
@@ -458,18 +478,18 @@ impl Segment {
         let mut filter = Vec::with_capacity(3);
         if scoped {
             properties.push("account_id");
-            filter.push("m.account_id = $account");
+            filter.push("n.account_id = $account");
         }
         properties.push(if self == Self::Unknown {
             "capture_unknown"
         } else {
             "capture_ms"
         });
-        properties.push("id");
+        properties.push(key);
         filter.extend([time.as_str(), id.as_str()]);
         let sort = properties
             .iter()
-            .map(|name| format!("m.{name} {order}"))
+            .map(|name| format!("n.{name} {order}"))
             .collect::<Vec<_>>()
             .join(", ");
         // An unconstrained first page streams the dated index. Continuations
@@ -481,14 +501,15 @@ impl Segment {
             " SEEK"
         };
         format!(
-            "MATCH (m:AGRMedia)
-             USING RANGE INDEX{seek} m:AGRMedia({})
+            "MATCH (n:{label})
+             USING RANGE INDEX{seek} n:{label}({})
              WHERE {}
-             WITH m ORDER BY {sort} LIMIT $limit
-             MATCH (a:AGRAccount {{id: m.account_id}})
-             RETURN {ROW} AS result",
+             WITH n ORDER BY {sort} LIMIT $limit
+             {item}
+             RETURN {} AS result",
             properties.join(", "),
             filter.join(" AND "),
+            row_fields(),
         )
     }
 }
@@ -501,13 +522,18 @@ fn locate<T>(
     let Some(row) = rows.first() else {
         return Ok(Located::Missing);
     };
-    if scope.is_some_and(|id| row[0]["account_id"] != id) {
+    let holds = |id| {
+        row[0]["accounts"]
+            .as_array()
+            .is_some_and(|accounts| accounts.iter().any(|account| account["id"] == id))
+    };
+    if scope.is_some_and(|id| !holds(id)) {
         return Ok(Located::OutsideAccount);
     }
     parse(&row[0]).map(Located::Found)
 }
 
-fn read_row(value: &Value) -> Result<Row, Failure> {
+pub(super) fn read_row(value: &Value) -> Result<Row, Failure> {
     let thumbnail = || {
         Some(ThumbnailRef {
             digest: value["thumbnail"].as_str()?.to_owned(),
@@ -520,15 +546,64 @@ fn read_row(value: &Value) -> Result<Row, Failure> {
             id: string(&value["id"])?,
             instant_ms: value["capture_ms"].as_i64(),
         },
-        account: AccountOption {
-            id: string(&value["account_id"])?,
-            address: string(&value["address"])?,
-        },
+        accounts: accounts(
+            value["accounts"]
+                .as_array()
+                .ok_or(Failure::Protocol)?
+                .iter(),
+        )?,
         filename: string(&value["filename"])?,
         kind: string(&value["kind"])?,
         local_time: optional_string(&value["local_time"]),
         thumbnail: thumbnail(),
     })
+}
+
+fn accounts<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Vec<AccountOption>, Failure> {
+    let mut accounts = values
+        .map(|value| {
+            Ok(AccountOption {
+                id: string(&value["id"])?,
+                address: string(&value["address"])?,
+            })
+        })
+        .collect::<Result<Vec<_>, Failure>>()?;
+    accounts.sort_unstable_by(|a, b| (&a.address, &a.id).cmp(&(&b.address, &b.id)));
+    Ok(accounts)
+}
+
+/// Follows a match of items `m` and returns what each of their sources states.
+pub(super) const OBSERVED: &str = "MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)<-[:AGR_OBSERVED_IN]-(o:AGRObservation)
+     MATCH (a:AGRAccount {id: s.account_id})
+     RETURN o {.origin, .instant_ms, .local_time, .caption, media: m.id, source: s.key, address: a.address}";
+
+/// Group `OBSERVED` rows by item. Items whose accounts agree hold no values.
+pub(super) fn account_values(
+    rows: &[Vec<Value>],
+) -> Result<HashMap<String, Vec<AccountValues>>, Failure> {
+    let mut items: HashMap<String, Vec<(String, String, Vec<Observation>)>> = HashMap::new();
+    for row in rows {
+        let value = &row[0];
+        let origin = match value["origin"].as_str() {
+            Some("sidecar") => Origin::Sidecar,
+            Some("embedded") => Origin::Embedded,
+            _ => return Err(Failure::Protocol),
+        };
+        items.entry(string(&value["media"])?).or_default().push((
+            string(&value["address"])?,
+            string(&value["source"])?,
+            vec![Observation {
+                instant_ms: value["instant_ms"].as_i64(),
+                local_time: optional_string(&value["local_time"]),
+                caption: optional_string(&value["caption"]),
+                ..Observation::new(origin)
+            }],
+        ));
+    }
+    Ok(items
+        .into_iter()
+        .map(|(id, sources)| (id, import::account_values(&sources)))
+        .collect())
 }
 
 fn string(value: &Value) -> Result<String, Failure> {
@@ -591,13 +666,16 @@ mod tests {
              WITH a, b
              UNWIND range(0, 199) AS i
              CREATE (m:AGRMedia {id: right('000' + toString(i), 3),
-                 account_id: CASE WHEN i % 2 = 0 THEN a.id ELSE b.id END,
-                 filename: toString(i) + '.jpg', digest: 'fixture', kind: 'photo'})
+                 filename: toString(i) + '.jpg', digest: toString(i), kind: 'photo'})
              SET m.capture_ms = CASE WHEN i < 120 AND i % 2 = 0 THEN $east WHEN i < 120 THEN $west
                                      WHEN i < 132 THEN i * 1000 END,
                  m.capture_unknown = CASE WHEN i >= 132 THEN true END,
                  m.local_time = CASE i WHEN 198 THEN '2026-12-12' WHEN 197 THEN '2026-12-12T00:00:01.20' END,
-                 m.kind = CASE i WHEN 50 THEN 'video' ELSE 'photo' END",
+                 m.kind = CASE i WHEN 50 THEN 'video' ELSE 'photo' END
+             WITH i, m
+             UNWIND CASE WHEN i % 3 = 0 THEN ['a', 'b'] WHEN i % 2 = 0 THEN ['a'] ELSE ['b'] END AS account
+             CREATE (:AGRCopy {key: m.id + ':' + account, media_id: m.id, account_id: account,
+                 capture_ms: m.capture_ms, capture_unknown: m.capture_unknown})-[:AGR_COPY_OF]->(m)",
             json!({"east": east, "west": west}),
         ).unwrap());
         fixture.query(
@@ -627,9 +705,9 @@ mod tests {
                 ] {
                     let index = match (account, segment) {
                         (None, Segment::Unknown) => "agr_media_unknown",
-                        (Some(_), Segment::Unknown) => "agr_media_account_unknown",
+                        (Some(_), Segment::Unknown) => "agr_copy_unknown",
                         (None, _) => "agr_media_capture",
-                        (Some(_), _) => "agr_media_account_capture",
+                        (Some(_), _) => "agr_copy_capture",
                     };
                     let mut params = json!({
                         "account": account,
@@ -681,8 +759,8 @@ mod tests {
         for scope in [None, Some("a"), Some("b"), Some("empty")] {
             let expected = (0..200)
                 .filter(|i| match scope {
-                    Some("a") => i % 2 == 0,
-                    Some("b") => i % 2 == 1,
+                    Some("a") => i % 3 == 0 || i % 2 == 0,
+                    Some("b") => i % 3 == 0 || i % 2 == 1,
                     Some(_) => false,
                     None => true,
                 })
@@ -696,6 +774,23 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             verify_traversal(&browse, scope, expected);
+        }
+
+        for scope in [None, Some("a"), Some("b")] {
+            let Located::Found(shared) = browse.find_row(scope, "003").unwrap() else {
+                panic!("shared item")
+            };
+            let addresses: Vec<_> = shared.accounts.iter().map(|a| a.address.as_str()).collect();
+            assert_eq!(addresses, ["alpha@example.invalid", "beta@example.invalid"]);
+            let one = Selection::single("003");
+            assert_eq!(browse.count(scope, &one), Ok(1));
+            let mut all = Selection {
+                base: SelectionBase::All,
+                ..Selection::default()
+            };
+            let before = browse.count(scope, &all).unwrap();
+            all.toggle(&shared.position);
+            assert_eq!(browse.count(scope, &all), Ok(before - 1));
         }
 
         let Located::Found(around) = browse.around(Some("a"), "050").unwrap() else {
@@ -749,7 +844,7 @@ mod tests {
                 .clone(),
         );
         assert_eq!(browse.count(None, &selection), Ok(53));
-        assert_eq!(browse.count(Some("a"), &selection), Ok(27));
+        assert_eq!(browse.count(Some("a"), &selection), Ok(35));
 
         let read = browse.consistent(|db| db.page(None, None)).unwrap();
         assert_eq!(
@@ -761,9 +856,11 @@ mod tests {
         let writer = fixture.open("app").unwrap();
         writer.fixture_delayed_commit(
             "CREATE (c:AGRAccount {id: 'c', address: 'new@example.invalid', key: 'new'})
-             CREATE (:AGRMedia {id: 'new', account_id: c.id, digest: 'new', filename: 'new.jpg',
+             CREATE (:AGRCopy {key: 'new:c', media_id: 'new', account_id: 'c', capture_ms: 999000})
+               -[:AGR_COPY_OF]->(:AGRMedia {id: 'new', digest: 'new', filename: 'new.jpg',
                kind: 'photo', capture_ms: 999000})
-             CREATE (:AGRMedia {id: 'old', account_id: c.id, digest: 'old', filename: 'old.jpg',
+             CREATE (:AGRCopy {key: 'old:c', media_id: 'old', account_id: 'c', capture_ms: 1000})
+               -[:AGR_COPY_OF]->(:AGRMedia {id: 'old', digest: 'old', filename: 'old.jpg',
                kind: 'photo', capture_ms: 1000})
              WITH c MATCH (l:AGRLibrary) SET l.revision = l.revision + 1",
             || {

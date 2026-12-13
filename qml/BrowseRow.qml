@@ -11,6 +11,7 @@ Column {
     required property bool unknownHeading
     required property bool selected
     required property bool focused
+    readonly property string accounts: photo.accounts.join(", ")
     signal invoked(string id, bool toggle, bool range)
 
     BrowseCapture {
@@ -34,7 +35,7 @@ Column {
         width: root.width
         height: 62
         Accessible.role: Accessible.ListItem
-        Accessible.name: [capture.kindText, capture.instantText || capture.localText, root.photo.account].filter(Boolean).join(", ")
+        Accessible.name: [capture.kindText, capture.instantText || capture.localText, root.accounts].filter(Boolean).join(", ")
         Accessible.selectable: true
         Accessible.selected: root.selected
         Accessible.onPressAction: root.invoked(root.photo.id, false, false)
@@ -105,8 +106,9 @@ Column {
                 }
 
                 Label {
+                    objectName: "browseRowAccounts"
                     Layout.fillWidth: true
-                    text: root.photo.account
+                    text: root.accounts
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: palette.placeholderText

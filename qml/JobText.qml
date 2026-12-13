@@ -121,7 +121,7 @@ QtObject {
         case "completeness_unknown": return qsTr("Google Takeout does not list its files, so missing ones cannot be detected")
         case "duplicate_path": return qsTr("The archive holds more than one file at this path")
         case "locked_folder_skipped": return qsTr("Locked Folder was skipped")
-        case "observation_conflict": return qsTr("The metadata disagrees with the file")
+        case "observation_conflict": return qsTr("The date, location or caption differs from another copy of this file. All values were kept")
         case "sidecar_malformed": return qsTr("The metadata file cannot be read")
         case "sidecar_missing": return qsTr("No metadata file")
         case "sidecar_unmatched": return qsTr("Metadata without a matching file")

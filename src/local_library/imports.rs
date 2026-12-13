@@ -459,7 +459,7 @@ impl Writable {
         self.store()
             .select(
                 "MATCH (i:AGRIssue {code: $code, resolved: false})
-                 MATCH (m:AGRMedia {id: i.media_id, account_id: $account})<-[:AGR_SOURCE_OF]-(s:AGRSource {fingerprint: $fingerprint})
+                 MATCH (m:AGRMedia {id: i.media_id})<-[:AGR_SOURCE_OF]-(s:AGRSource {account_id: $account, fingerprint: $fingerprint})
                  RETURN m.id, min(s.locator) LIMIT 500",
                 json!({
                     "code": Issue::ThumbnailMissing.code(), "account": session.account_id,
@@ -613,11 +613,11 @@ fn write_items(
     for row in transaction.run(
         "UNWIND $digests AS digest
          CALL (digest) {
-             MATCH (m:AGRMedia {account_id: $account, digest: digest})
-             RETURN m.id AS id, m.summary AS summary ORDER BY id LIMIT 2
+             MATCH (m:AGRMedia {digest: digest})
+             RETURN m.id AS id, m.summary AS summary ORDER BY id LIMIT 1
          }
          RETURN digest, id, summary",
-        json!({ "digests": by_text.keys().collect::<Vec<_>>(), "account": session.account_id }),
+        json!({ "digests": by_text.keys().collect::<Vec<_>>() }),
     )? {
         let found = (|| {
             Some((
@@ -738,7 +738,6 @@ fn write_items(
             };
             for (name, value) in [
                 ("id", json!(candidate.media_id)),
-                ("account_id", json!(session.account_id)),
                 ("digest", json!(digest.to_string())),
                 ("filename", json!(item.path.rsplit('/').next())),
                 ("kind", json!(media.kind)),
@@ -785,6 +784,8 @@ fn write_items(
             transaction.run(statement, json!({ "rows": rows }))?;
         }
     }
+    let held: Vec<_> = sources.iter().map(|row| &row["media"]).collect();
+    sync_copies(transaction, &session.account_id, &held)?;
     let mut changed = !sources.is_empty();
     if !thumbnails.is_empty() {
         let ids: Vec<_> = thumbnails.iter().map(|row| &row["id"]).collect();
@@ -796,6 +797,29 @@ fn write_items(
         attach_thumbnails(transaction, &thumbnails)?;
     }
     Ok((counts, changed))
+}
+
+/// Record that the account holds these items, and give every copy of them the
+/// item's current capture time.
+fn sync_copies(
+    transaction: &Transaction<'_>,
+    account_id: &str,
+    media_ids: &[&Value],
+) -> Result<(), Failure> {
+    if media_ids.is_empty() {
+        return Ok(());
+    }
+    transaction
+        .run(
+            "UNWIND $ids AS id MATCH (m:AGRMedia {id: id})
+             MERGE (held:AGRCopy {key: id + ':' + $account})
+             ON CREATE SET held.media_id = id, held.account_id = $account
+             MERGE (held)-[:AGR_COPY_OF]->(m)
+             WITH DISTINCT m MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy)
+             SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",
+            json!({ "ids": media_ids, "account": account_id }),
+        )
+        .map(|_| ())
 }
 
 fn issue_rows(rows: &[Vec<Value>]) -> Result<Vec<IssueRow>, Failure> {

@@ -47,7 +47,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 20] = [
+const DEFINITIONS: [Definition; 25] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -80,6 +80,25 @@ const DEFINITIONS: [Definition; 20] = [
         "agr_media_account_unknown",
         "AGRMedia",
         &["account_id", "capture_unknown", "id"],
+    ),
+    // A copy says that one account holds an item. Version 5 moved the account
+    // there, so the media indexes that start with `account_id` hold nothing.
+    unique("agr_copy_key", "AGRCopy", &["key"]),
+    index(
+        "agr_copy_capture",
+        "AGRCopy",
+        &["account_id", "capture_ms", "media_id"],
+    ),
+    index(
+        "agr_copy_unknown",
+        "AGRCopy",
+        &["account_id", "capture_unknown", "media_id"],
+    ),
+    index("agr_media_bytes", "AGRMedia", &["digest"]),
+    index(
+        "agr_source_export",
+        "AGRSource",
+        &["account_id", "fingerprint"],
     ),
 ];
 
