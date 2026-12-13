@@ -19,3 +19,6 @@ CMakeLists.txt.user*
 
 # Private Takeout exports
 /data/
+
+config/*
+!config/global_config.example.yaml
