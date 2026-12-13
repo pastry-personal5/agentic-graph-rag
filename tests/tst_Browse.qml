@@ -22,7 +22,7 @@ Item {
             QtObject {
                 id: controller
                 property string rows: JSON.stringify(Array.from({length: 48}, (_, i) => ({
-                    id: "row-" + i, filename: "Photo " + i + ".jpg", kind: "photo",
+                    id: "row-" + i, kind: "photo",
                     instant: i < 28 ? 1700000000000 : null, account: "fixture@example.invalid",
                     localTime: null, image: ""
                 })))
@@ -121,6 +121,24 @@ Item {
             tryCompare(list, "activeFocus", true)
         }
 
+        function test_itemsAreNamedByTimeAndNeverByFile() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(!!app, "Component exists")
+            // Extra values that a library row holds must not reach the screen.
+            const photo = {id: "one", filename: "IMG_1.jpg", kind: "video", instant: 0, localTime: null,
+                account: "fixture@example.invalid", image: ""}
+            app.stub.rows = JSON.stringify([photo, Object.assign({}, photo, {id: "two", instant: null})])
+            const list = findChild(app, "browseTimeline")
+            tryCompare(list, "count", 2)
+            tryVerify(() => list.itemAtIndex(1))
+            compare(findChild(list.itemAtIndex(0), "browseRowTitle").text, "1970-01-01 00:00:00 UTC")
+            compare(findChild(list.itemAtIndex(1), "browseRowTitle").text, "Video")
+            const rows = app.details.detailRows({row: photo, origin: "sidecar", source: "Photos/IMG_1.jpg.json",
+                duration: null, poster: null}, "")
+            verify(!JSON.stringify(rows).includes("IMG_1"))
+            compare(rows.find(row => row.name === "Capture source").value, "Google Takeout sidecar")
+        }
+
         function test_windowReplacementRestoresViewportAndFocus() {
             const app = createTemporaryObject(browseFixture, root)
             verify(!!app, "Component exists")
@@ -155,7 +173,7 @@ Item {
         function test_capturePrecisionAndUnavailablePreview() {
             const app = createTemporaryObject(browseFixture, root)
             verify(!!app, "Component exists")
-            let photo = {id: "one", filename: "<b>Literal.jpg</b>", kind: "video",
+            let photo = {id: "one", kind: "video",
                 instant: null, localTime: "2026-12-12", account: "fixture@example.invalid", image: ""}
             app.stub.update({details: {row: photo, origin: "embedded", duration: null, poster: null}})
             tryVerify(() => app.details.captureText === "2026-12-12 (date only)")

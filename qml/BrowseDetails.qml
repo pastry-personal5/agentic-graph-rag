@@ -25,13 +25,12 @@ Item {
         const item = details.row
         const data = [
             {name: qsTr("Source account"), value: item.account},
-            {name: qsTr("Filename"), value: item.filename},
             {name: qsTr("Capture date and time"), value: captureText}
         ]
         if (details.origin)
             data.push({name: qsTr("Capture source"),
-                value: [(details.origin === "sidecar" ? qsTr("Google Takeout sidecar")
-                    : qsTr("Embedded metadata")), details.source].filter(Boolean).join(" · ")})
+                value: details.origin === "sidecar" ? qsTr("Google Takeout sidecar")
+                    : qsTr("Embedded metadata")})
         if (details.caption)
             data.push({name: qsTr("Caption"), value: details.caption})
         if (details.location) {
@@ -109,7 +108,7 @@ Item {
                     asynchronous: true
                     sourceSize: Qt.size(512, 512)
                     fillMode: Image.PreserveAspectFit
-                    Accessible.name: root.photo?.filename ?? ""
+                    Accessible.name: capture.kindText
                 }
 
                 Label {

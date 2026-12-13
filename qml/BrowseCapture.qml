@@ -3,6 +3,7 @@ import QtQuick
 QtObject {
     required property var photo
 
+    readonly property string kindText: photo?.kind === "video" ? qsTr("Video") : qsTr("Photo")
     readonly property string instantText: photo?.instant === null || !photo ? ""
         : qsTr("%1 UTC").arg(new Date(photo.instant).toISOString()
             .replace("T", " ").replace(/(\.000)?Z$/, ""))

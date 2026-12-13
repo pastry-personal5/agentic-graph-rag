@@ -34,7 +34,7 @@ Column {
         width: root.width
         height: 62
         Accessible.role: Accessible.ListItem
-        Accessible.name: root.photo.filename
+        Accessible.name: [capture.kindText, capture.instantText || capture.localText, root.photo.account].filter(Boolean).join(", ")
         Accessible.selectable: true
         Accessible.selected: root.selected
         Accessible.onPressAction: root.invoked(root.photo.id, false, false)
@@ -85,7 +85,7 @@ Column {
                 Label {
                     anchors.centerIn: parent
                     visible: thumbnail.status !== Image.Ready
-                    text: root.photo.kind === "video" ? qsTr("Video") : qsTr("Photo")
+                    text: capture.kindText
                     font.pixelSize: 10
                     color: palette.placeholderText
                 }
@@ -96,8 +96,9 @@ Column {
                 spacing: 2
 
                 Label {
+                    objectName: "browseRowTitle"
                     Layout.fillWidth: true
-                    text: root.photo.filename
+                    text: capture.instantText || capture.localText || capture.kindText
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.weight: root.selected ? Font.DemiBold : Font.Normal
@@ -105,7 +106,7 @@ Column {
 
                 Label {
                     Layout.fillWidth: true
-                    text: capture.instantText || capture.localText || root.photo.account
+                    text: root.photo.account
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: palette.placeholderText
