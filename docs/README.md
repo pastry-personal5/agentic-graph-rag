@@ -44,6 +44,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M8 architecture](phase-1/milestone-08-browse-by-capture-time-architecture.md) | Indexed paging, stable selection and private thumbnails. |
 | [P1-M9 overview](phase-1/milestone-09-google-photos-browser-overview.md) | Embedded sign-in, session continuity, and account and item checks. |
 | [P1-M9 architecture](phase-1/milestone-09-google-photos-browser-architecture.md) | Startup, private profile, page policy, viewer states and main window integration. |
+| [P1-M28 overview](phase-1/milestone-28-one-record-per-photo-overview.md) | One record per identical photo across accounts, and the Duplicates report. |
+| [P1-M28 architecture](phase-1/milestone-28-one-record-per-photo-architecture.md) | Account copies, import matching, report query and the merging upgrade. |
 | [P1-M10 overview](phase-1/milestone-10-update-library-overview.md) | Account-bound updates, Google Photos order and live acceptance. |
 | [P1-M10 architecture](phase-1/milestone-10-update-library-architecture.md) | Job kinds, viewer requests, item matching, link rules and Google Photos order. |
 | [P1-M11 overview](phase-1/milestone-11-removal-and-reimport-overview.md) | Local removal, suppression, Allow reimport and acceptance checks. |

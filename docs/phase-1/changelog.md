@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — The owner decided to keep one record for byte-identical files across accounts and to report the copies, which replaces separate records for each account. Added P1-M28 before P1-M10. [Plan](milestone-28-one-record-per-photo-overview.md)
+
 - 2026-12-13 — The owner decided that AI-generated titles can repeat across items. [Describe](../product-behavior.md#ai-processing)
 
 - 2026-12-13 — The owner decided not to show filenames of library items. Browse now names an item by its capture time and leaves out the filename and source path, which changes the filename fallback accepted in P1-M8. P1-M14 will add the generated title and description. [Owner decision](../product-behavior.md#owner-approved-constraints)

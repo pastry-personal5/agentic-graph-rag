@@ -14,6 +14,7 @@ Removal, AI descriptions, call limits, follow-up jobs and transfers between acco
 
 ## Implementation prerequisites
 
+- Complete [P1-M28](milestone-28-one-record-per-photo-overview.md) first, then revise this plan for [its effects](milestone-28-one-record-per-photo-architecture.md#effects-on-later-milestones). The plan still assumes one record per account and schema version 5.
 - [P1-M9](milestone-09-google-photos-browser-overview.md) is done and supplies the account and item checks. It did not check switching accounts with an item open on the real site, so [live qualification](milestone-10-update-library-architecture.md#live-viewer-qualification) covers that.
 - Follow the [architecture plan](milestone-10-update-library-architecture.md). It lists the [P1-M7 and P1-M8 code](milestone-10-update-library-architecture.md#affected-modules) that assumes every job is an import or every position is a capture time.
 - The owner [approved live access](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Pass the [page checks](milestone-10-update-library-architecture.md#live-viewer-qualification) before enabling it. Fixture work does not need them.

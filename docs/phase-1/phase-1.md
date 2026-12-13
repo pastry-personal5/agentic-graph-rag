@@ -88,6 +88,16 @@ Plan: [Overview](milestone-09-google-photos-browser-overview.md) · [Architectur
 
 Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Live sign-in and account identification [passed on the target Mac](milestone-09-google-photos-browser-overview.md#acceptance-evidence).
 
+### P1-M28 — One Record per Photo
+
+Status: Planned
+
+Goal: Store each byte-identical photo or video once across accounts and list the copies that an import finds.
+
+Plan: [Overview](milestone-28-one-record-per-photo-overview.md) · [Architecture](milestone-28-one-record-per-photo-architecture.md)
+
+Notes: Deliver this before P1-M10. It keeps the next free number so that later milestones are not renumbered.
+
 ### P1-M10 — Update Library
 
 Status: Planned
