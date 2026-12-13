@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The app opens a local Neo4j library in its macOS window, imports Google Takeout exports through a job queue, and includes a synthetic search preview. The update, browse, search, and AI workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, and lets you browse imported items by capture time. It also includes a synthetic search preview. The update, search, and AI workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -26,13 +26,13 @@ The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/
 
 ### Upgrade the library
 
-Imports need the current library schema. If **Import** shows **Upgrade library**, back up the library first.
+Import and Browse need the current library schema. If **Import** shows **Upgrade library**, back up the library first.
 
 1. Run the commands shown on the screen in Terminal. They stop Neo4j, save a dump that only you can read, and start Neo4j again. If your service uses a different layout, adapt the commands to it.
 2. Select **Retry** when Neo4j is running, then return to **Import**.
 3. Select **Choose Backup…** and pick the dump. Confirm that it came from this library and select **Upgrade Library**.
 
-If the upgrade is interrupted, repeat step 3. Other destinations stay available without the upgrade.
+If the upgrade is interrupted, repeat step 3.
 
 ### Customize the connection
 
@@ -66,7 +66,14 @@ In **Settings**, choose the AI backends for descriptions, analysis, review, and 
 1. In **Import**, enter the Google account and select **Choose Export…** to pick its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library. Keep the export in place until its import is done.
 2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo or video where you want to start. In **Update library**, confirm the account and starting item, then select **Start update**.
 
-Both jobs save AI-generated titles and descriptions. In **Browse**, choose **Capture date and time** for one or all accounts, or **Google Photos order** for a single account. [Import and timeline order](product-behavior.md#import-and-timeline-order)
+The planned jobs save AI-generated titles and descriptions. The planned **Google Photos order** follows one signed-in account's viewer timeline. [Import and timeline order](product-behavior.md#import-and-timeline-order)
+
+## Browse by capture time
+
+Open **Browse** and choose **All accounts** or a source account. The timeline starts with the newest capture time. **Unknown capture time** holds items with date-only values, times without a known timezone, or no recorded capture time. Select a row to see its retained image or video poster and source metadata in **Item details**.
+
+- Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline selects matching items throughout the account filter. Escape or **Clear selection** returns to the current item.
+- Committed items can appear while an import runs. When **Library changes available** appears, select **Refresh** to reload around your current position and keep the current item if it still matches.
 
 ## Analyze and review
 

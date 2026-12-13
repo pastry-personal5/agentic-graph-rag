@@ -14,6 +14,10 @@ fn main() {
         "qml/Sidebar.qml",
         "qml/SettingsWindow.qml",
         "qml/Workspace.qml",
+        "qml/BrowseTimeline.qml",
+        "qml/BrowseCapture.qml",
+        "qml/BrowseRow.qml",
+        "qml/BrowseDetails.qml",
         "qml/ResizeDivider.qml",
         "qml/BottomPane.qml",
         "qml/LibraryActivity.qml",
@@ -58,11 +62,16 @@ fn main() {
     ]);
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         builder = builder
+            .file("src/browse_controller.rs")
+            .file("src/browse_images.rs")
+            .cpp_file("src/browse_images.cpp")
+            .include_dir("src")
             .file("src/job_controller.rs")
             .file("src/library_controller.rs")
             .cpp_file("src/open_panel.mm")
             .cpp_file("src/local_library/macos.cpp")
             .cpp_file("src/takeout_import/media.mm");
+        println!("cargo:rerun-if-changed=src/browse_images.h");
         println!("cargo:rustc-link-lib=curl");
         for framework in [
             "AppKit",

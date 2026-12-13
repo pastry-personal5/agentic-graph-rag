@@ -29,10 +29,12 @@ mod ffi {
         #[qml_element]
         #[qproperty(QString, state, READ = state, NOTIFY = view_changed)]
         #[qproperty(QString, target, READ = target, NOTIFY = view_changed)]
+        #[qproperty(QString, browseLibrary, READ = browse_library, NOTIFY = view_changed)]
         type LibraryController = super::LibraryControllerRust;
 
         fn state(self: &LibraryController) -> QString;
         fn target(self: &LibraryController) -> QString;
+        fn browse_library(self: &LibraryController) -> QString;
 
         #[qinvokable]
         fn retry(self: Pin<&mut LibraryController>);
@@ -75,6 +77,15 @@ impl ffi::LibraryController {
 
     fn target(&self) -> QString {
         QString::from(self.rust().target.as_str())
+    }
+
+    fn browse_library(&self) -> QString {
+        QString::from(
+            self.library
+                .as_ref()
+                .filter(|library| !library.upgrade_required)
+                .map_or("", |library| library.id.as_str()),
+        )
     }
 
     fn retry(self: Pin<&mut Self>) {

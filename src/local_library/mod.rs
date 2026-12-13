@@ -1,3 +1,4 @@
+pub(crate) mod browse;
 mod imports;
 mod jobs;
 mod native;
@@ -88,6 +89,7 @@ impl Failure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fault {
     PartialSchema,
+    CaptureBackfill,
     SchemaPublished,
     ThumbnailsPublished,
     BeforeCommit,

@@ -1,0 +1,848 @@
+//! Indexed, side-effect-free reads against a verified library.
+
+use super::{Connection, Credentials, Failure, Keychain, Writable, settings};
+use crate::takeout_import::{THUMBNAIL_RECIPE, media::THUMBNAIL_BYTES};
+use agentic_graph_rag_core::{
+    browse::{
+        AccountOption, Cursor, Details, Direction, Located, Page, Position, Row, Selection,
+        SelectionBase, ThumbnailRef,
+    },
+    import::{Digest, Origin, Place, Summary},
+    library::SCHEMA_VERSION,
+};
+use serde_json::{Value, json};
+use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+
+pub const PAGE_SIZE: usize = 48;
+
+const ROW: &str = "m {.id, .account_id, .filename, .kind, .capture_ms, .local_time,
+    .thumbnail, .thumbnail_recipe, .thumbnail_bytes, address: a.address}";
+
+pub struct Browse {
+    binding: Writable,
+    session: u64,
+}
+
+pub struct Observed<T> {
+    /// Compare notices against the revision at which the work began.
+    pub baseline: u64,
+    pub started: u64,
+    pub observed: u64,
+    pub value: T,
+}
+
+impl Connection {
+    pub fn open_for_browse(&self, library: &str, session: u64) -> Result<Browse, Failure> {
+        self.open_for_browse_with(library, session, &Keychain)
+    }
+
+    pub(super) fn open_for_browse_with(
+        &self,
+        library: &str,
+        session: u64,
+        credentials: &impl Credentials,
+    ) -> Result<Browse, Failure> {
+        let (binding, opened) = self.attach(credentials, false)?;
+        if binding.library_id != library {
+            return Err(Failure::WrongLibrary);
+        }
+        if opened.upgrade_required || binding.upgrade_intent()?.is_some() {
+            return Err(Failure::UpgradeRequired);
+        }
+        Ok(Browse { binding, session })
+    }
+}
+
+impl Browse {
+    pub fn root(&self) -> &Path {
+        self.binding.browse_assets()
+    }
+
+    pub fn revision(&self) -> Result<u64, Failure> {
+        let rows = self.binding.store().select(
+            "CALL db.info() YIELD id WHERE id = $database
+             MATCH (l:AGRLibrary {key: 'library', id: $library, schema: $schema})
+             RETURN l.revision",
+            json!({
+                "database": self.binding.database_id(),
+                "library": self.binding.library_id,
+                "schema": SCHEMA_VERSION,
+            }),
+        )?;
+        match rows.as_slice() {
+            [row] => row[0].as_u64().ok_or(Failure::Protocol),
+            _ => Err(Failure::WrongLibrary),
+        }
+    }
+
+    pub fn consistent<T>(
+        &self,
+        read: impl Fn(&Self) -> Result<T, Failure>,
+    ) -> Result<Observed<T>, Failure> {
+        let baseline = self.revision()?;
+        let mut started = baseline;
+        for _ in 0..2 {
+            let value = read(self)?;
+            let observed = self.revision()?;
+            if started == observed {
+                return Ok(Observed {
+                    baseline,
+                    started,
+                    observed,
+                    value,
+                });
+            }
+            started = observed;
+        }
+        let value = read(self)?;
+        let observed = self.revision()?;
+        Ok(Observed {
+            baseline,
+            started,
+            observed,
+            value,
+        })
+    }
+
+    fn query(&self, statement: &str, mut params: Value) -> Result<Vec<Vec<Value>>, Failure> {
+        let statement = self.guarded(statement, &mut params);
+        self.binding.store().select(&statement, params)
+    }
+
+    fn guarded(&self, statement: &str, params: &mut Value) -> String {
+        params["library"] = json!(self.binding.library_id);
+        params["schema"] = json!(SCHEMA_VERSION);
+        params["database"] = json!(self.binding.database_id());
+        // Graph and database identity are checked in the same statement as the
+        // read. The surrounding revision reads catch an invalidated binding.
+        format!(
+            "CALL db.info() YIELD id WHERE id = $database
+                 MATCH (:AGRLibrary {{key: 'library', id: $library, schema: $schema}})
+                 CALL () {{ {statement} }} RETURN result",
+        )
+    }
+
+    pub fn accounts(&self) -> Result<Vec<AccountOption>, Failure> {
+        self.query(
+            "MATCH (a:AGRAccount)
+             WHERE EXISTS {
+                 MATCH (m:AGRMedia)
+                 WHERE m.account_id = a.id AND m.digest IS NOT NULL
+             }
+             RETURN {id: a.id, address: a.address} AS result",
+            json!({}),
+        )?
+        .iter()
+        .map(|row| {
+            Ok(AccountOption {
+                id: string(&row[0]["id"])?,
+                address: string(&row[0]["address"])?,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|mut accounts| {
+            accounts.sort_unstable_by(|a, b| (&a.address, &a.id).cmp(&(&b.address, &b.id)));
+            accounts
+        })
+    }
+
+    pub fn page(&self, scope: Option<&str>, cursor: Option<&Cursor>) -> Result<Page, Failure> {
+        let (direction, position) = match cursor {
+            Some(cursor)
+                if cursor.library_id == self.binding.library_id
+                    && cursor.session == self.session
+                    && cursor.account_id.as_deref() == scope =>
+            {
+                (cursor.direction, Some(&cursor.position))
+            }
+            Some(_) => return Err(Failure::Protocol),
+            None => (Direction::Earlier, None),
+        };
+        let mut rows = self.seek(scope, direction, position, PAGE_SIZE + 1)?;
+        let more = rows.len() > PAGE_SIZE;
+        rows.truncate(PAGE_SIZE);
+        if direction == Direction::Later {
+            rows.reverse();
+        }
+        // A live cursor can find an empty edge after a removal. Keep the other
+        // retained edge in the controller instead of manufacturing a new key.
+        let (later, earlier) = match direction {
+            Direction::Earlier => (position.is_some(), more),
+            Direction::Later => (more, true),
+        };
+        Ok(self.make_page(scope, rows, later, earlier))
+    }
+
+    pub fn around(&self, scope: Option<&str>, id: &str) -> Result<Located<Page>, Failure> {
+        Ok(match self.find_row(scope, id)? {
+            Located::Found(row) => {
+                Located::Found(self.around_position(scope, &row.position, Some(row.clone()))?)
+            }
+            Located::OutsideAccount => Located::OutsideAccount,
+            Located::Missing => Located::Missing,
+        })
+    }
+
+    pub fn around_position(
+        &self,
+        scope: Option<&str>,
+        position: &Position,
+        center: Option<Row>,
+    ) -> Result<Page, Failure> {
+        let mut newer = self.seek(scope, Direction::Later, Some(position), PAGE_SIZE / 2 + 1)?;
+        let later = newer.len() > PAGE_SIZE / 2;
+        newer.truncate(PAGE_SIZE / 2);
+        newer.reverse();
+        newer.extend(center);
+        let room = PAGE_SIZE - newer.len();
+        let mut older = self.seek(scope, Direction::Earlier, Some(position), room + 1)?;
+        let earlier = older.len() > room;
+        older.truncate(room);
+        newer.append(&mut older);
+        Ok(self.make_page(scope, newer, later, earlier))
+    }
+
+    fn make_page(&self, scope: Option<&str>, rows: Vec<Row>, later: bool, earlier: bool) -> Page {
+        let cursor = |direction, row: &Row| Cursor {
+            library_id: self.binding.library_id.clone(),
+            session: self.session,
+            account_id: scope.map(str::to_owned),
+            direction,
+            position: row.position.clone(),
+        };
+        Page {
+            later: rows
+                .first()
+                .filter(|_| later)
+                .map(|row| cursor(Direction::Later, row)),
+            earlier: rows
+                .last()
+                .filter(|_| earlier)
+                .map(|row| cursor(Direction::Earlier, row)),
+            rows,
+        }
+    }
+
+    fn seek(
+        &self,
+        scope: Option<&str>,
+        direction: Direction,
+        from: Option<&Position>,
+        limit: usize,
+    ) -> Result<Vec<Row>, Failure> {
+        use Segment::{Dated, DifferentInstant, SameInstant, Unknown};
+        let segments = match (direction, from) {
+            (Direction::Earlier, None) => &[Dated, Unknown][..],
+            (Direction::Later, None) => &[Unknown, Dated],
+            (
+                Direction::Earlier,
+                Some(Position {
+                    instant_ms: Some(_),
+                    ..
+                }),
+            ) => &[SameInstant, DifferentInstant, Unknown],
+            (
+                Direction::Later,
+                Some(Position {
+                    instant_ms: Some(_),
+                    ..
+                }),
+            ) => &[SameInstant, DifferentInstant],
+            (Direction::Earlier, Some(_)) => &[Unknown],
+            (Direction::Later, Some(_)) => &[Unknown, Dated],
+        };
+        let mut rows = Vec::with_capacity(limit);
+        for segment in segments {
+            let remaining = limit - rows.len();
+            if remaining == 0 {
+                break;
+            }
+            let bound = from.filter(|key| key.instant_ms.is_none() || *segment != Unknown);
+            let statement = segment.statement(scope.is_some(), direction, bound.is_some());
+            let mut found = self
+                .query(
+                    &statement,
+                    json!({
+                        "account": scope,
+                        "instant": from.and_then(|from| from.instant_ms),
+                        "after": bound.map(|key| key.id.as_str()),
+                        "limit": remaining,
+                    }),
+                )?
+                .iter()
+                .map(|value| read_row(&value[0]))
+                .collect::<Result<Vec<_>, _>>()?;
+            found.sort_unstable_by(|a, b| match direction {
+                Direction::Earlier => b.position.cmp(&a.position),
+                Direction::Later => a.position.cmp(&b.position),
+            });
+            rows.append(&mut found);
+        }
+        Ok(rows)
+    }
+
+    pub fn find_row(&self, scope: Option<&str>, id: &str) -> Result<Located<Row>, Failure> {
+        let rows = self.query(
+            &format!(
+                "MATCH (m:AGRMedia {{id: $id}})
+                 MATCH (a:AGRAccount {{id: m.account_id}})
+                 RETURN {ROW} AS result"
+            ),
+            json!({"id": id}),
+        )?;
+        locate(rows, scope, read_row)
+    }
+
+    pub fn details(&self, scope: Option<&str>, id: &str) -> Result<Located<Details>, Failure> {
+        let rows = self.query(
+            "MATCH (m:AGRMedia {id: $id})
+             MATCH (a:AGRAccount {id: m.account_id})
+             RETURN m {.*, address: a.address} AS result",
+            json!({"id": id}),
+        )?;
+        locate(rows, scope, |value| {
+            let row = read_row(value)?;
+            let origin = || -> Result<_, Failure> {
+                if row.position.instant_ms.is_none() && row.local_time.is_none() {
+                    return Ok(None);
+                }
+                let summary =
+                    Summary::from_json(value["summary"].as_str().ok_or(Failure::Protocol)?)
+                        .ok_or(Failure::Protocol)?;
+                let Some((source, origin)) =
+                    summary.capture_origin(row.position.instant_ms.is_some())
+                else {
+                    return Ok(None);
+                };
+                let observations = self.query(
+                    "MATCH (s:AGRSource {key: $source})-[:AGR_SOURCE_OF]->(:AGRMedia {id: $id})
+                     MATCH (:AGRObservation {key: $observation})-[:AGR_OBSERVED_IN]->(s)
+                     RETURN CASE WHEN $sidecar THEN s.sidecar_locator ELSE s.path END AS result",
+                    json!({
+                        "id": id, "source": source, "sidecar": origin == Origin::Sidecar,
+                        "observation": format!("{source}:{}", match origin {
+                            Origin::Embedded => "embedded",
+                            Origin::Sidecar => "sidecar",
+                        }),
+                    }),
+                )?;
+                Ok(Some((
+                    origin,
+                    observations
+                        .first()
+                        .and_then(|entry| optional_string(&entry[0])),
+                )))
+            };
+            let (capture_origin, capture_source) =
+                origin()?.map_or((None, None), |(origin, path)| (Some(origin), path));
+            Ok(Details {
+                row,
+                capture_origin,
+                capture_source,
+                caption: optional_string(&value["caption"]),
+                location: value["latitude"]
+                    .as_f64()
+                    .zip(value["longitude"].as_f64())
+                    .and_then(|(lat, lon)| Place::new(lat, lon, value["altitude"].as_f64())),
+                format: optional_string(&value["format"]),
+                dimensions: value["width"].as_u64().zip(value["height"].as_u64()),
+                duration_ms: value["duration_ms"].as_i64(),
+                poster_ms: value["thumbnail_frame_ms"].as_i64(),
+            })
+        })
+    }
+
+    pub fn count(&self, scope: Option<&str>, selection: &Selection) -> Result<u64, Failure> {
+        let mut count = match &selection.base {
+            SelectionBase::Explicit => 0,
+            SelectionBase::Single(id) => {
+                u64::from(matches!(self.find_row(scope, id)?, Located::Found(_)))
+            }
+            SelectionBase::All => self.count_base(scope, None)?,
+            SelectionBase::Range { low, high } => self.count_base(scope, Some((low, high)))?,
+        };
+        // Overrides are looked up by unique ID. They never expand the scope.
+        for ids in selection.overrides.keys().collect::<Vec<_>>().chunks(256) {
+            let rows = self.query(
+                "UNWIND $ids AS requested
+                 MATCH (m:AGRMedia {id: requested})
+                 WHERE $account IS NULL OR m.account_id = $account
+                 RETURN {id: m.id, instant: m.capture_ms} AS result",
+                json!({"ids": ids, "account": scope}),
+            )?;
+            for row in rows {
+                let key = Position {
+                    id: string(&row[0]["id"])?,
+                    instant_ms: row[0]["instant"].as_i64(),
+                };
+                match (
+                    selection.includes_by_default(&key),
+                    selection.contains(&key),
+                ) {
+                    (false, true) => count += 1,
+                    (true, false) => count = count.saturating_sub(1),
+                    _ => {}
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    fn count_base(
+        &self,
+        scope: Option<&str>,
+        range: Option<(&Position, &Position)>,
+    ) -> Result<u64, Failure> {
+        let account = if scope.is_some() {
+            "m.account_id = $account"
+        } else {
+            "true"
+        };
+        let bounds = if range.is_some() {
+            "AND (
+                ($loTime IS NULL AND (m.capture_ms IS NOT NULL OR m.id >= $loId)) OR
+                ($loTime IS NOT NULL AND (m.capture_ms > $loTime OR
+                    (m.capture_ms = $loTime AND m.id >= $loId)))
+             ) AND (
+                ($hiTime IS NULL AND m.capture_ms IS NULL AND m.id <= $hiId) OR
+                ($hiTime IS NOT NULL AND (m.capture_ms IS NULL OR m.capture_ms < $hiTime OR
+                    (m.capture_ms = $hiTime AND m.id <= $hiId)))
+             )"
+        } else {
+            ""
+        };
+        let rows = self.query(
+            &format!("MATCH (m:AGRMedia) WHERE {account} {bounds} RETURN count(m) AS result"),
+            json!({
+                "account": scope,
+                "loTime": range.and_then(|(lo, _)| lo.instant_ms),
+                "hiTime": range.and_then(|(_, hi)| hi.instant_ms),
+                "loId": range.map(|(lo, _)| &lo.id),
+                "hiId": range.map(|(_, hi)| &hi.id),
+            }),
+        )?;
+        rows.first()
+            .and_then(|row| row[0].as_u64())
+            .ok_or(Failure::WrongLibrary)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Segment {
+    Dated,
+    SameInstant,
+    DifferentInstant,
+    Unknown,
+}
+
+impl Segment {
+    fn statement(self, scoped: bool, direction: Direction, bound: bool) -> String {
+        let (cmp, order) = match direction {
+            Direction::Earlier => ("<", "DESC"),
+            Direction::Later => (">", "ASC"),
+        };
+        let (time, id) = match self {
+            Self::Dated => (
+                "m.capture_ms IS NOT NULL".to_owned(),
+                "m.id IS NOT NULL".to_owned(),
+            ),
+            Self::SameInstant => (
+                "m.capture_ms = $instant".to_owned(),
+                format!("m.id {cmp} $after"),
+            ),
+            Self::DifferentInstant => (
+                format!("m.capture_ms {cmp} $instant"),
+                "m.id IS NOT NULL".to_owned(),
+            ),
+            Self::Unknown => (
+                "m.capture_unknown = true".to_owned(),
+                if bound {
+                    format!("m.id {cmp} $after")
+                } else {
+                    "m.id IS NOT NULL".to_owned()
+                },
+            ),
+        };
+        let mut properties = Vec::with_capacity(3);
+        let mut filter = Vec::with_capacity(3);
+        if scoped {
+            properties.push("account_id");
+            filter.push("m.account_id = $account");
+        }
+        properties.push(if self == Self::Unknown {
+            "capture_unknown"
+        } else {
+            "capture_ms"
+        });
+        properties.push("id");
+        filter.extend([time.as_str(), id.as_str()]);
+        let sort = properties
+            .iter()
+            .map(|name| format!("m.{name} {order}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // An unconstrained first page streams the dated index. Continuations
+        // require seeks: a scan with a post-filter could consume a dense tie
+        // before reaching the next instant.
+        let seek = if self == Self::Dated && !scoped {
+            ""
+        } else {
+            " SEEK"
+        };
+        format!(
+            "MATCH (m:AGRMedia)
+             USING RANGE INDEX{seek} m:AGRMedia({})
+             WHERE {}
+             WITH m ORDER BY {sort} LIMIT $limit
+             MATCH (a:AGRAccount {{id: m.account_id}})
+             RETURN {ROW} AS result",
+            properties.join(", "),
+            filter.join(" AND "),
+        )
+    }
+}
+
+fn locate<T>(
+    rows: Vec<Vec<Value>>,
+    scope: Option<&str>,
+    parse: impl FnOnce(&Value) -> Result<T, Failure>,
+) -> Result<Located<T>, Failure> {
+    let Some(row) = rows.first() else {
+        return Ok(Located::Missing);
+    };
+    if scope.is_some_and(|id| row[0]["account_id"] != id) {
+        return Ok(Located::OutsideAccount);
+    }
+    parse(&row[0]).map(Located::Found)
+}
+
+fn read_row(value: &Value) -> Result<Row, Failure> {
+    let thumbnail = || {
+        Some(ThumbnailRef {
+            digest: value["thumbnail"].as_str()?.to_owned(),
+            recipe: value["thumbnail_recipe"].as_u64()?,
+            bytes: value["thumbnail_bytes"].as_u64()?,
+        })
+    };
+    Ok(Row {
+        position: Position {
+            id: string(&value["id"])?,
+            instant_ms: value["capture_ms"].as_i64(),
+        },
+        account: AccountOption {
+            id: string(&value["account_id"])?,
+            address: string(&value["address"])?,
+        },
+        filename: string(&value["filename"])?,
+        kind: string(&value["kind"])?,
+        local_time: optional_string(&value["local_time"]),
+        thumbnail: thumbnail(),
+    })
+}
+
+fn string(value: &Value) -> Result<String, Failure> {
+    optional_string(value).ok_or(Failure::Protocol)
+}
+
+fn optional_string(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+/// Read only verified, size-bounded JPEG bytes from the private library root.
+/// Decode and dimension checks belong to the image loader.
+pub fn thumbnail_bytes(root: &Path, asset: &ThumbnailRef) -> Option<Vec<u8>> {
+    if asset.recipe != THUMBNAIL_RECIPE
+        || asset.bytes == 0
+        || asset.bytes > THUMBNAIL_BYTES as u64
+        || asset.digest.len() != 64
+        || !asset
+            .digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return None;
+    }
+    let file = root.join(Writable::thumbnail_reference(&asset.digest));
+    settings::verify_path(&file, true).ok()?;
+    if !settings::private_file(&file) {
+        return None;
+    }
+    let file = File::options()
+        .read(true)
+        .custom_flags(0x0100)
+        .open(file)
+        .ok()?;
+    let mut bytes = Vec::with_capacity(asset.bytes as usize);
+    file.take(asset.bytes + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 == asset.bytes && Digest::of(&bytes).to_string() == asset.digest)
+        .then_some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::local_library::import_fixture::FixtureLibrary;
+
+    #[test]
+    #[ignore = "requires a fresh disposable Neo4j instance"]
+    fn disposable_neo4j_browses_capture_time() {
+        use agentic_graph_rag_core::import::{exif_time, quicktime_capture};
+
+        let fixture = FixtureLibrary::new();
+        fixture.initialize();
+        let east = exif_time("1970:01:01 09:00:12", None, Some("+09:00")).0;
+        let west = quicktime_capture("1969-12-31T19:00:12-05:00").0;
+        assert_eq!((east, west), (Some(12000), Some(12000)));
+        fixture.with_store(|store| store.select(
+            "CREATE (a:AGRAccount {id: 'a', address: 'alpha@example.invalid', key: 'alpha'}),
+                    (b:AGRAccount {id: 'b', address: 'beta@example.invalid', key: 'beta'}),
+                    (:AGRAccount {id: 'empty', address: 'empty@example.invalid', key: 'empty'})
+             WITH a, b
+             UNWIND range(0, 199) AS i
+             CREATE (m:AGRMedia {id: right('000' + toString(i), 3),
+                 account_id: CASE WHEN i % 2 = 0 THEN a.id ELSE b.id END,
+                 filename: toString(i) + '.jpg', digest: 'fixture', kind: 'photo'})
+             SET m.capture_ms = CASE WHEN i < 120 AND i % 2 = 0 THEN $east WHEN i < 120 THEN $west
+                                     WHEN i < 132 THEN i * 1000 END,
+                 m.capture_unknown = CASE WHEN i >= 132 THEN true END,
+                 m.local_time = CASE i WHEN 198 THEN '2026-12-12' WHEN 197 THEN '2026-12-12T00:00:01.20' END,
+                 m.kind = CASE i WHEN 50 THEN 'video' ELSE 'photo' END",
+            json!({"east": east, "west": west}),
+        ).unwrap());
+        fixture.query(
+            "MATCH (m:AGRMedia {id: '050'})
+             CREATE (:AGRSource {key: 'a1'})-[:AGR_SOURCE_OF]->(m),
+                    (:AGRSource {key: 'a2'})-[:AGR_SOURCE_OF]->(m)",
+        );
+        let browse = fixture.browse(1);
+        assert_eq!(browse.revision(), Ok(0));
+        assert_eq!(
+            browse
+                .accounts()
+                .unwrap()
+                .into_iter()
+                .map(|account| account.id)
+                .collect::<Vec<_>>(),
+            ["a", "b"],
+        );
+
+        for account in [None, Some("a")] {
+            for direction in [Direction::Earlier, Direction::Later] {
+                for segment in [
+                    Segment::Dated,
+                    Segment::SameInstant,
+                    Segment::DifferentInstant,
+                    Segment::Unknown,
+                ] {
+                    let index = match (account, segment) {
+                        (None, Segment::Unknown) => "agr_media_unknown",
+                        (Some(_), Segment::Unknown) => "agr_media_account_unknown",
+                        (None, _) => "agr_media_capture",
+                        (Some(_), _) => "agr_media_account_capture",
+                    };
+                    let mut params = json!({
+                        "account": account,
+                        "limit": PAGE_SIZE + 1,
+                        "instant": if segment == Segment::DifferentInstant && direction == Direction::Earlier {
+                            130000
+                        } else {
+                            12000
+                        },
+                        "after": if segment == Segment::Unknown { "168" } else { "060" },
+                    });
+                    let statement = browse.guarded(
+                        &segment.statement(account.is_some(), direction, true),
+                        &mut params,
+                    );
+                    let plan = browse.binding.store().profile_fixture(&statement, params);
+                    let mut work = vec![&plan];
+                    let mut index_usage = None;
+                    while let Some(node) = work.pop() {
+                        let operator = node["operatorType"].as_str().unwrap();
+                        assert!(
+                            !operator.contains("Sort") && !operator.contains("Top"),
+                            "{segment:?} {direction:?} {index}: {operator}"
+                        );
+                        if node["arguments"]["UsedIndexes"]
+                            .as_str()
+                            .is_some_and(|used| used.contains(index))
+                        {
+                            index_usage = Some((operator, node["records"].as_u64().unwrap()));
+                        }
+                        work.extend(node["children"].as_array().unwrap());
+                    }
+                    let (operator, rows) = index_usage.expect("the page used its capture index");
+                    if segment != Segment::Dated || account.is_some() {
+                        assert!(
+                            operator.contains("Seek"),
+                            "{segment:?} {direction:?} {index}: {operator}"
+                        );
+                    }
+                    assert!(
+                        rows <= (PAGE_SIZE + 1) as u64,
+                        "{segment:?} {direction:?} {index}: {rows}"
+                    );
+                    println!("{segment:?} {direction:?} {index}: {operator}, {rows} index rows");
+                }
+            }
+        }
+
+        for scope in [None, Some("a"), Some("b"), Some("empty")] {
+            let expected = (0..200)
+                .filter(|i| match scope {
+                    Some("a") => i % 2 == 0,
+                    Some("b") => i % 2 == 1,
+                    Some(_) => false,
+                    None => true,
+                })
+                .map(|i| Position {
+                    instant_ms: match i {
+                        0..120 => Some(12000),
+                        120..132 => Some(i * 1000),
+                        _ => None,
+                    },
+                    id: format!("{i:03}"),
+                })
+                .collect::<Vec<_>>();
+            verify_traversal(&browse, scope, expected);
+        }
+
+        let Located::Found(around) = browse.around(Some("a"), "050").unwrap() else {
+            panic!("anchor")
+        };
+        let videos: Vec<_> = around
+            .rows
+            .iter()
+            .filter(|item| item.kind == "video")
+            .collect();
+        assert_eq!(videos.len(), 1);
+        assert_eq!(videos[0].position.id, "050");
+        assert!(matches!(
+            browse.around(Some("b"), "050").unwrap(),
+            Located::OutsideAccount
+        ));
+        assert!(matches!(
+            browse.around(None, "absent").unwrap(),
+            Located::Missing
+        ));
+        assert_eq!(
+            fixture
+                .browse(2)
+                .page(Some("a"), around.later.as_ref())
+                .err(),
+            Some(Failure::Protocol),
+        );
+
+        let Located::Found(local) = browse.find_row(None, "197").unwrap() else {
+            panic!("local time")
+        };
+        let Located::Found(missing) = browse.find_row(None, "196").unwrap() else {
+            panic!("missing time")
+        };
+        assert_eq!(local.local_time.as_deref(), Some("2026-12-12T00:00:01.20"));
+        assert_eq!(missing.local_time, None);
+        let mut selection = Selection {
+            base: SelectionBase::All,
+            ..Selection::default()
+        };
+        selection.toggle(&local.position);
+        assert_eq!(browse.count(None, &selection), Ok(199));
+        selection.range(
+            local.position,
+            around
+                .rows
+                .iter()
+                .find(|row| row.position.id == "050")
+                .unwrap()
+                .position
+                .clone(),
+        );
+        assert_eq!(browse.count(None, &selection), Ok(53));
+        assert_eq!(browse.count(Some("a"), &selection), Ok(27));
+
+        let read = browse.consistent(|db| db.page(None, None)).unwrap();
+        assert_eq!(
+            (read.started, read.observed, read.value.rows.len()),
+            (0, 0, PAGE_SIZE)
+        );
+        let first = read.value;
+        let cursor = first.earlier.as_ref().unwrap();
+        let writer = fixture.open("app").unwrap();
+        writer.fixture_delayed_commit(
+            "CREATE (c:AGRAccount {id: 'c', address: 'new@example.invalid', key: 'new'})
+             CREATE (:AGRMedia {id: 'new', account_id: c.id, digest: 'new', filename: 'new.jpg',
+               kind: 'photo', capture_ms: 999000})
+             CREATE (:AGRMedia {id: 'old', account_id: c.id, digest: 'old', filename: 'old.jpg',
+               kind: 'photo', capture_ms: 1000})
+             WITH c MATCH (l:AGRLibrary) SET l.revision = l.revision + 1",
+            || {
+                assert_eq!(browse.revision(), Ok(0));
+                assert!(
+                    !browse
+                        .accounts()
+                        .unwrap()
+                        .iter()
+                        .any(|account| account.id == "c")
+                );
+                assert!(matches!(
+                    browse.find_row(None, "new").unwrap(),
+                    Located::Missing
+                ));
+            },
+        );
+        assert_eq!(browse.revision(), Ok(1));
+        assert!(
+            browse
+                .accounts()
+                .unwrap()
+                .iter()
+                .any(|account| account.id == "c")
+        );
+        let mut after = Some(cursor.clone());
+        let mut seen = Vec::new();
+        while let Some(cursor) = after {
+            let page = browse.page(None, Some(&cursor)).unwrap();
+            seen.extend(page.rows.into_iter().map(|row| row.position.id));
+            after = page.earlier;
+        }
+        assert!(seen.iter().any(|id| id == "old"));
+        assert!(!seen.iter().any(|id| id == "new"));
+        assert_eq!(browse.page(None, None).unwrap().rows[0].position.id, "new");
+        fixture.query("MATCH (m:AGRMedia) WHERE m.capture_unknown SET m.capture_ms = 1 REMOVE m.capture_unknown");
+        verify_traversal(&browse, None, positions(&fixture));
+        fixture.query("MATCH (m:AGRMedia) REMOVE m.capture_ms SET m.capture_unknown = true");
+        verify_traversal(&browse, None, positions(&fixture));
+    }
+
+    fn positions(fixture: &FixtureLibrary) -> Vec<Position> {
+        fixture
+            .query("MATCH (m:AGRMedia) RETURN m.id, m.capture_ms")
+            .into_iter()
+            .map(|row| Position {
+                id: row[0].as_str().unwrap().to_owned(),
+                instant_ms: row[1].as_i64(),
+            })
+            .collect()
+    }
+
+    fn verify_traversal(browse: &Browse, scope: Option<&str>, mut expected: Vec<Position>) {
+        expected.sort_unstable_by(|a, b| b.cmp(a));
+        let mut page = browse.page(scope, None).unwrap();
+        assert!(page.later.is_none());
+        let mut forward = Vec::new();
+        loop {
+            forward.extend(page.rows.iter().map(|row| row.position.clone()));
+            let Some(cursor) = &page.earlier else { break };
+            page = browse.page(scope, Some(cursor)).unwrap();
+        }
+        assert_eq!(forward, expected);
+        let mut backward = Vec::new();
+        loop {
+            backward.extend(page.rows.iter().rev().map(|row| row.position.clone()));
+            let Some(cursor) = &page.later else { break };
+            page = browse.page(scope, Some(cursor)).unwrap();
+        }
+        expected.reverse();
+        assert_eq!(backward, expected);
+    }
+}

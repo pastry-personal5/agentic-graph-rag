@@ -7,13 +7,13 @@ mod sidecar;
 pub use identity::{Account, Digest, Hasher, PartName, check_parts, fingerprint};
 pub use metadata::{
     Candidate, Effective, Observation, Origin, Place, Resolution, Resolver, Summary, exif_time,
-    iso6709, quicktime_time,
+    iso6709, quicktime_capture, quicktime_time,
 };
 pub use sidecar::{Attachment, Problem, Sidecar, associate, parse_sidecar};
 
 /// Changes whenever parsing, matching or work ordering changes. An unfinished
 /// session made by another version cannot resume.
-pub const INVENTORY_VERSION: u64 = 1;
+pub const INVENTORY_VERSION: u64 = 2;
 
 /// Conditions recorded in the library. They never contain private values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

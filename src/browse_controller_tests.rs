@@ -1,0 +1,279 @@
+use super::*;
+use cxx_qt::casting::Downcast;
+use cxx_qt_lib::{QByteArray, QCoreApplication, QQmlApplicationEngine, QUrl};
+use std::{
+    ptr::{self, NonNull},
+    sync::{
+        Arc,
+        atomic::{AtomicPtr, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
+
+fn row(id: &str, instant: i64) -> Row {
+    Row {
+        position: Position {
+            instant_ms: Some(instant),
+            id: id.into(),
+        },
+        account: AccountOption {
+            id: "account".into(),
+            address: "fixture@example.invalid".into(),
+        },
+        filename: format!("{id}.jpg"),
+        kind: "photo".into(),
+        local_time: None,
+        thumbnail: None,
+    }
+}
+
+fn page(rows: Vec<Row>) -> Page {
+    Page {
+        rows,
+        earlier: None,
+        later: None,
+    }
+}
+
+fn reload(rows: Vec<Row>, current: Located<Position>) -> Data {
+    Data::Reloaded {
+        page: page(rows),
+        current,
+        accounts: vec![],
+        range: SelectionBase::Explicit,
+    }
+}
+
+fn detail(row: Row) -> Data {
+    Data::Details(Box::new(Located::Found(Details {
+        row,
+        capture_origin: None,
+        capture_source: None,
+        caption: None,
+        location: None,
+        format: None,
+        dimensions: None,
+        duration_ms: None,
+        poster_ms: None,
+    })))
+}
+
+pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
+    let mut engine = QQmlApplicationEngine::new();
+    let created = Arc::new(AtomicPtr::new(ptr::null_mut()));
+    let capture = Arc::clone(&created);
+    let _connection = engine.pin_mut().on_object_created(move |_, object, _| {
+        capture.store(object, Ordering::Relaxed);
+    });
+    engine.pin_mut().load_data(
+        &QByteArray::from("import AgenticGraphRag\nBrowseController {}"),
+        &QUrl::default(),
+    );
+    let mut object = NonNull::new(created.load(Ordering::Relaxed)).expect("Browse controller");
+    let mut with_controller = |run: &mut dyn FnMut(Pin<&mut ffi::BrowseController>)| {
+        // The engine owns the controller. These borrows stay on its Qt thread
+        // and end before delivering a queued signal.
+        let object = unsafe { Pin::new_unchecked(object.as_mut()) };
+        run(object.downcast_pin().expect("BrowseController"));
+    };
+    let (sender, requests) = mpsc::channel();
+    browse_worker::fixture_sender(Some(sender));
+    let receive = || requests.recv_timeout(Duration::from_secs(2)).unwrap();
+    let deliver = |request: Request, data| {
+        let Request {
+            id,
+            receiver,
+            action,
+            ..
+        } = request;
+        thread::spawn(move || {
+            receiver
+                .queue(move |controller| {
+                    controller.complete(
+                        id,
+                        action,
+                        Ok(Reply {
+                            root: PathBuf::new(),
+                            baseline: 4,
+                            started: 4,
+                            observed: 4,
+                            data,
+                        }),
+                    )
+                })
+                .unwrap();
+        })
+        .join()
+        .unwrap();
+        app.process_events();
+    };
+
+    with_controller(&mut |mut controller| {
+        controller.as_mut().bind(&QString::from("first"));
+        controller.bind(&QString::from("replacement"));
+    });
+    let old = receive();
+    assert_eq!(old.library, "first");
+    assert!(requests.try_recv().is_err());
+    deliver(old, reload(vec![row("stale", 0)], Located::Missing));
+    with_controller(&mut |controller| assert!(controller.rows.is_empty()));
+    let request = receive();
+    assert_eq!(request.library, "replacement");
+    deliver(
+        request,
+        reload(vec![row("a", 2), row("b", 1)], Located::Missing),
+    );
+    let count = receive();
+    with_controller(&mut |controller| controller.select(&QString::from("a"), false, false));
+    deliver(count, Data::Count(99));
+    let first = receive();
+    assert!(matches!(&first.action, Action::Details(id) if id == "a"));
+    with_controller(&mut |mut controller| {
+        let a = QString::from("a");
+        let b = QString::from("b");
+        for _ in 0..100 {
+            controller.as_mut().select(&a, false, false);
+            controller.as_mut().select(&b, false, false);
+        }
+        assert_eq!(controller.pending.iter().flatten().count(), 2);
+    });
+    assert!(requests.try_recv().is_err());
+    deliver(first, detail(row("a", 2)));
+    with_controller(&mut |controller| {
+        assert!(controller.details.is_none());
+        assert!(controller.count.is_none());
+    });
+    deliver(receive(), detail(row("b", 1)));
+    let count = receive();
+    with_controller(&mut |mut controller| {
+        assert_eq!(controller.details.as_ref().unwrap().row.position.id, "b");
+        controller.as_mut().bind(&QString::from(""));
+        controller.bind(&QString::from("replacement"));
+    });
+    let old_session = count.session;
+    deliver(count, Data::Count(99));
+    let request = receive();
+    assert_ne!(request.session, old_session);
+    assert!(matches!(&request.action, Action::Reload { current: Some(id), .. } if id == "b"));
+    let b = row("b", 1);
+    deliver(
+        request,
+        reload(vec![b.clone()], Located::Found(b.position.clone())),
+    );
+    deliver(receive(), detail(b));
+    deliver(receive(), Data::Count(1));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.details.as_ref().unwrap().row.position.id, "b");
+        assert_eq!(controller.count, Some(1));
+        assert_eq!(controller.count_revision, Some(4));
+        controller.reveal(&QString::from("outside"), &QString::from(""));
+    });
+    deliver(
+        receive(),
+        Data::Revealed {
+            found: Located::OutsideAccount,
+            accounts: vec![],
+        },
+    );
+    deliver(receive(), Data::Count(0));
+    with_controller(&mut |controller| {
+        assert!(controller.details.is_none());
+        assert!(controller.current.is_none());
+        assert_eq!(controller.notice, "outside");
+        controller.reveal(&QString::from("far"), &QString::from("far-account"));
+    });
+    let request = receive();
+    assert!(
+        matches!(&request.action, Action::Reveal { id, account: Some(account) }
+        if id == "far" && account == "far-account")
+    );
+    let mut far = row("far", -1);
+    far.account.id = "far-account".into();
+    deliver(
+        request,
+        Data::Revealed {
+            found: Located::Found(page(vec![far.clone()])),
+            accounts: vec![far.account.clone()],
+        },
+    );
+    deliver(receive(), detail(far));
+    deliver(receive(), Data::Count(1));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.scroll_id, "far");
+        assert_eq!(controller.reveal_epoch, 1);
+        assert_eq!(controller.scope.as_deref(), Some("far-account"));
+        assert_eq!(controller.details.as_ref().unwrap().row.position.id, "far");
+    });
+    browse_worker::fixture_sender(None);
+}
+
+#[test]
+fn read_window_eviction_keeps_reverse_continuation_and_deduplicates_moved_ids() {
+    let make_row = |index| row(&format!("row-{index}"), index);
+    let cursor = Cursor {
+        library_id: "fixture".into(),
+        session: 1,
+        account_id: None,
+        direction: Direction::Earlier,
+        position: make_row(50).position,
+    };
+    let mut state = BrowseControllerRust {
+        rows: (50..50 + RETAINED_ROWS as i64)
+            .rev()
+            .map(make_row)
+            .collect(),
+        earlier: Some(cursor.clone()),
+        viewport: Some((make_row(51).position, 7.0)),
+        ..BrowseControllerRust::default()
+    };
+    let mut inserted: Vec<_> = (1..50).rev().map(make_row).collect();
+    // A repaired date can put an already retained ID on a later page.
+    inserted.push(row("row-52", 0));
+    state.extend(page(inserted), &cursor);
+    assert_eq!(state.rows.len(), RETAINED_ROWS);
+    assert_eq!(
+        state
+            .rows
+            .iter()
+            .filter(|row| row.position.id == "row-52")
+            .count(),
+        1
+    );
+    assert_eq!(state.rows.last().unwrap().position.instant_ms, Some(0));
+    assert!(state.earlier.is_none());
+    let back = state.later.clone().unwrap();
+    assert_eq!(back.position, state.rows[0].position);
+    assert_eq!(back.direction, Direction::Later);
+    state.extend(page((150..200).rev().map(make_row).collect()), &back);
+    assert_eq!(state.rows.len(), RETAINED_ROWS);
+    assert!(state.later.is_none());
+    assert_eq!(
+        state.earlier.as_ref().unwrap().position,
+        state.rows.last().unwrap().position
+    );
+    assert_eq!(state.viewport, Some((make_row(51).position, 7.0)));
+
+    let cursor = state.earlier.clone().unwrap();
+    for _ in 0..100 {
+        let earlier = state.earlier.clone().unwrap();
+        let end = earlier.position.instant_ms.unwrap();
+        let anchor = (earlier.position.clone(), 7.0);
+        state.viewport = Some(anchor.clone());
+        let mut next = page(
+            ((end - PAGE_SIZE as i64)..end)
+                .rev()
+                .map(make_row)
+                .collect(),
+        );
+        next.earlier = Some(Cursor {
+            position: next.rows.last().unwrap().position.clone(),
+            ..cursor.clone()
+        });
+        state.extend(next, &earlier);
+        assert_eq!(state.rows.len(), RETAINED_ROWS);
+        assert!(state.lookup(&anchor.0.id).is_some());
+        assert_eq!(state.viewport.as_ref(), Some(&anchor));
+    }
+}

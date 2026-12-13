@@ -44,7 +44,7 @@ impl Connection {
         &self,
         credentials: &impl Credentials,
     ) -> Result<Writable, Failure> {
-        let (writable, library) = self.attach(credentials)?;
+        let (writable, library) = self.attach(credentials, true)?;
         if library.upgrade_required || writable.upgrade_intent()?.is_some() {
             return Err(Failure::UpgradeRequired);
         }
@@ -65,7 +65,7 @@ impl Connection {
         backup: &Path,
         credentials: &impl Credentials,
     ) -> Result<(), Failure> {
-        let (writable, _) = self.attach(credentials)?;
+        let (writable, _) = self.attach(credentials, true)?;
         let _queue = writable.lock_queue()?;
         let _lock = writable.lock_files()?;
         let store = writable.store();
@@ -86,23 +86,37 @@ impl Connection {
         // The version can already be published when the reply was lost.
         if !upgraded()? {
             let from = store.inspect()?.check_upgrade(id, intent.is_some())?;
-            if intent.as_ref().is_some_and(|intent| intent["from"] != from) {
+            if intent
+                .as_ref()
+                .is_some_and(|intent| intent["from"] != from && !(intent["to"] == 3 && from == 3))
+            {
                 return Err(Failure::Settings);
             }
-            if intent.is_none() {
+            let resumed = if let Some(mut intent) = intent {
+                if intent["to"] == SCHEMA_VERSION {
+                    None
+                } else {
+                    intent["from"] = json!(from);
+                    intent["to"] = json!(SCHEMA_VERSION);
+                    Some(intent)
+                }
+            } else {
                 let (digest, bytes) = verify_backup(backup)?;
-                let intent = json!({
+                Some(json!({
                     "database_id": writable.database_id,
                     "library_id": id,
                     "from": from,
                     "to": SCHEMA_VERSION,
                     "backup_sha256": digest.to_string(),
                     "backup_bytes": bytes,
-                });
+                }))
+            };
+            if let Some(intent) = resumed {
                 settings::write_private(&writable.root, UPGRADE, intent.to_string().as_bytes())
                     .map_err(|_| Failure::Storage)?;
             }
             store.install_upgrade(id)?;
+            store.backfill_capture_unknown(id, from)?;
             store.publish_upgrade(id, from)?;
             interrupt(Fault::SchemaPublished)?;
             if !upgraded()? {
@@ -115,7 +129,11 @@ impl Connection {
         }
     }
 
-    fn attach(&self, credentials: &impl Credentials) -> Result<(Writable, Library), Failure> {
+    pub(super) fn attach(
+        &self,
+        credentials: &impl Credentials,
+        create_storage: bool,
+    ) -> Result<(Writable, Library), Failure> {
         let local = LocalState::open(&self.directory)?;
         let target = local.target()?;
         let Saved::Bound(binding) = local.saved()? else {
@@ -137,9 +155,11 @@ impl Connection {
             return Err(Failure::WrongLibrary);
         };
         let libraries = self.libraries.as_ref().ok_or(Failure::Storage)?;
-        settings::private_directory(libraries)?;
         let root = libraries.join(&binding.library_id);
-        settings::private_directory(&root)?;
+        if create_storage {
+            settings::private_directory(libraries)?;
+            settings::private_directory(&root)?;
+        }
         Ok((
             Writable {
                 target,
@@ -200,14 +220,23 @@ impl Writable {
         self.target.lock_library()
     }
 
-    fn upgrade_intent(&self) -> Result<Option<Value>, Failure> {
+    pub(super) fn upgrade_intent(&self) -> Result<Option<Value>, Failure> {
         let intent = settings::document(&self.root.join(UPGRADE))?;
         let matches = intent.as_ref().is_none_or(|intent| {
             intent["database_id"] == self.database_id
                 && intent["library_id"] == self.library_id
-                && intent["to"] == SCHEMA_VERSION
+                && (intent["to"] == SCHEMA_VERSION
+                    || (intent["to"] == 3 && matches!(intent["from"].as_u64(), Some(1 | 2))))
         });
         matches.then_some(intent).ok_or(Failure::Settings)
+    }
+
+    pub(super) fn browse_assets(&self) -> &Path {
+        &self.root
+    }
+
+    pub(super) fn database_id(&self) -> &str {
+        &self.database_id
     }
 
     /// Create a private temporary file. Its lock marks it as active.

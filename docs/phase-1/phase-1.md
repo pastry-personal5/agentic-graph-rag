@@ -70,11 +70,13 @@ Notes: Verify queue order, restart behavior, and checkpoint recovery with Import
 
 ### P1-M8 — Browse by Capture Time
 
-Status: Planned
+Status: Done
 
 Goal: Page through thumbnails and item details by capture date and time across accounts.
 
 Plan: [Overview](milestone-08-browse-by-capture-time-overview.md) · [Architecture](milestone-08-browse-by-capture-time-architecture.md)
+
+Notes: Verified capture-time paging, schema recovery, selection and live Browse during a multi-batch import. [Evidence](milestone-08-browse-by-capture-time-overview.md#acceptance-evidence)
 
 ### P1-M9 — Google Photos Browser
 

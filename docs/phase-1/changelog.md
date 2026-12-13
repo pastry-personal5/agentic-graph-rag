@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — Completed P1-M8 after live macOS Browse verification during a multi-batch import. Fixed a native picker crash during navigation and kept Command–A from switching the focused account filter. [Acceptance evidence](milestone-08-browse-by-capture-time-overview.md#acceptance-evidence)
+
+- 2026-12-13 — Started P1-M8. Clarified how to resume a pending v3 upgrade, retain partial capture dates, and reconcile Browse reads with concurrent commits. [Architecture](milestone-08-browse-by-capture-time-architecture.md)
+
+- 2026-12-13 — Reviewed P1-M8 against the Takeout and queue implementations. Specified indexed paging for undated rows, a backed-up schema upgrade, refresh during imports, private thumbnail reads, and selection across pages. Expanded the acceptance checklist. [Overview](milestone-08-browse-by-capture-time-overview.md) · [Architecture](milestone-08-browse-by-capture-time-architecture.md)
+
 - 2026-12-13 — The owner exempted accessibility tests until P1-M64 and asked to skip disposable Neo4j tests in milestones unrelated to them. Moved the accessible name checks and the private export import to P1-M64, and removed a synthetic search test that the search controller test already covers. [Test scope](../contribution-guide.md#test-scope-by-milestone) · [Deferred tests](phase-1.md#p1-m64--version-100-acceptance)
 
 - 2026-12-13 — Completed P1-M7. Verified the queue, import controls, recovery and library upgrades in the running app on the target Mac, and fixed five defects found there, including a resumed job that could be left Running with no work in progress. [Acceptance evidence](milestone-07-job-queue-and-import-controls-overview.md#acceptance-evidence)

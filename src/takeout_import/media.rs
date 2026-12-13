@@ -1,7 +1,7 @@
 //! Recognizes staged media with Image I/O and AVFoundation.
 
 use agentic_graph_rag_core::import::{
-    Issue, Observation, Origin, Place, exif_time, iso6709, quicktime_time,
+    Issue, Observation, Origin, Place, exif_time, iso6709, quicktime_capture,
 };
 use serde_json::Value;
 use std::{
@@ -14,7 +14,8 @@ use std::{
 
 /// Changes when the same media would produce a different thumbnail.
 pub const THUMBNAIL_RECIPE: u64 = 1;
-const THUMBNAIL_SIDE: c_int = 512;
+pub const THUMBNAIL_SIDE: c_int = 512;
+pub const THUMBNAIL_BYTES: usize = 1 << 20;
 const MAX_PIXELS: u64 = 250_000_000;
 const MAX_FRAMES: usize = 10_000;
 const MAX_SECONDS: f64 = 24.0 * 3600.0;
@@ -90,7 +91,7 @@ pub fn read(path: &Path) -> Result<Media, Issue> {
     let video = video_format(&head);
     let path = CString::new(path.as_os_str().as_bytes()).map_err(|_| Issue::UnsupportedMedia)?;
     let mut json = vec![0; 256 << 10];
-    let mut jpeg = vec![0; 1 << 20];
+    let mut jpeg = vec![0; THUMBNAIL_BYTES];
     let (mut json_length, mut jpeg_length) = (0, 0);
     // The adapter reads the path and writes at most each buffer's capacity.
     let status = unsafe {
@@ -122,8 +123,8 @@ pub fn read(path: &Path) -> Result<Media, Issue> {
     if let Some(time) = text("time") {
         (observation.instant_ms, observation.local_time) =
             exif_time(time, text("fraction"), text("offset"));
-    } else {
-        observation.instant_ms = text("quicktime_time").and_then(quicktime_time);
+    } else if let Some(time) = text("quicktime_time") {
+        (observation.instant_ms, observation.local_time) = quicktime_capture(time);
     }
     observation.camera_place = match (number("latitude"), number("longitude")) {
         (Some(latitude), Some(longitude)) => Place::new(latitude, longitude, number("altitude")),

@@ -83,6 +83,17 @@ fn agree<T: PartialEq>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool {
 }
 
 impl Summary {
+    /// The source and observation that supplied the effective capture value.
+    pub fn capture_origin(&self, comparable: bool) -> Option<(&str, Origin)> {
+        let (rank, key) = self.winners[usize::from(!comparable)].as_ref()?;
+        let origin = if *rank == 0 {
+            Origin::Sidecar
+        } else {
+            Origin::Embedded
+        };
+        Some((key, origin))
+    }
+
     pub fn of(observations: &[Observation]) -> Self {
         let mut summary = Self::default();
         summary.extend(observations);
@@ -336,8 +347,10 @@ pub fn exif_time(
     fraction: Option<&str>,
     offset: Option<&str>,
 ) -> (Option<i64>, Option<String>) {
-    let Some((seconds, text)) = civil(time.trim()) else {
-        return (None, None);
+    let time = time.trim();
+    let Some((seconds, text)) = civil(time) else {
+        let date = time.replace(':', "-");
+        return (None, iso_date(&date).then_some(date));
     };
     let fraction = fraction.map(str::trim).filter(|text| {
         (1..=9).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
@@ -378,14 +391,35 @@ fn civil(text: &str) -> Option<(i64, String)> {
 
 /// Read a QuickTime creation date. It counts only with an explicit offset.
 pub fn quicktime_time(text: &str) -> Option<i64> {
-    let (date, rest) = text.split_once('T')?;
-    let (time, offset) = rest.split_at(rest.find(['Z', '+', '-'])?);
+    quicktime_capture(text).0
+}
+
+/// Keep a valid date or wall time when QuickTime supplies no UTC offset.
+pub fn quicktime_capture(text: &str) -> (Option<i64>, Option<String>) {
+    let text = text.trim();
+    let Some((date, rest)) = text.split_once('T') else {
+        return (None, iso_date(text).then(|| text.to_owned()));
+    };
+    let (time, offset) = rest.split_at(rest.find(['Z', '+', '-']).unwrap_or(rest.len()));
     let (time, fraction) = match time.split_once('.') {
         Some((time, fraction)) => (time, Some(fraction)),
         None => (time, None),
     };
     let exif = format!("{} {time}", date.replace('-', ":"));
-    exif_time(&exif, fraction, Some(offset)).0
+    exif_time(&exif, fraction, Some(offset))
+}
+
+fn iso_date(text: &str) -> bool {
+    let mut parts = text.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    number(year, 4)
+        .zip(number(month, 2))
+        .zip(number(day, 2))
+        .is_some_and(|((year, month), day)| days(year, month, day).is_some())
 }
 
 /// Read an ISO 6709 decimal-degree location such as `+37.5665+126.9780+045/`.
@@ -567,7 +601,6 @@ mod tests {
             "0000:00:00 00:00:00",
             "2025:02:29 00:00:00",
             "2025:01:01 24:00:00",
-            "2025:01:01",
             "    :  :     :  :  ",
         ] {
             assert_eq!(exif_time(invalid, None, None), (None, None));
@@ -581,6 +614,18 @@ mod tests {
         }
         assert_eq!(quicktime_time("2026-12-12T09:00:01"), None);
         assert_eq!(quicktime_time("2026-12-12"), None);
+        assert_eq!(
+            quicktime_capture("2026-12-12"),
+            (None, Some("2026-12-12".into()))
+        );
+        assert_eq!(
+            quicktime_capture("2026-12-12T09:00:01.20"),
+            (None, Some("2026-12-12T09:00:01.20".into()))
+        );
+        assert_eq!(
+            exif_time("2026:12:12", None, None),
+            (None, Some("2026-12-12".into()))
+        );
     }
 
     #[test]

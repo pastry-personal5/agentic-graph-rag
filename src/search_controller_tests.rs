@@ -166,6 +166,10 @@ fn delivers_pages_on_qt_thread_and_discards_stale_or_closed_work() {
     crate::library_controller::verify_queued_delivery(app);
     #[cfg(target_os = "macos")]
     crate::job_controller::verify_queued_delivery(app);
+    #[cfg(target_os = "macos")]
+    crate::browse_controller::tests::verify_queued_delivery(app);
+    #[cfg(target_os = "macos")]
+    crate::browse_images::verify_provider();
 }
 
 fn deliver(request: Request) -> Result<(), ThreadingQueueError> {

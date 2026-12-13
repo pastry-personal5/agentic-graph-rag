@@ -145,6 +145,8 @@ Reuse derived results only when the complete task inputs match. Pixel-only embed
 
 Both query paths return stable media IDs with their source accounts. Capture date and time is an indexed sort, with either one account or all accounts in scope. Google Photos order traverses links within one account. A view spanning accounts can show separate timelines. The page cursor holds the account scope, the order and the last row's position. Reissue the query when the scope or order changes.
 
+The capture timeline orders comparable rows by instant and media ID. It follows them with a separate group indexed by media ID for rows with no comparable instant. Browse resolves the source account and winning capture observation through the verified library. Its selection can survive page eviction and its image provider checks and decodes retained thumbnails from the library's private store. [Browse architecture](phase-1/milestone-08-browse-by-capture-time-architecture.md)
+
 An import commits continuously, so a new library revision alone must not restart browsing. In capture order the position is the instant and media ID, which stays valid as records are added, moved or removed. In Google Photos order it is the media ID. Restart from the selected item if that record was removed or its link was retired. Mark an open view as changed when later commits affect it and let the owner refresh.
 
 ### Video evidence

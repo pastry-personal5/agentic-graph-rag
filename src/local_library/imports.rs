@@ -719,6 +719,7 @@ fn write_items(
         if let Some(changes) = &candidate.changes {
             if let Some(instant) = changes.instant_ms {
                 properties.insert("capture_ms".into(), json!(instant));
+                properties.insert("capture_unknown".into(), Value::Null);
             }
             if let Some(local) = &changes.local_time {
                 properties.insert("local_time".into(), json!(local));
@@ -729,6 +730,9 @@ fn write_items(
             put_place(&mut properties, "", changes.place);
         }
         if let Some((item, media)) = new_media.get(&candidate.media_id) {
+            if !properties.contains_key("capture_ms") {
+                properties.insert("capture_unknown".into(), json!(true));
+            }
             let Outcome::Usable { digest, .. } = &item.outcome else {
                 return Err(Failure::Protocol.into());
             };

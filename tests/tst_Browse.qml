@@ -1,0 +1,173 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtTest
+import "../qml" as App
+
+Item {
+    id: root
+    width: 1500
+    height: 900
+
+    Component {
+        id: browseFixture
+
+        Item {
+            width: 1500
+            height: 900
+            property alias timelineOpen: timelineLoader.active
+            property alias stub: controller
+            property alias details: detailsPane
+
+            QtObject {
+                id: controller
+                property string rows: JSON.stringify(Array.from({length: 48}, (_, i) => ({
+                    id: "row-" + i, filename: "Photo " + i + ".jpg", kind: "photo",
+                    instant: i < 28 ? 1700000000000 : null, account: "fixture@example.invalid",
+                    localTime: null, image: ""
+                })))
+                property var state: ({
+                    status: "ready", paging: false, changed: false, earlier: true, later: false,
+                    accounts: [{id: "a", address: "fixture@example.invalid"}], account: "",
+                    viewport: "", offset: 0, focus: "", current: "", scroll: "", scrollEpoch: 0,
+                    revealEpoch: 0, selected: {}, count: 0, bulkSelection: false, details: null
+                })
+                property string view: JSON.stringify(state)
+                property string selectionCommand: ""
+                property string keyboardCommand: ""
+
+                function rememberViewport(id, offset) {
+                    state.viewport = id
+                    state.offset = offset
+                }
+                function loadMore(older) {}
+                function refresh() {}
+                function setAccount(id) { update({account: id}) }
+                function select(id, toggle, range) {
+                    selectionCommand = [id, toggle, range].join(" ")
+                    update({current: id, focus: id, selected: {[id]: true}})
+                }
+                function step(older, range, focusOnly) {
+                    keyboardCommand = [older, range, focusOnly].join(" ")
+                }
+                function selectAll() { keyboardCommand = "all" }
+                function clearSelection() { keyboardCommand = "clear" }
+                function update(changes) {
+                    state = Object.assign({}, state, changes)
+                }
+            }
+
+            Loader {
+                id: timelineLoader
+                width: 340
+                height: parent.height
+                sourceComponent: App.BrowseTimeline {
+                    controller: controller
+                }
+            }
+
+            App.BrowseDetails {
+                id: detailsPane
+                x: timelineLoader.width
+                width: 1160
+                height: parent.height
+                controller: controller
+                upgradeRequired: false
+            }
+        }
+    }
+
+    TestCase {
+        name: "Browse"
+        when: windowShown
+
+        function test_pointerAndKeyboardCommandsAreScoped() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(!!app, "Component exists")
+            const list = findChild(app, "browseTimeline")
+            verify(!!list, "Object exists")
+            tryCompare(list, "count", 48)
+            const row = list.itemAtIndex(0)
+            verify(!!row, "Object exists")
+            mouseClick(row, row.width / 2, row.height / 2, Qt.LeftButton, Qt.ControlModifier)
+            tryCompare(app.stub, "selectionCommand", "row-0 true false")
+            tryCompare(list, "activeFocus", true)
+            const second = list.itemAtIndex(1)
+            verify(!!second, "Object exists")
+            mouseClick(second, second.width / 2, second.height / 2, Qt.LeftButton, Qt.ShiftModifier)
+            tryCompare(app.stub, "selectionCommand", "row-1 false true")
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            compare(app.stub.keyboardCommand, "true true false")
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            compare(app.stub.keyboardCommand, "all")
+            keyClick(Qt.Key_Escape)
+            compare(app.stub.keyboardCommand, "clear")
+            const account = findChild(app, "browseAccount")
+            verify(!!account, "Object exists")
+            account.forceActiveFocus()
+            tryCompare(list, "activeFocus", false)
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            compare(app.stub.keyboardCommand, "clear")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => app.stub.state.account === "a")
+            keyClick(Qt.Key_A, Qt.ControlModifier)
+            compare(app.stub.state.account, "a")
+            compare(app.stub.keyboardCommand, "clear")
+            app.stub.update({bulkSelection: true, count: 2})
+            const clear = findChild(app, "browseClearSelection")
+            verify(!!clear, "Object exists")
+            mouseClick(clear)
+            tryCompare(list, "activeFocus", true)
+        }
+
+        function test_windowReplacementRestoresViewportAndFocus() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(!!app, "Component exists")
+            const list = findChild(app, "browseTimeline")
+            const filter = findChild(app, "browseAccount")
+            verify(!!list, "Object exists")
+            verify(!!filter, "Object exists")
+            tryCompare(list, "count", 48)
+            list.positionViewAtIndex(12, ListView.Beginning)
+            list.forceLayout()
+            list.contentY += 9
+            filter.forceActiveFocus()
+            app.stub.update({viewport: "row-12", offset: 9, changed: true})
+            app.stub.rows = JSON.stringify(JSON.parse(app.stub.rows).slice(6))
+            tryCompare(list, "count", 42)
+            tryVerify(() => {
+                const item = list.itemAtIndex(6)
+                return item && Math.abs(list.contentY - item.y - 9) < 1
+            })
+            compare(filter.activeFocus, true)
+            app.timelineOpen = false
+            tryVerify(() => !findChild(app, "browseTimeline"))
+            app.timelineOpen = true
+            const returned = findChild(app, "browseTimeline")
+            verify(!!returned, "Object exists")
+            tryVerify(() => {
+                const row = returned.itemAtIndex(6)
+                return row && Math.abs(returned.contentY - row.y - 9) < 1
+            })
+        }
+
+        function test_capturePrecisionAndUnavailablePreview() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(!!app, "Component exists")
+            let photo = {id: "one", filename: "<b>Literal.jpg</b>", kind: "video",
+                instant: null, localTime: "2026-12-12", account: "fixture@example.invalid", image: ""}
+            app.stub.update({details: {row: photo, origin: "embedded", duration: null, poster: null}})
+            tryVerify(() => app.details.captureText === "2026-12-12 (date only)")
+            const placeholder = findChild(app, "browsePreviewPlaceholder")
+            verify(!!placeholder, "Object exists")
+            tryCompare(placeholder, "visible", true)
+            photo = Object.assign({}, photo, {localTime: "2026-12-12T09:10:00.20"})
+            app.stub.update({details: {row: photo, origin: "embedded", duration: null, poster: null}})
+            tryVerify(() => app.details.captureText === "2026-12-12 09:10:00.20 (timezone unknown)")
+            photo = Object.assign({}, photo, {localTime: null, instant: 0})
+            app.stub.update({details: {row: photo, origin: "sidecar", duration: null, poster: null}})
+            tryVerify(() => app.details.captureText === "1970-01-01 00:00:00 UTC")
+        }
+    }
+}

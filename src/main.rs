@@ -1,5 +1,11 @@
 mod app_log;
 #[cfg(target_os = "macos")]
+mod browse_controller;
+#[cfg(target_os = "macos")]
+mod browse_images;
+#[cfg(target_os = "macos")]
+mod browse_worker;
+#[cfg(target_os = "macos")]
 mod job_controller;
 #[cfg(target_os = "macos")]
 mod job_worker;
@@ -96,6 +102,9 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
         return ExitCode::FAILURE;
     };
 
+    #[cfg(target_os = "macos")]
+    browse_images::install_browse_images(engine.as_mut());
+
     let created = Arc::new(AtomicBool::new(false));
     let root_created = Arc::clone(&created);
     let _connection = engine.as_mut().on_object_created(move |_, object, _| {
@@ -126,12 +135,17 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
 fn start_workers(
     directory: std::path::PathBuf,
     log: Option<Arc<AppLog>>,
-) -> io::Result<(library_controller::LibraryWorker, job_worker::JobWorker)> {
+) -> io::Result<(
+    library_controller::LibraryWorker,
+    job_worker::JobWorker,
+    browse_worker::BrowseWorker,
+)> {
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
         directory,
     )));
     let jobs = job_worker::JobWorker::start(connection.clone(), log.clone())?;
     job_controller::connect(Some(jobs.commands()));
+    let browse = browse_worker::BrowseWorker::start(connection.clone())?;
     let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;
-    Ok((library, jobs))
+    Ok((library, jobs, browse))
 }

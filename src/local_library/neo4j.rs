@@ -47,7 +47,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 18] = [
+const DEFINITIONS: [Definition; 20] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -75,6 +75,12 @@ const DEFINITIONS: [Definition; 18] = [
     unique("agr_job_id", "AGRJob", &["id"]),
     index("agr_job_queue", "AGRJob", &["state", "sequence"]),
     index("agr_job_history", "AGRJob", &["kind", "created_ms", "id"]),
+    index("agr_media_unknown", "AGRMedia", &["capture_unknown", "id"]),
+    index(
+        "agr_media_account_unknown",
+        "AGRMedia",
+        &["account_id", "capture_unknown", "id"],
+    ),
 ];
 
 impl Definition {
@@ -335,6 +341,36 @@ impl<'a> Store<'a> {
         self.install(|inspection| Ok(inspection.check_upgrade(id, true).map(|_| ())?))
     }
 
+    /// Replayable under the queue and library file locks. Each transaction
+    /// visits at most one batch and seeks from the last unique media ID.
+    pub fn backfill_capture_unknown(&self, id: &str, from: u64) -> Result<(), Failure> {
+        const BATCH: u64 = 512;
+        let mut after = String::new();
+        loop {
+            let rows = self.select(
+                "MATCH (:AGRLibrary {key: 'library', id: $id, schema: $from})
+                 CALL () {
+                     MATCH (m:AGRMedia) USING RANGE INDEX SEEK m:AGRMedia(id)
+                     WHERE m.id > $after
+                     WITH m ORDER BY m.id LIMIT $limit
+                     SET m.capture_unknown = CASE WHEN m.capture_ms IS NULL THEN true END
+                     RETURN max(m.id) AS last, count(*) AS visited
+                 }
+                 RETURN last, visited",
+                json!({"id": id, "from": from, "after": after, "limit": BATCH}),
+            )?;
+            let [row] = rows.as_slice() else {
+                return Err(Failure::WrongLibrary);
+            };
+            let visited = row[1].as_u64().ok_or(Failure::Protocol)?;
+            super::interrupt(super::Fault::CaptureBackfill)?;
+            if visited < BATCH {
+                return Ok(());
+            }
+            after = row[0].as_str().ok_or(Failure::Protocol)?.to_owned();
+        }
+    }
+
     /// Publish the current version after its definitions are online.
     pub fn publish_upgrade(&self, id: &str, from: u64) -> Result<(), Failure> {
         let rows = self.query(&self.target.database,
@@ -397,6 +433,24 @@ impl<'a> Store<'a> {
     #[cfg(test)]
     pub fn fixture_query(&self, statement: &str) -> Result<Vec<Vec<Value>>, Failure> {
         self.read(statement)
+    }
+
+    #[cfg(test)]
+    pub fn profile_fixture(&self, statement: &str, parameters: Value) -> Value {
+        let request = json!({
+            "statement": format!("PROFILE {statement}"),
+            "parameters": parameters,
+        });
+        let (status, response) = self
+            .transport
+            .post(
+                &self.target.database,
+                &request.to_string(),
+                Some(self.password),
+            )
+            .unwrap();
+        let mut response = accepted(status, &response).unwrap();
+        response["profiledQueryPlan"].take()
     }
 
     #[cfg(test)]

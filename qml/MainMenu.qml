@@ -64,8 +64,13 @@ Native.MenuBar {
         Native.MenuItem {
             text: qsTr("Select All")
             shortcut: StandardKey.SelectAll
-            enabled: root.field !== null
-            onTriggered: root.field?.selectAll()
+            enabled: root.field !== null || root.shell.timelineHasFocus
+            onTriggered: {
+                if (root.shell.timelineHasFocus)
+                    root.shell.browseController.selectAll()
+                else
+                    root.field?.selectAll()
+            }
         }
     }
 

@@ -5,7 +5,7 @@ use agentic_graph_rag_core::library::{Constraint, definitions_in};
 use serde_json::{Value, json};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
-const ID: &str = "00000000-0000-4000-8000-000000000001";
+pub(super) const ID: &str = "00000000-0000-4000-8000-000000000001";
 
 struct Synthetic(String);
 
@@ -55,7 +55,7 @@ impl FixtureLibrary {
         Synthetic(self.password.clone())
     }
 
-    fn with_store<T>(&self, run: impl FnOnce(&Store<'_>) -> T) -> T {
+    pub(super) fn with_store<T>(&self, run: impl FnOnce(&Store<'_>) -> T) -> T {
         let target = LocalState::open(&self.root.join("app"))
             .unwrap()
             .target()
@@ -114,6 +114,15 @@ impl FixtureLibrary {
             .open_for_import_with(&self.credentials())
     }
 
+    pub fn browse(&self, session: u64) -> super::browse::Browse {
+        let Status::Open { library, .. } = self.status() else {
+            panic!("fixture library did not open");
+        };
+        self.connection("app")
+            .open_for_browse_with(&library.id, session, &self.credentials())
+            .unwrap()
+    }
+
     pub fn upgrade(&self, settings: &str, backup: &Path) -> Result<(), Failure> {
         self.connection(settings)
             .upgrade_with(backup, &self.credentials())
@@ -138,16 +147,27 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     let (from, populated) = match source.as_str() {
         "1" => (1, false),
         "2" => (2, false),
-        "2-populated" => (2, true),
+        "2-populated" | "2-pending-v3" => (2, true),
+        "3-populated" => (3, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
         fixture.initialize_previous(from);
         if populated {
             fixture.query(
-                "CREATE (:AGRAccount {id: 'a', key: 'k'}), (:AGRImport {id: 'i', request_id: 'r'}),
-                    (:AGRMedia {id: 'm', account_id: 'a', digest: 'd'})<-[:AGR_SOURCE_OF]-(:AGRSource {key: 's'}),
+                "CREATE (:AGRAccount {id: 'a', key: 'k', address: 'prior@example.invalid'}),
+                    (:AGRImport {id: 'i', request_id: 'r'}),
+                    (:AGRMedia {id: 'm', account_id: 'a', filename: 'prior.jpg', kind: 'photo', digest: 'd'})
+                        <-[:AGR_SOURCE_OF]-(:AGRSource {key: 's'}),
                     (:AGRIssue {key: 'x', import_id: 'i', position: 0})",
+            );
+        }
+        if from == 3 {
+            fixture.query(
+                "UNWIND range(0, 519) AS i
+                 CREATE (:AGRMedia {id: 'older-' + toString(i), account_id: 'a',
+                   filename: 'fixture.jpg', kind: 'photo', digest: 'd',
+                   capture_ms: CASE WHEN i % 2 = 0 THEN i * 1000 END})",
             );
         }
         return;
@@ -155,14 +175,34 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     let planned = definitions_in(from).unwrap();
     let contents = || {
         fixture.query(
-            "MATCH (n) WHERE NOT n:AGRLibrary RETURN labels(n)[0], properties(n), COUNT { (n)--() } ORDER BY labels(n)[0]",
+            "MATCH (n) WHERE NOT n:AGRLibrary
+             RETURN labels(n)[0], n {.*, capture_unknown: null}, COUNT { (n)--() }
+             ORDER BY labels(n)[0], coalesce(n.id, n.key)",
         )
     };
     let before = contents();
-    assert_eq!(before.len(), if populated { 5 } else { 0 });
-    let (index, constraint) = match from {
-        1 => ("agr_media_digest", "agr_account_id"),
-        _ => ("agr_job_queue", "agr_job_id"),
+    assert_eq!(
+        before.len(),
+        if from == 3 {
+            525
+        } else if populated {
+            5
+        } else {
+            0
+        }
+    );
+    let (index, first, foreign_label) = match from {
+        1 => (
+            "agr_media_digest",
+            "DROP CONSTRAINT agr_account_id",
+            "AGRJob",
+        ),
+        2 => ("agr_job_queue", "DROP CONSTRAINT agr_job_id", "AGRJob"),
+        _ => (
+            "agr_media_unknown",
+            "DROP INDEX agr_media_unknown",
+            "ForeignJob",
+        ),
     };
     let settings = std::fs::read(fixture.root.join("app/library-state.json")).unwrap();
     let definitions = || {
@@ -182,6 +222,26 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         Status::Open { library, .. } if library.upgrade_required && library.id == ID
     ));
     assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+
+    if source == "2-pending-v3" {
+        fixture.with_store(|store| store.install_partial_upgrade_fixture(2).unwrap());
+        let binding: Value = serde_json::from_slice(&settings).unwrap();
+        let root = fixture.root.join("libraries").join(ID);
+        let dump = std::fs::read(&backup).unwrap();
+        let intent = json!({
+            "database_id": binding["database_id"], "library_id": ID, "from": 2, "to": 3,
+            "backup_bytes": dump.len(),
+            "backup_sha256": agentic_graph_rag_core::import::Digest::of(&dump).to_string(),
+        });
+        settings::write_private(&root, "upgrade.json", intent.to_string().as_bytes()).unwrap();
+        fixture
+            .upgrade("app", &fixture.root.join("moved.dump"))
+            .unwrap();
+        assert_eq!(contents(), before);
+        assert!(fixture.open("app").is_ok());
+        assert!(!root.join("upgrade.json").exists());
+        return;
+    }
 
     // No schema change happens without a usable private backup.
     let rejected = fixture.root.join("rejected.dump");
@@ -221,7 +281,10 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             &format!("DROP INDEX {index}"),
         ),
         // A label that the source version does not have.
-        ("CREATE (:AGRJob {value: 1})", "MATCH (j:AGRJob) DELETE j"),
+        (
+            &format!("CREATE (:{foreign_label} {{value: 1}})"),
+            &format!("MATCH (j:{foreign_label}) DELETE j"),
+        ),
     ] {
         fixture.query(create);
         assert!(matches!(
@@ -233,7 +296,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     // A definition from an unrecorded attempt is not assumed to be ours.
     fixture.with_store(|store| store.install_partial_upgrade_fixture(from).unwrap());
     assert_eq!(fixture.upgrade("app", &backup), Err(Failure::Occupied));
-    fixture.query(&format!("DROP CONSTRAINT {constraint}"));
+    fixture.query(first);
     assert_eq!(definitions(), planned);
 
     FAULT.set(Some(Fault::PartialSchema));
@@ -248,6 +311,14 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     // Another settings directory finds the same intent. The version is then
     // published, but its acknowledgment is lost.
     let second = fixture.second_settings();
+    FAULT.set(Some(Fault::CaptureBackfill));
+    assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
+    assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+    if from == 3 {
+        let updated = fixture.query("MATCH (m:AGRMedia) WHERE m.capture_unknown RETURN count(m)");
+        let count = updated[0][0].as_u64().unwrap();
+        assert!(count > 0 && count < 261);
+    }
     FAULT.set(Some(Fault::SchemaPublished));
     assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
     assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
@@ -265,9 +336,42 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     );
     assert_eq!(
         fixture.query("MATCH (l:AGRLibrary) RETURN l.id, l.schema, l.revision"),
-        [vec![json!(ID), json!(3), json!(0)]]
+        [vec![
+            json!(ID),
+            json!(agentic_graph_rag_core::library::SCHEMA_VERSION),
+            json!(0)
+        ]]
     );
     assert_eq!(contents(), before);
+    if populated {
+        assert_eq!(
+            fixture.query(
+                "MATCH (m:AGRMedia)
+                 WHERE (m.capture_ms IS NULL AND m.capture_unknown = true)
+                    OR (m.capture_ms IS NOT NULL AND m.capture_unknown IS NULL)
+                 RETURN count(m)"
+            ),
+            [vec![json!(if from == 3 { 521 } else { 1 })]]
+        );
+        let browse = fixture.browse(1);
+        assert_eq!(
+            browse.accounts().unwrap()[0].address,
+            "prior@example.invalid"
+        );
+        let mut page = browse.page(Some("a"), None).unwrap();
+        let mut ids = std::collections::HashSet::new();
+        let mut previous = None;
+        loop {
+            for row in page.rows {
+                assert!(previous.as_ref().is_none_or(|key| key > &row.position));
+                assert!(ids.insert(row.position.id.clone()));
+                previous = Some(row.position);
+            }
+            let Some(cursor) = page.earlier else { break };
+            page = browse.page(Some("a"), Some(&cursor)).unwrap();
+        }
+        assert_eq!(ids.len(), if from == 3 { 521 } else { 1 });
+    }
     fixture.upgrade("app", &backup).unwrap();
 
     // A missing definition blocks imports after the upgrade too.

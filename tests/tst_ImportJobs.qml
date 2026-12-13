@@ -84,8 +84,10 @@ Item {
             compare(hint.text, "Choose an export to start.");
 
             jobs.panel.answer = JSON.stringify(["/exports/a.zip"]);
-            click(control("chooseTakeoutExportButton"));
-            compare(lastCall(), "chooseExport " + jobs.panel.answer);
+            const previous = lastCall();
+            control("importSetup").exportRequested();
+            compare(lastCall(), previous);
+            tryVerify(() => lastCall() === "chooseExport " + jobs.panel.answer);
             for (const code of ["missing_part", "mixed_export", "unsupported_source", "repeated_part", "source_unavailable"]) {
                 choose([], code);
                 compare(start.enabled, false);
@@ -297,6 +299,7 @@ Item {
             verify(control("backupCommands").text.includes("dump photos "));
             jobs.panel.answer = JSON.stringify(["/backup/photos.dump"]);
             click(control("chooseBackupButton"));
+            tryCompare(shell, "upgradeBackup", jobs.panel.answer);
             compare(upgrade.enabled, false);
             click(confirm);
             click(upgrade);

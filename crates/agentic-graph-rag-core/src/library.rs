@@ -1,10 +1,10 @@
 /// The qualified Neo4j Community release.
 pub const SERVER_VERSION: &str = "2026.11.0";
 /// The current graph schema. Version 1 held only the library's identity,
-/// version 2 added imports and version 3 added jobs.
-pub const SCHEMA_VERSION: u64 = 3;
+/// version 2 added imports, version 3 added jobs, and version 4 added Browse.
+pub const SCHEMA_VERSION: u64 = 4;
 /// How many leading definitions each version has, starting with version 1.
-const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [2, 15, 18];
+const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [2, 15, 18, 20];
 
 /// How many leading definitions a known schema version has.
 pub fn definitions_in(version: u64) -> Option<usize> {
@@ -156,7 +156,7 @@ mod tests {
     fn empty() -> Inspection {
         Inspection {
             graph: Graph::Empty,
-            definitions: vec![Constraint::Missing; 18],
+            definitions: vec![Constraint::Missing; definitions_in(SCHEMA_VERSION).unwrap()],
             foreign_schema: false,
             other_graph_data: false,
             vector_ready: false,
@@ -185,7 +185,7 @@ mod tests {
             schema: SCHEMA_VERSION,
             revision: 0,
         });
-        store.definitions = vec![Constraint::Online; 18];
+        store.definitions.fill(Constraint::Online);
         let library = Library {
             id: "new".into(),
             revision: 0,

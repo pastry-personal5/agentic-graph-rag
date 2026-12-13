@@ -328,6 +328,6 @@ impl Attempt {
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod queue_tests;

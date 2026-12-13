@@ -12,6 +12,7 @@ ScaffoldWindow {
     /// Sends commands to the job queue and publishes its views as JSON.
     required property var jobController
     required property var openPanel
+    property var browseController: null
     readonly property var queue: JSON.parse(jobController.queue)
     readonly property var activeJobs: JSON.parse(jobController.active)
     readonly property var importHistory: JSON.parse(jobController.history)
@@ -20,6 +21,9 @@ ScaffoldWindow {
     readonly property var importSelection: JSON.parse(jobController.setup)
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
+    readonly property bool browseActive: destinations[selectedDestination].id === "open_browse"
+    readonly property bool timelineHasFocus: mainCommandsAvailable && browseActive
+        && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
     /// The job selected in Import, with its current state.
     readonly property var selectedJob: importActive && libraryState === "ready" && jobsAvailable ? openedImport.job : null
@@ -27,6 +31,7 @@ ScaffoldWindow {
     property string upgradeBackup: "[]"
     readonly property bool bottomExpanded: bottom.expanded
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
+        || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
     readonly property bool mainCommandsAvailable: mainWindowActive && !consentOpen && !shuttingDown
@@ -35,11 +40,12 @@ ScaffoldWindow {
     property Component destinationList
     property bool foregroundRecovery: true
     property bool shuttingDown: false
+    property bool pickerOpen: false
     property Item settingsInvoker
     property int selectedDestination: 0
     readonly property var destinations: [
         {id: "open_search", label: qsTr("Search"), menu: qsTr("Open Search"), icon: "search", description: qsTr("Photo search will be available here.")},
-        {id: "open_browse", label: qsTr("Browse"), menu: qsTr("Open Browse"), icon: "browse", description: qsTr("The library timeline will be available here.")},
+        {id: "open_browse", label: qsTr("Browse"), menu: qsTr("Open Browse"), icon: "browse", description: ""},
         {id: "open_graph", label: qsTr("Graph"), menu: qsTr("Open Graph"), icon: "graph", description: qsTr("Graph exploration will be available here.")},
         {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: ""},
         {id: "open_update_library", label: qsTr("Update library"), menu: qsTr("Open Update library"), icon: "update", description: qsTr("Library updates will be available here.")},
@@ -51,6 +57,19 @@ ScaffoldWindow {
     signal setupConfirmed()
     signal setupCanceled()
 
+    function revealInBrowse(id: string, account: string): void {
+        if (libraryState === "ready" && browseController) {
+            selectedDestination = destinations.findIndex(entry => entry.id === "open_browse")
+            browseController.reveal(id, account)
+            Qt.callLater(focusBrowse)
+        }
+    }
+
+    function focusBrowse(): void {
+        if (browseActive && mainWindowActive && !consentOpen)
+            (workspace.listItem as BrowseTimeline)?.focusTimeline()
+    }
+
     function run(command: string, source: Item): void {
         if (command === "open_settings" && settingsAvailable) {
             if (mainWindowActive)
@@ -59,9 +78,11 @@ ScaffoldWindow {
         } else if (mainCommandsAvailable) {
             const destination = destinations.findIndex(entry => entry.id === command)
             const tab = bottom.tabs.findIndex(entry => entry.show === command)
-            if (destination >= 0)
+            if (destination >= 0) {
                 selectedDestination = destination
-            else if (tab >= 0) {
+                if (browseActive)
+                    Qt.callLater(focusBrowse)
+            } else if (tab >= 0) {
                 bottom.expand(tab)
                 if (!source)
                     bottom.focusTab()
@@ -87,7 +108,7 @@ ScaffoldWindow {
         else if (command === "cancel_job")
             cancelSheet.ask(job)
         else if (command === "replace_export")
-            jobController.replaceExport(job.id, job.generation, chooseExport())
+            Qt.callLater(replaceImportExport, job.id, job.generation)
     }
 
     function importMessage(): string {
@@ -105,8 +126,37 @@ ScaffoldWindow {
         }
     }
 
-    function chooseExport(): string {
-        return openPanel.choose(false, qsTr("Choose the extracted Takeout folder, or every ZIP or TGZ part of one export."), qsTr("Choose"))
+    // The native panel runs a nested event loop. Enter it from the window
+    // after the requesting pane's signal has returned.
+    function chooseFile(backup: bool): string {
+        if (pickerOpen || shuttingDown)
+            return "[]"
+        const prompt = backup ? qsTr("Choose the dump that neo4j-admin made of this library.")
+            : qsTr("Choose the extracted Takeout folder, or every ZIP or TGZ part of one export.")
+        pickerOpen = true
+        try {
+            return openPanel.choose(backup, prompt, qsTr("Choose"))
+        } finally {
+            pickerOpen = false
+        }
+    }
+
+    function chooseImportExport(): void {
+        if (importActive && jobsAvailable)
+            jobController.chooseExport(chooseFile(false))
+    }
+
+    function replaceImportExport(id: string, generation: var): void {
+        if (jobsAvailable)
+            jobController.replaceExport(id, generation, chooseFile(false))
+    }
+
+    function chooseBackup(): void {
+        if (!importActive || !importUpgrade)
+            return
+        const chosen = chooseFile(true)
+        if (chosen !== "[]")
+            upgradeBackup = chosen
     }
 
     function showImport(jobId: string): void {
@@ -159,6 +209,23 @@ ScaffoldWindow {
     }
 
     Component {
+        id: browseListPane
+
+        BrowseTimeline {
+            controller: root.browseController
+        }
+    }
+
+    Component {
+        id: browseDetailsPane
+
+        BrowseDetails {
+            controller: root.browseController
+            upgradeRequired: root.importUpgrade
+        }
+    }
+
+    Component {
         id: importListPane
 
         ImportHistory {
@@ -191,7 +258,7 @@ ScaffoldWindow {
             validAccount: address => root.jobController.validAccount(address)
             queueBusy: root.activeJobs.jobs.some(job => job.state === "running" || job.state === "queued")
             available: root.jobsAvailable
-            onExportRequested: root.jobController.chooseExport(root.chooseExport())
+            onExportRequested: Qt.callLater(root.chooseImportExport)
             onStartRequested: account => root.jobController.start(account)
             onAccountChanged: root.importAccount = account
             Component.onCompleted: account = root.importAccount
@@ -206,11 +273,7 @@ ScaffoldWindow {
             upgradeError: root.queue.upgradeError
             target: root.libraryTarget
             backup: root.upgradeBackup
-            onBackupRequested: {
-                const chosen = root.openPanel.choose(true, qsTr("Choose the dump that neo4j-admin made of this library."), qsTr("Choose"))
-                if (chosen !== "[]")
-                    root.upgradeBackup = chosen
-            }
+            onBackupRequested: Qt.callLater(root.chooseBackup)
             onUpgradeRequested: backup => root.jobController.upgrade(backup)
         }
     }
@@ -246,7 +309,11 @@ ScaffoldWindow {
 
     onLibraryStateChanged: Qt.callLater(updateRecoveryFocus)
     Component.onCompleted: Qt.callLater(updateRecoveryFocus)
-    onClosing: {
+    onClosing: event => {
+        if (pickerOpen) {
+            event.accepted = false
+            return
+        }
         shuttingDown = true
         settings.close()
     }
@@ -395,8 +462,10 @@ ScaffoldWindow {
                     visible: root.libraryState === "ready"
                     destination: root.destinations[root.selectedDestination].id
                     listContent: !visible ? null
+                        : root.browseActive && root.browseController ? browseListPane
                         : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
-                    destinationContent: !root.importActive ? placeholderPane
+                    destinationContent: root.browseActive && root.browseController ? browseDetailsPane
+                        : !root.importActive ? placeholderPane
                         : root.importUpgrade ? libraryUpgradePane
                         : !root.jobsAvailable ? placeholderPane
                         : root.openedImport.job ? importProgressPane

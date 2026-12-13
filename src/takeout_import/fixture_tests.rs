@@ -1,7 +1,9 @@
 //! Runs complete imports against a disposable Neo4j instance.
 
 use super::{fixtures::*, *};
+use crate::local_library::browse::thumbnail_bytes;
 use crate::local_library::{FAULT, Failure, Fault, import_fixture::FixtureLibrary};
+use agentic_graph_rag_core::browse::Located;
 use agentic_graph_rag_core::import::Counts;
 use serde_json::{Value, json};
 use std::{
@@ -265,6 +267,7 @@ fn disposable_neo4j_imports_and_recovers() {
     let library = fixture.open("app").unwrap();
     let inputs = TempDirectory::new();
     formats_and_accounts(&library, &inputs.0);
+    browse_committed_batches(&fixture, &library, &inputs.0);
     identity(&library, &inputs.0);
     issues_and_outcomes(&library, &inputs.0);
     sessions(&library, &inputs.0);
@@ -279,6 +282,82 @@ fn disposable_neo4j_imports_and_recovers() {
     let second = fixture.second_settings();
     assert_eq!(fixture.open(second).unwrap().recover(), Ok(0));
     verify_integrity(&fixture.open(second).unwrap());
+}
+
+fn browse_committed_batches(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
+    let mut files = vec![];
+    file(
+        &mut files,
+        format!("{ENGLISH}/1/late.heic"),
+        LOCAL_HEIC.to_vec(),
+    );
+    copy(&mut files, "2", "late.heic", LOCAL_HEIC, TAKEN, "");
+    copy(&mut files, "3", "clip.mov", CLIP_MOV, TAKEN, "");
+    let selection = folder(root, "browse-batches", &files);
+    let owner = "browse-batches@example.com";
+    let mut attempt = begin(library, "browse-batches", owner, &selection);
+    let account_id = attempt.session.account_id.clone();
+    let scope = Some(account_id.as_str());
+    let browse = fixture.browse(1);
+    let previous = browse.revision().unwrap();
+    let includes_account = || {
+        browse
+            .accounts()
+            .unwrap()
+            .iter()
+            .any(|item| item.address == owner)
+    };
+    assert!(!includes_account());
+
+    let first = attempt.run_batch(library, 0, "one", 1).unwrap();
+    assert_eq!(first.cursor, 1);
+    assert!(includes_account());
+    let page = browse.page(scope, None).unwrap();
+    assert_eq!(page.rows.len(), 1);
+    let id = page.rows[0].position.id.clone();
+    let Located::Found(local) = browse.details(scope, &id).unwrap() else {
+        panic!("local details")
+    };
+    assert_eq!(local.row.position.instant_ms, None);
+    assert_eq!(local.row.local_time.as_deref(), Some("2026-05-04T12:00:00"));
+    assert_eq!(
+        local.capture_origin,
+        Some(agentic_graph_rag_core::import::Origin::Embedded)
+    );
+    assert!(local.capture_source.unwrap().ends_with("/1/late.heic"));
+
+    attempt.run_batch(library, 1, "two", 1).unwrap();
+    assert!(browse.revision().unwrap() > previous);
+    let page = browse.page(scope, None).unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].position.id, id);
+    assert_eq!(page.rows[0].position.instant_ms, Some(TAKEN * 1000));
+    let Located::Found(dated) = browse.details(scope, &id).unwrap() else {
+        panic!("dated details")
+    };
+    assert_eq!(
+        dated.capture_origin,
+        Some(agentic_graph_rag_core::import::Origin::Sidecar)
+    );
+    assert!(
+        dated
+            .capture_source
+            .unwrap()
+            .ends_with("supplemental-metadata.json")
+    );
+    assert!(thumbnail_bytes(browse.root(), dated.row.thumbnail.as_ref().unwrap()).is_some());
+
+    run(library, &mut attempt, 1);
+    let page = browse.page(scope, None).unwrap();
+    assert_eq!(page.rows.len(), 2);
+    let video = page.rows.iter().find(|row| row.kind == "video").unwrap();
+    assert_eq!(video.filename, "clip.mov");
+    let Located::Found(video) = browse.details(scope, &video.position.id).unwrap() else {
+        panic!("video details")
+    };
+    assert_eq!(video.duration_ms, Some(1000));
+    assert_eq!(video.poster_ms, Some(0));
+    assert!(thumbnail_bytes(browse.root(), video.row.thumbnail.as_ref().unwrap()).is_some());
 }
 
 fn formats_and_accounts(library: &Writable, root: &Path) {
@@ -692,8 +771,14 @@ fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) 
         attempt.session.account_id
     );
     let before = library.fixture_rows(&query);
+    let media_id = before[0][0].as_str().unwrap();
     let digest = before[0][1].as_str().unwrap().to_owned();
     let path = library.root().join(Writable::thumbnail_reference(&digest));
+    let browse = fixture.browse(1);
+    let Located::Found(initial) = browse.details(None, media_id).unwrap() else {
+        panic!("repair details")
+    };
+    let asset = initial.row.thumbnail.unwrap();
     let unresolved = || {
         library.fixture_rows(
             "MATCH (i:AGRIssue {code: 'thumbnail_missing', resolved: false}) RETURN count(i)",
@@ -706,6 +791,11 @@ fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) 
             None => fs::remove_file(&path).unwrap(),
             Some(bytes) => fs::write(&path, bytes).unwrap(),
         }
+        assert!(thumbnail_bytes(browse.root(), &asset).is_none());
+        assert!(matches!(
+            browse.details(None, media_id).unwrap(),
+            Located::Found(_)
+        ));
         // Without a source, the repair stays recorded across reopening.
         let broken = library.recover().unwrap();
         assert!(broken > 0);
@@ -725,6 +815,7 @@ fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) 
         assert_eq!(again.repair_thumbnails(library), Ok(1));
         assert_eq!(again.repair_thumbnails(library), Ok(0));
         assert_eq!(library.fixture_rows(&query), before);
+        assert!(thumbnail_bytes(browse.root(), &asset).is_some());
         assert_eq!(unresolved(), broken - 1);
         // Importing the same export again also restores another account's copy.
         let formats = Selection::Folder(root.join("formats"));
