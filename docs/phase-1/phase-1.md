@@ -234,3 +234,4 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - `test_jobControlsNameTheirAccount` in `tests/tst_ImportJobs.qml`.
 - `disposable_neo4j_imports_a_private_export` with the owner's export.
 - Live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings for every screen.
+- Long-running live tests deferred by earlier milestones, as recorded in their evidence.

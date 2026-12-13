@@ -46,6 +46,7 @@ cargo test --quiet
 The [owner approved](product-behavior.md#owner-approved-constraints) these rules on 2026-12-13.
 
 - **Accessibility tests are exempt until P1-M64.** This covers automated and live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings. Keep implementing the [accessibility requirements](ux-gui.md#keyboard-and-accessibility). Keyboard operation and focus are ordinary behavior, so keep testing them.
+- **Long-running live tests are exempt until P1-M64.** This covers checks that need a prolonged run of the live app, a live service or a full-size library. Keep running short live checks of the changed behavior. Record a deferred check in the milestone evidence.
 - **Skip Neo4j tests that are unrelated to the milestone.** Run a disposable Neo4j test only when the milestone changes what it covers, as listed under [test data](#test-data). Record a skipped test as not applicable in the milestone evidence.
 - **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P1-M64")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P1-M64](phase-1/phase-1.md#p1-m64--version-100-acceptance).
 - **Keep one test per behavior.** Remove a test when another test already checks the same behavior.

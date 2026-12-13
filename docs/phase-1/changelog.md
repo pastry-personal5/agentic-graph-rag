@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — The owner exempted long-running live tests until P1-M64. Short live checks of changed behavior still apply. [Test scope](../contribution-guide.md#test-scope-by-milestone)
+
 - 2026-12-13 — Completed P1-M8 after live macOS Browse verification during a multi-batch import. Fixed a native picker crash during navigation and kept Command–A from switching the focused account filter. [Acceptance evidence](milestone-08-browse-by-capture-time-overview.md#acceptance-evidence)
 
 - 2026-12-13 — Started P1-M8. Clarified how to resume a pending v3 upgrade, retain partial capture dates, and reconcile Browse reads with concurrent commits. [Architecture](milestone-08-browse-by-capture-time-architecture.md)
