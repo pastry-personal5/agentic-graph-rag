@@ -10,7 +10,7 @@ The root run and build targets use the [two-crate Cargo workspace](phase-1/miles
 
 - A Rust toolchain with Cargo, rustfmt, and Clippy.
 - GNU Make for the development targets.
-- Qt development libraries and tools, including `qmltestrunner` and `qmllint`, plus a C++ compiler compatible with Qt and CXX-Qt.
+- Qt development libraries and tools, including Qt WebEngine, `qmltestrunner` and `qmllint`, plus a C++ compiler compatible with Qt and CXX-Qt.
 - The installed Peekaboo CLI or connected Peekaboo tools for [live macOS GUI verification](#gui-verification-with-peekaboo).
 - The macOS app opens a separately installed local Neo4j service. See [library setup](user-guide.md#open-your-library). Run `cargo run --quiet -- --search-preview` to use the synthetic search preview without Neo4j.
 
@@ -18,6 +18,7 @@ The root run and build targets use the [two-crate Cargo workspace](phase-1/miles
 make              # show available targets
 make dev-build    # build in debug mode
 make rel-build    # build in release mode
+make run          # alias for dev-run-mac
 make dev-run-mac  # build and run the macOS app in debug mode
 make rel-run-mac  # build and run the macOS app in release mode
 make clean        # remove Cargo build artifacts
@@ -45,7 +46,8 @@ cargo test --quiet
 
 The [owner approved](product-behavior.md#owner-approved-constraints) these rules on 2026-12-13.
 
-- **Accessibility tests are exempt until P1-M64.** This covers automated and live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings. Keep implementing the [accessibility requirements](ux-gui.md#keyboard-and-accessibility). Keyboard operation and focus are ordinary behavior, so keep testing them.
+- **Accessibility tests are exempt until P1-M64.** This covers automated and live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings. Keep implementing the [accessibility requirements](ux-gui.md#keyboard-and-accessibility).
+- **Keyboard navigation tests are exempt until P1-M64.** Don't add automated tests or run live checks of moving between or operating controls with the keyboard. Keep implementing the [keyboard requirements](ux-gui.md#keyboard-and-accessibility). Existing tests that press keys while checking other behavior stay in the suite. Where focus goes after an action is ordinary behavior, so keep testing it.
 - **Long-running live tests are exempt until P1-M64.** This covers checks that need a prolonged run of the live app, a live service or a full-size library. Keep running short live checks of the changed behavior. Record a deferred check in the milestone evidence.
 - **Skip Neo4j tests that are unrelated to the milestone.** Run a disposable Neo4j test only when the milestone changes what it covers, as listed under [test data](#test-data). Record a skipped test as not applicable in the milestone evidence.
 - **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P1-M64")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P1-M64](phase-1/phase-1.md#p1-m64--version-100-acceptance).
@@ -60,6 +62,8 @@ qmltestrunner -input tests
 make dev-build
 qmllint -I target/cxxqt/qml_modules qml/*.qml
 ```
+
+The Google Photos browser tests need local pages, and skip without them. Run `python3 tests/viewer_server.py` in another terminal before `qmltestrunner`. It uses Python 3 and `openssl`, listens on loopback ports 18731 to 18733, and removes its temporary browser profile when stopped with Control-C. After changing the browser, its page rules or `src/viewer-probe.js`, run the suite with the server so that no browser test is skipped.
 
 On a managed shell without access to the macOS display, run the automated suite with `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests`. Use the live app for native window and menu checks. See [skill usage](../AGENTS.md#required-skill-usage) for test authoring and runner troubleshooting.
 

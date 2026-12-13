@@ -1,0 +1,180 @@
+import QtQuick
+import QtTest
+import QtWebEngine
+import "../qml"
+
+/// Page policy fixtures. Run `python3 tests/viewer_server.py` first.
+Item {
+    id: host
+
+    readonly property string pages: "http://127.0.0.1:18731"
+    width: 900
+    height: 600
+
+    StubViewer { id: viewer }
+
+    Component {
+        id: browserComponent
+
+        GooglePhotosBrowser {
+            controller: viewer
+            startUrl: host.pages + "/start"
+            width: host.width
+            height: host.height
+        }
+    }
+
+    TestCase {
+        id: test
+        name: "GooglePhotosBrowser"
+        when: windowShown
+        property GooglePhotosBrowser browser: null
+
+        function fetch(path: string): var {
+            const request = new XMLHttpRequest()
+            let done = false
+            request.onreadystatechange = () => done = request.readyState === XMLHttpRequest.DONE
+            request.open("GET", host.pages + path)
+            request.send()
+            tryVerify(() => done)
+            return request.status === 200 ? JSON.parse(request.responseText) : null
+        }
+
+        function init(): void {
+            const setup = fetch("/setup")
+            if (!setup)
+                skip("Start tests/viewer_server.py to run the page policy fixtures")
+            viewer.profilePath = setup.root + "/profile"
+            viewer.cachePath = setup.root + "/cache"
+            viewer.show("no_item", {address: "one@example.com"})
+            // An earlier test can leave the same event behind.
+            viewer.calls = []
+            browser = createTemporaryObject(browserComponent, host)
+            verify(browser)
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"), 15000)
+            viewer.calls = []
+        }
+
+        function js(code: string): var {
+            let done = false
+            let value
+            browser.page.runJavaScript(code, WebEngineScript.MainWorld, result => { value = result; done = true })
+            tryVerify(() => done)
+            return value
+        }
+
+        /// Runs code from a real click, so the page has user activation.
+        function click(code: string): void {
+            js("document.getElementById('b').onclick = () => { " + code + " }; 1")
+            mouseClick(browser.page, 200, 30)
+        }
+
+        function test_keepsThePageWhenALinkOrRedirectIsBlocked_data(): var {
+            return [{tag: "link", to: "http://127.0.0.1:18732/link", shown: "127.0.0.1:18732"},
+                {tag: "redirect", to: "/redirect", shown: "127.0.0.1:18732"},
+                {tag: "host that Qt cannot parse", to: "http://-a.localhost:18732/link", shown: "an unsupported address"},
+                {tag: "file", to: "file:///etc/hosts", shown: null}]
+        }
+
+        function test_keepsThePageWhenALinkOrRedirectIsBlocked(row: var): void {
+            click("location.href = '" + row.to + "'")
+            if (row.shown) {
+                tryCompare(browser, "blockedHost", row.shown)
+                tryVerify(() => viewer.calls.includes("stopped"))
+                verify(findChild(browser, "googlePhotosSite").text.includes(row.shown))
+            } else {
+                wait(300)
+            }
+            compare(String(browser.page.url), host.pages + "/start")
+            compare(js("document.body.innerText.includes('fixture')"), true)
+            verify(!fetch("/hits").some(hit => hit.startsWith("18732")))
+        }
+
+        function test_reportsRouteChangesInsideAPage(): void {
+            js("history.pushState({}, '', '/photo/A'); 1")
+            tryVerify(() => viewer.calls.includes("route " + host.pages + "/photo/A"))
+            verify(!viewer.calls.includes("started"))
+        }
+
+        function test_rejectsAnUntrustedCertificate(): void {
+            click("location.href = 'https://localhost:18733/secure'")
+            tryVerify(() => viewer.calls.includes("lost"))
+            verify(!fetch("/hits").some(hit => hit.startsWith("18733")))
+        }
+
+        function test_popupsOpenNoWindow(): void {
+            js("window.open('/script-popup'); 1")
+            click("window.open('http://127.0.0.1:18732/popup')")
+            wait(500)
+            compare(String(browser.page.url), host.pages + "/start")
+            verify(!fetch("/hits").some(hit => hit.includes("popup")))
+            click("window.open('/allowed')")
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/allowed"))
+        }
+
+        function test_downloadsAreCanceled(): void {
+            let seen = null
+            const record = download => seen = download
+            browser.profile.downloadRequested.connect(record)
+            click("location.href = '/download'")
+            tryVerify(() => seen !== null)
+            tryVerify(() => seen.state === WebEngineDownloadRequest.DownloadCancelled)
+            browser.profile.downloadRequested.disconnect(record)
+            compare(String(browser.page.url), host.pages + "/start")
+        }
+
+        function test_devicePermissionsAreDenied(): void {
+            js("window.out = {}; Notification.requestPermission().then(r => out.notify = r);"
+                + "navigator.geolocation.getCurrentPosition(() => out.place = 'granted', e => out.place = e.code);"
+                + "navigator.mediaDevices.getUserMedia({video: true}).then(() => out.camera = 'granted', e => out.camera = e.name); 1")
+            click("navigator.mediaDevices.getDisplayMedia().then(() => out.screen = 'granted', e => out.screen = e.name);"
+                + "document.documentElement.requestFullscreen().then(() => out.full = 'granted', e => out.full = 'denied')")
+            tryVerify(() => js("Object.keys(out).length") >= 4, 10000)
+            const out = JSON.parse(js("JSON.stringify(out)"))
+            verify(!Object.values(out).includes("granted"), JSON.stringify(out))
+            compare(out.place, 1)
+            compare(browser.page.isFullScreen, false)
+        }
+
+        function test_reloadRecoversALostPage(): void {
+            compare(fetch("/end-page/" + browser.page.renderProcessPid), true)
+            tryVerify(() => viewer.calls.includes("lost"))
+            wait(500)
+            verify(!viewer.calls.includes("started"), "Nothing reloads without the owner")
+            mouseClick(findChild(browser, "reloadGooglePhotosButton"))
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"))
+        }
+
+        function test_editCommandsReachThePage(): void {
+            browser.focusPage()
+            tryCompare(browser, "pageHasFocus", true)
+            js("document.getElementById('i').focus(); 1")
+            browser.edit("selectAll")
+            tryVerify(() => js("String(getSelection())") === "text")
+            js("document.execCommand('insertText', false, 'new'); 1")
+            browser.edit("undo")
+            tryVerify(() => js("document.getElementById('i').value") === "text")
+        }
+
+        function test_hidingMutesAndKeepsThePage(): void {
+            compare(browser.page.audioMuted, false)
+            browser.visible = false
+            compare(browser.page.audioMuted, true)
+            compare(js("document.title"), "fixture")
+            browser.visible = true
+            compare(browser.page.audioMuted, false)
+            verify(!viewer.calls.includes("started"))
+        }
+
+        function test_statesNameTheNextStep(): void {
+            const status = findChild(browser, "googlePhotosStatus")
+            viewer.show("verified", {address: "<b>one</b>", kind: "video"})
+            compare(status.text, "<b>one</b> · Video open")
+            compare(status.textFormat, Text.PlainText)
+            viewer.show("account_not_in_library", {address: "two@example.com"})
+            verify(status.text.startsWith("two@example.com has no imported items"))
+            browser.upgradeRequired = true
+            compare(status.text, "Upgrade the local library in Import to look for two@example.com.")
+        }
+    }
+}

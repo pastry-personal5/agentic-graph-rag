@@ -42,10 +42,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M7 architecture](phase-1/milestone-07-job-queue-and-import-controls-architecture.md) | Queue transitions, receipt recovery and bottom pane integration. |
 | [P1-M8 overview](phase-1/milestone-08-browse-by-capture-time-overview.md) | Account filters, timeline, item details and acceptance checks. |
 | [P1-M8 architecture](phase-1/milestone-08-browse-by-capture-time-architecture.md) | Indexed paging, stable selection and private thumbnails. |
-| [P1-M9 overview](phase-1/milestone-09-google-photos-browser-overview.md) | Embedded sign-in, session continuity and viewer qualification. |
-| [P1-M9 architecture](phase-1/milestone-09-google-photos-browser-architecture.md) | Private profile, navigation controls and verified viewer observations. |
+| [P1-M9 overview](phase-1/milestone-09-google-photos-browser-overview.md) | Embedded sign-in, session continuity, and account and item checks. |
+| [P1-M9 architecture](phase-1/milestone-09-google-photos-browser-architecture.md) | Startup, private profile, page policy, viewer states and main window integration. |
 | [P1-M10 overview](phase-1/milestone-10-update-library-overview.md) | Account-bound updates, Google Photos order and live acceptance. |
-| [P1-M10 architecture](phase-1/milestone-10-update-library-architecture.md) | Viewer job recovery, step reconciliation and independent order. |
+| [P1-M10 architecture](phase-1/milestone-10-update-library-architecture.md) | Job kinds, viewer requests, item matching, link rules and Google Photos order. |
 | [P1-M11 overview](phase-1/milestone-11-removal-and-reimport-overview.md) | Local removal, suppression, Allow reimport and acceptance checks. |
 | [P1-M11 architecture](phase-1/milestone-11-removal-and-reimport-architecture.md) | Atomic removal, asset cleanup and source marker checks. |
 | [P1-M12 overview](phase-1/milestone-12-settings-and-ai-backends-overview.md) | Task profiles, credentials, permissions and default call limit. |

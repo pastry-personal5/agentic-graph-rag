@@ -31,6 +31,7 @@ fn main() {
         "qml/JobRows.qml",
         "qml/JobText.qml",
         "qml/ProblemList.qml",
+        "qml/GooglePhotosBrowser.qml",
         "qml/ShellButton.qml",
         "qml/ShellField.qml",
     ]))
@@ -68,6 +69,9 @@ fn main() {
             .include_dir("src")
             .file("src/job_controller.rs")
             .file("src/library_controller.rs")
+            .file("src/viewer_controller.rs")
+            .file("src/webengine.rs")
+            .qt_module("WebEngineQuick")
             .cpp_file("src/open_panel.mm")
             .cpp_file("src/local_library/macos.cpp")
             .cpp_file("src/takeout_import/media.mm");

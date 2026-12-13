@@ -15,6 +15,9 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Google Photos button | Open Google Photos | `openGooglePhotosButton` | `open_google_photos_button` | Toolbar button that opens the embedded browser. |
 | Google Photos browser | Google Photos | `googlePhotosBrowser` | `google_photos_browser` | Embedded browser for signing in, switching accounts and opening a starting item for a library update. |
 | Close Google Photos button | Close Google Photos | `closeGooglePhotosButton` | `close_google_photos_button` | Closes the browser view and returns to the current destination. |
+| Google Photos status | — | `googlePhotosStatus` | `google_photos_status` | Line above the page that names the signed-in account, the open item or the next step. [States](phase-1/milestone-09-google-photos-browser-architecture.md#viewer-states) |
+| Google Photos site | — | `googlePhotosSite` | `google_photos_site` | Current site host, or the host of a link that the app blocked. |
+| Reload button | Reload | `reloadGooglePhotosButton` | `reload_google_photos_button` | Loads the current page again, including after the page stops working. |
 | Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Left sidebar for switching destinations and opening Settings. |
 | Search destination | Search | `searchDestination` | `search_destination` | Find photos or ask a question about the library. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |

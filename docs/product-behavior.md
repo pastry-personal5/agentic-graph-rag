@@ -7,11 +7,12 @@ The goal for v1.0.0 is to let the owner build and manage a graph of their Google
 ## Owner-approved constraints
 
 - **Platform.** Target the owner's Apple silicon Mac (`arm64`) running macOS 27.2.1. Use Rust with CXX-Qt, Qt Quick, and QML. Use one Cargo workspace with a desktop crate and an independently buildable core crate. [Runtime boundaries](software-architecture.md#runtime-boundaries)
+- **Embedded browser.** Use Qt WebEngine for the Google Photos browser. The owner approved this dependency on 2026-12-13. Link it dynamically from the Homebrew Qt installation under LGPL-3.0. Its separate helper process is under GPL-3.0 with the Qt exception. [P1-M9 plan](phase-1/milestone-09-google-photos-browser-architecture.md)
 - **Database.** Use a separately installed local Neo4j service with integrated vector search. Use exact scoring as a reference for recall. [Local library](software-architecture.md#local-library) · [Search](software-architecture.md#search-exploration-and-answers)
 - **Local configuration.** Read the Neo4j settings and password from `config/global_config.yaml` in the folder where the app starts. The file is plain text, ignored by Git, and must be private to the owner. The owner approved this in place of Keychain and `connection.json` on 2026-12-13, with the `serde-saphyr` YAML reader. [Connection settings](user-guide.md#customize-the-connection)
 - **Interface.** Use a dark-only appearance for app-owned surfaces and a minimum main and Settings window size of 1500 × 900 logical pixels. Use a navigation sidebar, an optional list pane, and a full-width bottom pane for Activity, Jobs, and Problems. **Ask** is part of **Search**. Use American English in UI text, docs, and identifiers. [GUI specification](ux-gui.md)
 - **Accessibility scope.** VoiceOver support and verification are out of scope for this project. Follow the GUI requirements for keyboard navigation, focus, contrast, macOS appearance and motion settings, and accessible control properties. [GUI specification](ux-gui.md#keyboard-and-accessibility)
-- **Test scope.** Accessibility tests and long-running live tests are exempt until P1-M64. Skip disposable Neo4j tests in milestones unrelated to what they cover. [Test scope by milestone](contribution-guide.md#test-scope-by-milestone)
+- **Test scope.** Accessibility tests, keyboard navigation tests and long-running live tests are exempt until P1-M64. Skip disposable Neo4j tests in milestones unrelated to what they cover. [Test scope by milestone](contribution-guide.md#test-scope-by-milestone)
 - **Project rules.** License project code under Apache-2.0 and use compatible dependencies. Obtain owner approval before changing an agreed decision, changing dependencies or build tools, deleting user data, or broadly restructuring the repository. [License](../LICENSE) · [Contributor instructions](../AGENTS.md#agent-workflow)
 - **Delivery.** Use numbered phases and milestones. Phase 1 starts with Research, Software Architecture, and Scaffolding, in that order. Only P1-M1 and P1-M2 are exempt from all the required formatting, Clippy, and test checks. [Phase 1 milestones](phase-1/phase-1.md#milestones) · [Definition of done](development-process.md#definition-of-done)
 
@@ -22,9 +23,11 @@ Resolve these with the owner before building on them.
 | Decision | When to revisit |
 | --- | --- |
 | Whether **Analyze** or **Review** may identify or name people | The owner deferred this on 2026-12-12. Describe people generically until the owner decides. |
+| Whether the app may press **Next** and fetch media in Google Photos, given Google's automated access terms | Before enabling live updates in P1-M10. [Access findings](phase-1/milestone-10-update-library-architecture.md#live-viewer-qualification) |
 | How to handle the local Qwen JPEG compatibility issue | Before planning photo titles and descriptions. [Compatibility findings](archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result) |
 | How many opening video frames to analyze | Before planning video descriptions and evidence. |
 | Which providers to use for text and visual web search | Before planning web research. |
+| Whether to build a signed `.app` bundle, including the Qt WebEngine helper and license notices | Before distributing the app or running it outside Cargo. |
 | Pull request conventions | When the first pull request is opened. |
 
 ## Intended capabilities

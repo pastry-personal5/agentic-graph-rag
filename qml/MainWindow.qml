@@ -13,6 +13,16 @@ ScaffoldWindow {
     required property var jobController
     required property var openPanel
     property var browseController: null
+    property var viewerController: null
+    /// Covers the workspace while open, and keeps its page while closed.
+    property bool browserOpen: false
+    property bool browserLoaded: false
+    property url browserStartUrl: "https://photos.google.com/?hl=en"
+    property Item browserInvoker
+    readonly property GooglePhotosBrowser browser: browserLoader.item as GooglePhotosBrowser
+    readonly property bool pageHasFocus: mainCommandsAvailable && browserOpen && (browser?.pageHasFocus ?? false)
+    readonly property bool openBrowserAvailable: mainCommandsAvailable && libraryState === "ready"
+        && viewerController !== null && !browserOpen
     readonly property var queue: JSON.parse(jobController.queue)
     readonly property var activeJobs: JSON.parse(jobController.active)
     readonly property var importHistory: JSON.parse(jobController.history)
@@ -22,11 +32,11 @@ ScaffoldWindow {
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
     readonly property bool browseActive: destinations[selectedDestination].id === "open_browse"
-    readonly property bool timelineHasFocus: mainCommandsAvailable && browseActive
+    readonly property bool timelineHasFocus: mainCommandsAvailable && browseActive && !browserOpen
         && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
     /// The job selected in Import, with its current state.
-    readonly property var selectedJob: importActive && libraryState === "ready" && jobsAvailable ? openedImport.job : null
+    readonly property var selectedJob: importActive && !browserOpen && libraryState === "ready" && jobsAvailable ? openedImport.job : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
     readonly property bool bottomExpanded: bottom.expanded
@@ -58,6 +68,7 @@ ScaffoldWindow {
 
     function revealInBrowse(id: string, account: string): void {
         if (libraryState === "ready" && browseController) {
+            browserOpen = false
             selectedDestination = destinations.findIndex(entry => entry.id === "open_browse")
             browseController.reveal(id, account)
             Qt.callLater(focusBrowse)
@@ -65,7 +76,7 @@ ScaffoldWindow {
     }
 
     function focusBrowse(): void {
-        if (browseActive && mainWindowActive && !consentOpen)
+        if (browseActive && !browserOpen && mainWindowActive && !consentOpen)
             (workspace.listItem as BrowseTimeline)?.focusTimeline()
     }
 
@@ -77,7 +88,12 @@ ScaffoldWindow {
         } else if (mainCommandsAvailable) {
             const destination = destinations.findIndex(entry => entry.id === command)
             const tab = bottom.tabs.findIndex(entry => entry.show === command)
-            if (destination >= 0) {
+            if (command === "open_google_photos") {
+                openBrowser()
+            } else if (command === "close_google_photos") {
+                closeBrowser()
+            } else if (destination >= 0) {
+                browserOpen = false
                 selectedDestination = destination
                 if (browseActive)
                     Qt.callLater(focusBrowse)
@@ -90,15 +106,34 @@ ScaffoldWindow {
         }
     }
 
+    function openBrowser(): void {
+        if (!openBrowserAvailable)
+            return
+        browserInvoker = activeFocusItem
+        browserLoaded = true
+        browserOpen = true
+        browser.focusPage()
+    }
+
+    function closeBrowser(): void {
+        if (!browserOpen)
+            return
+        browserOpen = false
+        if (browserInvoker?.visible && browserInvoker.enabled)
+            browserInvoker.forceActiveFocus()
+        else
+            sidebar.focusSelection()
+        browserInvoker = null
+    }
+
     /// Act on one job. The queue checks the command again when it arrives.
     function runJob(command: string, job: var): void {
         if (!mainCommandsAvailable)
             return
-        if (command === "view_progress" && job)
-            showImport(job.id)
-        else if (command === "new_import")
-            showImport("")
-        else if (!jobsAvailable || !job)
+        if (command === "view_progress" && job || command === "new_import") {
+            browserOpen = false
+            showImport(command === "new_import" ? "" : job.id)
+        } else if (!jobsAvailable || !job)
             return
         else if (command === "stop_job")
             jobController.stop(job.id, job.generation)
@@ -165,7 +200,7 @@ ScaffoldWindow {
     }
 
     function focusImport(): void {
-        if (!importActive || !mainWindowActive || consentOpen)
+        if (!importActive || browserOpen || !mainWindowActive || consentOpen)
             return
         if (openedImport.id !== "")
             (workspace.listItem as ImportHistory)?.focusSelection()
@@ -205,6 +240,19 @@ ScaffoldWindow {
         job: root.activeJobs.jobs.find(job => job.id === jobId) ?? null
         onCancelConfirmed: job => root.jobController.cancel(job.id, job.generation)
         onClosed: Qt.callLater(root.focusSelectedJob)
+    }
+
+    Component {
+        id: browserPane
+
+        GooglePhotosBrowser {
+            objectName: "googlePhotosBrowser"
+            controller: root.viewerController
+            startUrl: root.browserStartUrl
+            upgradeRequired: root.importUpgrade
+            separatorColor: root.separatorColor
+            onCloseRequested: root.run("close_google_photos", null)
+        }
     }
 
     Component {
@@ -306,7 +354,16 @@ ScaffoldWindow {
         }
     }
 
-    onLibraryStateChanged: Qt.callLater(updateRecoveryFocus)
+    onBrowserOpenChanged: {
+        if (!browserOpen)
+            Qt.callLater(focusSelectedJob)
+    }
+    onLibraryStateChanged: {
+        // Library setup uses the same area.
+        if (libraryState !== "ready")
+            browserOpen = false
+        Qt.callLater(updateRecoveryFocus)
+    }
     Component.onCompleted: Qt.callLater(updateRecoveryFocus)
     onClosing: event => {
         if (pickerOpen) {
@@ -375,7 +432,8 @@ ScaffoldWindow {
                     objectName: "openGooglePhotosButton"
                     text: qsTr("Open Google Photos")
                     icon.source: "icons/photos.png"
-                    enabled: false
+                    enabled: root.openBrowserAvailable
+                    onClicked: root.run("open_google_photos", null)
                 }
             }
         }
@@ -449,84 +507,100 @@ ScaffoldWindow {
                 }
             }
 
-            ColumnLayout {
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                Workspace {
-                    id: workspace
-                    objectName: "workspace"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: root.libraryState === "ready"
-                    destination: root.destinations[root.selectedDestination].id
-                    listContent: !visible ? null
-                        : root.browseActive && root.browseController ? browseListPane
-                        : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
-                    destinationContent: root.browseActive && root.browseController ? browseDetailsPane
-                        : !root.importActive ? placeholderPane
-                        : root.importUpgrade ? libraryUpgradePane
-                        : !root.jobsAvailable ? placeholderPane
-                        : root.openedImport.job ? importProgressPane
-                        : root.openedImport.id === "" ? importSetupPane : placeholderPane
+                ColumnLayout {
+                    anchors.fill: parent
 
-                    Component {
-                        id: placeholderPane
+                    Workspace {
+                        id: workspace
+                        objectName: "workspace"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: root.libraryState === "ready"
+                        // Hiding it would unload the list and lose its scroll position.
+                        enabled: !root.browserOpen
+                        destination: root.destinations[root.selectedDestination].id
+                        listContent: !visible ? null
+                            : root.browseActive && root.browseController ? browseListPane
+                            : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
+                        destinationContent: root.browseActive && root.browseController ? browseDetailsPane
+                            : !root.importActive ? placeholderPane
+                            : root.importUpgrade ? libraryUpgradePane
+                            : !root.jobsAvailable ? placeholderPane
+                            : root.openedImport.job ? importProgressPane
+                            : root.openedImport.id === "" ? importSetupPane : placeholderPane
 
-                        Item {
-                            ColumnLayout {
-                                anchors.top: parent.top
-                                anchors.topMargin: 27
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: Math.min(1140, parent.width - 90)
-                                spacing: 20
+                        Component {
+                            id: placeholderPane
 
-                                Label {
-                                    text: root.destinations[root.selectedDestination].label
-                                    font.pixelSize: 30
-                                    font.bold: true
-                                    Accessible.role: Accessible.Heading
-                                }
-
-                                Pane {
-                                    Layout.fillWidth: true
-                                    padding: 24
-                                    background: Rectangle {
-                                        radius: 10
-                                        color: root.sidebarSurface
-                                        border.color: root.separatorColor
-                                    }
+                            Item {
+                                ColumnLayout {
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 27
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(1140, parent.width - 90)
+                                    spacing: 20
 
                                     Label {
-                                        width: parent.width
-                                        text: root.importActive ? root.importMessage() : root.destinations[root.selectedDestination].description
-                                        color: root.mutedText
-                                        wrapMode: Text.WordWrap
+                                        text: root.destinations[root.selectedDestination].label
+                                        font.pixelSize: 30
+                                        font.bold: true
+                                        Accessible.role: Accessible.Heading
+                                    }
+
+                                    Pane {
+                                        Layout.fillWidth: true
+                                        padding: 24
+                                        background: Rectangle {
+                                            radius: 10
+                                            color: root.sidebarSurface
+                                            border.color: root.separatorColor
+                                        }
+
+                                        Label {
+                                            width: parent.width
+                                            text: root.importActive ? root.importMessage() : root.destinations[root.selectedDestination].description
+                                            color: root.mutedText
+                                            wrapMode: Text.WordWrap
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+
+                    LibrarySetup {
+                        id: setup
+                        objectName: "librarySetup"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: root.libraryState !== "ready"
+                        libraryState: root.libraryState
+                        target: root.libraryTarget
+                        automaticFocus: false
+                        onRetryRequested: root.requestRetry()
+                        onSetupConfirmed: {
+                            root.foregroundRecovery = true
+                            root.setupConfirmed()
+                        }
+                        onSetupCanceled: {
+                            root.foregroundRecovery = true
+                            root.setupCanceled()
+                        }
+                    }
                 }
 
-                LibrarySetup {
-                    id: setup
-                    objectName: "librarySetup"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: root.libraryState !== "ready"
-                    libraryState: root.libraryState
-                    target: root.libraryTarget
-                    automaticFocus: false
-                    onRetryRequested: root.requestRetry()
-                    onSetupConfirmed: {
-                        root.foregroundRecovery = true
-                        root.setupConfirmed()
-                    }
-                    onSetupCanceled: {
-                        root.foregroundRecovery = true
-                        root.setupCanceled()
-                    }
+                Loader {
+                    id: browserLoader
+                    anchors.fill: parent
+                    active: root.browserLoaded && !root.shuttingDown
+                    visible: root.browserOpen
+                    // A hidden item keeps keyboard focus unless it is also disabled.
+                    enabled: root.browserOpen
+                    sourceComponent: browserPane
                 }
             }
         }

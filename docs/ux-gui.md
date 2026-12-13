@@ -138,7 +138,7 @@ Use Qt Quick Controls for standard buttons, fields, menus and progress controls.
 
 ## GUI acceptance checks
 
-Verify these interactions on the target Mac as each feature becomes available. Leave the [accessibility checks](contribution-guide.md#test-scope-by-milestone) among them for P1-M64.
+Verify these interactions on the target Mac as each feature becomes available. Leave the [accessibility and keyboard navigation checks](contribution-guide.md#test-scope-by-milestone) among them for P1-M64.
 
 | Scenario | Expected result |
 |----------|-----------------|

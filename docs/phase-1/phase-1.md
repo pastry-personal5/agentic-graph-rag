@@ -80,13 +80,13 @@ Notes: Verified capture-time paging, schema recovery, selection and live Browse 
 
 ### P1-M9 — Google Photos Browser
 
-Status: Planned
+Status: Done
 
 Goal: Sign in through the embedded viewer and verify the account and open item.
 
 Plan: [Overview](milestone-09-google-photos-browser-overview.md) · [Architecture](milestone-09-google-photos-browser-architecture.md)
 
-Notes: Qt WebEngine is proposed and requires owner approval before adoption.
+Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-constraints) on 2026-12-13. Live sign-in and account identification are still unverified.
 
 ### P1-M10 — Update Library
 
@@ -96,7 +96,7 @@ Goal: Queue incremental updates bound to an account and starting item, reconcile
 
 Plan: [Overview](milestone-10-update-library-overview.md) · [Architecture](milestone-10-update-library-architecture.md)
 
-Notes: Fixture-based verification can proceed while [live viewer access](milestone-10-update-library-architecture.md#live-viewer-qualification) is unresolved.
+Notes: Fixture-based work can proceed while [live viewer access](milestone-10-update-library-architecture.md#live-viewer-qualification) awaits an [owner decision](../product-behavior.md#deferred-owner-decisions).
 
 ### P1-M11 — Removal and Reimport
 
@@ -233,4 +233,5 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - `test_jobControlsNameTheirAccount` in `tests/tst_ImportJobs.qml`.
 - `disposable_neo4j_imports_a_private_export` with the owner's export.
 - Live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings for every screen.
+- Automated and live checks of keyboard navigation for every screen.
 - Long-running live tests deferred by earlier milestones, as recorded in their evidence.

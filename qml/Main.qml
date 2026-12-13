@@ -12,8 +12,14 @@ MainWindow {
     jobController: jobs
     browseController: browse
     openPanel: panel
+    viewerController: viewer
+    readonly property string browseAccounts: JSON.stringify(JSON.parse(browse.view).accounts)
+    onBrowseAccountsChanged: viewer.setLibrary(browseLibrary, browseAccounts)
     readonly property string browseLibrary: controller.browseLibrary
-    onBrowseLibraryChanged: browse.bind(browseLibrary)
+    onBrowseLibraryChanged: {
+        browse.bind(browseLibrary)
+        viewer.setLibrary(browseLibrary, browseAccounts)
+    }
     onImportUpgradeChanged: {
         if (!importUpgrade && libraryState === "ready")
             controller.checkReady()
@@ -36,6 +42,10 @@ MainWindow {
         id: panel
     }
 
+    ViewerController {
+        id: viewer
+    }
+
     MainMenu {
         shell: root
     }
@@ -51,7 +61,7 @@ MainWindow {
         interval: 1500
         repeat: true
         triggeredOnStart: true
-        running: root.browseActive && root.browseLibrary !== "" && !root.shuttingDown
+        running: (root.browseActive || root.browserOpen) && root.browseLibrary !== "" && !root.shuttingDown
         onTriggered: browse.poll()
     }
 

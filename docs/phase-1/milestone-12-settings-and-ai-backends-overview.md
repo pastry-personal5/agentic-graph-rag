@@ -19,4 +19,4 @@ Use the [architecture plan](milestone-12-settings-and-ai-backends-architecture.m
 - [ ] Save distinct profiles for description, extraction, review, and answers. Apply one backend to all four and verify that a task with an unsupported capability shows the reason and cannot dispatch.
 - [ ] Verify first launch, restart, invalid input, and a failed save. A validated default call limit is available to new job setup. Retain the last saved configuration on an unsuccessful edit.
 - [ ] Verify credential save, replacement, missing credential recovery, and permission revocation with synthetic data. Inspect settings, logs, and bridge snapshots for secret leakage.
-- [ ] On the target Mac, open Settings from the app menu and sidebar, verify single-window behavior, and exercise category navigation and controls with pointer and keyboard. Run the applicable [required validation](../contribution-guide.md#required-validation).
+- [ ] On the target Mac, open Settings from the app menu and sidebar, verify single-window behavior, and exercise category navigation and controls with the pointer. Run the applicable [required validation](../contribution-guide.md#required-validation).

@@ -69,6 +69,15 @@ In **Settings**, choose the AI backends for descriptions, analysis, review, and 
 
 The planned jobs save AI-generated titles and descriptions. The planned **Google Photos order** follows one signed-in account's viewer timeline. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
+### Google Photos browser
+
+**Open Google Photos** is available once your library is open. You sign in on Google's own page. The line above the page names the signed-in account and the open photo or video, or tells you what to do next. **Close Google Photos** returns to where you were and keeps the page open in the background.
+
+- The account must use the address you entered in **Import**. Capitalization does not matter, but dots and plus tags do.
+- Open the item from the main Photos timeline. Albums, search results and shared items cannot start an update.
+- Links that leave Google Photos, new windows, downloads and camera, microphone, location or notification requests are blocked.
+- To sign out, use the account menu on the Google page. The app keeps the session in the private folder `~/Library/Application Support/Agentic Graph RAG/browser`. To remove it completely, quit the app and delete that folder.
+
 ## Browse by capture time
 
 Open **Browse** and choose **All accounts** or a source account. The timeline starts with the newest capture time. **Unknown capture time** holds items with date-only values, times without a known timezone, or no recorded capture time. Select a row to see its retained image or video poster and source metadata in **Item details**.

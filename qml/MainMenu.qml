@@ -8,6 +8,16 @@ Native.MenuBar {
 
     required property MainWindow shell
     readonly property TextInput field: shell.commandWindow.activeFocusItem as TextInput
+    readonly property bool inPage: shell.pageHasFocus
+
+    function edit(command: string): void {
+        if (inPage)
+            shell.browser.edit(command)
+        else if (command === "selectAll" && shell.timelineHasFocus)
+            shell.browseController.selectAll()
+        else if (field)
+            field[command]()
+    }
 
     Native.Menu {
         title: qsTr("File")
@@ -33,44 +43,39 @@ Native.MenuBar {
         Native.MenuItem {
             text: qsTr("Undo")
             shortcut: StandardKey.Undo
-            enabled: root.field?.canUndo ?? false
-            onTriggered: root.field?.undo()
+            enabled: root.inPage || (root.field?.canUndo ?? false)
+            onTriggered: root.edit("undo")
         }
         Native.MenuItem {
             text: qsTr("Redo")
             shortcut: StandardKey.Redo
-            enabled: root.field?.canRedo ?? false
-            onTriggered: root.field?.redo()
+            enabled: root.inPage || (root.field?.canRedo ?? false)
+            onTriggered: root.edit("redo")
         }
         Native.MenuSeparator {}
         Native.MenuItem {
             text: qsTr("Cut")
             shortcut: StandardKey.Cut
-            enabled: root.field && root.field.echoMode === TextInput.Normal && root.field.selectedText.length > 0
-            onTriggered: root.field?.cut()
+            enabled: root.inPage || (root.field?.echoMode === TextInput.Normal && root.field.selectedText.length > 0)
+            onTriggered: root.edit("cut")
         }
         Native.MenuItem {
             text: qsTr("Copy")
             shortcut: StandardKey.Copy
-            enabled: root.field && root.field.echoMode === TextInput.Normal && root.field.selectedText.length > 0
-            onTriggered: root.field?.copy()
+            enabled: root.inPage || (root.field?.echoMode === TextInput.Normal && root.field.selectedText.length > 0)
+            onTriggered: root.edit("copy")
         }
         Native.MenuItem {
             text: qsTr("Paste")
             shortcut: StandardKey.Paste
-            enabled: root.field?.canPaste ?? false
-            onTriggered: root.field?.paste()
+            enabled: root.inPage || (root.field?.canPaste ?? false)
+            onTriggered: root.edit("paste")
         }
         Native.MenuItem {
             text: qsTr("Select All")
             shortcut: StandardKey.SelectAll
-            enabled: root.field !== null || root.shell.timelineHasFocus
-            onTriggered: {
-                if (root.shell.timelineHasFocus)
-                    root.shell.browseController.selectAll()
-                else
-                    root.field?.selectAll()
-            }
+            enabled: root.inPage || root.field !== null || root.shell.timelineHasFocus
+            onTriggered: root.edit("selectAll")
         }
     }
 
@@ -96,7 +101,14 @@ Native.MenuBar {
         Native.MenuItem {
             text: qsTr("Open Google Photos")
             role: Native.MenuItem.NoRole
-            enabled: false
+            enabled: root.shell.openBrowserAvailable
+            onTriggered: root.shell.run("open_google_photos", null)
+        }
+        Native.MenuItem {
+            text: qsTr("Close Google Photos")
+            role: Native.MenuItem.NoRole
+            enabled: root.shell.mainCommandsAvailable && root.shell.browserOpen
+            onTriggered: root.shell.run("close_google_photos", null)
         }
     }
 

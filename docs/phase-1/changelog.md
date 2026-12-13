@@ -6,7 +6,19 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-13 — Completed P1-M9. The embedded Google Photos browser signs in, recognizes the account and the open item, and keeps its session. The owner exempted the remaining owner-run checks. [Evidence and unverified parts](milestone-09-google-photos-browser-overview.md#acceptance-evidence)
+
+- 2026-12-13 — The owner exempted keyboard navigation tests until P1-M64. [Test scope](../contribution-guide.md#test-scope-by-milestone)
+
 - 2026-12-13 — Changed the Neo4j settings and password to come from `config/global_config.yaml`. Removed the password prompt, the Keychain adapter and `connection.json`. The owner approved the change and the `serde-saphyr` dependency. [Owner decision](../product-behavior.md#owner-approved-constraints) · [Connection settings](../user-guide.md#customize-the-connection)
+
+- 2026-12-13 — The owner approved a small Python script, `tests/viewer_server.py`, as the local server for the Google Photos browser tests. [Qt Quick validation](../contribution-guide.md#qt-quick-validation)
+
+- 2026-12-13 — Reviewed the P1-M10 plan against the queue, import, schema and Browse code. P1-M7's queue needs job kinds, separate Problems per kind and kind-aware storage, which departs from its note that the queue stays unchanged. Defined item matching, the outcome table, link rules, schema version 5 and paging in Google Photos order, and corrected account confirmation, which a job's own page load would have expired. Recorded live viewer access as a deferred owner decision. [Overview](milestone-10-update-library-overview.md) · [Architecture](milestone-10-update-library-architecture.md)
+
+- 2026-12-13 — The owner approved Qt WebEngine for the embedded Google Photos browser. Use the installed Homebrew 6.11.2 build, linked dynamically through its Quick module. [Owner decision](../product-behavior.md#owner-approved-constraints)
+
+- 2026-12-13 — Reviewed the P1-M9 plan against the main window code and the installed Qt WebEngine. Separated page and route changes, specified the navigation policy, viewer states, profile lock and startup override checks, and moved live qualification ahead of the page script. Moved account confirmation to the P1-M10 setup screen and removed packaged startup, because the repository has no bundle target. [Overview](milestone-09-google-photos-browser-overview.md) · [Architecture](milestone-09-google-photos-browser-architecture.md)
 
 - 2026-12-13 — The owner exempted long-running live tests until P1-M64. Short live checks of changed behavior still apply. [Test scope](../contribution-guide.md#test-scope-by-milestone)
 

@@ -17,6 +17,10 @@ mod search_controller;
 mod synthetic_photos;
 #[cfg(target_os = "macos")]
 mod takeout_import;
+#[cfg(target_os = "macos")]
+mod viewer_controller;
+#[cfg(target_os = "macos")]
+mod webengine;
 
 use std::{
     io,
@@ -33,6 +37,14 @@ use search_controller::SearchWorker;
 use synthetic_photos::SyntheticPhotos;
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    {
+        webengine::clear_overrides();
+        if webengine::passes_engine_arguments(std::env::args_os()) {
+            eprintln!("--webEngineArgs is not supported");
+            return ExitCode::FAILURE;
+        }
+    }
     let log = start_log()
         .inspect_err(|error| eprintln!("Application log unavailable ({:?})", error.kind()))
         .ok()
@@ -58,6 +70,8 @@ fn start_log() -> io::Result<AppLog> {
 }
 
 fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
+    #[cfg(target_os = "macos")]
+    webengine::initialize();
     let mut application = QGuiApplication::new();
     let Some(mut app) = application.as_mut() else {
         return ExitCode::FAILURE;
@@ -146,7 +160,11 @@ fn start_workers(
     library_controller::LibraryWorker,
     job_worker::JobWorker,
     browse_worker::BrowseWorker,
+    Option<webengine::BrowserHome>,
 )> {
+    // The library works without the browser, which reports its own failure.
+    let home = webengine::BrowserHome::open(&directory).ok();
+    viewer_controller::connect(home.as_ref(), log.clone());
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
         directory, config,
     )));
@@ -154,5 +172,5 @@ fn start_workers(
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;
     let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;
-    Ok((library, jobs, browse))
+    Ok((library, jobs, browse, home))
 }

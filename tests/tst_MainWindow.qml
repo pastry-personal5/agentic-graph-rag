@@ -13,6 +13,7 @@ Item {
     }
 
     StubJobs { id: jobs }
+    StubViewer { id: viewer }
 
     TestCase {
         id: test
@@ -24,7 +25,7 @@ Item {
         function init() {
             component = Qt.createComponent(Qt.resolvedUrl("../qml/MainWindow.qml"));
             verify(component.status === Component.Ready, component.errorString());
-            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel});
+            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel, viewerController: viewer});
             verify(!!shell, "Component exists");
             shell.requestActivate();
             tryCompare(shell, "mainWindowActive", true);
@@ -92,6 +93,63 @@ Item {
             compare(workspace.listWidth, workspace.listMaximum);
             shell.width = 1750;
             tryCompare(workspace, "listWidth", desired);
+        }
+
+        function test_browserCoversTheWorkspaceAndRestoresFocus() {
+            const workspace = control("workspace");
+            const open = control("openGooglePhotosButton");
+            shell.destinationList = fixtureList;
+            tryVerify(() => workspace.listItem !== null);
+            const list = workspace.listItem;
+            const divider = control("listDivider");
+            divider.forceActiveFocus();
+            mouseClick(open);
+            tryCompare(shell, "browserOpen", true);
+            const browser = control("googlePhotosBrowser");
+            compare(workspace.enabled, false);
+            compare(workspace.listItem, list);
+            compare(open.enabled, false);
+            compare(browser.width, workspace.width);
+            compare(browser.height, workspace.height);
+            const close = control("closeGooglePhotosButton");
+            tryCompare(close, "activeFocus", true);
+            keyClick(Qt.Key_Space);
+            tryCompare(shell, "browserOpen", false);
+            compare(workspace.enabled, true);
+            compare(workspace.listItem, list);
+            tryCompare(divider, "activeFocus", true);
+            shell.run("open_google_photos", null);
+            compare(control("googlePhotosBrowser"), browser);
+        }
+
+        function test_onlyOwnerNavigationClosesTheBrowser() {
+            const job = jobs.row("one", "running", {});
+            jobs.publish([job]);
+            shell.run("open_import", null);
+            for (const leave of [() => shell.run("open_import", null), () => shell.run("open_graph", null),
+                    () => shell.runJob("view_progress", job), () => shell.runJob("new_import", null),
+                    () => shell.libraryState = "unavailable"]) {
+                shell.run("open_google_photos", null);
+                compare(shell.browserOpen, true);
+                compare(control("closeGooglePhotosButton").activeFocus, true);
+                leave();
+                compare(shell.browserOpen, false);
+                compare(control("closeGooglePhotosButton").activeFocus, false);
+                tryVerify(() => shell.activeFocusItem !== shell.contentItem);
+            }
+            compare(shell.openBrowserAvailable, false);
+            shell.libraryState = "ready";
+            jobs.open("");
+            shell.run("open_google_photos", null);
+            const close = control("closeGooglePhotosButton");
+            tryCompare(close, "activeFocus", true);
+            jobs.started("one");
+            compare(shell.openedImport.id, "one");
+            wait(50);
+            compare(shell.browserOpen, true);
+            compare(close.activeFocus, true);
+            jobs.publish([]);
+            jobs.open("");
         }
 
         function test_bottomPaneBoundsRestoreAndCollapseFocus() {
