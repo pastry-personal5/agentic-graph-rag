@@ -60,12 +60,14 @@ Select **Recheck** next to **Library connected** to run a manual check. If the s
 - If startup or initialization was interrupted, restart the service and select **Retry**. Keep the original database and the app’s private `library-state.json` together. The app uses the recorded identity to resume the approved setup.
 - If the app reports a different library, reconnect the original database. For an incompatible schema or a failed required index, check your Neo4j database and use a compatible app version. Keep an occupied database or unresolved initialization intact while investigating.
 
-In **Settings**, choose the AI backends for descriptions, analysis, review, and answers. You can use one backend for all four. Remote backends receive the data needed for the tasks you assign to them. Set the default **Call limit** for new jobs here. [AI processing](product-behavior.md#ai-processing)
+In **Settings → AI backends**, assign a saved backend item to each task in **Task assignments**. For Codex, choose a model and supported reasoning effort. You can also apply one backend item to all tasks. Remote backends receive the data needed for the tasks you assign to them. Set the default **Call limit** for new jobs here. [AI processing](product-behavior.md#ai-processing)
 
 ## Import and update Google Photos
 
 1. In **Import**, enter the Google account and select **Choose Export…** to pick its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library. Keep the export in place until its import is done.
-2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo or video where you want to start. In **Update library**, confirm the account and starting item, then select **Start update**.
+2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo where you want to start. In the browser bar, confirm the account and starting photo, set **Slideshow interval** in seconds, and select **Start slideshow** when available. The field defaults to 15 seconds. For each photo, the app downloads the file at the quality Google Photos has stored and advances after both the selected interval and the library save are complete. Photos backed up with Storage saver can have reduced quality. If a download fails, the slideshow stops and you can resume to retry. Use **Pause slideshow**, **Resume slideshow**, or **Stop slideshow** in the browser bar.
+
+Reimporting the same Takeout export can fill in source titles and matching fields that older imports did not save. This can improve matching during later updates while keeping the existing library records for unchanged originals.
 
 The planned jobs save AI-generated titles and descriptions. The planned **Google Photos order** follows one signed-in account's viewer timeline. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
@@ -81,12 +83,14 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 - The account must use the address you entered in **Import**. Capitalization does not matter, but dots and plus tags do.
 - Open the item from the main Photos timeline. Albums, search results and shared items cannot start an update.
-- Links that leave Google Photos, new windows, downloads and camera, microphone, location or notification requests are blocked.
+- The browser blocks links that leave Google Photos, new windows, unsolicited downloads and camera, microphone, location or notification requests. The planned slideshow downloads only the current photo through its verified update session.
 - To sign out, use the account menu on the Google page. The app keeps the session in the private folder `~/Library/Application Support/Agentic Graph RAG/browser`. To remove it completely, quit the app and delete that folder.
 
 ## Browse by capture time
 
 Open **Browse** and choose **All accounts** or a source account. The timeline starts with the newest capture time. **Unknown capture time** holds items with date-only values, times without a known timezone, or no recorded capture time. Select a row to see its retained image or video poster and source metadata in **Item details**.
+
+Choose a single account and select **Google Photos order** to see positions observed during updates. A gap separates sequences whose relative order is unknown. **Unverified position** holds items without an observed link. When an item appears more than once in the timeline, each position opens the same item details.
 
 - Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline selects matching items throughout the account filter. Escape or **Clear selection** returns to the current item.
 - Committed items can appear while an import runs. When **Library changes available** appears, select **Refresh** to reload around your current position and keep the current item if it still matches.
@@ -107,7 +111,9 @@ In **Search**, use **Find photos** for a text query or **Ask** for a natural-lan
 
 Use **Confirm moves and copies** to check possible transfers between accounts. Confirmed moves keep the source record as history, which you can show with a filter. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
-**Remove from library…** clears the item's local data and keeps the original in Google Photos. To make it eligible for a future import or update, open **Removed items** and select **Allow reimport**. [Import and timeline order](product-behavior.md#import-and-timeline-order)
+In **Browse**, select an item and choose **Remove from library…** in **Item details**. The confirmation lists every affected account. Removal clears the local data for those accounts. The item stays in Google Photos, and older backups may still contain it.
+
+The library skips known source keys for removed items on later imports and updates. It may miss a new source it has never linked to the item. Open **Removed items** and select **Allow reimport** to make the item eligible for a future import or update. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
 ## Manage jobs
 
@@ -115,7 +121,7 @@ Use **Jobs** to follow progress and, in the planned app, call usage. **View prog
 
 Quitting the app stops its running and queued jobs. Select **Resume** on each one after reopening. If an export moved or changed, select **Choose Export…** on the stopped job, then **Resume**.
 
-To queue the next step automatically, enable **Analyze new items when done** during import or update, or **Review when done** during analysis. Set the follow-up job's call limit separately. [Job controls](product-behavior.md#jobs-and-the-job-queue) · [Automatic follow-up jobs](product-behavior.md#starting-the-next-step-automatically)
+The planned automatic follow-up options will queue a separate Analyze job after a completed import or foreground update, or a Review job after a completed analysis. Set the follow-up job's call limit separately. [Job controls](product-behavior.md#jobs-and-the-job-queue) · [Automatic follow-up jobs](product-behavior.md#starting-the-next-step-automatically)
 
 ## Diagnostics
 

@@ -1,6 +1,6 @@
 # P1-M28 — One Record per Photo
 
-Status: Active
+Status: Done
 
 Store each byte-identical photo or video once, however many Google accounts hold it. After an import, list the items that other accounts also hold so the owner can clean up in Google Photos. Deliver this before [P1-M10](milestone-10-update-library-overview.md), which builds on its records.
 
@@ -31,7 +31,7 @@ Browse shows the item once under **All accounts**, and under each account that h
 - **Identical** means the same SHA-256 digest of the original file. Filenames, dates and AI titles never decide it. Different photos can share a title.
 - **Never keep two records for identical files**, including when their dates or captions disagree. Keep every account's values with their source.
 - **Report only copies in different accounts.** Takeout can save one photo in both a year folder and an album folder, so a repeat inside one export is not proof of a second copy in Google Photos. Store it once and leave it out of the list.
-- **Update library cannot prove that files are identical**, because Google Photos shows it a resized image. P1-M10 lists likely copies in other accounts separately and never merges them automatically.
+- **Update library** distinguishes a downloaded Google Photos file from a verified Takeout original. P1-M10 lists likely copies in other accounts separately and never merges them automatically.
 - **The app never deletes anything in Google Photos.**
 
 ## Scope
@@ -47,7 +47,7 @@ Out of scope: edited or recompressed copies, deleting from Google Photos, export
 - [x] **Browse.** Verify each account filter, **All accounts**, selection, Shift ranges, counts and paging with items that several accounts hold. An item never appears twice in one view.
 - [x] **Upgrade.** On a disposable library, merge records within and across accounts after a backup. Interrupt each step and resume. No source, observation, issue or usable thumbnail is lost, and no digest has two records afterwards. Verify upgrades from every earlier schema version.
 - [x] **Scale.** On 100,000 synthetic items, record the time for the upgrade, a Browse page by account and a report page. Check that the queries use the planned indexes.
-- [ ] **App.** Check the **Duplicates** section and Browse on the target Mac with synthetic data, and run the [required validation](../contribution-guide.md#required-validation).
+- [x] **App.** Check the **Duplicates** section and Browse on the target Mac with synthetic data, and run the [required validation](../contribution-guide.md#required-validation).
 
 ## Acceptance evidence
 
@@ -56,13 +56,14 @@ Recorded on 2026-12-13 on the target Mac with Neo4j 2026.11.0, disposable databa
 | Check | Result |
 |---|---|
 | Import, report and Browse | The ignored Neo4j tests for imports, the job queue and Browse passed. They cover the cases above. |
-| Upgrade | The upgrade test passed from `1`, `2`, `2-populated`, `2-pending-v3`, `3-populated` and `4-duplicates`, with an interruption after the copies, after one batch of merges and after publishing. |
+| Upgrade | The upgrade test passed from `1`, `2`, `2-populated`, `2-pending-v3`, `3-populated` and `4-duplicates`, with an interruption after the copies, after one batch of merges and after publishing. The `4-duplicates` run also passed again on `84f016a` with a fresh offline dump. |
 | Scale: upgrade | 100,000 version 4 records with 10,000 cross-account duplicates took 15.0 s and left 90,000 records. |
 | Scale: Browse | The first page took 94 ms for the large account, 4 ms for the small one and 50 ms for all accounts. Page 400 took under 8 ms. |
 | Scale: report | A list of 10,000 items took about 150 ms for each page once Neo4j had warmed up. **Cold pages exceeded the planned 400 ms:** up to 517 ms in the test, and 0.8 s for the first page after a restart of Neo4j. The list loads off the interface thread. Both queries use `agr_source_export`. |
-| App | With two synthetic exports, the **Duplicates** list, its previews next to those of Browse, item details with both accounts' captions, **All accounts** and the upgrade page appeared as planned. The app log held no address, filename, caption or date. |
+| Required validation | On the committed M28 snapshot (`84f016a`), `make check` passed with 76 Rust tests and six ignored disposable-database tests. The desktop debug build and QML lint passed. Qt Quick passed 62 tests with the local viewer fixture server. The single skip is a P1-M64 accessibility check. |
+| App | On the target Mac, selected an offline dump in the native backup picker, confirmed it, and upgraded a disposable schema 4 library from the upgrade page. Selected two synthetic ZIP exports in the native export picker and ran both imports. **Duplicates** showed no cross-account copies after the first import and one after the second, with both accounts and a metadata conflict notice. Browse showed one shared row under either account and under **All accounts**. Item details retained each account's date and caption. The thumbnail rendered in Browse and in **Duplicates** after switching between them. The live build used temporary fixture storage and logs. A scan of its app log found none of the synthetic account addresses, filenames, captions or capture dates tested. |
 
-Not verified in the live app: the account filter in Browse, choosing an export or a backup in the system picker, and an upgrade started from the upgrade page. Automated tests cover the filter and the upgrade itself. The owner's library has not been upgraded.
+The owner's library has not been upgraded. That upgrade requires an owner-created offline backup and confirmation in the app.
 
 ## Plan
 

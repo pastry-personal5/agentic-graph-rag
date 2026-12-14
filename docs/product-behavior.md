@@ -8,7 +8,7 @@ The goal for v1.0.0 is to let the owner build and manage a graph of their Google
 
 - **Platform.** Target the owner's Apple silicon Mac (`arm64`) running macOS 27.2.1. Use Rust with CXX-Qt, Qt Quick, and QML. Use one Cargo workspace with a desktop crate and an independently buildable core crate. [Runtime boundaries](software-architecture.md#runtime-boundaries)
 - **Embedded browser.** Use Qt WebEngine for the Google Photos browser. The owner approved this dependency on 2026-12-13. Link it dynamically from the Homebrew Qt installation under LGPL-3.0. Its separate helper process is under GPL-3.0 with the Qt exception. [P1-M9 plan](phase-1/milestone-09-google-photos-browser-architecture.md)
-- **Live updates.** An **Update library** job may open items, read their details, press **Next** and fetch images in Google Photos while the owner is signed in. The owner approved this on 2026-12-13, knowing that Google's terms restrict automated access. [Access findings](phase-1/milestone-10-update-library-architecture.md#live-viewer-qualification)
+- **Live updates.** The owner opens the starting photo in the embedded Google Photos browser and starts the app-controlled slideshow. **Update library** downloads the stored file for each verified photo at the quality available in Google Photos and processes one slide at a time after technical viewer qualification passes. Automatic main-timeline order remains part of P1-M10. [Live viewer qualification](phase-1/milestone-10-update-library-architecture.md#live-viewer-qualification)
 - **No duplicates across sources.** If an import contains an item that **Update library** already added, skip adding it again and attach the export's details to the existing record. The owner decided this on 2026-12-13. [Item matching](phase-1/milestone-10-update-library-architecture.md#match-viewer-items)
 - **Database.** Use a separately installed local Neo4j service with integrated vector search. Use exact scoring as a reference for recall. [Local library](software-architecture.md#local-library) · [Search](software-architecture.md#search-exploration-and-answers)
 - **Local configuration.** Read the Neo4j settings and password from `config/global_config.yaml` in the folder where the app starts. The file is plain text, ignored by Git, and must be private to the owner. The owner approved this in place of Keychain and `connection.json` on 2026-12-13, with the `serde-saphyr` YAML reader. [Connection settings](user-guide.md#customize-the-connection)
@@ -39,7 +39,7 @@ Resolve these with the owner before building on them.
 - Write a title and description for each photo or video, identify visual similarities and themes, and capture available dates, times and locations.
 - Use **Analyze** to build a connected graph from those descriptions when the owner chooses. [AI processing](#ai-processing)
 - Use **Review** to check and automatically fix the triples for a chosen set of photos and videos. [Review](#review)
-- Start, stop, resume and cancel import, update, analyze and review jobs from one queue. [Jobs and the job queue](#jobs-and-the-job-queue)
+- Start, stop, resume and cancel import, analyze and review jobs from one queue. Control the foreground update slideshow from the browser. [Jobs and the job queue](#jobs-and-the-job-queue)
 - Analyze videos using their opening frames. Keep each video as one timeline item and identify which frames support a finding.
 - Manage metadata, descriptions and subject–predicate–object triples in a graph database. [AI processing](#ai-processing)
 - Inspect and correct the graph, search for photos, find similar photos and explore nodes and edges interactively.
@@ -56,7 +56,7 @@ AI processing has three steps that the owner starts separately.
 | Analyze | **Analyze** | Subject–predicate–object triples that connect items, places, events, activities and things. |
 | Review | **Review** | Fixes to those triples, each with a reason. [Review](#review) |
 
-**Describe.** The app uses the configured description backend to write both texts, from the image for a photo and from the sampled opening frames for a video. Keep the original filename and any Google Photos caption separately. Show the generated title and description once they exist. Several items can have the same generated title. Keep it as written, without a number or a new AI call to make it unique. Until then, identify an item by its preview and capture time. This step saves source metadata such as dates and locations and publishes no AI triples. Local indexing for visual similarity runs alongside it without AI calls. Described items are ready for **Browse** and text search before they are analyzed.
+**Describe.** The app uses the configured title and description assignments to write the two texts, from the image for a photo and from the sampled opening frames for a video. Keep the original filename and any Google Photos caption separately. Show the generated title and description once they exist. Several items can have the same generated title. Keep it as written, without a number or a new AI call to make it unique. Until then, identify an item by its preview and capture time. This step saves source metadata such as dates and locations and publishes no AI triples. Local indexing for visual similarity runs alongside it without AI calls. Described items are ready for **Browse** and text search before they are analyzed.
 
 **Analyze.** The graph extraction agent starts from the saved title and description and can use the item's metadata, nearby photos and web searches. Beyond listing what an item shows, it connects entities to each other and across items when the evidence supports it.
 
@@ -73,7 +73,9 @@ Describe people generically, such as “two people on a beach”. [Deferred owne
 
 An item waits for analysis when it has a description and either has never been analyzed or its description has changed since. When starting an analyze job, the owner chooses **Waiting items** or **All items**, for one account or all accounts. **All items** also analyzes completed items again, for example after switching to a better backend. New findings replace earlier AI findings for an item only once its analysis succeeds, and the item then counts as not reviewed. Fixes made by a review stay in place while the media and its description are unchanged. If the new analysis disagrees with a fix, show the disagreement beside it. Once the media or description changes, the fix no longer holds and the new findings replace it.
 
-In **Settings**, the owner can assign different backends to media descriptions, graph extraction, graph review, and question answering, or apply one backend to all four. Selecting a remote backend authorizes sending the data needed for its task. Backend modes with file or command access are off by default and require the owner to enable them. [AI settings](ux-gui.md#settings)
+In **Settings → AI backends**, the owner can add, edit, and remove Codex, Claude Code, and Ollama Qwen configurations in a table. Each configuration has an editable alias. Codex also has a **Profile Home** folder the owner can type or choose with the macOS folder picker. [AI backends layout](ux-settings-information-architecture.md#ai-backends-layout)
+
+The owner can assign a saved backend item to each AI task category in **Task assignments**. Photo and video titles and descriptions have their own rows, as do graph extraction, graph review, and question answering. For Codex, the owner chooses the model and supported reasoning effort per task. The owner can also apply one backend item to all tasks. Selecting a remote backend authorizes sending the data needed for its task. Backend modes with file or command access are off by default and require the owner to enable them. [AI settings](ux-settings-information-architecture.md#task-assignments)
 
 Agents build and publish graph triples automatically without waiting for the owner's approval. The owner can inspect and correct the results. Owner corrections remain authoritative on subsequent runs. Show conflicting AI findings separately and preserve the corrected value.
 
@@ -114,7 +116,7 @@ Only analyzed items can be reviewed. Show how many selected items are left out b
 
 ## Jobs and the job queue
 
-Each import, library update, analysis and review is a **job**. All jobs share one queue and run one at a time, in the order they were queued. Starting a job while another is running adds it to the end of the queue. A resumed job goes to the front.
+Each import, analysis and review is a **job**. Jobs run one at a time and enter the queue at the end when started or at the front when resumed. **Update library** uses a separate foreground session.
 
 ```text
 Start ──▶ Queued ──▶ Running ──▶ Done or Failed
@@ -127,9 +129,9 @@ Cancel: Queued, Running or Stopped ──▶ Canceled
 
 | Control | Available when | Effect |
 |---------|----------------|--------|
-| **Start** | Setup is complete | Adds the job to the queue. It runs immediately when nothing else is running. |
+| **Start** | Setup is complete | Adds the job to the queue. |
 | **Stop** | Running | Keeps the job's checkpoint and call count, then lets the next queued job run. |
-| **Resume** | Stopped | Puts the job at the front of the queue, ahead of jobs resumed earlier. It runs next, after any job already running, and continues from its checkpoint. |
+| **Resume** | Stopped | Puts the job at the front of the queue, ahead of jobs resumed earlier. |
 | **Cancel** | Queued, running or stopped | Ends the job permanently after confirmation. Everything it has already saved stays in the library, and unfinished items are left for a later job. |
 
 - A job that needs the owner becomes **Stopped** and shows the reason. Examples are a call limit, a lost sign-in, a different Google account or an unavailable backend. The next queued job can then run.
@@ -140,10 +142,10 @@ Cancel: Queued, Running or Stopped ──▶ Canceled
 
 ### Starting the next step automatically
 
-Setup for Import and Update library offers **Analyze new items when done**. Setup for Analyze offers **Review when done**. Both are off by default.
+[P1-M26](phase-1/phase-1.md#p1-m26--automatic-follow-up-jobs) adds **Analyze new items when done** to Import and Update library, and **Review when done** to Analyze. Both are off by default. Completing a foreground update may launch a separate Analyze job if the owner enables that option.
 
-- When the first job is **Done**, add one follow-up job to the end of the queue. It covers only the items that the first job described or analyzed. Skip the follow-up when there are none.
-- A stopped, failed or canceled job starts no follow-up. If a stopped job is resumed and finishes, its follow-up starts then.
+- When the first job or update session is **Done**, add one follow-up job to the end of the queue. It covers only the items described or analyzed by that run. Skip the follow-up when there are none.
+- A stopped, failed or canceled run starts no follow-up. If a stopped run is resumed and finishes, its follow-up starts then.
 - The follow-up is an ordinary job with its own controls, history and call limit. When the option is on, setup shows a separate limit for the follow-up, filled with the default. It starts no further step, so an import never leads to a review on its own.
 
 ## Browse, Search, and Graph
@@ -162,7 +164,7 @@ In **Import**, the owner enters the Google account and uses the system picker to
 
 Keep one media record for byte-identical files, even across accounts or when their dates or captions disagree. Record every account that holds the item and keep each account's source values. Also reuse an item that **Update library** added first when exactly one [matches the imported file](phase-1/milestone-10-update-library-architecture.md#match-viewer-items). Keep other ambiguous matches separate and report them. Retain source provenance and thumbnails for photos and videos. Leave Trash and Locked Folder items out of the import and report each skipped folder. [Takeout ingestion](phase-1/milestone-06-takeout-ingestion-overview.md)
 
-After an account's initial import, open an item in the Google Photos browser while signed in to that account. Start the job in **Update library**. Follow **Next** in the main Google Photos timeline until the owner stops or cancels the job or the viewer reaches the end. Reconcile observed items for that account and apply changes within the visited range. A queued update remembers its account and starting item and opens that item when its turn comes. If the browser switches accounts, stop the update. The owner can resume it once the original account is available again. [Job controls](#jobs-and-the-job-queue) [Viewer access and reliability](archive/research/p1-m1/google-photos.md#what-worked-in-bu)
+After an account's initial import, open a photo in its main Google Photos timeline, set **Slideshow interval** in the browser bar, and select **Start slideshow**. The factory default is 15 seconds. The app waits for the selected interval and the save to finish before advancing. Reconcile verified slides for that account and record order only across verified adjacent transitions. If the browser switches accounts or closes, stop the update. Each photo uses the shared library writer. If the writer is busy when starting or resuming, the owner retries from the browser. To resume a stopped update, reopen the saved photo under the original account and explicitly resume while the browser is visible. [Slideshow controls](phase-1/milestone-10-update-library-architecture.md#interface) [Viewer access and reliability](archive/research/p1-m1/google-photos.md#what-worked-in-bu)
 
 Offer both orders over the same library.
 

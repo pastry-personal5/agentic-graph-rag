@@ -15,7 +15,7 @@ Settings window
 │   └── Keyboard Shortcuts
 └── Settings pane (right)
     ├── Selected category heading
-    └── Category content (settings controls or the keyboard shortcuts table)
+    └── Category content
 ```
 
 The sidebar stays visible as the owner switches categories. The settings pane shows one category at a time and scrolls when its contents exceed the available height.
@@ -23,9 +23,49 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 | Category | Controls in the settings pane |
 |----------|------------------------------|
 | **General** | **Call limit**, the default allowance for new jobs. Each job's setup can change it for that job. |
-| **AI backends** | A backend selector for each AI task, the action to apply one backend to all four tasks, and backend permission controls. |
+| **AI backends** | A table of configured backends, the **Task assignments** card, and backend permission controls. |
 | **Web search** | Independent provider controls for text and visual web searches. |
 | **Keyboard Shortcuts** | A table for viewing, editing, and resetting shortcuts, with one row per [app action](ux-actions.md#action-catalog). |
+
+## AI backends layout
+
+Put **Add backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Task assignments** card below the backend table and the permission controls below the card. Use these columns in order.
+
+| Column | Content |
+|--------|---------|
+| **Type** | A selector for **Codex**, **Claude Code**, or **Ollama Qwen**. |
+| **Alias** | An editable name. Use one or more ASCII letters, digits, underscores (`_`), or hyphens (`-`). Show an inline message for invalid input. |
+| **Profile Home** | For Codex, show an editable folder path with a bitmap folder button on its right. **Choose Folder…** opens the native macOS folder picker. Choosing a folder fills the field. Canceling preserves its contents. Leave the cell empty for the other types. |
+| **Remove** | A bitmap minus button with the tooltip **Remove backend**. Include the alias in the button's accessible name when available. |
+
+Move focus to the new row's **Type** selector after adding it. When the folder picker closes, return focus to **Choose Folder…**. Let the profile path column take the remaining width and keep the full path accessible in the text field. [P1-M12 plan](phase-1/milestone-12-settings-and-ai-backends-overview.md)
+
+### Task assignments
+
+Use a single card containing a full-width table with one row per AI task category. Keep the column order stable, let long labels wrap, and use the settings pane's scroll area. Put the text button **Apply backend to all tasks…** in the card header.
+
+| Column | Content |
+|--------|---------|
+| **Task** | A read-only task name. Show assignment errors in the same row. |
+| **AI Backend** | A selector for saved backend items, labeled by alias and type. Show **Choose backend** for an unassigned task. |
+| **Model** | For Codex, a selector populated from the selected backend's available models. For Claude Code and Ollama Qwen, show the model reported by the adapter when known, or a dash. |
+| **Reasoning Effort** | For Codex, a selector with the efforts supported by the selected model. Show a dash when the model has no effort setting or the backend is Claude Code or Ollama Qwen. |
+
+Choosing a different backend clears that row's model and effort selections. Changing a Codex model keeps the selected effort if the new model supports it. Otherwise prompt for an effort when the model offers one. Keep unavailable saved choices visible with a reason and let the owner replace them in the row. Include the task name and column label in each selector's accessible name.
+
+**Apply backend to all tasks…** lets the owner choose a saved backend item and confirm the assignment to all rows. Rows already using that item keep their model and effort selections. Each changed Codex row prompts for its own choices. Show failures or unsupported task capabilities on the affected rows.
+
+Show the planned task catalog in workflow order. Each workflow enables dispatch for its rows when its milestone implements and qualifies them. Add a row when the app introduces another independently assignable AI task category. Keep the local visual index and text and visual search providers in their existing configuration paths.
+
+| Task | Workflow |
+|------|----------|
+| Generate photo title | Import and Update library, [P1-M14](phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
+| Generate photo description | Import and Update library, [P1-M14](phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
+| Generate video title | Import and Update library, [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence) |
+| Generate video description | Import and Update library, [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence) |
+| Build graph triples from descriptions | Analyze, [P1-M15](phase-1/phase-1.md#p1-m15--analyze) |
+| Review graph triples | Review, [P1-M25](phase-1/phase-1.md#p1-m25--review) |
+| Answer questions about the library | Ask, [P1-M22](phase-1/phase-1.md#p1-m22--ask) |
 
 ## Keyboard Shortcuts layout
 

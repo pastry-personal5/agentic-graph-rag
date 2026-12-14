@@ -41,7 +41,7 @@ Keep the embedded browser and its session in the desktop layer. The core decides
 
 - In `navigationRequested`, reject a main-frame request whose page is `Outside`. Qt sends this signal again for each redirect. Leave subframes alone, because Google's pages embed their own. Show the blocked host in the status row and keep the current page. A request from an active `SignIn` page to `https://myaccount.google.com` on the default port, without user information, returns the browser to Google Photos after the refusal. Google uses that destination when sign-in has no return address.
 - In `newWindowRequested`, never open a window. If the owner started the request and its address is allowed, load it in the current view, since account pages may open a new tab. Otherwise ignore it.
-- Deny every `permissionRequested`. Cancel every `downloadRequested`. Reject `fileSystemAccessRequested`, `desktopMediaRequested`, `registerProtocolHandlerRequested`, `selectClientCertificate` and `fullScreenRequested`. Leave certificate errors unhandled, which rejects them. Handle `javaScriptConsoleMessage` with an empty handler, because page console text can contain private addresses and would reach standard error.
+- Deny every `permissionRequested`. Cancel every `downloadRequested` in P1-M9. [P1-M10](milestone-10-update-library-architecture.md#viewer-requests) qualifies a narrow exception for a foreground session’s current photo. Reject `fileSystemAccessRequested`, `desktopMediaRequested`, `registerProtocolHandlerRequested`, `selectClientCertificate` and `fullScreenRequested`. Leave certificate errors unhandled, which rejects them. Handle `javaScriptConsoleMessage` with an empty handler, because page console text can contain private addresses and would reach standard error.
 - Start at `https://photos.google.com/?hl=en` on first open. Prefer page structure over label text, since the account language can differ.
 
 Use fixtures for the request handlers with an injected `allows(url)` function that accepts only the fixture origin. Production code has no setting that widens the policy.
@@ -54,7 +54,7 @@ Use fixtures for the request handlers with an injected `allows(url)` function th
 4. **Account.** Normalize the address with `import::Account::new` and compare its `key` with the accounts in the open library. A missing address, or more than one element marking the active account, means `account_unclear`. The `/u/<n>` number, display name, picture and profile name identify nothing. Dots and plus tags stay significant, matching the import rule.
 5. **Item.** The displayed item key must equal the ID in the URL. Accept the observation after two consecutive equal replies 250 ms apart. Retry every 250 ms for up to 15 seconds, then report `unsupported`. An unknown media kind does not block verification.
 
-Use the account list that `BrowseController` already publishes, and extend its polling condition to run while the browser is open. An account appears there once an import has committed media. [P1-M10](milestone-10-update-library-architecture.md#job-and-viewer-boundary) checks that the initial import finished.
+Use the account list that `BrowseController` already publishes, and extend its polling condition to run while the browser is open. An account appears there once an import has committed media. [P1-M10](milestone-10-update-library-architecture.md#setup) checks that the initial import finished.
 
 ## Viewer states
 
@@ -73,7 +73,7 @@ The status row shows the current host and one state as plain text. Evaluate the 
 | `wrong_context` | Open this item from the main Photos timeline. |
 | `verified` | *address* · Photo, Video or Item open |
 
-`verified` carries `Observation { account_id, item_id, kind, document, route }`. P1-M10 receives this value, or the `account_unclear` state below. That state keeps the page type and any item ID. Only a settled `Item` page is eligible for P1-M10 to ask the owner to [confirm the account](milestone-10-update-library-architecture.md#job-and-viewer-boundary). Album, shared and search items stay ineligible. No confirmation can replace a different address that was read from the page.
+`verified` carries `Observation { account_id, item_id, kind, document, route }`. P1-M10 receives this value, or the `account_unclear` state below. That state keeps the page type and any item ID. Only a settled `Item` page is eligible for P1-M10 to ask the owner to [confirm the account](milestone-10-update-library-architecture.md#setup). Album, shared and search items stay ineligible. No confirmation can replace a different address that was read from the page.
 
 The log records state changes as static codes only.
 

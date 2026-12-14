@@ -27,7 +27,7 @@ flowchart LR
 - The core crate has no Qt dependency, so the compiler keeps UI code out of the queue.
 - A snapshot gives each job its state, reason, queue position, progress and available actions. QML enables controls from those actions. The queue checks every command again when it arrives.
 - The queue reports changes through a callback supplied at startup. It works the same with no window or controller attached.
-- `src/main.rs` connects the adapters and supplies the threads. P1-M10 adds its own `JobRunner` and leaves the queue unchanged.
+- `src/main.rs` connects the adapters and supplies the threads. [P1-M10](milestone-10-update-library-architecture.md#session-storage-and-writer-coordination) connects slideshow updates directly to the browser and library writer.
 
 ## Affected modules
 

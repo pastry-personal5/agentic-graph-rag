@@ -66,7 +66,7 @@ Goal: Run jobs one at a time from a queue. Start, stop, resume and cancel import
 
 Plan: [Overview](milestone-07-job-queue-and-import-controls-overview.md) · [Architecture](milestone-07-job-queue-and-import-controls-architecture.md)
 
-Notes: Verify queue order, restart behavior, and checkpoint recovery with Import. Update library, Analyze, and Review use the same queue as they are added.
+Notes: Verify queue order, restart behavior, and checkpoint recovery with Import. Analyze and Review use the same queue as they are added. Update library runs separately in the foreground.
 
 ### P1-M8 — Browse by Capture Time
 
@@ -90,31 +90,41 @@ Notes: The owner [approved Qt WebEngine](../product-behavior.md#owner-approved-c
 
 ### P1-M28 — One Record per Photo
 
-Status: Active
+Status: Done
 
 Goal: Store each byte-identical photo or video once across accounts and list the copies that an import finds.
 
 Plan: [Overview](milestone-28-one-record-per-photo-overview.md) · [Architecture](milestone-28-one-record-per-photo-architecture.md)
 
-Notes: Deliver this before P1-M10. It keeps the next free number so that later milestones are not renumbered.
+Notes: Completed before P1-M10. The native upgrade, export picker, and account filters passed on the target Mac with disposable data. [Acceptance evidence](milestone-28-one-record-per-photo-overview.md#acceptance-evidence)
 
 ### P1-M10 — Update Library
 
-Status: Planned
+Status: Active
 
-Goal: Queue incremental updates bound to an account and starting item, reconcile the visited range, and browse verified Google Photos order independently for each account.
+Goal: Reconcile slides from an owner-started, foreground Google Photos update and browse verified Google Photos order independently for each account.
 
 Plan: [Overview](milestone-10-update-library-overview.md) · [Architecture](milestone-10-update-library-architecture.md)
 
-Notes: The owner [approved live access](../product-behavior.md#owner-approved-constraints) on 2026-12-13. It stays off until the [page checks](milestone-10-update-library-architecture.md#live-viewer-qualification) pass. Fixture-based work can proceed before that.
+Notes: The foreground worker, browser controls, and queued-update migration passed [fixture checks](milestone-10-update-library-overview.md#foreground-implementation-checks). Live updates stay disabled until [technical viewer qualification](milestone-10-update-library-architecture.md#live-viewer-qualification) passes.
 
 ### P1-M11 — Removal and Reimport
 
-Status: Planned
+Status: Active
 
-Goal: Remove items with their private evidence and suppress later imports and updates until the owner allows reimport. Extend cleanup coverage as later milestones add generated text, vectors, and review history.
+Goal: Remove shared items and their private evidence across all holding accounts and suppress known source keys until the owner allows reimport. Extend cleanup coverage as later milestones add generated text, vectors, and review history.
 
 Plan: [Overview](milestone-11-removal-and-reimport-overview.md) · [Architecture](milestone-11-removal-and-reimport-architecture.md)
+
+### P1-M29 — Refactoring
+
+Status: Planned
+
+Goal: Clarify library write, job, and GUI boundaries so later milestones can add graph edits, AI task categories and job kinds and polish the interface in successive passes.
+
+Plan: [Overview](milestone-29-refactoring-overview.md) · [Architecture](milestone-29-refactoring-architecture.md)
+
+Notes: Deliver after P1-M11 and before P1-M12.
 
 ### P1-M12 — Settings and AI Backends
 
@@ -222,9 +232,9 @@ Notes: Verify that repeat analysis preserves applicable review fixes, undone cha
 
 Status: Planned
 
-Goal: Offer opt-in Analyze after Import or Update library, and opt-in Review after Analyze, each with its own call limit and only the eligible items from the completed job.
+Goal: Offer opt-in Analyze after Import or Update library, and opt-in Review after Analyze, each with its own call limit and only the eligible items from the completed job or foreground update session.
 
-Notes: Verify that completing or replaying a job creates at most one follow-up and that a follow-up cannot schedule another.
+Notes: Verify that completing or replaying a job or update session creates at most one follow-up and that a follow-up cannot schedule another.
 
 ### P1-M27 — Scale and Recovery
 

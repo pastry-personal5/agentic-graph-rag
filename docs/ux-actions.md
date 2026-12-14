@@ -15,7 +15,7 @@ This document is the source of truth for app commands that can be assigned short
 
 **App** actions are available while the app is active, subject to modal and editing rules. **Main window** actions require the main window to be active. A context that names a destination, pane, or setup requires that part of the main window to be visible and available for interaction. For example, **Collapse bottom pane** requires the pane to be expanded, and **Close Google Photos** requires the browser to be open.
 
-Resolve the target from the current view when invoking an action. **View progress** uses the eligible Activity or Jobs entry and opens the job it references. Item actions use the item shown in Item details or selected in Removed items. Job shortcuts use the job selected in Import, Update library, Analyze or Review and follow that job's current state. **Review…** uses every item selected in the list, or the item shown in Item details. **Start import**, **Start update**, **Start analysis** and **Start review** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point.
+Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. Job shortcuts use the job selected in Import, Analyze or Review and follow that job's current state. **Review…** uses every item selected in the list, or the item shown in Item details. **Start import**, **Start slideshow**, **Start analysis** and **Start review** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point.
 
 Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Stop** and **Resume** share a context even though each requires a different job state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
 
@@ -36,12 +36,13 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
 | Open Review | `open_review` | Main window | None | Open the graph review destination. |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
+| Open Item | `open_update_item` | Update progress | None | Open the stopped update’s last saved item, or its starting item if no step was saved, in the embedded browser. |
 | Close Google Photos | `close_google_photos` | Google Photos browser | None | Return to the previous destination while retaining the browser session. |
 | Show Activity | `show_activity` | Main window | None | Expand the bottom pane and show the activity log. |
 | Show Jobs | `show_jobs` | Main window | None | Expand the bottom pane and show running, queued and stopped jobs. |
 | Show Problems | `show_problems` | Main window | None | Expand the bottom pane and show unresolved problems. |
 | Collapse bottom pane | `collapse_bottom_pane` | Expanded bottom pane | None | Collapse the bottom pane to its tab strip. |
-| View progress | `view_progress` | Activity or Jobs entry with a job | None | Open the referenced job in its destination. |
+| View progress | `view_progress` | Activity, Jobs or Problems entry | None | Open the referenced job or update session in its destination. |
 | Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the selected item. |
 | Review… | `review_items` | Item details or multiple selection | None | Open the review setup with the selected items. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
@@ -50,12 +51,15 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | New import | `new_import` | Import | None | Open the setup for a Takeout import. |
 | Start import | `start_import` | Import setup | None | Start importing the selected Takeout export for its source account. |
 | New update | `new_update` | Update library | None | Open the setup for a library update. |
-| Start update | `start_update` | Update setup | None | Start updating from the open Google Photos item. |
+| Start slideshow | `start_update` | Google Photos browser | None | Start app-controlled playback and save the open starting photo first. |
+| Pause slideshow | `pause_update` | Running foreground update | None | Pause playback and settle any operation already dispatched. |
+| Resume slideshow | `resume_update` | Paused or stopped update in the Google Photos browser | None | Recheck the account and visible slide before continuing ingestion. |
 | New analysis | `new_analysis` | Analyze | None | Open the setup for an analysis. |
 | Start analysis | `start_analysis` | Analysis setup | None | Start analyzing the selected items. |
 | New review | `new_review` | Review | None | Open the setup for a review. |
 | Start review | `start_review` | Review setup | None | Start reviewing the matching items. |
 | Undo all changes… | `undo_review` | Selected review | None | Open the confirmation sheet for undoing the review's changes. |
+| Stop slideshow | `stop_update` | Active foreground update | None | Stop playback and keep the committed photos. |
 | Stop | `stop_job` | Selected job | None | Stop the running job so it can be resumed later. |
 | Choose Export… | `replace_export` | Job stopped by an export problem | None | Choose the export again for the stopped job. |
 | Resume | `resume_job` | Selected job | None | Put the stopped job at the front of the queue. |

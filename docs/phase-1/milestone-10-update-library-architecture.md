@@ -1,161 +1,154 @@
 # P1-M10 — Update Library Architecture
 
-Status: Planned
+Status: Active
 
-Add Update library as a second job kind in the shared queue. The core owns the job, matching and order rules, the desktop supplies viewer observations, and Neo4j commits each step atomically.
+Run Update library as a foreground session controlled by the embedded browser. The owner opens the starting photo and selects **Start slideshow** in the embedded browser's app-owned bar. The app controls playback, reads one settled slide at a time and commits each accepted step atomically.
 
 ## Live viewer qualification
 
-Build and accept the application, storage and GUI against a fixture viewer first. The live route then needs the page checks below.
+Use fixture pages for development. Qualify the live viewer on the target Mac before enabling production Start and Resume. Verify the app-driven **Next** action, settled-item reads, and stored-file downloads. Use ordinary owner-operated navigation and downloads as the baseline. Stop playback if Google presents a refusal, a sign-in challenge, or a CAPTCHA.
 
-**Permission.** The owner [approved live access](../product-behavior.md#owner-approved-constraints) on 2026-12-13. A job may open items and their Info panel, press **Next** and fetch images in the owner's signed-in session. The approval does not change Google's rules. On the same day, its terms prohibited automated access that violates machine-readable instructions, and the Google Photos robots file disallowed `/photo/` for every user agent. Google could block the session or restrict the account. Send one request at a time, and stop the job on a refusal, a CAPTCHA or an unexpected page. Never retry around one or disguise the browser. [Google Terms of Service](https://policies.google.com/terms?hl=en&gl=KR) · [Google Photos robots.txt](https://photos.google.com/robots.txt) · [Viewer research](../archive/research/p1-m1/google-photos.md#what-worked-in-bu)
+**Download route.** The browser's documented single-photo flow is **More → Download**. The Picker API separately returns an authenticated, temporary `mediaFile.baseUrl` for each owner-selected item. Appending `=d` requests the photo and excludes location from its EXIF metadata. Use the browser Download action for a manual quality baseline. Qualify returned bytes and provenance before selecting a route for the live adapter. A Picker URL establishes access to the selected file and provides no evidence about the viewer's current slide or its neighbors. [Google Photos download help](https://support.google.com/photos/answer/7652919?co=GENIE.Platform%3DDesktop&hl=en-001) · [Photos Picker media downloads](https://developers.google.com/photos/picker/guides/media-items)
 
-**Page behavior.** Qualify these points with the owner before writing the live script. Record sanitized structure only. Until they pass, keep **Start update** disabled and explain that updates from Google Photos are not available yet. Only tests can supply the fixture viewer. Do not add a setting, environment variable or command-line argument that enables the live route early.
+For a qualification run, launch a debug build with `AGENTIC_GRAPH_RAG_QUALIFY_VIEWER=1` and an isolated `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` directory. Use only the test accounts and library for this run. Release builds ignore the qualification setting.
 
-| Question | If the answer is no |
+**Viewer behavior.** Use `~/work/bu` as prior art for an app-owned timer, serialized navigation and reads, checking stable viewer state, and preparing bounded previews. Use the fixture to develop the adapter. Before enabling the live controls, record a short target-Mac qualification run for each check, with its date, app and Qt versions, and sanitized results. [Viewer research](../archive/research/p1-m1/google-photos.md#what-worked-in-bu)
+
+| Check | Design consequence |
 | --- | --- |
-| Does the page render and move between items while the browser is closed? | Test keeping the view visible beneath the opaque workspace. If that also fails, report to the owner, because updates would then need the browser open. |
-| Does **Next** change the route within one document, and is the end of the timeline distinct from a missing control? | Stop and report. Order cannot be verified. |
-| Does switching accounts with an item open always load a new document? P1-M9 checked this with synthetic replies only. | Stop and report. A step could otherwise mix two accounts. |
-| With two accounts signed in, does `/u/<n>/photo/<id>` keep the account of slot `<n>`? | Stop and report. A job could not open items for the second account. |
-| Does an item keep the same ID across sessions? | Stop and report. Saved positions and mappings depend on it. |
-| Which fields does the Info panel expose, and does it include the original filename, a time offset and the dimensions? Are the dimensions those of the rotated image, as the library stores them? | Match with Takeout item IDs alone. |
-| Which exact HTTPS origins serve images, and can the page script fetch from them without a redirect? | Keep the item without a thumbnail. |
+| The main timeline's **Next** advances one item in the expected direction and the viewer can distinguish a verified end from a missing control. | Stop on an ambiguous transition or end. Change order only with verified evidence. |
+| The settled item has a stable ID, and account and context checks work on every transition, including a second account and items around videos. | Stop before writing if the account or context cannot be verified. |
+| The single-photo **Download** action supplies the stored photo for the exact settled item and account. Compare a known unedited Original quality upload with its input file and the preview. Record dimensions, decoded image quality and whether the file hash agrees. Check the Storage saver case against a manual download of that same item. | Keep live slideshow downloads disabled until the route and quality pass qualification. |
+| The browser bar remains visible and its controls respond during timed playback and page requests. | Stop when the foreground browser is closed or hidden. |
 
 ## Affected modules
 
-P1-M7 expected the queue to stay unchanged. Its scheduling does, but its job type, storage and Problems query assume an import.
+Give the slideshow its own controller and durable history. Reuse the library writer and playback-neutral matching, receipt and progress code. Run the slideshow independently of the [job queue](../software-architecture.md#job-queue).
 
 | Area | Change |
 | --- | --- |
-| `crates/agentic-graph-rag-core/src/jobs` | Job kinds, the update payload, progress and phase, new stop reasons, and kind-aware actions. |
-| `crates/agentic-graph-rag-core/src/update.rs` | The `ViewerSource` port, item matching and link rules as pure functions. |
-| `crates/agentic-graph-rag-core/src/import` | The viewer item ID in a sidecar, the `Viewer` origin the issue codes `item_unreadable` and `image_unavailable`, and the rule for [reusing viewer items](#reuse-viewer-items-during-import). |
+| `crates/agentic-graph-rag-core/src/update.rs` | Session state, the `ViewerSource` port, matching and link rules. |
+| `crates/agentic-graph-rag-core/src/import` | Viewer item IDs, source evidence, item issues and [reuse during import](#reuse-viewer-items-during-import). |
 | `crates/agentic-graph-rag-core/src/browse.rs` | Positions and cursors for Google Photos order. |
-| `src/local_library` | `updates.rs` for step commits. Changes to `jobs.rs`, `imports.rs`, `browse.rs`, `neo4j.rs` and `writable.rs`. |
-| `src/library_update` | The update runner and the desktop side of `ViewerSource`. |
-| `src/main.rs` | Connect the viewer port to the job worker, as `job_controller::connect` does for commands. |
-| `src/job_worker.rs`, `src/job_controller.rs` | History by kind, and the update commands and rows. |
-| `src/viewer_controller.rs`, `qml/GooglePhotosBrowser.qml` | `cxx_qt::Threading`, job requests, a fresh probe on demand, account confirmation and, after qualification, the live page script. |
-| `qml` | Update setup, history and progress, and the order choice in `BrowseTimeline.qml`. Reuse the job controls, rows and cancel sheet. [Shared code that assumes Import](#interface) also changes. |
+| `src/local_library` | Session history, receipts and step commits in `updates.rs`. Adjust import reconciliation, Browse, and schema definitions. |
+| `src/library_update.rs`, `src/main.rs` | Connect the foreground runner directly to the browser and library writer. Run reads and commits off the GUI thread. |
+| `src/viewer_controller.rs`, `qml/GooglePhotosBrowser.qml` | Slideshow controls, settled viewer observations, account confirmation and the qualified live reader. |
+| `qml` | Update setup, history and progress, and the Browse order choice. Reuse existing presentation components where they do not depend on queued job state. |
+
+The desktop worker runs foreground playback separately from `JobRunner`. It shares the reconciliation, receipt and checkpoint writer with the queued prototype. The disposable update fixture exercises the stored-photo port, and its scale fixture measures the foreground step writer.
 
 Reuse `Writable::stage`, `media::read`, `publish_thumbnail` and the thumbnail recipe for images. No new dependency is needed.
 
-## Job and viewer boundary
+## Session and viewer boundary
 
-### Job kinds
+### Session storage and writer coordination
 
-- Replace the job's `selection` with a payload that is either an import selection or an update's `{ account_id, start_item }`. Both kinds keep the account address and lookup key.
-- Store `kind` from the payload. Read existing records as imports. Today one record without export paths fails the whole Jobs read and makes the queue unavailable, so parse by kind and test a queue that holds both.
-- Keep one `JobRunner` for the queue. It passes each job to the import or update runner by kind.
-- Offer **Choose Export…** for import source problems only.
-- Add the phase `updating`. The existing phases describe an export.
-- Filter history by kind with the existing `agr_job_history` index. Select the latest finished job per account **and kind**, so a finished update cannot hide a failed import in Problems.
-- Keep the update's checkpoint on its `AGRJob` record. It holds the last committed step and item, and the added, matched and failed counts. Only a step commit writes these fields. A state change must not overwrite them.
-- Store an update's issues as `AGRIssue` with the job ID as `import_id` and the step as `position`, so the existing index pages them. The issue list and failed count currently go through `AGRImport`, which an update does not have. An update issue has no path. List it with the item's thumbnail and capture time, not its [filename](../product-behavior.md#owner-approved-constraints).
+- Allow one running or paused foreground session per library across app instances. Bind it to the library, account and starting item. Persist session ID, state, generation, timestamps, stop reason, slideshow interval, last committed step and item, and counts. Use a library-scoped playback lock to identify a live owner across app instances. Acquire it before the initial lifecycle transaction and keep it until the session settles. Check ownership before recovering an interrupted session. Only the step transaction advances its checkpoint.
+- Track browser lifetime separately from writer ownership. A foreground session owns playback across dwells and pauses. The shared filesystem and graph write locks are held only for lifecycle changes and step transactions, in that order. Imports can write between steps. If the writer is busy on Start or Resume, show the busy state, leave session state unchanged and require an explicit retry. If the writer is busy at a step, stop dispatch at the last checkpoint. Retain playback ownership until the stopped state can be saved. On app shutdown, the next library open can recover the session if the writer is still busy. Fence completion notices by library epoch, session ID, and generation.
+- Recover an interrupted running or paused session as stopped with `app_closed` when its playback owner is gone. A second app instance leaves a session with a live owner alone. Recovery requires neither page navigation nor queue dispatch.
+- Read history and item issues from **Update library** using the session ID. Use the [legacy migration](#queued-update-migration) to carry forward existing update records. Import history, controls and dispatch continue through the job store.
 
 ### Setup
 
-**New update** opens setup and **Start update** queues the job. Enable **Start update** when all of these hold.
+**New update** shows the signed-in account, a starting-photo preview when available, and the prerequisites. **Open Google Photos** takes the owner to the embedded browser. Enable **Start slideshow** in its app-owned bar when all of these hold.
 
-1. P1-M9 reports a [verified item](milestone-09-google-photos-browser-architecture.md#viewer-states), or `account_unclear` for a settled item in the main timeline and the owner has confirmed the account.
-2. That account has `imported = true`, which an import sets when it finishes with at least one usable entry. Check it again when the job is claimed.
+1. The owner has opened a settled photo in the main timeline. P1-M9 reports a [verified item](milestone-09-google-photos-browser-architecture.md#viewer-states), or reports `account_unclear` and the owner has confirmed the account.
+2. The account's initial Takeout import has finished with at least one usable entry. Refresh eligibility when the library revision advances and recheck it when starting.
+3. The browser is visible and the live viewer checks have passed. Acquire the writer in the Start handler and repeat the eligibility checks before saving the session. Fixture eligibility uses only the local test viewer.
 
-The second condition needs three changes. Return `imported` with the accounts that `BrowseController` publishes. Advance the library revision when `finish_import` sets it, because the account list reloads only on a new revision. Poll while Update library is open, not just Browse and the browser.
+Bind Start to the account, currently open item and document and route epochs shown to the owner. Reject a stale start. Before Start, show an editable **Slideshow interval** field in the browser bar. Accept a positive whole number of seconds representable by both the persisted value and the timer. Reject overflow before scheduling and prefill 15 seconds for a new session. Explain an invalid value beside the field and disable Start until it is valid. Store the chosen value with the session. Show it during playback and reuse it on Resume. An older session without an interval uses 15 seconds. Measure dwell from when the slide settles with a monotonic clock. Advance only after the chosen interval has elapsed and its step has been committed. If processing takes longer, advance after the commit and start a fresh dwell when the next slide settles.
 
-**Start update** sends the account, item and P1-M9 epochs that the owner saw. Reject it if the viewer has moved on.
-
-Show the address, the item's media kind and a preview. Use the retained thumbnail when the item is already matched, and otherwise show **Open in Google Photos** as text. Name each missing prerequisite beside the button.
-
-**Confirming an unclear account.** The owner picks one imported account. Keep the choice in memory, bound to the current page document. It expires when a page loads, the page process is lost or the library changes, and a different address read from the page always wins. Because opening an item loads a new document, a job cannot open its own item under a confirmation. It runs only if the item it needs is already open in the confirmed document. Otherwise it stops with `account_unclear`. The stopped job then offers **Open Item**, which loads its saved item in the browser. The owner confirms the account there and selects **Resume**.
+**Confirming an unclear account.** Bind the owner's choice to the current browser profile, document and account slot. Invalidate it when the page loads, the page process is lost or the library changes. A different address read from the page overrides the confirmation. Stop before accepting another slide when an account change cannot be ruled out.
 
 ### Viewer requests
 
-The runner works on the job thread and the page lives on the Qt thread. `ViewerSource` hides that split. The viewer controller registers itself with the job worker, as the job controller does with `Command::Attach`. With none registered, the job stops as `viewer_unavailable`. The queue still works without a window.
+The foreground session runner works off the Qt thread and the page lives on it. `ViewerSource` returns observations bound to the current foreground session. Use a test-only adapter to drive fixture transitions.
 
 | Request | Verified reply |
 | --- | --- |
-| Open an item | Account, item ID, media kind and document |
-| Read the open item | Filename, caption, dimensions, displayed time with any offset, and location, each optional |
-| Fetch its image | Bytes of the displayed image or video poster |
-| Next from an item | The next item, or a verified end |
+| Verify the open slide | Account, stable item ID, media kind, document and route. |
+| Read the settled slide | Optional filename, caption, dimensions, displayed time with any offset, and location. |
+| Download the photo | Unmodified bytes from the qualified single-photo download, tied to the settled photo and account. Read a separately qualified poster for a supported video. |
+| Advance one slide | The settled adjacent slide or a verified timeline end. |
 
-- Send one request at a time, tagged with the job ID, generation, step and P1-M9's document and route epochs. Queue it to the Qt thread and wait on a channel.
-- Build an item's address with the `/u/<n>` prefix of the current page, or none if it has none. A bare `/photo/<id>` can open the browser's first account. Never store the prefix, because the number can change and does not identify the account.
-- Ask for a fresh probe before each read, fetch and **Next**, and again before the commit. P1-M9 stops probing once an item is verified, so its saved observation does not show a later account change.
-- Parse item details separately from P1-M9's `Reply`, which accepts exactly three fields and 4 KiB. Accept at most 64 KiB, the exact field types and nothing else.
-- Wake at least every 250 ms to check the job's cancel flag, and give up after 30 seconds. Quitting destroys the page before it joins the job thread, so an unbounded wait would hang the app. A closed channel means the app is quitting. End the run as `NotRunning` and write no job state, so the next open records `app_closed`.
-- Accept **Next** only if the origin was the expected item, the document is unchanged, the route changed once, and P1-M9's two equal replies confirm the destination and account.
-- After a lost reply, reopen the last committed item and request **Next** again. Never assume that a press had no effect.
-- Any route change the job did not request means the owner moved the page. Stop the job.
-- A stopped request can still move the page. Keep it outstanding until its reply arrives or a new document replaces the page, and send no other request before then. Otherwise the next update could blame the owner for that move.
-- If a job needs the browser before the owner has opened it, the viewer controller signals `MainWindow` to set `browserLoaded` and leave `browserOpen` false.
-- Reject an image whose origin is not on the qualified list, that redirects, or that exceeds 16 MiB. Never store or log its address.
+- Keep one outstanding request tagged with session ID, generation, step and viewer epochs. Obtain fresh identity evidence before accepting metadata or an image. Before **Next**, reverify the expected account, context and current item. For adjacency, require the qualified transition and two agreeing observations of the settled destination. An unexpected route change or uncertain transition stops the session and preserves existing links.
+- Parse item details separately from P1-M9's 4 KiB reply and cap details at 64 KiB. Qualify Google Photos' documented single-item **Download** action, including its HTTPS origins and response handling. Accept a download only for the outstanding session request for the current photo. Keep the default download deny rule for unrelated requests. [Google Photos download help](https://support.google.com/photos/answer/7652919?co=GENIE.Platform%3DDesktop&hl=en-001)
+- Read details from the visible Info panel for the verified media key. Require two matching readings, close a panel the app opened, and leave a panel the owner opened in place. An unavailable Info panel leaves an item issue. Use a visible image identified as the current video's poster when its pixels are readable. Bound the poster to 256 pixels per side and 16 KiB of JPEG data. An unavailable poster leaves an item issue.
+- Download the bytes Google Photos stores at the available upload quality. An Original quality upload must yield an original-quality file. For a Storage saver upload, take the file Google stores and surface the reduced backup quality when known. If the app cannot verify that the file came through the qualified stored-file route, stop before commit. If Google does not expose the backup mode, record it as unknown. Browser previews and thumbnails cannot satisfy this step. [Google Photos backup quality](https://support.google.com/photos/answer/6220791?co=GENIE.Platform%3DDesktop)
+- Stream one download at a time to private staging, preserve the returned format and bytes, and validate the completed file before deriving a thumbnail. Set a separate bounded download size and transfer deadline during qualification, sized for supported originals, including files larger than the preview budget. Require a qualified HTTPS origin and reject redirects, incomplete files and mismatched items. Bound decoded image dimensions as well as transfer size. Store only derived assets and provenance. Discard the staged download after processing or interruption, and recover abandoned staging on reopen. Keep media addresses and filenames out of logs.
+- Fence late replies by generation and request ID. Wake at least every 250 ms for cancellation and bound an outstanding probe or navigation request to 30 seconds. Keep the playback dwell, navigation deadline and download deadline independent. Distinguish browser detachment from app shutdown so recovery can record `app_closed`.
+- A **Next** already sent can finish after Pause or Stop. Disarm the timer immediately and wait for that navigation to settle, or reset the browser before allowing another session. Use the late reply only to settle that navigation. Keep Start and Resume unavailable until the browser is safe to use again.
 
-### Run
+### Run and recovery
 
-1. Check the account and prerequisite. If a step is already committed, open its item, verify the item and account, and go to step 4 without committing it again. Otherwise open the starting item.
-2. Read the item. Fetch its image only if the matched record has no intact thumbnail, so most known items need no download.
-3. Commit the step. The first step adds no link.
-4. Request **Next** and repeat from step 2 until the timeline ends.
+1. Verify and read the starting slide. For each photo, including the starting photo and known matches with a thumbnail, download and validate the stored file before committing its step. Derive a thumbnail if needed and revalidate the match at commit. The first step adds no adjacency.
+2. After both the dwell and the step commit, send one **Next** request. While the photo downloads, show **Downloading photo…** and hold the current slide. Wait for the new slide to settle before reading it. Recheck identity and epochs at handoff. The writer validates generation and checkpoint.
+3. Commit an order link when the qualified transition identifies two items as consecutive and both have surviving local occurrences. Missing details or a video poster can leave an item issue while its verified identity and adjacency still hold. If a known interruption leaves a slide without a usable occurrence, the next accepted occurrence starts a new segment. If the transition itself is uncertain or the owner jumps, stop and preserve the existing links.
+4. **Pause slideshow** disarms the timer and cancels unfinished reads or downloads. If a write has already been accepted, settle its receipt first. If **Next** is in flight, let it settle and remember a verified destination in memory without reading or saving its contents. Show the pending Pause state until in-flight work settles. **Resume slideshow** verifies the account and expected visible item and starts a fresh dwell. Retry acquisition for an unsaved slide. Carry the adjacency evidence forward only if the same verified transition and viewer context still hold. If the owner moved the page, stop and ask them to reopen the checkpoint.
+5. **Stop slideshow** ends dispatch immediately, cancels reads and downloads, and settles an already accepted write before presenting its final checkpoint. Close or hide the browser to take the same path. Fence work that has yet to enter the writer so it cannot commit. Fence all late callbacks from the old run before allowing a new one.
+6. To resume a stopped update, reopen the checkpoint item, or the starting photo if no step has committed, under the original account. **Open Item** can open that item after verifying the account and determining its current account slot. Explicit Resume claims a new generation. At a committed anchor, dwell and then advance without downloading or committing that anchor again. At an unsaved starting photo, retry the full first step. If the anchor cannot be recovered, offer a new update from another photo.
+
+After a lost commit reply, read the receipt and current checkpoint under the graph lock before advancing or reporting the final checkpoint. Continue only when the saved generation and checkpoint still describe this run and the viewer is still at the expected slide. After an uncertain navigation reply, stop and have the owner reopen the checkpoint before sending another advance. When a download failed after **Next**, Resume returns to the saved anchor and retries the next transition. The destination must qualify again because the remote timeline may have changed.
 
 ### Outcomes
 
-Saved steps stay in every case. A stopped or failed update appears in **Problems** under the same rule as an import. The runner `Outcome` carries only import interruptions today, so add variants that stop or fail a job with one of these reasons.
+Saved steps stay in every case. Show the session state and item issues in **Update library**. The Problems tab can link to an affected update session using its own session ID.
 
-| Result | Job state and reason | What the owner can do |
+| Result | Session state and reason | What the owner can do |
 | --- | --- | --- |
-| Verified end | Done | None |
-| Initial import is missing | Failed, `import_incomplete` | Import the account, then start a new update. |
-| Another account is signed in | Stopped, `viewer_account` | Open the named account in the browser, then Resume. The job continues with that page's `/u/<n>` prefix. |
-| Signed out | Stopped, `signed_out` | Sign in, then Resume. |
-| Account cannot be identified | Stopped, `account_unclear` | **Open Item**, confirm the account, then Resume. |
-| The owner moved the page | Stopped, `viewer_moved` | Resume. |
-| Page failed, timed out, refused access, or had no usable **Next** control | Stopped, `viewer_unavailable` | Check the connection and the page in the browser, then Resume. |
-| The saved item no longer opens in the main timeline | Stopped, `item_unavailable` | Try Resume, or cancel and start a new update from another item. |
-| **Next** returned an item already visited by this job | Failed, `repeated_item` | Start a new update. |
-| Storage or library failure | As for an [import](milestone-07-job-queue-and-import-controls-architecture.md#outcomes) | As for an import |
+| Verified end of the main timeline | Done | View progress. |
+| Initial import is missing at start | Start rejected, `import_incomplete` | Import the account and start a new update. |
+| Writer busy | Start or Resume rejected. During a step, stop and report that the library is busy. | Retry explicitly from the browser. |
+| User stops or closes the browser | Stopped | Reopen the checkpoint and explicitly resume. |
+| App closes before an active or paused session settles | Stopped on reopen, `app_closed` | Reopen the checkpoint and explicitly resume. |
+| Different account, signed out, or account unclear | Stopped, `viewer_account`, `signed_out`, or `account_unclear` | Restore or confirm the account at the checkpoint. |
+| Manual navigation, unexpected context, or lost page | Stopped, `viewer_moved` or `viewer_unavailable` | Return to the checkpoint in the main timeline. |
+| Missing or ambiguous **Next**, or a refusal | Stopped, `viewer_unavailable` | Check the page and return to the checkpoint. |
+| A transition returns to an earlier slide | Stopped, `repeated_item` | View the saved range or start a new update from another photo. |
+| The current photo download fails or the stored-file provenance cannot be verified | Stopped, `photo_download_unavailable` | Read the reason in progress and resume from the saved checkpoint to retry. |
+| Saved anchor cannot be recovered | Stopped, `item_unavailable` | Start a new update from another photo. |
+| Storage or library failure | As for an [import](milestone-07-job-queue-and-import-controls-architecture.md#outcomes) | As for an import. |
 
-An item whose details or image cannot be read is not a job failure. Commit its ID and position with the issue `item_unreadable` or `image_unavailable`, count it as failed and list it in **Problems**. A later update that visits it tries again.
+If a settled item is verified but its details or video poster cannot be read, commit its occurrence with `item_unreadable` or `image_unavailable` and count it once as failed. A failed photo download stops before commit and preserves the prior checkpoint. A fresh account and item match remain mandatory even when details are unavailable.
 
-Always allow **Resume** for a stopped update. The runner checks the account and item when the job is claimed, because the queue cannot read page state safely from its own threads.
+## Matching and source identity
 
-## Match viewer items
+### Media, account copies and viewer occurrences
 
-Display images differ from Takeout originals, so their digests cannot match. Resolve an item within its account in this order.
+Build on the schema 5 records from [P1-M28](milestone-28-one-record-per-photo-architecture.md#records). `AGRMedia` holds shared content and the original digest when known. `AGRCopy` holds membership in an account. Each verified timeline occurrence is a viewer-kind `AGRSource` with a unique source key derived from the account ID and stable viewer item ID. It refers to the shared media through the source mapping and resolves to that account's copy. Several viewer occurrences in one account can refer to the same copy. Every edge joins viewer occurrences from one account.
 
-1. **Seen before.** A viewer source for this item already points to a record.
-2. **Takeout item ID.** Exactly one record has a Takeout source with this ID.
-3. **Corroborated match.** Exactly one record has the same original filename and dimensions, and its capture time falls in the displayed minute. If the page shows no offset, search from 14 hours before to 14 hours after the displayed time and still require one result. All three fields must be present.
-4. **New record.** If more than one record fits rule 2 or 3, also add an `ambiguous_media` issue.
+### Match viewer items
 
-For rule 3, compare the displayed filename with the sidecar `title`, or with the record's `filename` if it has no sidecar. The record's `filename` comes from the export path, where Takeout can add `(1)` or `-edited`. P1-M6 reads the title to pair files but does not store it.
+Resolve in this order, using only candidates held by the session's account. Deduplicate Takeout candidates by media ID before testing uniqueness.
 
-Both source types use `AGRSource`. Give a viewer source `kind: 'viewer'` and a key hashed from the account ID and item ID, so rules 1 and 2 cannot confuse them.
+1. Reuse the media mapped to this viewer source key.
+2. Reuse the single media record whose Takeout source has the same qualified viewer item ID. An ambiguous exact ID goes to step 4.
+3. Reuse the single media record whose source in this account has the same kind, original filename, normalized dimensions and capture minute. Compare UTC minutes when both have instants. When the viewer shows no offset, require a source to carry the same offset-free local minute. A source with UTC evidence alone cannot supply that local minute. All candidate fields must come from the same account and source. Restrict this fallback to records with no other viewer occurrence in the account.
+4. Create a viewer-only media record and an account copy. Record `ambiguous_media` when several records fit a rule. An exact match may add a second viewer occurrence for a single shared record.
 
-Rules 2 and 3 skip a record that already belongs to another viewer item. Two identical uploads share one Takeout record but hold two positions in Google Photos, so the second becomes its own record. Otherwise the step would link a record to itself.
+For the filename, use the source's sidecar title, falling back to its recorded original filename when available. Keep Takeout-generated path suffixes and placeholders out of metadata matching. Never use a displayed rendition digest as an original digest.
 
-**Qualify the Takeout ID first.** Some export parsers define a `url` field in the sidecar. P1-M6 neither recorded nor reads it, and no reviewed source confirms its format. Before step 3 of the [delivery order](#delivery-and-handoffs), check the field in the owner's export and report only its presence, path shape and uniqueness. Compare a few IDs with the item IDs shown by P1-M9 as the owner opens those items.
+**Qualify the Takeout ID.** With owner access to a representative export and manually opened viewer items, compare the sidecar URL shape, uniqueness and item IDs. Record only sanitized results. Extract the ID only from a qualified URL shape. Use corroborated metadata for unmapped items when the field is absent, disagrees, or remains unverified. Use fixtures to test both paths. Before live acceptance, report coverage and ambiguous or unmatched cases from an authorized sample. Report the number of known pairs, correct matches, mismatches, ambiguous matches and unmatched items.
 
-- If they agree, parse the ID with P1-M9's item rule and store it on the Takeout source as `viewer_item`.
-- If they disagree or the field is absent, omit rule 2. Every item that fails rule 3 becomes a second record for media already imported. Report the expected duplicate rate to the owner before enabling live updates.
-
-Store the sidecar title as `title` on the source in either case. Neither value reaches sources already in the library, because `write_items` only counts a source it knows. Make it fill both when they are missing, and test that a repeated import does so without adding media. Tell the owner to repeat the import before the first update. Leave the inventory version unchanged, because matching and work order do not change.
+Store the qualified ID and sidecar title on the relevant Takeout source. When reimport encounters a known key with the same verified original digest, backfill missing fields without adding media or observations already present. Existing imports stay eligible. Explain that reimporting the export improves matching when those fields are absent. Keep the inventory version because pairing and work order stay the same.
 
 ### Reuse viewer items during import
 
-An import must not add an item again after **Update library** added it. [Owner decision](../product-behavior.md#owner-approved-constraints). The viewer image is not the original file, so the digest cannot show that they are the same. When `write_items` finds no record with the file's digest, look for one in the account that has a viewer source and no `digest`.
+Resolve a known Takeout key first. Require the verified original digest to agree with its binding. Reuse the bound media as the digest match. For a new key, look up the exact original digest across all accounts. In either case, search the importing account for a viewer-only candidate by qualified ID or by the same corroborated fields. Search exact IDs even when an occurrence already maps to original bytes, so a conflicting digest can be detected. Apply the resulting decision in the import batch transaction, including records resolved earlier in that batch.
 
-1. Match the Takeout item ID, if qualified.
-2. Otherwise match the original filename, dimensions and capture time as in rule 3 above. All three are required. The stand-in filename for an unnamed item never matches.
+| Evidence | Write |
+| --- | --- |
+| One viewer-only match, no digest match | Fill the viewer record's original digest and technical metadata, attach the Takeout source and retain its media ID, occurrence keys and thumbnail. |
+| One viewer-only match and an existing digest record | Keep the original-digest record. Move the viewer-only sources, issues and account copies to it, coalescing copies for the same account. Preserve occurrence keys and links, fill a missing thumbnail, and retire the redundant media ID. |
+| Digest match alone | Reuse it and add the importing account's copy when needed. |
+| Several viewer candidates, or an exact ID tied to different original bytes | Record a typed issue. Attach the source through the global digest rule. Leave conflicting viewer bindings intact. |
+| Neither match | Create one media record and account copy. |
 
-- **One match.** Add no media and count the file as reused. Attach the Takeout source and observations to the record, and fill in its `digest`, `filename`, `format`, dimensions, `bytes`, `duration_ms` and `summary`. Keep its ID, links, position and thumbnail. It then matches by digest like any imported record. A second file in the same batch cannot claim it unless the bytes are identical.
-- **No match.** Add a record as today.
-- **Several matches.** Add a record with an `ambiguous_media` issue, because the app cannot tell which one is the same item.
+Reuse P1-M28's merge rules for ownership of metadata and surviving copies. Recompute the effective values and capture indexes in the same transaction. Invalidate stale detail and preview requests for a retired ID and let Browse resolve its surviving row when the response identifies it. Reclaim redundant thumbnails through the existing asset recovery. Verify the outcome across batch sizes. This merge runs before milestones that attach generated evidence.
 
-A viewer item without a filename, dimensions or time can be matched only by its Takeout ID. If that ID is not qualified, such an item can still be duplicated. Include it in the rate reported to the owner.
+### Cross-account copies
 
-Apply this rule when a batch commits, so unfinished imports use it too. It does not change sidecar pairing or work order, so the inventory version stays the same.
+On Update progress, show confirmed copies for distinct media visited by that session with a surviving copy in another account. Show likely copies separately when the corroborated metadata rule finds a different record in another account. Require the same evidence in a single source for each candidate. Never merge or establish membership from a suggestion. Exclude a pair from likely copies when both originals have known, different digests. Evaluate candidates with indexed lookups and bounded pages. A report may use update observations when present, with the visit receipt identifying repeat observations. Omit removed items, refresh after library changes, and reuse P1-M28's thumbnail, capture time and account display without exposing filenames.
 
 ## Step commit and Browse
 
@@ -163,35 +156,33 @@ Apply this rule when a batch commits, so unfinished imports use it too. It does 
 
 Publish any thumbnail under the filesystem lock, then take the graph lock, as P1-M6 does. In one transaction:
 
-1. Look up the receipt `update:<job ID>:<item ID>`. The same step number is a replay and returns the stored result. A different step number is a repeated item. This unique key is also the durable list of visited items.
-2. Require the job to be Running in this generation, with the expected previous step and item.
-3. Resolve the item and write its source, observation, thumbnail and issues. Put the item ID in the source's `viewer_item`. Write an observation only when its values differ from the source's newest one, with the key `<source key>:viewer:<job ID>:<step>` and the time it was read. The import key `<source key>:<origin>` allows only one observation per origin.
-4. Apply the link rules and update the position markers.
-5. Advance the checkpoint and counts, write the receipt, and advance the library revision if visible data changed.
+1. Check the receipt keyed by session and viewer source key. The same step is a replay and returns its committed result. A different step with the same key is a repeated item. Keep this key even if the occurrence is later removed. The receipt carries step and outcome plus the aggregate counters needed for replay. Keep report references separable from replay data.
+2. Require the session to be Running in this generation with the expected preceding step and viewer anchor. Recheck the account and resolve current source mappings.
+3. Write the occurrence, media and account copy as needed. Write a changed observation with the key `<source key>:viewer:<session ID>:<step>` and its observation time. Attach thumbnails and issues, and resolve earlier retryable issues when their input is recovered.
+4. Apply link rules only with explicit verified adjacency and surviving endpoints. Keep the last verified remote item as the private resume anchor, independently of the last visible occurrence. P1-M11 may clear the visible occurrence or suppress a step while retaining the resume anchor.
+5. Advance the checkpoint and counts, write the receipt, and advance the library revision for visible changes. Count processed steps separately from added, matched and failed so a step with an issue can still have added or matched media.
 
-At a verified end, retire the last item's old successor and mark the job Done in the same transaction. Resolve a lost reply by reading the receipt, or the job state at the end, under the graph lock.
+At a verified end, acquire the filesystem writer lock and then the graph lock. Retire an old successor and any pending outgoing link of the final surviving occurrence, schedule any remaining pending-link reconsideration, repair positions and mark the session Done in one transaction. If the last item has no surviving occurrence, finish without changing any other item's links. Check the running generation and expected anchor before finishing. Resolve a lost commit reply by reading the receipt or the terminal state under the graph lock.
 
 ### Viewer metadata
 
-- Always give a new record a `filename` and `kind`. One record without either makes Browse reject the whole page. If the viewer shows no filename, store `Google Photos item`, which the interface never shows. If it shows no kind, use the fetched media's kind, or `photo`. Correct either value when a later step learns it.
-- Store the image digest as `rendition_digest`. Leave `digest` empty so that Takeout matching never compares the two. Give new records a `summary`, because Browse details require one for any record with a time.
+- Always give a new record a `filename` and `kind`. One record without either makes Browse reject the whole page. If the viewer shows no filename, store `Google Photos item`, which the interface never shows. If it shows no kind, use the fetched media's kind, or `photo`. Mark the defaults as fallbacks so matching uses actual evidence. Correct either value when a later step learns it.
+- Store the acquired image digest as `rendition_digest` when publishing a thumbnail. Record the stored-photo digest, decoded format and orientation-normalized dimensions on the viewer source even when retaining an existing thumbnail. Record backup quality when the viewer provides it. Keep the Takeout original-file digest separate. A downloaded file may reflect storage compression or edits, so acquiring it does not by itself establish original-file identity. Give new records a `summary`, because Browse details require one for any record with a time.
 - Treat a displayed time with an offset as an instant with one-minute precision. Without an offset, keep it as a local time.
-- Fill in a missing capture time from the viewer. Replace a Takeout instant only if the viewer shows an offset and a different minute. An export that is already imported is older than the viewer's observation, so this follows the [capture-time order](../software-architecture.md#independent-library-orders).
-- Mark whether the viewer filled in a time or replaced one. A later import overwrites a filled-in time and clears the mark. It keeps a replaced one, because an import reuses a record only when its instants agree with the stored ones and so repeats the old time. `write_items` currently sets `capture_ms` whenever a new source wins, so it must check the mark.
-- Use the viewer's caption only if the record has none. An import that supplies one then replaces it.
-- Keep stored capture ranks as they are and add the viewer evidence beside them. Exclude it from import compatibility checks, since its precision would cause false conflicts.
-- Keep the displayed location as evidence. Use it only if the record has no location, and never label it as camera GPS.
-- Update `capture_unknown` with the capture time. When the viewer value is the effective one, record its observation key on the media record. Item details read that key before the stored ranks and show **Google Photos** as the origin.
+- Fill a missing comparable capture time from viewer evidence with an offset. Replace an imported instant when the viewer for the currently effective Takeout source's account shows a different minute with an offset. If eligible accounts supply different values, prefer the current Takeout winner's account. With no Takeout instant, use the latest eligible viewer observation, using the source key as a stable tie-breaker.
+- Keep Takeout capture ranks separate from viewer evidence. Recompute the effective value when either input changes. A first Takeout instant replaces a viewer fallback. Preserve an explicit viewer replacement while its winning Takeout source and instant stay the same. If the Takeout winner changes, recompute against the new source and its matching viewer evidence. Source observations retain the differing values. Viewer evidence is excluded from import compatibility checks.
+- Use the viewer's caption and location as fallbacks when Takeout evidence is absent. Describe viewer location as Google Photos evidence. Keep an offset-free displayed time as local evidence.
+- Write the effective capture values and the winning observation key on the media record, and update the capture index values on every `AGRCopy` in the same transaction. Item details show **Google Photos** when the viewer observation is effective.
 
 ### Link rules
 
-Use one `AGR_NEXT` relationship for an active link, `AGR_NEXT_PENDING` for a pending one and `AGR_NEXT_PAST` for a retired one. Each records its job, step and time. For an observed A → C:
+Use one `AGR_NEXT` relationship for an active link, `AGR_NEXT_PENDING` for a pending one and `AGR_NEXT_PAST` for a retired one. Each joins two viewer-kind sources in the same account and records its session, step and time. For an observed A → C:
 
-1. If A → C is already active, change nothing.
+1. If A → C is already active, preserve it and clear competing pending links leaving A or entering C.
 2. Otherwise retire A's other successor and C's other predecessor, and drop pending links that leave A or enter C. Keep all media.
 3. If C already leads to A, hold A → C as pending and show a gap.
 4. Otherwise activate A → C.
-5. After retiring a link, recheck the account's pending links one at a time and activate any that no longer form a loop. Each activation can affect the next check.
+5. After retiring a link, reconsider still-current pending links from the account in a stable order. An activation requires both endpoints to survive, the relevant outgoing and incoming slots to be vacant, and the edge to remain acyclic. A newer observation for an endpoint slot, a verified end or a removal can invalidate pending evidence. Recompute positions for every endpoint affected by the transaction.
 
 Check rules 3 and 5 inside the step transaction with one `shortestPath((c)-[:AGR_NEXT*]->(a))` query. Do not follow links with one request each, because the transaction holds the library lock that Stop and Cancel also need.
 
@@ -204,57 +195,55 @@ Checked on 2026-12-13 with Neo4j 2026.11.0 on the target Mac, using a synthetic 
 | Next 48 rows with `[:AGR_NEXT*1..49]` | 7 ms |
 | Last item of a segment 50,000 links away | 53 ms |
 
-Delivery repeats this through the real step commit, and also with 100 pending links, which rule 5 checks one by one.
+Repeat these measurements through the real step commit, including a 100-pending-link case and a Stop waiting on the writer. Bound pending checks per transaction. If more remain, persist a continuation for bounded reconsideration that rechecks the current endpoints and pending observations under the lock. A later update of that account continues the work when it commits its first surviving occurrence, including after reopening the library. Measure the chosen bound against playback and writer responsiveness.
 
-### Schema version 5
+### Schema version 6
 
-| Index | Use |
+| Definition | Use |
 | --- | --- |
-| `AGRSource (account_id, viewer_item)` | Find an item by its Google Photos ID. |
-| `AGRMedia (account_id, filename)` | Find viewer items that an imported file may match. |
-| `AGRMedia (account_id, viewer_head, id)` | List the first item of each segment. |
-| `AGRMedia (account_id, viewer_position, id)` | Page the items without a verified position. |
+| Update session ID and account history indexes | Load a session by ID and page its history without querying job state. |
+| Existing unique `AGRSource (key)` | Resolve a viewer occurrence by its account-scoped key. |
+| `AGRSource (account_id, viewer_item)` | Resolve a qualified Takeout ID within its account. Filter by source kind. |
+| Source matching indexes on original title or filename, with normalized kind, dimensions and capture-minute fields | Bound candidate lookups for account matching and cross-account suggestions. Verify actual query plans on synthetic data. |
+| `AGRSource (account_id, viewer_head, key)` | Seek segment heads in one account. |
+| `AGRSource (account_id, viewer_unverified, key)` | Seek viewer occurrences that have no active edge. |
+| `AGRCopy (account_id, viewer_count, media_id)` | Seek Takeout-only rows for Google Photos order. |
 
-- An item is `linked` in `viewer_position` exactly when it has an active link, and `unverified` otherwise. A visited item without a link stays `unverified`, because nothing is known about its place.
-- An item has `viewer_head` exactly when it has an active successor and no active predecessor. The value is the time that became true.
-- Recompute both for every item whose links changed in the step, including displaced ones. Every import since schema version 2 has written `unverified`, so no backfill is needed. Set it on new viewer records too.
-- Add no node labels. The library check rejects a label it does not know.
-- Accept versions 1 to 4 through the backed-up upgrade. Also resume an interrupted version 4 upgrade, whether or not version 4 was published. The current code carries forward only a pending version 3. Skip the capture backfill when the source is version 4.
+- A viewer occurrence is linked when it has an active edge. A segment head has a successor and no predecessor. Store when it became a head to order segments predictably. An isolated occurrence belongs to the unverified group.
+- Maintain the occurrence count on each account copy in the same transaction as source changes. When upgrading to version 6 from an earlier release, initialize the counts for Takeout-only copies. Preserve existing viewer occurrence counts when migrating sessions in development libraries already at schema 6 or 7. Treat occurrences and their active links as the source of truth for viewer positions.
+- Append definitions to the versioned schema and use the existing backed-up upgrade. Run the version 4 capture and version 5 deduplication steps only when the source version requires them. Resume partial upgrades before or after publication and keep old import payloads, receipts and inventory versions readable.
+
+### Queued-update migration
+
+Run this idempotent migration when the writable library opens, following the backed-up upgrade if required. Keep schema 6 as the viewer-occurrence baseline and retain [P1-M11's schema 7 removal definitions](milestone-11-removal-and-reimport-architecture.md). Install or verify any session lookup definitions before accepting a foreground request. Run data migration behind the shared writer and queue ownership checks before enabling dispatch.
+
+Preserve each old update ID, terminal result, account, saved remote and visible anchors, counts, receipts, issues and link provenance. Convert queued, running and stopped updates into stopped sessions that require explicit Resume. Use 15 seconds where an interval is missing. Make migration and exclusion from queue dispatch atomic for each record. Retain the old ID in history and progress links. Verify replay after interruption, including on libraries already at schema 7, and check that saved import jobs remain readable and dispatchable.
 
 ### Google Photos order
 
 - Offer it for one account. With **All accounts** selected, ask the owner to choose one.
-- Show segments by `viewer_head`, newest first, then by media ID. Put a labeled gap between segments and state that their relative order is unknown. Show the unverified items last in their own group.
-- Make the cursor position an enum of the capture position and a viewer position of group, segment head and media ID. Read 48 rows by following links from the last row in one query, ordered by path length.
-- Recheck the last row's segment before continuing. If its link was retired, reload around the selected item.
-- Find a segment's last item by following its links in one query when paging backward into it. The measurements above show no need to store it.
-- Keep retained rows in page order. `BrowseController` currently sorts them by capture time after each page, which would scramble this order.
-- Support single selection, Command-click and Command–A. Limit a Shift selection to the retained rows and store it as individual IDs, because the current range compares capture times.
-- On an order change, keep the current item and focus, and clear range and account-wide selections.
+- Page segments by newest head first, then by occurrence key. Show a gap between segments and state that their relative order is unknown. Page isolated viewer occurrences and then Takeout-only copies in the final unverified group. A copy with a viewer occurrence contributes no extra Takeout-only row.
+- Use a viewer row key for each occurrence, with a separate media ID for details, shared evidence and future actions. Row-based selection and scroll anchors use the row key. Capture order continues to show one row per media in scope. When switching to viewer order with several occurrences of the selected media, choose its first row in the current account and order. When switching back, select the shared media row.
+- Make cursor position an enum for capture and viewer order. Include the viewer group, segment head when applicable and row key. Bind it to the existing library, session, account and direction, and to the library revision used to read the viewer page. Read up to 48 rows by following active links in one query, ordered by path length. Find the tail with one path query when paging backward into a segment.
+- When a continuation sees a newer library revision, reload around the current row or its surviving media. Keep retained pages in query order. Support single selection, Command-click and Command–A in viewer order. Store a Shift selection as explicit row keys within the retained window. On an order change, clear range and account-wide selections while preserving current item and focus where possible.
 
 ## Interface
 
-- Reuse the import history, progress and job controls for updates. These parts assume Import today:
-  - `JobController` holds one history, one open job and one issue list. Keep one of each per kind, so opening an update does not replace the open import.
-  - `MainWindow.runJob` sends **View progress** to Import, and `selectedJob` is empty outside Import, which disables the Job menu. Choose both by kind.
-  - `JobText` titles every job `Import` and tells the owner to start a new import for a reason it does not know. Add text for the update title, the `updating` phase and every new reason and issue.
-  - The missing-thumbnail problem suggests an import. Suggest an update for an item that has only a viewer source.
-- Progress shows the account, starting item, last saved item and the added, matched and failed counts. The total is unknown, so use an indeterminate indicator without a percentage.
+- **Update library** owns session history, progress and item issues. Reuse matching import presentation components where useful. Progress is reachable from the browser or by selecting a session in Update library. Activity and Problems can link to that progress view.
+- Use the browser's existing app-owned bar for **Start slideshow**, **Pause slideshow** or **Resume slideshow**, and **Stop slideshow**. Show the verified account, **Slideshow interval** in seconds, playback or download state, and processed count. Keep the controls available by keyboard and clear of Google's page.
+- Progress in **Update library** shows the account, starting item, last saved item and processed, added, matched and failed counts. The total is unknown, so omit a percentage. A stopped session offers **Open Item** followed by **Resume slideshow** in the browser.
 - Leave out the call limit, descriptions and follow-up controls. [P1-M13](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md), [P1-M14](milestone-14-photo-titles-and-descriptions-architecture.md) and [P1-M26](phase-1.md#p1-m26--automatic-follow-up-jobs) add them.
 - If the library needs an upgrade, point to the existing upgrade screen in Import.
 - Add the new labels to [UX terms](../ux-terms.md) and **Open Item** to the [action catalog](../ux-actions.md#action-catalog).
 
 ## Delivery and handoffs
 
-Each step ends with passing tests.
+Reuse the queued prototype's fixtures and persistence where they still represent the intended behavior. Record evidence against the overview checklist at each handoff.
 
-1. **Job kinds.** Change the core job types, storage, history and Problems. Test a queue with both kinds and every new reason with the in-memory store. Existing import tests keep passing.
-2. **Schema.** Add version 5 and its upgrades. Extend the upgrade fixture with `4-populated` and an interrupted version 4 upgrade, both before and after version 4 was published.
-3. **Rules.** Qualify the Takeout ID, store it and the sidecar title during import, then write the matching, import reuse, capture-time and link rules as pure functions with their tests.
-4. **Step commit.** Add `updates.rs` and a disposable Neo4j test, `disposable_neo4j_updates_the_library`, using the existing `Fault` points. Cover replay, a lost reply, two accounts, each link rule and a Takeout import after an update with one, no and several matches, and [measure long chains](#link-rules). Add it to the [test data table](../contribution-guide.md#test-data).
-5. **Runner.** Run jobs against a scripted `ViewerSource`. Cover every outcome, Stop during each request, a late reply after Stop, no registered viewer, and quitting while a request is waiting. Then connect the viewer controller and test it on the local pages, including a second account under `/u/1`.
-6. **Browse order.** Add the read queries, cursor and controller changes, then the order choice.
-7. **Interface.** Add setup, confirmation, history and progress with a stub controller in the Qt Quick tests. For live checks, fill a disposable library through the step-commit fixture with finished and stopped updates, then open the app on it. This shows history, progress and Google Photos order while **Start update** is disabled.
-8. **Live route.** Qualify the page with the owner, write its script and enable **Start update**. If a check fails, record the blocker and leave it disabled.
+1. **Foreground storage.** Add the session lifecycle and migrate queued-update records. Verify fresh and upgraded libraries, repeated migration and publish recovery. Exercise ownership, restart and writer contention before connecting browser playback.
+2. **Atomic reconciliation.** Carry the matching, import reuse, capture-time and link rules forward into the foreground step path. Update `disposable_neo4j_updates_the_library` for foreground receipts, lost replies, two accounts and both new and known Takeout keys. Run `disposable_neo4j_measures_update_steps` through that path and record the chosen pending-work budget and real timings. Check affected upgrade, job queue and import fixtures.
+3. **Fixture playback and desktop controls.** Connect the foreground runner to the scripted `ViewerSource` and the local browser fixture. Verify the timing, downloads, Pause and Stop races, stale callbacks and the second account route. Exercise setup, progress and recovery in Qt Quick and with the native app. Keep fixture requests on local test pages.
+4. **Browse and removal handoff.** Exercise account-scoped paging, stale cursors, shared media occurrences and selection using the same foreground commits. Reverify schema 7 suppression and resume after removal against the new session store. [P1-M11 acceptance](milestone-11-removal-and-reimport-overview.md#completion-checklist)
+5. **Live qualification.** Verify the live adapter and download route on the target Mac using the owner’s test accounts and photos. Record sanitized results for account identity, playback, adjacency, and download quality. Enable production Start and Resume after technical qualification passes. Keep the milestone active while required live acceptance is open.
 
-P1-M11 uses the viewer source's item ID for [suppression](milestone-11-removal-and-reimport-architecture.md#suppression-and-allow-reimport), where a suppressed item still advances the checkpoint. P1-M14 uses `rendition_digest` to verify an image that it fetches again.
+P1-M11 uses the account-scoped viewer source key for [suppression](milestone-11-removal-and-reimport-architecture.md#suppression-and-allow-reimport). A suppressed step advances the remote anchor without a visible occurrence or a bridging link. P1-M14 uses `rendition_digest` to verify an image that it fetches again.

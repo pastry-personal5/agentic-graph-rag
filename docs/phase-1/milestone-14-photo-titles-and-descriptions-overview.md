@@ -15,7 +15,7 @@ The installed local Qwen bundle fails the connector's JPEG digest check. The own
 
 ## Completion checklist
 
-- [ ] Record the owner decision and qualify the selected JPEG path with synthetic inputs on the target Mac. Verify that unavailable or unqualified capabilities are visible and that the app uses the selected profile.
+- [ ] Record the owner decision and qualify the selected JPEG path with synthetic inputs on the target Mac. Verify that unavailable or unqualified capabilities are visible and that the app uses the assigned profile for each of the two tasks.
 - [ ] Verify Import and Update library produce versioned titles and descriptions from verified photo inputs. Show the title in Browse rows, and the title, description and source caption distinctly in item details. Two items with the same title both keep it unchanged and stay separate items. Show no filename. Use the capture time while generated text is absent.
 - [ ] Resume after Stop and restart, reconcile an uncertain publication, and verify Cancel preserves the descriptions already committed. Verify a failed photo is reported, other eligible work can finish, and a later import or update that includes the failed photo can retry it.
 - [ ] Verify a saved description makes the item eligible for Analyze and that triple publication starts only when Analyze runs. Remove the item and verify current and superseded text, evidence and any reusable result content are purged.

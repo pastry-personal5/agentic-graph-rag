@@ -6,7 +6,8 @@ This handoff records the existing architecture contracts. Complete the implement
 
 ## Existing contracts
 
-- [Takeout ingestion](milestone-06-takeout-ingestion-architecture.md#commit-and-recover) and [viewer updates](milestone-10-update-library-architecture.md#job-and-viewer-boundary) provide verified rendition inputs. Full-resolution files are outside the app's retention scope. The viewer job can supply synthetic input while live qualification is pending.
+- [Takeout ingestion](milestone-06-takeout-ingestion-architecture.md#commit-and-recover) and [viewer updates](milestone-10-update-library-architecture.md#session-and-viewer-boundary) provide verified rendition inputs. Full-resolution files are outside the app's retention scope. The viewer session can supply synthetic input while live qualification is pending.
+- Resolve separate photo title and photo description assignments through [P1-M12](milestone-12-settings-and-ai-backends-architecture.md#task-assignments). Keep validated results for the same input revision available across a stop or restart, then publish the pair together. Retry the missing output when its attempt state permits it.
 - [P1-M13](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md) provides task leases, attempt settlement and revision-checked publication. The [generated text contract](../software-architecture.md#generated-media-text) commits title and description together, retains the versions cited by evidence and exposes the current description revision to [P1-M15](milestone-15-analyze-architecture.md).
 - [P1-M11](milestone-11-removal-and-reimport-architecture.md#removal-and-cleanup) requires removal to purge the item's text versions and task evidence, fence late results and retain only the accounting data needed to settle a call.
 

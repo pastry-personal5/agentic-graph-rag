@@ -1,6 +1,6 @@
 # P1-M28 — One Record per Photo Architecture
 
-Status: Active
+Status: Done
 
 Separate what belongs to the photo from what belongs to an account, so that one media record can serve several accounts. The [overview](milestone-28-one-record-per-photo-overview.md) holds the rules and checklist.
 

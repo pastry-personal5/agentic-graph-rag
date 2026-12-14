@@ -36,7 +36,8 @@ A dash indicates that the component has no prescribed UI label.
 
 | Term | Meaning |
 |------|---------|
-| Job | An import, library update, analysis or review that the owner starts and controls. |
+| Job | An import, analysis or review that the owner starts and controls. |
+| Update session | A foreground Google Photos slideshow run controlled through the browser bar. |
 | Job queue | The order in which jobs run, one at a time. [Queue rules](product-behavior.md#jobs-and-the-job-queue) |
 | Task | One unit of work inside a job, such as describing one photo. Use this term in code and architecture docs, not in the UI. |
 
@@ -52,7 +53,8 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Settings pane | Varies by category | `settingsPane` | `settings_pane` | Right pane that shows the selected category's heading and controls. |
 | Settings card | Varies by group | `settingsCard` | `settings_card` | Optional titled group of related controls in the settings pane. |
 | General settings | General | `generalSettings` | `general_settings` | Category for shared application preferences, including the call limit. |
-| AI backend settings | AI backends | `aiBackendSettings` | `ai_backend_settings` | Category for backend selection and permissions for the four AI tasks. |
+| AI backend settings | AI backends | `aiBackendSettings` | `ai_backend_settings` | Category for backend configuration, task assignments, and permissions. |
+| Task assignments card | Task assignments | `taskAssignmentsCard` | `task_assignments_card` | Table assigning a saved backend to each AI task category. |
 | Web search settings | Web search | `webSearchSettings` | `web_search_settings` | Category for independent text and visual web search providers. |
 | Keyboard shortcut settings | Keyboard Shortcuts | `keyboardShortcutSettings` | `keyboard_shortcut_settings` | Category for viewing and changing app action shortcuts. |
 | Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
@@ -113,7 +115,11 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |
 | Import duplicates | Duplicates | `importDuplicates` | `import_duplicates` | Items of a finished import that other accounts also hold. |
 | Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |
-| Start update button | Start update | `startUpdateButton` | `start_update_button` | Starts updating the account from the open Google Photos item. |
+| Slideshow interval field | Slideshow interval | `slideshowIntervalField` | `slideshow_interval_field` | Sets the minimum time per photo in seconds before starting the slideshow. |
+| Start slideshow button | Start slideshow | `startUpdateButton` | `start_update_button` | Starts app-controlled playback from the open photo. |
+| Pause slideshow button | Pause slideshow | `pauseUpdateButton` | `pause_update_button` | Pauses playback and ingestion. |
+| Resume slideshow button | Resume slideshow | `resumeUpdateButton` | `resume_update_button` | Continues ingestion from the verified browser state. |
+| Stop slideshow button | Stop slideshow | `stopUpdateButton` | `stop_update_button` | Ends playback and keeps saved photos. |
 | Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |
 | Update progress | Update progress | `updateProgress` | `update_progress` | Status, checkpoint, call usage and controls for the selected update. |
 | Analysis setup | New analysis | `analysisSetup` | `analysis_setup` | Account and item choices for the next analyze job. |

@@ -1,6 +1,8 @@
 # P1-M28 — One Record per Photo Implementation Plan
 
-Status: Active
+Status: Done
+
+The [overview](milestone-28-one-record-per-photo-overview.md#acceptance-evidence) records the completed acceptance checks. The original implementation steps are preserved below.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

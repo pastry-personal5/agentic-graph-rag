@@ -6,6 +6,32 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-14 — The owner asked to complete synthetic M10 verification before live qualification. Bound account confirmation to the current Google Photos slot and corrected how update entries appear in Problems. [Synthetic closeout](milestone-10-update-library-overview.md#december-14-synthetic-closeout)
+
+- 2026-12-13 — The owner kept automatic Google Photos timeline order in P1-M10 and made live acceptance a technical qualification of playback, item reads, and downloads. The owner will enable Peekaboo for the fixture walkthrough and can provide test accounts, photos, and a small Takeout sample. [M10 checklist](milestone-10-update-library-overview.md#completion-checklist)
+
+- 2026-12-13 — Added the foreground update worker, migration of queued update history, and browser slideshow controls. The worker preserves step receipts and requires the stored-photo input for each photo. Live controls remain gated on access and viewer qualification. [M10 completion checklist](milestone-10-update-library-overview.md#completion-checklist)
+
+- 2026-12-13 — Reviewed the P1-M10 foreground plan against the queued prototype. Specified how to migrate schema 6 and 7 development libraries, settle playback and writer races, and reverify suppression after migration. Identified the foreground fixture checks and the outstanding live acceptance evidence. [Update plan](milestone-10-update-library-overview.md)
+
+- 2026-12-13 — P1-M10 now requires a verified download of the stored photo before committing each photo slide. Qualify original-quality files separately from Storage saver files, and stop on an unavailable download. [Update plan](milestone-10-update-library-architecture.md#viewer-requests)
+
+- 2026-12-13 — Made the P1-M10 slideshow interval user-editable before Start. New sessions default to 15 seconds and retain the selected interval on Resume. [Update plan](milestone-10-update-library-architecture.md#setup)
+
+- 2026-12-13 — Removed slideshow updates from queue scheduling. The embedded browser controls foreground sessions, with their own history and checkpoints and per-photo writes through the shared library writer. [Update plan](milestone-10-update-library-architecture.md)
+
+- 2026-12-13 — Changed P1-M10 to a foreground, app-controlled slideshow that the owner starts from an open photo. Planned Start, Pause, Resume and Stop controls and a 30-second interval. Require verified adjacency across playback transitions and qualify page behavior separately from automated read access. [Update plan](milestone-10-update-library-architecture.md)
+
+- 2026-12-13 — Scheduled P1-M29 after P1-M11 and before P1-M12 to refactor library writes, shared jobs and desktop presentation. Added extension cases for successive graph edits, AI tasks and job kinds, plus a sequence for GUI polish. [Plan](milestone-29-refactoring-overview.md)
+
+- 2026-12-13 — Added a **Task assignments** card to P1-M12. Each AI task category gets its own backend assignment, including separate photo and video title and description rows. Codex assignments support per-task model and reasoning effort. [Layout](../ux-settings-information-architecture.md#task-assignments)
+
+- 2026-12-13 — Expanded P1-M12 to cover adding, editing, and removing Codex, Claude Code, and Ollama Qwen configurations, with validated aliases and a typed or picked Codex profile folder. [Plan](milestone-12-settings-and-ai-backends-overview.md)
+
+- 2026-12-13 — Revised P1-M10 and P1-M11 for the shared media model. Planned schema 6 viewer occurrences, import merges and copy reporting, and schema 7 all-account removal, suppression and recovery. Live update acceptance now tracks service permission separately from page behavior. [Update plan](milestone-10-update-library-architecture.md) · [Removal plan](milestone-11-removal-and-reimport-architecture.md)
+
+- 2026-12-13 — Completed P1-M28 after verifying the native backup and export pickers, a disposable schema 4 upgrade started in the app, and Browse under both accounts and **All accounts**. [Acceptance evidence](milestone-28-one-record-per-photo-overview.md#acceptance-evidence)
+
 - 2026-12-13 — Fixed **Duplicates** pagination at the last full page and when a reply arrives after reopening or refreshing the report. [Report design](milestone-28-one-record-per-photo-architecture.md#duplicates-report)
 
 - 2026-12-13 — Built P1-M28. Imports keep one record for byte-identical files across accounts, Browse lists every account that holds an item, and a finished import lists its copies under **Duplicates**. The upgrade to schema version 5 merges existing duplicates. The owner's library still has to be upgraded. [Evidence and unverified parts](milestone-28-one-record-per-photo-overview.md#acceptance-evidence)
