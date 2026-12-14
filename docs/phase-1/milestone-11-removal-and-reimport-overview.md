@@ -4,6 +4,8 @@ Status: Active
 
 Remove a shared item, every account copy and its private evidence from the local library. Suppress later observations that match its known source keys until the owner chooses Allow reimport.
 
+[Owner test checklist](owner-test-checklist.md#3-remove-a-photo-and-allow-it-back)
+
 ## Scope
 
 - Add **Remove from library…** to Browse item details with a confirmation sheet. Add **Removed items** with **Allow reimport**.
@@ -32,3 +34,5 @@ Build on [P1-M10](milestone-10-update-library-overview.md) schema version 6 and 
 - The update fixture resumed a stopped job from the remote item after removing its local checkpoint occurrence. It advanced and finished without drawing a link across the removal gap.
 - A populated schema 6 upgrade preserved its viewer occurrence and recovered after schema publication. The Qt Quick suite passed 65 tests with one documented accessibility deferral, including targeted confirmation, Cancel, and Allow reimport with a stub controller.
 - Peekaboo found the synthetic app window. The macOS GUI session was locked, which prevented screenshot capture and actionable window inspection. Live pointer and visual acceptance remain unchecked.
+- On December 14, the owner run used a disposable library with two completed Takeout imports. Peekaboo opened the confirmation sheet, verified its local-data, Google Photos and backup wording, and clicked **Cancel**. **Item details** still showed the photo. Confirming removal removed one photo and its source binding, preserved the other bindings, and showed an entry in **Removed items**.
+- Repeating that account's import reported one suppressed photo and left its source binding absent. After **Allow reimport**, another repeat import reported one added item with zero suppressed. The original source key pointed to a fresh media ID and its removal marker was gone. The two exports contained no byte-identical shared photos, so the owner run did not exercise all-account removal or an order gap.

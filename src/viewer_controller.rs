@@ -72,6 +72,9 @@ mod ffi {
         #[cxx_name = "photoDownloadActive"]
         fn photo_download_active(self: &ViewerController) -> bool;
         #[qinvokable]
+        #[cxx_name = "expectsPhotoDownload"]
+        fn expects_photo_download(self: &ViewerController, url: &QUrl) -> bool;
+        #[qinvokable]
         #[cxx_name = "photoDownloadFinished"]
         fn photo_download_finished(self: Pin<&mut ViewerController>, succeeded: bool);
         #[qinvokable]
@@ -88,7 +91,7 @@ mod ffi {
         /// Whether the page may navigate to this address.
         #[qinvokable]
         fn allows(self: &ViewerController, url: &QUrl) -> bool;
-        /// Whether this refused address means that sign-in is complete.
+        /// Whether the account page marks the end of a sign-in.
         #[qinvokable]
         #[cxx_name = "finishesSignIn"]
         fn finishes_sign_in(self: &ViewerController, url: &QUrl) -> bool;
@@ -678,6 +681,10 @@ impl ffi::ViewerController {
 
     fn photo_download_active(&self) -> bool {
         self.playback.download_directory().is_some()
+    }
+
+    fn expects_photo_download(&self, url: &QUrl) -> bool {
+        download_origin(url) && self.photo_download_active()
     }
 
     fn photo_download_finished(mut self: Pin<&mut Self>, succeeded: bool) {

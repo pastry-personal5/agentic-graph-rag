@@ -49,6 +49,7 @@ Item {
             viewer.show("no_item", {address: "one@example.com"})
             viewer.signingIn = false
             viewer.updateQualified = false
+            viewer.expectedDownload = ""
             // An earlier test can leave the same event behind.
             viewer.calls = []
             browser = createTemporaryObject(browserComponent, host)
@@ -96,7 +97,8 @@ Item {
             click("location.href = '/allowed'")
             tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/allowed"))
             viewer.signingIn = true
-            click("location.href = '/redirect'")
+            click("location.href = '/account-finish'")
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/account-finish"))
             tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"))
             compare(browser.blockedHost, "")
             verify(!fetch("/hits").some(hit => hit.startsWith("18732")))
@@ -135,6 +137,59 @@ Item {
             tryVerify(() => seen.state === WebEngineDownloadRequest.DownloadCancelled)
             browser.profile.downloadRequested.disconnect(record)
             compare(String(browser.page.url), host.pages + "/start")
+        }
+
+        function test_attachmentNavigationKeepsTheVerifiedDocument(): void {
+            viewer.updateQualified = true
+            viewer.expectedDownload = host.pages + "/download"
+            let seen = null
+            browser.profile.downloadRequested.connect(download => seen = download)
+            click("location.href = '/download'")
+            tryVerify(() => seen !== null)
+            tryCompare(browser, "pendingDownloadNavigation", "")
+            compare(String(browser.page.url), host.pages + "/start")
+            verify(!viewer.calls.includes("started"))
+            verify(!viewer.calls.includes("stopped"))
+
+            viewer.expectedDownload = host.pages + "/allowed"
+            click("location.href = '/allowed'")
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/allowed"))
+            verify(viewer.calls.includes("started"))
+        }
+
+        function test_storedDownloadMatchesTheMenuLabelWithItsShortcut(): void {
+            const playback = fetch("/playback-script").script
+            js(`
+                history.pushState({}, "", "/photo/fixture");
+                document.body.innerHTML = \`
+                    <div class="fzyONc" data-media-key="fixture">
+                        <div class="VmkiKe" style="text-align: center">
+                            <c-wiz data-media-key="fixture" data-width="1" data-height="1">
+                                <img class="BiCYpc" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+                            </c-wiz>
+                        </div>
+                        <div role="menu" hidden>
+                            <div role="menuitem" aria-label="Download (keyboard shortcut Shift+D)">
+                                <span>Download</span><span>Shift+D</span>
+                            </div>
+                            <div role="menuitem">Download all</div>
+                        </div>
+                    </div>\`;
+                document.querySelectorAll('[role="menuitem"]').forEach(entry =>
+                    entry.addEventListener("click", () => document.body.dataset.clicked = entry.textContent.trim()));
+                true;
+            `)
+            tryVerify(() => js("document.querySelector('img').naturalWidth === 1"))
+            const command = phase => JSON.parse(js(`(${playback})({
+                phase: "${phase}",
+                probe: () => JSON.stringify({item: "fixture", address: "one@example.com", kind: "photo"})
+            })`)).state
+            compare(command("find_download"), "waiting")
+            js("document.querySelector('[role=menu]').hidden = false")
+            compare(command("find_download"), "download_ready")
+            compare(js("document.body.dataset.clicked ?? ''"), "")
+            compare(command("download"), "sent")
+            compare(js("document.body.dataset.clicked"), "DownloadShift+D")
         }
 
         function test_devicePermissionsAreDenied(): void {

@@ -26,6 +26,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 |-----|----------------|
 | [Phase 1](phase-1/phase-1.md) | Milestones, status and exit criteria. |
 | [Phase 1 changelog](phase-1/changelog.md) | Phase history and links to decisions. |
+| [Owner test checklist](phase-1/owner-test-checklist.md) | Copy-and-paste setup and short checks for live slideshow and removal. |
 | [P1-M1 overview](phase-1/milestone-01-research-overview.md) | Research questions, scope and completion evidence. |
 | [P1-M1 research approach](phase-1/milestone-01-research-architecture.md) | How to trace a photo from source to graph and GUI. |
 | [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions, delivery order and acceptance evidence. |

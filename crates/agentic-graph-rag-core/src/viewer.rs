@@ -3,10 +3,6 @@
 use crate::{browse::AccountOption, import::Account};
 use serde_json::Value;
 
-/// Hosts that Google uses for sign-in, account switching and sign-out.
-/// After a password, Google can also redirect through a country domain.
-// shortcut: only Korea's domain is allowed, add another once live sign-in shows it blocked.
-const SIGN_IN_HOSTS: [&str; 2] = ["accounts.google.com", "accounts.google.co.kr"];
 const REPLY_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -29,15 +25,18 @@ pub fn classify(scheme: &str, user_info: &str, host: &str, port: Option<u16>, pa
     if scheme != "https" || !user_info.is_empty() || !matches!(port, None | Some(443)) {
         return Page::Outside;
     }
-    // Google Photos sends signed-out visitors to this page. The rest of the site stays blocked.
-    let landing = host == "www.google.com" && matches!(path, "/photos/about" | "/photos/about/");
-    // Google sets its YouTube session here after accepting a password, then returns.
-    let hand_off = host == "accounts.youtube.com" && path == "/accounts/SetSID";
-    if landing || hand_off || SIGN_IN_HOSTS.contains(&host) {
-        return Page::SignIn;
-    }
     if host != "photos.google.com" {
-        return Page::Outside;
+        // Google can hand off sign-in through its regional account and YouTube endpoints.
+        let hand_off = host == "accounts.google.co.kr"
+            || (host == "accounts.youtube.com" && path == "/accounts/SetSID");
+        let google_subdomain = host
+            .strip_suffix(".google.com")
+            .is_some_and(|subdomain| !subdomain.is_empty());
+        return if google_subdomain || hand_off {
+            Page::SignIn
+        } else {
+            Page::Outside
+        };
     }
     let route = path
         .strip_prefix("/u/")
@@ -176,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_exact_origins_and_routes() {
+    fn classifies_allowed_hosts_and_routes() {
         let photos = |path: &str| page("photos.google.com", path);
         for path in ["", "/", "/u/0", "/u/12/"] {
             assert_eq!(photos(path), Page::Timeline, "{path}");
@@ -219,8 +218,12 @@ mod tests {
             assert_eq!(page("accounts.youtube.com", path), Page::Outside, "{path}");
         }
         assert_eq!(page("www.youtube.com", "/accounts/SetSID"), Page::Outside);
-        for path in ["/", "/search", "/photos/about/x", "/url"] {
-            assert_eq!(page("www.google.com", path), Page::Outside, "{path}");
+        for host in [
+            "gds.google.com",
+            "www.google.com",
+            "nested.service.google.com",
+        ] {
+            assert_eq!(page(host, "/photo/AF1"), Page::SignIn, "{host}");
         }
     }
 
@@ -228,9 +231,12 @@ mod tests {
     fn refuses_lookalike_addresses() {
         for host in [
             "photos.google.com.example",
-            "evil-photos.google.com",
+            "evil-photos.example",
             "accounts.google.com.",
             "accounts.google.co.kr.example",
+            "gds.google.com.example",
+            "notgoogle.com",
+            ".google.com",
             "google.com",
             "",
         ] {

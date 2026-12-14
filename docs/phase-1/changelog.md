@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-14 — The owner approved HTTPS navigation to `*.google.com` in the embedded browser after sign-in stopped at a blocked link to `gds.google.com`. [Page policy](milestone-09-google-photos-browser-architecture.md#page-policy)
+
 - 2026-12-14 — The owner asked to complete synthetic M10 verification before live qualification. Bound account confirmation to the current Google Photos slot and corrected how update entries appear in Problems. [Synthetic closeout](milestone-10-update-library-overview.md#december-14-synthetic-closeout)
 
 - 2026-12-13 — The owner kept automatic Google Photos timeline order in P1-M10 and made live acceptance a technical qualification of playback, item reads, and downloads. The owner will enable Peekaboo for the fixture walkthrough and can provide test accounts, photos, and a small Takeout sample. [M10 checklist](milestone-10-update-library-overview.md#completion-checklist)

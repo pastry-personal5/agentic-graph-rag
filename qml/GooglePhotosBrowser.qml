@@ -27,6 +27,7 @@ FocusScope {
     readonly property bool slideshowQualified: controller.updateQualified ?? false
     readonly property bool playbackAttached: slideshowQualified && visible && page !== null
     property WebEngineDownloadRequest photoTransfer: null
+    property string pendingDownloadNavigation: ""
     readonly property int storedPhotoLimit: 128 * 1024 * 1024
     onPlaybackAttachedChanged: {
         controller.attachPlayback(playbackAttached)
@@ -183,6 +184,8 @@ FocusScope {
         running: root.playbackAttached
         onTriggered: {
             root.checkPhotoTransfer()
+            if (root.pendingDownloadNavigation !== "")
+                return
             const command = root.controller.playbackCommand()
             if (command === "")
                 return
@@ -317,12 +320,29 @@ FocusScope {
 
             onUrlChanged: root.controller.routeChanged(url)
             onLoadingChanged: info => {
+                const address = String(info.url)
+                const pending = root.pendingDownloadNavigation
+                root.pendingDownloadNavigation = ""
+                if (pending !== "") {
+                    // An attachment leaves the current document open. A regular load still invalidates it.
+                    if (info.status === WebEngineView.LoadStoppedStatus && info.isDownload && address === pending)
+                        return
+                    root.controller.loadStarted()
+                }
                 switch (info.status) {
                 case WebEngineView.LoadStartedStatus:
-                    root.controller.loadStarted()
+                    if (pending === "") {
+                        if (root.controller.expectsPhotoDownload(info.url))
+                            root.pendingDownloadNavigation = address
+                        else
+                            root.controller.loadStarted()
+                    }
                     break
                 case WebEngineView.LoadSucceededStatus:
+                    const returnToPhotos = root.controller.finishesSignIn(url)
                     root.controller.loadSucceeded(url)
+                    if (returnToPhotos)
+                        url = root.startUrl
                     break
                 case WebEngineView.LoadStoppedStatus:
                     root.controller.loadStopped()
@@ -331,7 +351,10 @@ FocusScope {
                     root.controller.pageLost()
                 }
             }
-            onRenderProcessTerminated: root.controller.pageLost()
+            onRenderProcessTerminated: {
+                root.pendingDownloadNavigation = ""
+                root.controller.pageLost()
+            }
 
             onNavigationRequested: request => {
                 if (!request.isMainFrame)
@@ -341,12 +364,6 @@ FocusScope {
                 } else {
                     // Reject first. Qt leaves the address empty if it cannot parse it, and URL() throws on that.
                     request.reject()
-                    if (root.controller.finishesSignIn(request.url)) {
-                        root.blockedHost = ""
-                        // Let Qt finish the refused navigation first.
-                        Qt.callLater(() => { url = root.startUrl })
-                        return
-                    }
                     const address = String(request.url)
                     root.blockedHost = (address && new URL(address).host) || qsTr("an unsupported address")
                 }

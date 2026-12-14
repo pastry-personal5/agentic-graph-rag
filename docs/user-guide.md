@@ -83,7 +83,7 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 - The account must use the address you entered in **Import**. Capitalization does not matter, but dots and plus tags do.
 - Open the item from the main Photos timeline. Albums, search results and shared items cannot start an update.
-- The browser blocks links that leave Google Photos, new windows, unsolicited downloads and camera, microphone, location or notification requests. The planned slideshow downloads only the current photo through its verified update session.
+- The browser allows HTTPS links to `*.google.com` and the [additional sign-in endpoints](phase-1/milestone-09-google-photos-browser-architecture.md#page-policy). It blocks new windows, unsolicited downloads, and camera, microphone, location or notification requests. The planned slideshow downloads only the current photo through its verified update session.
 - To sign out, use the account menu on the Google page. The app keeps the session in the private folder `~/Library/Application Support/Agentic Graph RAG/browser`. To remove it completely, quit the app and delete that folder.
 
 ## Browse by capture time

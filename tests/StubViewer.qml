@@ -10,11 +10,12 @@ QtObject {
     property var calls: []
     property bool signingIn: false
     property bool updateQualified: false
+    property url expectedDownload
 
     function show(state: string, extra: var): void { view = JSON.stringify(Object.assign({state: state, host: "127.0.0.1"}, extra ?? {})) }
     function call(...args): void { calls = [...calls, args.join(" ")] }
     function allows(url: url): bool { return /^(http:\/\/127\.0\.0\.1:18731|https:\/\/localhost:18733)\//.test(String(url)) }
-    function finishesSignIn(url: url): bool { return signingIn }
+    function finishesSignIn(url: url): bool { return signingIn && String(url) === "http://127.0.0.1:18731/account-finish" }
     function loadStarted(): void { call("started") }
     function loadSucceeded(url: url): void { call("succeeded", url) }
     function loadStopped(): void { call("stopped") }
@@ -27,4 +28,5 @@ QtObject {
     function controlUpdate(action: string): void { call("update", action) }
     function playbackCommand(): string { return "" }
     function acceptPhotoDownload(url: url): string { return "" }
+    function expectsPhotoDownload(url: url): bool { return String(url) === String(expectedDownload) && String(url) !== "" }
 }

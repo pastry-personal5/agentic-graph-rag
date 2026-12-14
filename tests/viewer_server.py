@@ -34,6 +34,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         if self.path == "/setup":
             return self.reply(json.dumps({"root": root}).encode(), "application/json")
+        if self.path == "/playback-script":
+            script = pathlib.Path(__file__).resolve().parents[1] / "src/viewer-playback.js"
+            return self.reply(json.dumps({"script": script.read_text()}).encode(), "application/json")
         if self.path == "/hits":
             return self.reply(json.dumps(hits).encode(), "application/json")
         if self.path.startswith("/end-page/"):

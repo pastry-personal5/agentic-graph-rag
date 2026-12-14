@@ -14,7 +14,15 @@
     const keys = items.map(item => item.getAttribute("data-media-key"));
     const matching = items.filter(item => item.getAttribute("data-media-key") === route?.[2]);
     const item = matching.length === 1 ? matching[0] : null;
-    const result = (state, extra = {}) => JSON.stringify({ state, observation, ...extra });
+    const result = (state, extra = {}) => JSON.stringify({ state, observation, ...extra,
+        diagnostic: [!!route, !!observation?.item, owners.length, items.length, matching.length,
+            !!visible(item), !!item?.closest(".VmkiKe"),
+            item?.querySelectorAll("img, video, iframe").length ?? 0,
+            item?.querySelectorAll("img.BiCYpc, video, iframe").length ?? 0,
+            document.querySelectorAll("c-wiz[data-media-key][data-width][data-height]").length,
+            document.querySelectorAll(".fzyONc").length,
+            document.querySelectorAll(".VmkiKe").length]
+    });
 
     if (!route || !item || !visible(item) || observation?.item !== route[2])
         return result("waiting");
@@ -137,11 +145,18 @@
         return result("menu");
     }
 
-    if (phase === "download") {
-        const entries = [...document.querySelectorAll('[role="menuitem"]')].filter(entry => visible(entry)
-            && (entry.getAttribute("aria-label") ?? entry.textContent.trim()).replace(/\s+/g, " ") === "Download");
+    if (phase === "find_download" || phase === "download") {
+        // An expanded accessible name can differ from the visible label and shortcut.
+        const downloadLabel = /^Download(?:\s*Shift\s*\+\s*D)?$/;
+        const entries = [...document.querySelectorAll('[role="menuitem"]')].filter(entry =>
+            visible(entry) && (downloadLabel.test(entry.getAttribute("aria-label")?.trim() ?? "")
+                || downloadLabel.test(entry.innerText.trim())));
+        if (entries.length === 0)
+            return result("waiting");
         if (entries.length !== 1)
             return result("unavailable");
+        if (phase === "find_download")
+            return result("download_ready");
         entries[0].click();
         return result("sent");
     }

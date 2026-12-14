@@ -28,7 +28,7 @@ pub struct Driver {
     serial: u64,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Probe,
     ReadInfo,
@@ -37,6 +37,7 @@ enum Phase {
     Advance,
     Settle,
     Menu,
+    FindDownload,
     Download,
     VerifyFile,
 }
@@ -138,6 +139,7 @@ impl Driver {
             Phase::Advance => "next",
             Phase::Settle => "settle",
             Phase::Menu => "menu",
+            Phase::FindDownload => "find_download",
             Phase::Download => {
                 pending.click_dispatched = true;
                 "download"
@@ -283,6 +285,18 @@ impl Pending {
         let Some(state) = value["state"].as_str() else {
             return Some(Err(UpdateReason::ViewerUnavailable.into()));
         };
+        if std::env::var_os("AGR_OWNER_SLIDESHOW_TRACE").is_some()
+            && let Some(fields) = value["diagnostic"].as_array()
+        {
+            let counts: Vec<_> = fields
+                .iter()
+                .map(|field| field.as_u64().or_else(|| field.as_bool().map(u64::from)))
+                .collect();
+            eprintln!(
+                "owner slideshow {:?} state={state} counts={counts:?}",
+                self.phase
+            );
+        }
         if self.phase == Phase::Advance && state == "sent" {
             self.phase = Phase::Settle;
             return None;
@@ -292,6 +306,10 @@ impl Pending {
             self.settled = None;
             if self.phase == Phase::ReadInfo {
                 self.info = None;
+            }
+            if self.phase == Phase::Download && !self.accepted {
+                self.phase = Phase::FindDownload;
+                self.click_dispatched = false;
             }
             return None;
         }
@@ -396,6 +414,10 @@ impl Pending {
                 None
             }
             (Phase::Menu, "menu") => {
+                self.phase = Phase::FindDownload;
+                None
+            }
+            (Phase::FindDownload, "download_ready") => {
                 self.phase = Phase::Download;
                 None
             }
@@ -683,6 +705,17 @@ mod tests {
             let ticket = command(&mut driver, "menu");
             assert!(driver.accept_download().is_none());
             reply(&mut driver, &ticket, "menu", &source, Some(&directory.0));
+            let ticket = command(&mut driver, "find_download");
+            assert!(driver.accept_download().is_none());
+            reply(&mut driver, &ticket, "waiting", &source, Some(&directory.0));
+            let ticket = command(&mut driver, "find_download");
+            reply(
+                &mut driver,
+                &ticket,
+                "download_ready",
+                &source,
+                Some(&directory.0),
+            );
             let ticket = command(&mut driver, "download");
             let path = driver.accept_download().unwrap().join(FILE_NAME);
             assert!(driver.accept_download().is_none());
@@ -735,6 +768,8 @@ mod tests {
                 }
                 let ticket = command(&mut driver, "menu");
                 reply(&mut driver, &ticket, "menu", &source, stage);
+                let ticket = command(&mut driver, "find_download");
+                reply(&mut driver, &ticket, "download_ready", &source, stage);
                 let ticket = command(&mut driver, "download");
                 let path = driver.accept_download().unwrap().join(FILE_NAME);
                 File::create(path).unwrap().set_len(size).unwrap();

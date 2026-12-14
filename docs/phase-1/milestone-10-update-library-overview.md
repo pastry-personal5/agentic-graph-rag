@@ -4,6 +4,8 @@ Status: Active
 
 The owner starts a foreground slideshow from an open photo in the embedded Google Photos browser. The app reconciles verified slides with the local library and makes each account’s observed Google Photos order available in Browse.
 
+[Owner test checklist](owner-test-checklist.md#2-play-pause-and-stop-google-photos)
+
 ## Scope
 
 - Add a foreground update session with its own setup, progress, history and checkpoint recovery. The browser controls its lifecycle independently of the job queue.
@@ -76,6 +78,14 @@ The desktop worker now has a foreground playback path and an in-place migration 
 - The available synthetic application logs and captured standard error contained no fixture account addresses, viewer item IDs, photo filenames, or remote media URLs. Qt reported local thumbnail-provider URLs for some missing fixture thumbnails.
 - Google Photos order passed automated paging, repeated-occurrence, gap, and invalidated-cursor checks. Peekaboo could display the native Browse timeline, but the order and account selectors and history rows do not expose a background click action. The native order/account and stopped-history interaction checks remain open.
 - Live qualification remains pending. The owner asked to finish synthetic verification before signing in to test accounts or supplying live samples.
+
+### December 14 owner run
+
+- Both Takeout imports completed in a disposable schema 7 library. On macOS 27.2.1 with Qt 6.11.2, the embedded browser initially blocked `gds.google.com`. After the [owner-approved navigation change](milestone-09-google-photos-browser-architecture.md#page-policy), the owner signed in and confirmed the correct account, **Photo open**, and a 15-second default.
+- The first live run at 5 seconds stopped after 24.4 seconds with `viewer_unavailable`, zero saved slides, and no retained stored-photo digest. That run had no phase trace.
+- A traced retry verified the starting photo and opened **More**, then stopped with `photo_download_unavailable` before clicking **Download**. The open menu contained one Download row whose accessible name did not match the command label. The adapter now checks the visible row label, including its optional **Shift+D** shortcut, and waits for a unique match before dispatch. The Qt Quick regression covers a delayed menu and an expanded accessible name.
+- After the click succeeded, WebEngine treated the attachment as a navigation and the app invalidated the slideshow's document before the download could finish. The browser now waits for WebEngine to classify an expected attachment load. The Qt Quick fixture verifies that the attachment preserves the current document and that ordinary navigation still starts a new one.
+- The repaired build downloaded and verified the starting photo and advanced through the main timeline at a 15-second interval. The browser bar showed **Paused · 15 seconds · 4 saved**. After Stop, Update history showed **Stopped** and **4 visited**. The test still reported incomplete Info panel reads. Download quality comparisons and second-account qualification remain open.
 
 ### Queued prototype checks
 
