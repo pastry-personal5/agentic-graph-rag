@@ -175,7 +175,7 @@ impl Connection {
         previous: Option<Confirmation>,
     ) -> Result<Status, Failure> {
         let local = LocalState::open(&self.directory)?;
-        let (target, mut password) = settings::configured(&self.config)?;
+        let (target, password) = settings::configured(&self.config)?;
         let saved = local.saved()?;
         let binding = match &saved {
             Saved::New => None,
@@ -189,7 +189,6 @@ impl Connection {
         let transport = Transport::connect(&target)?;
         neo4j::verify_authentication(&target, &transport)?;
         let confirmed = matches!(action, Action::Confirm);
-        password.validate()?;
         let store = Store::new(&target, &transport, &password);
         let database_id = store.identify()?;
         if binding.is_some_and(|binding| binding.database_id != database_id) {

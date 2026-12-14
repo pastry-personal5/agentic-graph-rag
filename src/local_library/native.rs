@@ -76,26 +76,26 @@ pub fn no_allow_acl(path: &Path) -> bool {
 pub struct Password(Vec<u8>);
 
 impl Password {
-    pub fn from_input(password: String) -> Self {
-        Self(password.into_bytes())
+    // Every instance is ready for the native adapter, including fixture callers.
+    pub fn from_input(password: String) -> Result<Self, Failure> {
+        let mut password = Self(password.into_bytes());
+        if password.0 == b"neo4j"
+            || password.0.is_empty()
+            || password.0.len() > 4096
+            || password.0.contains(&0)
+        {
+            return Err(Failure::Credentials);
+        }
+        password.0.push(0);
+        Ok(password)
     }
 
     #[cfg(test)]
     pub fn text(&self) -> &str {
-        std::str::from_utf8(&self.0).unwrap()
-    }
-
-    pub fn validate(&mut self) -> Result<(), Failure> {
-        if self.0 == b"neo4j"
-            || self.0.is_empty()
-            || self.0.len() > 4096
-            || self.0.contains(&0)
-            || std::str::from_utf8(&self.0).is_err()
-        {
-            return Err(Failure::Credentials);
-        }
-        self.0.push(0);
-        Ok(())
+        CStr::from_bytes_with_nul(&self.0)
+            .unwrap()
+            .to_str()
+            .unwrap()
     }
 
     fn pointer(&self) -> *const c_char {
@@ -110,6 +110,24 @@ impl Drop for Password {
             unsafe { ptr::write_volatile(byte, 0) };
         }
     }
+}
+
+#[test]
+fn password_is_validated_and_terminated_at_construction() {
+    for invalid in [
+        String::new(),
+        "neo4j".into(),
+        "a\0b".into(),
+        "x".repeat(4097),
+    ] {
+        assert!(matches!(
+            Password::from_input(invalid),
+            Err(Failure::Credentials)
+        ));
+    }
+    let input = "é".repeat(2048);
+    let password = Password::from_input(input.clone()).unwrap();
+    assert_eq!(password.text(), input);
 }
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_millis(4500);

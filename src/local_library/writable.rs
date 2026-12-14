@@ -119,7 +119,7 @@ impl Connection {
 
     pub(super) fn attach(&self, create_storage: bool) -> Result<(Writable, Library), Failure> {
         let local = LocalState::open(&self.directory)?;
-        let (target, mut password) = settings::configured(&self.config)?;
+        let (target, password) = settings::configured(&self.config)?;
         let Saved::Bound(binding) = local.saved()? else {
             return Err(Failure::WrongLibrary);
         };
@@ -128,7 +128,6 @@ impl Connection {
         }
         let transport = Transport::connect(&target)?;
         neo4j::verify_authentication(&target, &transport)?;
-        password.validate()?;
         let store = Store::new(&target, &transport, &password);
         if store.identify()? != binding.database_id {
             return Err(Failure::WrongLibrary);

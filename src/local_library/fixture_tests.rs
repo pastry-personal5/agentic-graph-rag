@@ -38,8 +38,7 @@ fn disposable_neo4j_recovers_planned_initialization() {
     drop(local);
 
     let config = directory.join("global_config.yaml");
-    let (_, mut password) = settings::configured(&config).expect("synthetic password");
-    password.validate().expect("valid fixture password");
+    let (_, password) = settings::configured(&config).expect("valid fixture password");
     let transport = Transport::connect(&target).expect("verified transport");
     let store = Store::new(&target, &transport, &password);
     let db = store.identify().expect("fixture database id");

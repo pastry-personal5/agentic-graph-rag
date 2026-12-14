@@ -253,7 +253,7 @@ fn parse_config(bytes: &[u8]) -> Result<(Target, Password), Failure> {
     let password = match section.remove("password") {
         None | Some(Value::Null) => return Err(Failure::PasswordMissing),
         Some(Value::String(text)) if text.is_empty() => return Err(Failure::PasswordMissing),
-        Some(Value::String(text)) => Password::from_input(text),
+        Some(Value::String(text)) => Password::from_input(text)?,
         Some(_) => return Err(Failure::Settings),
     };
     let target = Target::from_settings(&Value::Object(std::mem::take(section)))?;
