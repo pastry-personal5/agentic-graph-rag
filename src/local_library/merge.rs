@@ -9,20 +9,6 @@ const BATCH: usize = 512;
 /// Digests merged in one transaction.
 const DIGESTS: usize = 200;
 
-/// The properties that each entry of `Summary::merge` decides.
-const DECIDED: [&[&str]; 4] = [
-    &["capture_ms"],
-    &["local_time"],
-    &["latitude", "longitude", "altitude"],
-    &["caption"],
-];
-const THUMBNAIL: [&str; 4] = [
-    "thumbnail",
-    "thumbnail_bytes",
-    "thumbnail_recipe",
-    "thumbnail_frame_ms",
-];
-
 pub(super) fn merge_duplicates(store: &Store<'_>, id: &str, from: u64) -> Result<(), Failure> {
     each_media(
         store,
@@ -93,8 +79,7 @@ fn merge(store: &Store<'_>, id: &str, from: u64, digests: &[Value]) -> Result<()
     let rows = transaction.run(
         "UNWIND $digests AS digest MATCH (m:AGRMedia {digest: digest})
          WITH m ORDER BY digest, m.id
-         RETURN m {.id, .digest, .summary, .capture_ms, .local_time, .latitude, .longitude,
-             .altitude, .caption, .thumbnail, .thumbnail_bytes, .thumbnail_recipe, .thumbnail_frame_ms}",
+         RETURN m {.id, .digest, .summary, has_thumbnail: m.thumbnail IS NOT NULL}",
         json!({ "digests": digests }),
     )?;
     let summary = |item: &Value| {
@@ -107,29 +92,25 @@ fn merge(store: &Store<'_>, id: &str, from: u64, digests: &[Value]) -> Result<()
     for group in rows.chunk_by(|a, b| a[0]["digest"] == b[0]["digest"]) {
         let first = &group[0][0];
         let mut evidence = summary(first)?;
-        let mut properties: Map<String, Value> = Map::new();
-        for name in DECIDED.concat().into_iter().chain(THUMBNAIL) {
-            properties.insert(name.into(), first[name].clone());
-        }
+        let mut winners = [&first["id"]; 4];
+        let mut thumbnail = first["has_thumbnail"]
+            .as_bool()
+            .ok_or(Failure::Protocol)?
+            .then_some(&first["id"]);
         for row in &group[1..] {
             let other = &row[0];
             let won = evidence.merge(&summary(other)?);
-            for (names, _) in DECIDED.iter().zip(won).filter(|(_, won)| *won) {
-                for name in *names {
-                    properties.insert((*name).into(), other[*name].clone());
-                }
+            for (winner, _) in winners.iter_mut().zip(won).filter(|(_, won)| *won) {
+                *winner = &other["id"];
             }
-            if properties["thumbnail"].is_null() {
-                for name in THUMBNAIL {
-                    properties.insert(name.into(), other[name].clone());
-                }
+            if thumbnail.is_none() && other["has_thumbnail"].as_bool().ok_or(Failure::Protocol)? {
+                thumbnail = Some(&other["id"]);
             }
             moves.push(json!({ "old": other["id"], "keep": first["id"] }));
         }
-        properties.insert("summary".into(), json!(evidence.to_json()));
-        let unknown = properties["capture_ms"].is_null().then_some(true);
-        properties.insert("capture_unknown".into(), json!(unknown));
-        kept.push(json!({ "id": first["id"], "properties": properties }));
+        let [capture, local, place, caption] = winners;
+        kept.push(json!({"id": first["id"], "summary": evidence.to_json(), "capture": capture,
+            "local": local, "place": place, "caption": caption, "thumbnail": thumbnail.unwrap_or(&first["id"])}));
     }
     let targets: Map<String, Value> = moves
         .iter()
@@ -137,7 +118,17 @@ fn merge(store: &Store<'_>, id: &str, from: u64, digests: &[Value]) -> Result<()
         .collect();
     let rows = json!({ "kept": kept, "moves": moves, "targets": targets });
     for statement in [
-        "UNWIND $kept AS row MATCH (m:AGRMedia {id: row.id}) SET m += row.properties",
+        "UNWIND $kept AS row
+         MATCH (m:AGRMedia {id: row.id}), (capture:AGRMedia {id: row.capture}),
+               (local:AGRMedia {id: row.local}), (place:AGRMedia {id: row.place}),
+               (caption:AGRMedia {id: row.caption}), (thumbnail:AGRMedia {id: row.thumbnail})
+         SET m.summary = row.summary, m.capture_ms = capture.capture_ms,
+             m.capture_unknown = CASE WHEN capture.capture_ms IS NULL THEN true END,
+             m.local_time = local.local_time, m.latitude = place.latitude,
+             m.longitude = place.longitude, m.altitude = place.altitude,
+             m.caption = caption.caption, m.thumbnail = thumbnail.thumbnail,
+             m.thumbnail_bytes = thumbnail.thumbnail_bytes, m.thumbnail_recipe = thumbnail.thumbnail_recipe,
+             m.thumbnail_frame_ms = thumbnail.thumbnail_frame_ms",
         "UNWIND $moves AS row
          MATCH (keep:AGRMedia {id: row.keep})
          MATCH (:AGRMedia {id: row.old})<-[link:AGR_SOURCE_OF]-(s:AGRSource)

@@ -45,7 +45,8 @@ GridLayout {
     }
 
     function label(action: string): string {
-        return qsTr("%1, import for %2").arg(action).arg(job?.account ?? "")
+        return job?.kind === "update" ? qsTr("%1, update for %2").arg(action).arg(job.account)
+            : qsTr("%1, import for %2").arg(action).arg(job?.account ?? "")
     }
 
     columns: Math.max(1, Math.min(4, Math.floor(room / 140)))

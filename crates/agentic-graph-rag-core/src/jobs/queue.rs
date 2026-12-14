@@ -1,6 +1,6 @@
 use super::{
-    Actions, Cancel, Event, Job, Phase, Progress, Reason, Rejected, Request, Snapshot, State,
-    Trouble, View,
+    Actions, Cancel, Event, Job, Kind, Phase, Progress, Reason, Rejected, Request, Snapshot, State,
+    Trouble, UpdateReason, View,
 };
 use crate::import::Interruption;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -33,10 +33,15 @@ pub trait JobStore {
     fn job(&self, id: &str) -> Result<Option<Job>, StoreError>;
     /// The running job, queued jobs in order, then recently stopped jobs.
     fn active(&self) -> Result<Vec<Job>, StoreError>;
-    /// Each account's most recently settled Done or Failed job.
+    /// Each account and kind's most recently settled Done or Failed job.
     fn latest(&self) -> Result<Vec<Job>, StoreError>;
     /// Newest jobs first, after the given creation time and ID.
-    fn history(&self, after: Option<(u64, &str)>, limit: usize) -> Result<Vec<Job>, StoreError>;
+    fn history(
+        &self,
+        kind: Kind,
+        after: Option<(u64, &str)>,
+        limit: usize,
+    ) -> Result<Vec<Job>, StoreError>;
     fn missing_thumbnails(&self) -> Result<u64, StoreError>;
 }
 
@@ -46,6 +51,7 @@ pub enum Outcome {
     /// The runner's last commit also marked the job Done.
     Finished,
     Interrupted(Interruption),
+    UpdateInterrupted(UpdateReason),
     Storage,
     LibraryLost,
 }
@@ -195,9 +201,11 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         (self.notify)(Notice::Changed(job.clone()));
         let result = self.publish().and_then(|()| {
             let outcome = self.runner.run(&job, &cancel, &|phase, progress| {
-                if let Some(run) = &mut self.current().run {
-                    run.phase = phase;
-                }
+                let mut current = self.current();
+                let Some(run) = current.run.as_mut().filter(|run| !run.cancel.is_set()) else {
+                    return;
+                };
+                run.phase = phase;
                 (self.notify)(Notice::Progress {
                     job_id: job.id.clone(),
                     phase,
@@ -221,6 +229,10 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             Outcome::LibraryLost => return Err(StoreError::Unavailable),
             Outcome::Finished => return self.store.job(&job.id),
             Outcome::Storage => Event::Interrupt(Reason::Storage),
+            Outcome::UpdateInterrupted(
+                reason @ (UpdateReason::ImportIncomplete | UpdateReason::RepeatedItem),
+            ) => Event::Fail(Reason::Update(reason)),
+            Outcome::UpdateInterrupted(reason) => Event::Interrupt(Reason::Update(reason)),
             Outcome::Interrupted(reason) => match interrupted(reason) {
                 Some(event) => event,
                 None => return Ok(None),
@@ -256,7 +268,14 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         for job in self.store.latest()? {
             if job.state == State::Failed {
                 troubles.push(Trouble::Failed(job));
-            } else if job.progress.is_some_and(|progress| progress.failed > 0) {
+            } else if job.state == State::Stopped {
+                troubles.push(Trouble::Stopped(job));
+            } else if job.progress.is_some_and(|progress| progress.failed > 0)
+                || job
+                    .checkpoint
+                    .as_ref()
+                    .is_some_and(|checkpoint| checkpoint.failed > 0)
+            {
                 troubles.push(Trouble::FailedEntries(job));
             }
         }
@@ -297,10 +316,11 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
 
     pub fn history(
         &self,
+        kind: Kind,
         after: Option<(u64, &str)>,
         limit: usize,
     ) -> Result<Vec<Job>, StoreError> {
-        self.store.history(after, limit)
+        self.store.history(kind, after, limit)
     }
 
     pub fn store(&self) -> &S {

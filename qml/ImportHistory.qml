@@ -11,6 +11,8 @@ Pane {
     /// Rows for unfinished jobs carry a queue position and phase.
     required property var jobs
     required property string openId
+    property bool update: false
+    readonly property string historyTitle: update ? qsTr("Update history") : qsTr("Import history")
     signal commandRequested(string command, var job)
     signal moreRequested()
 
@@ -26,7 +28,7 @@ Pane {
     onShownChanged: rows.sync(shown)
     Component.onCompleted: rows.sync(shown)
 
-    objectName: "importHistory"
+    objectName: update ? "updateHistory" : "importHistory"
     padding: 12
     background: Rectangle { color: root.palette.base }
 
@@ -41,22 +43,22 @@ Pane {
 
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Import history")
+                text: root.historyTitle
                 font.weight: Font.DemiBold
                 Accessible.role: Accessible.Heading
             }
             ShellButton {
-                objectName: "newImportButton"
-                text: qsTr("New import")
+                objectName: root.update ? "newUpdateButton" : "newImportButton"
+                text: root.update ? qsTr("New update") : qsTr("New import")
                 highlighted: root.openId !== ""
-                onClicked: root.commandRequested("new_import", null)
+                onClicked: root.commandRequested(root.update ? "new_update" : "new_import", null)
             }
         }
 
         ListView {
             id: list
 
-            objectName: "importHistoryList"
+            objectName: root.update ? "updateHistoryList" : "importHistoryList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -66,7 +68,7 @@ Pane {
             keyNavigationEnabled: true
             currentIndex: -1
             Accessible.role: Accessible.List
-            Accessible.name: qsTr("Import history")
+            Accessible.name: root.historyTitle
             model: JobRows { id: rows }
             ScrollBar.vertical: ScrollBar {}
             Keys.onReturnPressed: (currentItem as ItemDelegate)?.click()
@@ -139,7 +141,7 @@ Pane {
             Label {
                 anchors.fill: parent
                 visible: list.count === 0
-                text: qsTr("No imports yet.")
+                text: root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
                 color: root.palette.placeholderText
             }
         }

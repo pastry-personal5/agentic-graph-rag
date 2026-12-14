@@ -3,13 +3,17 @@
 
 use crate::{
     app_log::{AppLog, Level},
-    local_library::{Connection, Failure, IssueRow, Jobs, Writable},
+    local_library::{Connection, Failure, IssueRow, Jobs, ViewerIssue, Writable},
     takeout_import::{ImportRunner, source},
 };
 use agentic_graph_rag_core::{
     browse::{Duplicates, Position},
     import::Interruption,
-    jobs::{Job, JobQueue, Notice, Request, Selection, StoreError, View},
+    jobs::{
+        Actions, Job, JobQueue, JobStore, Kind, Notice, Outcome, Reason, Request, Selection,
+        StoreError, View,
+    },
+    update::{self, Playback, ViewerPort},
 };
 use std::{
     collections::HashSet,
@@ -19,9 +23,10 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender, SyncSender},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender},
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 pub const HISTORY_PAGE: usize = 50;
@@ -43,21 +48,51 @@ pub enum Command {
     /// A library check settled. `None` means the library cannot be used now.
     Library(Option<Ready>),
     Start(Request),
+    StartUpdate {
+        request: Request,
+        resume: Option<String>,
+        seconds: u32,
+    },
+    PauseUpdate,
+    ContinueUpdate,
+    StopUpdate,
+    UpdateChanged {
+        epoch: u64,
+        id: String,
+    },
+    UpdateEnded {
+        epoch: u64,
+        id: String,
+        generation: u64,
+    },
     Act {
         id: String,
         generation: u64,
         act: Act,
     },
     View(String),
-    History(Option<(u64, String)>),
+    History(Kind, Option<(u64, String)>),
     Issues {
         id: String,
+        request: u64,
         failed: bool,
         after: Option<IssueRow>,
+    },
+    ViewerIssues {
+        id: String,
+        request: u64,
+        failed: bool,
+        after: Option<(i64, String)>,
     },
     Duplicates {
         id: String,
         request: u64,
+        after: Option<Position>,
+    },
+    UpdateCopies {
+        id: String,
+        request: u64,
+        likely: bool,
         after: Option<Position>,
     },
     /// Check an export that the owner chose.
@@ -94,6 +129,7 @@ pub enum Update {
     },
     History {
         epoch: u64,
+        kind: Kind,
         rows: Vec<Job>,
         first: bool,
     },
@@ -105,9 +141,19 @@ pub enum Update {
     Issues {
         epoch: u64,
         id: String,
+        request: u64,
         failed: bool,
         rows: Vec<IssueRow>,
         first: bool,
+    },
+    ViewerIssues {
+        epoch: u64,
+        id: String,
+        request: u64,
+        failed: bool,
+        after: Option<(i64, String)>,
+        root: PathBuf,
+        rows: Vec<ViewerIssue>,
     },
     Duplicates {
         epoch: u64,
@@ -119,12 +165,25 @@ pub enum Update {
         /// Nothing until the import has finished.
         page: Option<Duplicates>,
     },
+    ViewerCopies {
+        epoch: u64,
+        id: String,
+        request: u64,
+        likely: bool,
+        after: Option<Position>,
+        root: PathBuf,
+        page: Option<Duplicates>,
+    },
     Checked {
         request: u64,
         result: Result<Selection, Interruption>,
     },
     Started(Job),
     /// A command did not apply, or its outcome could not be confirmed.
+    Playback {
+        state: &'static str,
+        seconds: u32,
+    },
     Refused(&'static str),
     UpgradeFailed(&'static str),
 }
@@ -144,8 +203,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+struct ForegroundRun {
+    id: String,
+    generation: u64,
+    epoch: u64,
+    playback: Playback,
+    seconds: u32,
+    closing: Arc<AtomicBool>,
+    thread: JoinHandle<()>,
+}
+
 struct Service {
+    foreground: Option<ForegroundRun>,
+    playback_status: (&'static str, u32),
+    commands: Sender<Command>,
     connection: Arc<Mutex<Connection>>,
+    viewer: ViewerPort,
     log: Option<Arc<AppLog>>,
     sink: Shared<Sink>,
     open: Shared<Arc<OpenQueue>>,
@@ -161,7 +234,22 @@ struct Service {
 
 impl Service {
     fn run(mut self, commands: &Receiver<Command>) {
-        while let Ok(command) = commands.recv() {
+        loop {
+            self.publish_playback();
+            let command = if self
+                .foreground
+                .as_ref()
+                .is_some_and(|run| !run.thread.is_finished())
+            {
+                match commands.recv_timeout(Duration::from_millis(100)) {
+                    Ok(command) => command,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                let Ok(command) = commands.recv() else { break };
+                command
+            };
             match command {
                 Command::Close => break,
                 Command::Attach(sink) => {
@@ -170,6 +258,49 @@ impl Service {
                 }
                 Command::Library(ready) => self.library(ready),
                 Command::Idle { epoch, lost } => self.idle(epoch, lost),
+                Command::StartUpdate {
+                    request,
+                    resume,
+                    seconds,
+                } => {
+                    if let Err(failure) = self.start_update(request, resume.as_deref(), seconds) {
+                        self.send(Update::Refused(failure.code()));
+                    }
+                }
+                Command::PauseUpdate => {
+                    if let Some(run) = &self.foreground {
+                        run.playback.pause();
+                    }
+                }
+                Command::ContinueUpdate => {
+                    if let Some(run) = &self.foreground
+                        && let Some(open) = self.current()
+                    {
+                        match open.library.check_update_writer() {
+                            Ok(()) => run.playback.resume(),
+                            Err(failure) => self.send(Update::Refused(failure.code())),
+                        }
+                    }
+                }
+                Command::StopUpdate => {
+                    if let Some(run) = &self.foreground {
+                        run.playback.stop();
+                    }
+                }
+                Command::UpdateEnded {
+                    epoch,
+                    id,
+                    generation,
+                } => {
+                    if self.foreground.as_ref().is_some_and(|run| {
+                        run.epoch == epoch && run.id == id && run.generation == generation
+                    }) && let Some(run) = self.foreground.take()
+                    {
+                        let _ = run.thread.join();
+                    }
+                    self.publish_update(epoch, &id);
+                }
+                Command::UpdateChanged { epoch, id } => self.publish_update(epoch, &id),
                 Command::Upgrade(backup) => self.upgrade(&backup),
                 Command::Check { request, paths } => self.send(Update::Checked {
                     request,
@@ -179,6 +310,34 @@ impl Service {
             }
         }
         self.retire();
+    }
+
+    fn publish_update(&self, epoch: u64, id: &str) {
+        let Some(open) = self.current().filter(|open| open.epoch == epoch) else {
+            return;
+        };
+        if let Ok(Some(job)) = open.queue.store().job(id) {
+            self.send(Update::Notice {
+                epoch,
+                notice: Notice::Changed(job),
+            });
+        }
+        let _ = open.queue.publish();
+    }
+
+    fn publish_playback(&mut self) {
+        let status = self
+            .foreground
+            .as_ref()
+            .filter(|run| !run.thread.is_finished())
+            .map_or(("", 0), |run| (run.playback.status(), run.seconds));
+        if self.playback_status != status {
+            self.playback_status = status;
+            self.send(Update::Playback {
+                state: status.0,
+                seconds: status.1,
+            });
+        }
     }
 
     fn send(&self, update: Update) {
@@ -213,6 +372,11 @@ impl Service {
     /// End the running job without recording anything, and let the runner
     /// release the library.
     fn retire(&mut self) {
+        if let Some(run) = self.foreground.take() {
+            run.closing.store(true, Ordering::Relaxed);
+            run.playback.stop();
+            let _ = run.thread.join();
+        }
         if let Some(open) = lock(&self.open).take() {
             open.queue.close();
             self.closing = Arc::downgrade(&open);
@@ -276,7 +440,8 @@ impl Service {
                 self.seen.insert(ready.library_id);
                 *lock(&self.open) = Some(open);
                 self.set_state("ready");
-                self.with_queue(Command::History(None));
+                self.with_queue(Command::History(Kind::Import, None));
+                self.with_queue(Command::History(Kind::Update, None));
                 let _ = self.wake.try_send(());
             }
             Err(reason) => self.set_state(reason.code()),
@@ -293,8 +458,10 @@ impl Service {
         let epoch = self.epoch;
         self.set_state("checking");
         let (sink, log) = (self.sink.clone(), self.log.clone());
+        let jobs = Jobs(library.clone());
+        jobs.recover_updates()?;
         let queue = JobQueue::open(
-            Jobs(library.clone()),
+            jobs,
             ImportRunner(library.clone()),
             !self.seen.contains(library_id),
             Box::new(move |notice| {
@@ -339,6 +506,100 @@ impl Service {
         }
     }
 
+    fn start_update(
+        &mut self,
+        request: Request,
+        resume: Option<&str>,
+        seconds: u32,
+    ) -> Result<(), Failure> {
+        if self
+            .foreground
+            .as_ref()
+            .is_some_and(|run| !run.thread.is_finished())
+        {
+            return Err(Failure::Busy);
+        }
+        if !self.viewer.attached() {
+            return Err(Failure::Unavailable);
+        }
+        if let Some(run) = self.foreground.take() {
+            let _ = run.thread.join();
+        }
+        let open = self
+            .current()
+            .filter(|open| !open.suspended.load(Ordering::Relaxed))
+            .ok_or(Failure::Unavailable)?;
+        let library = open.library.clone();
+        let owner = library.lock_playback()?;
+        let jobs = Jobs(library.clone());
+        let (job, seconds) = jobs.begin_update(request, resume, seconds)?;
+        let playback = Playback::default();
+        let runner = playback.clone();
+        let viewer = self.viewer.clone();
+        let closing = Arc::new(AtomicBool::new(false));
+        let retired = closing.clone();
+        let commands = self.commands.clone();
+        let epoch = open.epoch;
+        let running = job.clone();
+        let thread = thread::spawn(move || {
+            let changed = || {
+                let _ = commands.send(Command::UpdateChanged {
+                    epoch,
+                    id: running.id.clone(),
+                });
+            };
+            let outcome = update::run_foreground(
+                library.as_ref(),
+                &viewer,
+                &running,
+                &runner,
+                Duration::from_secs(seconds.into()),
+                |_| changed(),
+            );
+            let reason = match outcome {
+                Outcome::Finished => None,
+                _ if viewer.app_closing() || retired.load(Ordering::Relaxed) => {
+                    Some(Reason::AppClosed)
+                }
+                Outcome::Interrupted(_) if runner.stopped() => Some(Reason::Owner),
+                Outcome::Interrupted(_) => Some(Reason::Internal),
+                Outcome::UpdateInterrupted(reason) => Some(Reason::Update(reason)),
+                Outcome::Storage => Some(Reason::Storage),
+                Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
+            };
+            if let Some(reason) = reason {
+                // Keep playback ownership until Stop settles. On quit, the next open
+                // recovers the session if another writer still owns the lock.
+                while matches!(jobs.interrupt_update(&running, reason), Err(Failure::Busy))
+                    && !retired.load(Ordering::Relaxed)
+                    && !viewer.app_closing()
+                {
+                    thread::sleep(Duration::from_millis(25));
+                }
+            }
+            drop(owner);
+            let _ = commands.send(Command::UpdateEnded {
+                epoch,
+                id: running.id,
+                generation: running.generation,
+            });
+        });
+        let id = job.id.clone();
+        self.foreground = Some(ForegroundRun {
+            id: id.clone(),
+            generation: job.generation,
+            epoch,
+            playback,
+            seconds,
+            closing,
+            thread,
+        });
+        self.send(Update::Started(job));
+        self.with_queue(Command::View(id));
+        self.with_queue(Command::History(Kind::Update, None));
+        Ok(())
+    }
+
     fn with_queue(&self, command: Command) {
         let Some(open) = self.current() else {
             if matches!(command, Command::Start(_) | Command::Act { .. }) {
@@ -348,10 +609,12 @@ impl Service {
         };
         let (epoch, queue) = (open.epoch, &open.queue);
         let result = match command {
-            Command::Start(request) => queue.start(&request).map(|job| {
-                let _ = self.wake.try_send(());
-                self.send(Update::Started(job));
-            }),
+            Command::Start(request) if request.payload.kind() == Kind::Import => {
+                queue.start(&request).map(|job| {
+                    let _ = self.wake.try_send(());
+                    self.send(Update::Started(job));
+                })
+            }
             Command::Act {
                 id,
                 generation,
@@ -371,17 +634,38 @@ impl Service {
                     let _ = queue.publish();
                 }
             }),
-            Command::View(id) => queue
-                .view(&id)
-                .map(|view| self.send(Update::View { epoch, id, view })),
-            Command::History(after) => {
+            Command::View(id) => {
+                let job = queue.store().job(&id);
+                let view = match job {
+                    Ok(Some(job)) if job.payload.kind() == Kind::Update => Ok(Some(View {
+                        job,
+                        position: None,
+                        phase: None,
+                        actions: Actions::default(),
+                    })),
+                    Ok(_) => queue.view(&id),
+                    Err(error) => Err(error),
+                };
+                view.map(|view| self.send(Update::View { epoch, id, view }))
+            }
+            Command::History(kind, after) => {
                 let first = after.is_none();
                 let after = after.as_ref().map(|(time, id)| (*time, id.as_str()));
-                queue
-                    .history(after, HISTORY_PAGE)
-                    .map(|rows| self.send(Update::History { epoch, rows, first }))
+                queue.history(kind, after, HISTORY_PAGE).map(|rows| {
+                    self.send(Update::History {
+                        epoch,
+                        kind,
+                        rows,
+                        first,
+                    })
+                })
             }
-            Command::Issues { id, failed, after } => {
+            Command::Issues {
+                id,
+                request,
+                failed,
+                after,
+            } => {
                 let first = after.is_none();
                 open.library
                     .import_issues(&id, failed, after.as_ref(), ISSUE_PAGE)
@@ -389,6 +673,7 @@ impl Service {
                         self.send(Update::Issues {
                             epoch,
                             id,
+                            request,
                             failed,
                             rows,
                             first,
@@ -396,6 +681,33 @@ impl Service {
                     })
                     .map_err(StoreError::from)
             }
+            Command::ViewerIssues {
+                id,
+                request,
+                failed,
+                after,
+            } => open
+                .library
+                .viewer_issues(
+                    &id,
+                    failed,
+                    after
+                        .as_ref()
+                        .map(|(position, key)| (*position, key.as_str())),
+                    ISSUE_PAGE,
+                )
+                .map(|rows| {
+                    self.send(Update::ViewerIssues {
+                        epoch,
+                        id,
+                        request,
+                        failed,
+                        after,
+                        root: open.library.browse_assets().to_owned(),
+                        rows,
+                    })
+                })
+                .map_err(StoreError::from),
             Command::Duplicates { id, request, after } => open
                 .library
                 .duplicates(&id, after.as_ref(), DUPLICATE_PAGE)
@@ -408,6 +720,26 @@ impl Service {
                         root: open.library.browse_assets().to_owned(),
                         page,
                     });
+                })
+                .map_err(StoreError::from),
+            Command::UpdateCopies {
+                id,
+                request,
+                likely,
+                after,
+            } => open
+                .library
+                .update_copies(&id, likely, after.as_ref(), DUPLICATE_PAGE)
+                .map(|page| {
+                    self.send(Update::ViewerCopies {
+                        epoch,
+                        id,
+                        request,
+                        likely,
+                        after,
+                        root: open.library.browse_assets().to_owned(),
+                        page,
+                    })
                 })
                 .map_err(StoreError::from),
             _ => Ok(()),
@@ -458,13 +790,21 @@ pub struct JobWorker {
 }
 
 impl JobWorker {
-    pub fn start(connection: Arc<Mutex<Connection>>, log: Option<Arc<AppLog>>) -> io::Result<Self> {
+    pub fn start(
+        connection: Arc<Mutex<Connection>>,
+        log: Option<Arc<AppLog>>,
+        viewer: ViewerPort,
+    ) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
         // One pending wake covers all starts and checks during a long job.
         let (wake, waiting) = mpsc::sync_channel(1);
         let open = Shared::default();
         let service = Service {
+            foreground: None,
+            playback_status: ("", 0),
+            commands: commands.clone(),
             connection,
+            viewer,
             log,
             sink: Shared::default(),
             open: open.clone(),

@@ -2,16 +2,19 @@
 
 use crate::{
     app_log::{AppLog, Level},
+    viewer_playback::Driver,
     webengine::BrowserHome,
 };
 use agentic_graph_rag_core::{
     browse::AccountOption,
+    jobs::UpdateReason,
+    update::{Stop, VerifiedItem, ViewerPort},
     viewer::{Finding, Kind, Page, Reply, assess, classify},
 };
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QString, QUrl};
 use serde_json::{Value, json};
-use std::{cell::RefCell, pin::Pin, sync::Arc};
+use std::{cell::RefCell, path::PathBuf, pin::Pin, sync::Arc};
 
 /// Attempts 250 ms apart, so a page has 15 seconds to show its item.
 const ATTEMPTS: u32 = 60;
@@ -33,6 +36,7 @@ mod ffi {
         #[qproperty(QString, profilePath, READ = profile_path, CONSTANT)]
         #[qproperty(QString, cachePath, READ = cache_path, CONSTANT)]
         #[qproperty(QString, script, READ = script, CONSTANT)]
+        #[qproperty(bool, updateQualified, READ = update_qualified, CONSTANT)]
         type ViewerController = super::ViewerControllerRust;
 
         fn view(self: &ViewerController) -> QString;
@@ -40,6 +44,46 @@ mod ffi {
         fn profile_path(self: &ViewerController) -> QString;
         fn cache_path(self: &ViewerController) -> QString;
         fn script(self: &ViewerController) -> QString;
+        fn update_qualified(self: &ViewerController) -> bool;
+        #[qinvokable]
+        #[cxx_name = "startUpdate"]
+        fn start_update(
+            self: &ViewerController,
+            observation: &QString,
+            seconds: &QString,
+            resume: &QString,
+        );
+        #[qinvokable]
+        #[cxx_name = "controlUpdate"]
+        fn control_update(self: &ViewerController, action: &QString);
+        #[qinvokable]
+        #[cxx_name = "attachPlayback"]
+        fn attach_playback(self: Pin<&mut ViewerController>, visible: bool);
+        #[qinvokable]
+        #[cxx_name = "playbackCommand"]
+        fn playback_command(self: Pin<&mut ViewerController>) -> QString;
+        #[qinvokable]
+        #[cxx_name = "playbackReply"]
+        fn playback_reply(self: Pin<&mut ViewerController>, ticket: &QString, reply: &QString);
+        #[qinvokable]
+        #[cxx_name = "acceptPhotoDownload"]
+        fn accept_photo_download(self: Pin<&mut ViewerController>, url: &QUrl) -> QString;
+        #[qinvokable]
+        #[cxx_name = "photoDownloadActive"]
+        fn photo_download_active(self: &ViewerController) -> bool;
+        #[qinvokable]
+        #[cxx_name = "photoDownloadFinished"]
+        fn photo_download_finished(self: Pin<&mut ViewerController>, succeeded: bool);
+        #[qinvokable]
+        #[cxx_name = "savedItemUrl"]
+        fn saved_item_url(
+            self: &ViewerController,
+            current: &QUrl,
+            account: &QString,
+            item: &QString,
+            ticket: &QString,
+            reply: &QString,
+        ) -> QString;
 
         /// Whether the page may navigate to this address.
         #[qinvokable]
@@ -51,6 +95,9 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "setLibrary"]
         fn set_library(self: Pin<&mut ViewerController>, library: &QString, accounts: &QString);
+        #[qinvokable]
+        #[cxx_name = "confirmAccount"]
+        fn confirm_account(self: Pin<&mut ViewerController>, account: &QString, document: &QString);
         #[qinvokable]
         #[cxx_name = "loadStarted"]
         fn load_started(self: Pin<&mut ViewerController>);
@@ -104,13 +151,15 @@ struct Tracker {
     previous: bool,
     page: Page,
     host: String,
+    account_slot: Option<String>,
     library: String,
     accounts: Vec<AccountOption>,
     attempts: u32,
     last: Option<Reply>,
     /// An item page that answered without an account, kept until time runs out.
-    unclear: bool,
+    unclear: Option<Reply>,
     finding: Option<Finding>,
+    confirmation: Option<String>,
 }
 
 impl Tracker {
@@ -119,12 +168,13 @@ impl Tracker {
         self.route += 1;
         self.attempts = 0;
         self.last = None;
-        self.unclear = false;
+        self.unclear = None;
         self.finding = None;
     }
 
     fn advance_document(&mut self) {
         self.document += 1;
+        self.confirmation = None;
         self.advance();
     }
 
@@ -150,9 +200,9 @@ impl Tracker {
         self.advance_document();
     }
 
-    fn load_succeeded(&mut self, page: Page, host: String) {
+    fn load_succeeded(&mut self, page: Page, host: String, slot: Option<String>) {
         self.state = Document::Open;
-        self.show(page, host);
+        self.show(page, host, slot);
     }
 
     fn load_stopped(&mut self) {
@@ -170,10 +220,15 @@ impl Tracker {
         self.advance_document();
     }
 
-    fn show(&mut self, page: Page, host: String) {
+    fn show(&mut self, page: Page, host: String, slot: Option<String>) {
         self.page = page;
         self.host = host;
-        self.advance();
+        if self.account_slot == slot {
+            self.advance();
+        } else {
+            self.account_slot = slot;
+            self.advance_document();
+        }
     }
 
     /// Without a return address, Google ends a sign-in on its account page.
@@ -207,7 +262,7 @@ impl Tracker {
         if self.attempts <= ATTEMPTS {
             return Some(self.ticket());
         }
-        if self.unclear {
+        if self.unclear.is_some() {
             self.finding = Some(Finding::AccountUnclear);
         }
         None
@@ -218,15 +273,31 @@ impl Tracker {
             return;
         }
         let reply = Reply::parse(reply);
+        if reply.as_ref().is_some_and(|reply| reply.account.is_some()) {
+            self.confirmation = None;
+        }
         let finding = reply
             .as_ref()
             .map(|reply| assess(&self.page, reply, &self.accounts));
-        self.unclear = finding == Some(Finding::AccountUnclear);
         match finding {
-            // The account can appear after the item, so wait for it.
-            None | Some(Finding::Unsettled | Finding::AccountUnclear) => self.last = None,
-            finding if self.last == reply => self.finding = finding,
-            _ => self.last = reply,
+            Some(Finding::AccountUnclear) => {
+                // The account can appear after the item. Keep a settled item as a fallback.
+                self.unclear = reply
+                    .clone()
+                    .filter(|reply| self.last.as_ref() == Some(reply));
+                self.last = reply;
+            }
+            None | Some(Finding::Unsettled) => {
+                self.last = None;
+                self.unclear = None;
+            }
+            finding => {
+                self.unclear = None;
+                if self.last == reply {
+                    self.finding = finding;
+                }
+                self.last = reply;
+            }
         }
     }
 
@@ -253,6 +324,15 @@ impl Tracker {
                 // Only an item in the main timeline can be confirmed by the owner.
                 if let Page::Item(id) = &self.page {
                     view["item"] = json!(id);
+                    view["kind"] = json!(kind_code(
+                        self.unclear.as_ref().and_then(|reply| reply.kind)
+                    ));
+                    if let Some(account) = self.accounts.iter().find(|account| {
+                        account.imported && Some(&account.id) == self.confirmation.as_ref()
+                    }) {
+                        view["confirmedAccount"] = json!(account.id);
+                        view["confirmedAddress"] = json!(account.address);
+                    }
                 }
             }
             Some(
@@ -267,11 +347,9 @@ impl Tracker {
             }) => {
                 view["address"] = json!(account.address);
                 view["account"] = json!(account.id);
+                view["imported"] = json!(account.imported);
                 view["item"] = json!(item);
-                view["kind"] = json!(kind.map(|kind| match kind {
-                    Kind::Photo => "photo",
-                    Kind::Video => "video",
-                }));
+                view["kind"] = json!(kind_code(*kind));
             }
             _ => {}
         }
@@ -279,16 +357,111 @@ impl Tracker {
         view["route"] = json!(self.route);
         view
     }
+
+    fn confirm_account(&mut self, account: &str, document: Option<u64>) -> bool {
+        if document != Some(self.document)
+            || self.code() != "account_unclear"
+            || !matches!(self.page, Page::Item(_))
+            || !self
+                .accounts
+                .iter()
+                .any(|option| option.imported && option.id == account)
+        {
+            return false;
+        }
+        self.confirmation = Some(account.into());
+        true
+    }
+
+    fn verified_playback(&self, value: &Value) -> Result<VerifiedItem, Stop> {
+        if self.state != Document::Open || !matches!(self.page, Page::Item(_)) {
+            let reason = if self.page == Page::SignIn {
+                UpdateReason::SignedOut
+            } else {
+                UpdateReason::ViewerMoved
+            };
+            return Err(reason.into());
+        }
+        let parsed = Reply::parse(&value.to_string()).ok_or(UpdateReason::ViewerUnavailable)?;
+        let (account, item, kind) = match assess(&self.page, &parsed, &self.accounts) {
+            Finding::Verified {
+                account,
+                item,
+                kind,
+            } => (account.id, item, kind),
+            Finding::AccountUnclear if parsed.item.is_some() && self.confirmation.is_some() => (
+                self.confirmation
+                    .clone()
+                    .ok_or(UpdateReason::AccountUnclear)?,
+                parsed.item.ok_or(UpdateReason::ViewerMoved)?,
+                parsed.kind,
+            ),
+            Finding::AccountUnclear => return Err(UpdateReason::AccountUnclear.into()),
+            Finding::AccountNotInLibrary { .. } => return Err(UpdateReason::ViewerAccount.into()),
+            _ => return Err(UpdateReason::ViewerMoved.into()),
+        };
+        Ok(VerifiedItem {
+            account_id: account,
+            item_id: item,
+            kind,
+            document: self.document,
+            route: self.route,
+        })
+    }
+
+    fn update_request(&self, observation: &Value) -> Option<agentic_graph_rag_core::jobs::Request> {
+        use agentic_graph_rag_core::{
+            import::Account,
+            jobs::{Payload, Request},
+        };
+        let current = self.view();
+        for key in ["document", "route", "item", "account", "confirmedAccount"] {
+            if observation[key] != current[key] {
+                return None;
+            }
+        }
+        let start_item = current["item"].as_str()?.to_owned();
+        let id = if current["state"] == "verified" {
+            current["account"].as_str()?
+        } else if current["state"] == "account_unclear" {
+            current["confirmedAccount"].as_str()?
+        } else {
+            return None;
+        };
+        let account = self
+            .accounts
+            .iter()
+            .find(|account| account.imported && account.id == id)?;
+        Some(Request {
+            id: crate::local_library::new_id().ok()?,
+            account: Account::new(&account.address).ok()?,
+            payload: Payload::Update {
+                account_id: id.into(),
+                start_item,
+            },
+        })
+    }
+}
+
+fn kind_code(kind: Option<Kind>) -> Option<&'static str> {
+    kind.map(|kind| match kind {
+        Kind::Photo => "photo",
+        Kind::Video => "video",
+    })
 }
 
 #[derive(Default)]
 pub struct ViewerControllerRust {
     tracker: Tracker,
+    playback: Driver,
     profile_failed: bool,
     logged: &'static str,
 }
 
 struct Shared {
+    viewer: ViewerPort,
+    downloads: PathBuf,
+    qualify: bool,
     profile: String,
     cache: String,
     log: Option<Arc<AppLog>>,
@@ -299,11 +472,17 @@ thread_local! {
 }
 
 /// Without a home the browser reports that it is unavailable.
-pub fn connect(home: Option<&BrowserHome>, log: Option<Arc<AppLog>>) {
+pub fn connect(
+    home: Option<&BrowserHome>,
+    log: Option<Arc<AppLog>>,
+    viewer: ViewerPort,
+    qualify: bool,
+) {
     let paths = home.and_then(|home| {
         Some((
             home.profile.to_str()?.to_owned(),
             home.cache.to_str()?.to_owned(),
+            home.downloads.clone(),
         ))
     });
     if paths.is_none()
@@ -311,12 +490,23 @@ pub fn connect(home: Option<&BrowserHome>, log: Option<Arc<AppLog>>) {
     {
         log.record(Level::Warn, "viewer", "unavailable");
     }
-    let shared = paths.map(|(profile, cache)| Shared {
+    let shared = paths.map(|(profile, cache, downloads)| Shared {
+        downloads,
+        viewer,
+        qualify,
         profile,
         cache,
         log,
     });
     SHARED.with(|held| held.replace(shared));
+}
+
+pub fn close_app() {
+    SHARED.with(|held| {
+        if let Some(shared) = held.borrow().as_ref() {
+            shared.viewer.close_app();
+        }
+    });
 }
 
 fn shared(read: impl Fn(&Shared) -> &str) -> QString {
@@ -335,6 +525,36 @@ fn page(url: &QUrl) -> Page {
         port,
         &url.path().to_string(),
     )
+}
+
+fn download_origin(url: &QUrl) -> bool {
+    url.scheme()
+        .is_some_and(|scheme| scheme.to_string() == "https")
+        && url.user_info_or_default().is_empty()
+        && matches!(url.port_or(-1), -1 | 443)
+        && matches!(
+            url.host_or_default().to_string().as_str(),
+            "photos.google.com"
+                | "lh3.googleusercontent.com"
+                | "photos.fife.usercontent.google.com"
+        )
+}
+
+fn saved_address(current: &QUrl, item: &str) -> Option<String> {
+    if matches!(page(current), Page::SignIn | Page::Outside) {
+        return None;
+    }
+    let path = current.path().to_string();
+    let prefix = account_slot(&path).map_or_else(String::new, |slot| format!("/u/{slot}"));
+    let destination = format!("https://photos.google.com{prefix}/photo/{item}");
+    matches!(page(&QUrl::from(destination.as_str())), Page::Item(id) if id == item)
+        .then_some(destination)
+}
+
+fn account_slot(path: &str) -> Option<&str> {
+    path.strip_prefix("/u/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 impl ffi::ViewerController {
@@ -367,6 +587,139 @@ impl ffi::ViewerController {
         QString::from(include_str!("viewer-probe.js"))
     }
 
+    fn update_qualified(&self) -> bool {
+        SHARED.with(|held| held.borrow().as_ref().is_some_and(|shared| shared.qualify))
+    }
+
+    fn start_update(&self, observation: &QString, seconds: &QString, resume: &QString) {
+        use crate::job_worker::Command;
+        let resume = resume.to_string();
+        if self.update_qualified()
+            && self.playback.ready()
+            && let Ok(observation) = serde_json::from_str(&observation.to_string())
+            && let Some(request) = self.tracker.update_request(&observation)
+            && let Ok(seconds) = seconds.to_string().parse::<u32>()
+            && seconds > 0
+            && (resume.is_empty() && observation["kind"] == "photo" || !resume.is_empty())
+        {
+            crate::job_controller::send_update_command(Command::StartUpdate {
+                request,
+                seconds,
+                resume: (!resume.is_empty()).then_some(resume),
+            });
+        }
+    }
+
+    fn control_update(&self, action: &QString) {
+        use crate::job_worker::Command;
+        let command = match action.to_string().as_str() {
+            "pause" if self.update_qualified() => Command::PauseUpdate,
+            "resume" if self.update_qualified() => Command::ContinueUpdate,
+            "stop" => Command::StopUpdate,
+            _ => return,
+        };
+        crate::job_controller::send_update_command(command);
+    }
+
+    fn attach_playback(mut self: Pin<&mut Self>, visible: bool) {
+        if visible && self.update_qualified() && !self.unavailable() {
+            let receiver =
+                SHARED.with(|held| held.borrow().as_ref().map(|shared| shared.viewer.attach()));
+            if let Some(receiver) = receiver {
+                self.as_mut().rust_mut().playback.attach(receiver);
+            }
+        } else {
+            self.as_mut().rust_mut().playback.detach();
+        }
+    }
+
+    fn playback_command(mut self: Pin<&mut Self>) -> QString {
+        let command = self.as_mut().rust_mut().playback.command();
+        QString::from(
+            command
+                .map_or_else(String::new, |value| value.to_string())
+                .as_str(),
+        )
+    }
+
+    fn playback_reply(mut self: Pin<&mut Self>, ticket: &QString, reply: &QString) {
+        let staging = SHARED.with(|held| {
+            held.borrow()
+                .as_ref()
+                .map(|shared| shared.downloads.clone())
+        });
+        let mut state = self.as_mut().rust_mut();
+        let state = &mut *state;
+        state.playback.answer(
+            &ticket.to_string(),
+            &reply.to_string(),
+            |value| state.tracker.verified_playback(value),
+            staging.as_deref(),
+        );
+    }
+
+    fn accept_photo_download(mut self: Pin<&mut Self>, url: &QUrl) -> QString {
+        if !download_origin(url) {
+            return QString::default();
+        }
+        let directory = self
+            .as_mut()
+            .rust_mut()
+            .playback
+            .accept_download()
+            .map(PathBuf::from);
+        QString::from(
+            directory
+                .as_deref()
+                .and_then(std::path::Path::to_str)
+                .unwrap_or_default(),
+        )
+    }
+
+    fn photo_download_active(&self) -> bool {
+        self.playback.download_directory().is_some()
+    }
+
+    fn photo_download_finished(mut self: Pin<&mut Self>, succeeded: bool) {
+        self.as_mut()
+            .rust_mut()
+            .playback
+            .download_finished(succeeded);
+    }
+
+    fn saved_item_url(
+        &self,
+        current: &QUrl,
+        account: &QString,
+        item: &QString,
+        ticket: &QString,
+        reply: &QString,
+    ) -> QString {
+        let tracker = &self.tracker;
+        if tracker.state != Document::Open
+            || ticket.to_string() != tracker.ticket()
+            || page(current) != tracker.page
+        {
+            return QString::default();
+        }
+        let id = account.to_string();
+        let Some(reply) = Reply::parse(&reply.to_string()).and_then(|reply| reply.account) else {
+            return QString::default();
+        };
+        if !tracker.accounts.iter().any(|account| {
+            account.id == id
+                && agentic_graph_rag_core::import::Account::new(&account.address)
+                    .is_ok_and(|account| account.key == reply.key)
+        }) {
+            return QString::default();
+        }
+        QString::from(
+            saved_address(current, &item.to_string())
+                .unwrap_or_default()
+                .as_str(),
+        )
+    }
+
     fn allows(&self, url: &QUrl) -> bool {
         page(url) != Page::Outside
     }
@@ -383,6 +736,7 @@ impl ffi::ViewerController {
                 Some(AccountOption {
                     id: account["id"].as_str()?.into(),
                     address: account["address"].as_str()?.into(),
+                    imported: account["imported"].as_bool().unwrap_or_default(),
                 })
             })
             .collect();
@@ -390,26 +744,36 @@ impl ffi::ViewerController {
         self.update(|tracker| tracker.set_library(library, accounts));
     }
 
-    fn load_started(self: Pin<&mut Self>) {
+    fn confirm_account(self: Pin<&mut Self>, account: &QString, document: &QString) {
+        self.update(|tracker| {
+            tracker.confirm_account(&account.to_string(), document.to_string().parse().ok())
+        });
+    }
+
+    fn load_started(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().playback.invalidate();
         self.change(Tracker::load_started);
     }
 
     fn load_succeeded(self: Pin<&mut Self>, url: &QUrl) {
         let (page, host) = (page(url), url.host_or_default().to_string());
-        self.change(|tracker| tracker.load_succeeded(page, host));
+        let slot = account_slot(&url.path().to_string()).map(str::to_owned);
+        self.change(|tracker| tracker.load_succeeded(page, host, slot));
     }
 
     fn load_stopped(self: Pin<&mut Self>) {
         self.change(Tracker::load_stopped);
     }
 
-    fn page_lost(self: Pin<&mut Self>) {
+    fn page_lost(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().playback.invalidate();
         self.change(Tracker::page_lost);
     }
 
     fn route_changed(self: Pin<&mut Self>, url: &QUrl) {
         let (page, host) = (page(url), url.host_or_default().to_string());
-        self.change(|tracker| tracker.show(page, host));
+        let slot = account_slot(&url.path().to_string()).map(str::to_owned);
+        self.change(|tracker| tracker.show(page, host, slot));
     }
 
     fn profile_failed(mut self: Pin<&mut Self>) {
@@ -487,10 +851,11 @@ mod tests {
             vec![AccountOption {
                 id: "one".into(),
                 address: "one@example.com".into(),
+                imported: true,
             }],
         );
         tracker.load_started();
-        tracker.load_succeeded(page, "photos.google.com".into());
+        tracker.load_succeeded(page, "photos.google.com".into(), None);
         tracker
     }
 
@@ -524,12 +889,12 @@ mod tests {
         let changes: [(&str, Change); 6] = [
             ("load", |t| {
                 t.load_started();
-                t.load_succeeded(item("A"), String::new());
+                t.load_succeeded(item("A"), String::new(), None);
             }),
-            ("route", |t| t.show(item("A"), String::new())),
+            ("route", |t| t.show(item("A"), String::new(), None)),
             ("process", |t| {
                 t.page_lost();
-                t.load_succeeded(item("A"), String::new());
+                t.load_succeeded(item("A"), String::new(), None);
             }),
             ("library", |t| {
                 let accounts = t.accounts.clone();
@@ -541,6 +906,7 @@ mod tests {
                 accounts.push(AccountOption {
                     id: "two".into(),
                     address: "two@example.com".into(),
+                    imported: true,
                 });
                 t.set_library(library, accounts);
             }),
@@ -612,6 +978,101 @@ mod tests {
             assert_eq!(tracker.code(), "account_unclear");
             assert_eq!(tracker.view()["item"], kept);
         }
+    }
+
+    #[test]
+    fn update_requires_a_current_observation_and_a_completed_import() {
+        let mut tracker = open(item("A"));
+        tracker.accounts[0].imported = false;
+        settle(&mut tracker);
+        let previous = tracker.view();
+        assert!(tracker.update_request(&previous).is_none());
+
+        let mut accounts = tracker.accounts.clone();
+        accounts[0].imported = true;
+        tracker.set_library(tracker.library.clone(), accounts);
+        settle(&mut tracker);
+        assert!(tracker.update_request(&previous).is_none());
+        let proposed = tracker.view();
+        assert!(tracker.update_request(&proposed).is_some());
+        tracker.show(Page::Timeline, "photos.google.com".into(), None);
+        assert!(tracker.update_request(&proposed).is_none());
+    }
+
+    #[test]
+    fn confirmation_expires_on_load_and_yields_to_the_page_account() {
+        let mut tracker = open(item("A"));
+        let unclear = r#"{"address":null,"item":"A","kind":"photo"}"#;
+        while let Some(ticket) = tracker.next_probe() {
+            tracker.probed(&ticket, unclear);
+        }
+        let epoch = tracker.document;
+        assert!(tracker.confirm_account("one", Some(epoch)));
+        assert!(tracker.update_request(&tracker.view()).is_some());
+        tracker.load_started();
+        tracker.load_succeeded(item("A"), "photos.google.com".into(), None);
+        while let Some(ticket) = tracker.next_probe() {
+            tracker.probed(&ticket, unclear);
+        }
+        assert!(!tracker.confirm_account("one", Some(epoch)));
+        assert!(tracker.confirm_account("one", Some(tracker.document)));
+        tracker.show(item("B"), "photos.google.com".into(), None);
+        for _ in 0..2 {
+            let ticket = tracker.next_probe().unwrap();
+            tracker.probed(
+                &ticket,
+                r#"{"address":"other@example.invalid","item":"B","kind":"photo"}"#,
+            );
+        }
+        assert!(tracker.confirmation.is_none());
+        assert_eq!(tracker.code(), "account_not_in_library");
+        assert!(tracker.update_request(&tracker.view()).is_none());
+    }
+
+    #[test]
+    fn account_confirmation_follows_only_the_confirmed_slot() {
+        let mut tracker = open(item("A"));
+        let show = |tracker: &mut Tracker, path: &str| {
+            let url = QUrl::from(format!("https://photos.google.com{path}").as_str());
+            let slot = account_slot(&url.path().to_string()).map(str::to_owned);
+            tracker.show(page(&url), "photos.google.com".into(), slot);
+            let Page::Item(item) = &tracker.page else {
+                panic!("expected a photo route");
+            };
+            let reply = json!({"address": null, "item": item, "kind": "photo"});
+            while let Some(ticket) = tracker.next_probe() {
+                tracker.probed(&ticket, &reply.to_string());
+            }
+        };
+        show(&mut tracker, "/u/1/photo/A");
+        let epoch = tracker.document;
+        assert!(tracker.confirm_account("one", Some(epoch)));
+        show(&mut tracker, "/u/1/photo/B");
+        assert_eq!(tracker.document, epoch);
+        assert_eq!(tracker.view()["confirmedAccount"], "one");
+        show(&mut tracker, "/u/2/photo/B");
+        assert_ne!(tracker.document, epoch);
+        assert!(tracker.view()["confirmedAccount"].is_null());
+        assert!(!tracker.confirm_account("one", Some(epoch)));
+        assert_eq!(
+            tracker.verified_playback(&json!({"address": null, "item": "B", "kind": "photo"})),
+            Err(UpdateReason::AccountUnclear.into())
+        );
+    }
+
+    #[test]
+    fn saved_item_address_preserves_the_current_slot() {
+        let current = QUrl::from("https://photos.google.com/u/1/photo/previous?hl=en");
+        assert_eq!(
+            saved_address(&current, "saved_A").as_deref(),
+            Some("https://photos.google.com/u/1/photo/saved_A")
+        );
+        assert_eq!(saved_address(&current, "../saved"), None);
+        assert_eq!(saved_address(&current, "saved?next=1"), None);
+        assert_eq!(
+            saved_address(&QUrl::from("https://accounts.google.com/"), "saved"),
+            None
+        );
     }
 
     #[test]

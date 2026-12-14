@@ -4,12 +4,15 @@
 use crate::{
     browse_images,
     job_worker::{Act, Command, DUPLICATE_PAGE, HISTORY_PAGE, ISSUE_PAGE, Update},
-    local_library::{self, IssueRow},
+    local_library::{self, IssueRow, ViewerIssue},
 };
 use agentic_graph_rag_core::{
     browse::{Duplicates, Position},
     import::{Account, Interruption},
-    jobs::{Actions, Job, Notice, Reason, Request, Selection, Snapshot, State, Trouble, View},
+    jobs::{
+        Actions, Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, Trouble,
+        View,
+    },
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -37,6 +40,9 @@ mod ffi {
         #[qproperty(QString, active, READ = active, NOTIFY = active_changed)]
         #[qproperty(QString, history, READ = history, NOTIFY = history_changed)]
         #[qproperty(QString, opened, READ = opened, NOTIFY = opened_changed)]
+        #[qproperty(QString, updateHistory, READ = update_history, NOTIFY = update_history_changed)]
+        #[qproperty(QString, slideshow, READ = slideshow, NOTIFY = slideshow_changed)]
+        #[qproperty(QString, openedUpdate, READ = opened_update, NOTIFY = opened_update_changed)]
         #[qproperty(QString, issues, READ = issues, NOTIFY = issues_changed)]
         #[qproperty(QString, duplicates, READ = duplicates, NOTIFY = duplicates_changed)]
         #[qproperty(QString, setup, READ = setup, NOTIFY = setup_changed)]
@@ -46,6 +52,9 @@ mod ffi {
         fn active(self: &JobController) -> QString;
         fn history(self: &JobController) -> QString;
         fn opened(self: &JobController) -> QString;
+        fn update_history(self: &JobController) -> QString;
+        fn opened_update(self: &JobController) -> QString;
+        fn slideshow(self: &JobController) -> QString;
         fn issues(self: &JobController) -> QString;
         fn duplicates(self: &JobController) -> QString;
         fn setup(self: &JobController) -> QString;
@@ -81,6 +90,21 @@ mod ffi {
         #[qinvokable]
         fn open(self: Pin<&mut JobController>, id: &QString);
         #[qinvokable]
+        #[cxx_name = "openUpdate"]
+        fn open_update(self: Pin<&mut JobController>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreUpdateHistory"]
+        fn more_update_history(self: Pin<&mut JobController>);
+        #[qinvokable]
+        #[cxx_name = "moreUpdateCopies"]
+        fn more_update_copies(self: &JobController, likely: bool);
+        #[qinvokable]
+        #[cxx_name = "moreViewerIssues"]
+        fn more_viewer_issues(self: &JobController, failed: bool);
+        #[qinvokable]
+        #[cxx_name = "refreshReports"]
+        fn refresh_reports(self: Pin<&mut JobController>);
+        #[qinvokable]
         #[cxx_name = "moreHistory"]
         fn more_history(self: Pin<&mut JobController>);
         #[qinvokable]
@@ -106,6 +130,15 @@ mod ffi {
         #[cxx_name = "openedChanged"]
         fn opened_changed(self: Pin<&mut JobController>);
         #[qsignal]
+        #[cxx_name = "updateHistoryChanged"]
+        fn update_history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "slideshowChanged"]
+        fn slideshow_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "openedUpdateChanged"]
+        fn opened_update_changed(self: Pin<&mut JobController>);
+        #[qsignal]
         #[cxx_name = "issuesChanged"]
         fn issues_changed(self: Pin<&mut JobController>);
 
@@ -121,6 +154,9 @@ mod ffi {
         fn job_changed(self: Pin<&mut JobController>, job: QString);
         #[qsignal]
         fn started(self: Pin<&mut JobController>, id: QString);
+        #[qsignal]
+        #[cxx_name = "startedUpdate"]
+        fn started_update(self: Pin<&mut JobController>, id: QString);
         /// A command did nothing, or its result is unknown.
         #[qsignal]
         fn refused(self: Pin<&mut JobController>, code: QString);
@@ -184,6 +220,67 @@ struct Issues {
     more: bool,
 }
 
+#[derive(Default)]
+struct ViewerIssues {
+    pages: [Vec<ViewerIssue>; 2],
+    more: [bool; 2],
+    images: u64,
+}
+
+impl Drop for ViewerIssues {
+    fn drop(&mut self) {
+        if self.images != 0 {
+            browse_images::release(self.images);
+        }
+    }
+}
+
+impl ViewerIssues {
+    fn json(&self, failed: bool) -> Value {
+        let index = usize::from(failed);
+        json!({"more": self.more[index], "rows": self.pages[index].iter().map(|issue| json!({
+            "id": issue.key, "code": issue.code, "kind": issue.item.kind,
+            "instant": issue.item.position.instant_ms, "localTime": issue.item.local_time,
+            "image": browse_images::source(self.images, issue.item.thumbnail.as_ref()),
+        })).collect::<Vec<_>>()})
+    }
+
+    fn show(
+        &mut self,
+        index: usize,
+        root: &Path,
+        after: Option<(i64, String)>,
+        rows: Vec<ViewerIssue>,
+    ) -> bool {
+        let page = &mut self.pages[index];
+        if let Some((position, key)) = &after
+            && page
+                .last()
+                .is_none_or(|row| row.position != *position || &row.key != key)
+        {
+            return false;
+        }
+        self.more[index] = rows.len() == ISSUE_PAGE;
+        if after.is_none() {
+            *page = rows;
+        } else {
+            page.extend(rows);
+        }
+        if self.images == 0 {
+            self.images = browse_images::next_epoch();
+        }
+        browse_images::register(
+            self.images,
+            Some(root),
+            self.pages
+                .iter()
+                .flatten()
+                .filter_map(|issue| issue.item.thumbnail.as_ref()),
+        );
+        true
+    }
+}
+
 /// The copies that the open import found in other accounts.
 #[derive(Default)]
 struct Copies {
@@ -215,8 +312,18 @@ pub struct JobControllerRust {
     snapshot: Snapshot,
     history: Vec<Job>,
     more_history: bool,
+    slideshow: (&'static str, u32),
+    update_history: Vec<Job>,
+    more_update_history: bool,
     open_id: String,
     open: Option<View>,
+    update_open_id: String,
+    update_open: Option<View>,
+    update_copies: [Copies; 2],
+    update_copies_request: u64,
+    viewer_issues: ViewerIssues,
+    viewer_issues_request: u64,
+    issues_request: u64,
     failed: Issues,
     notices: Issues,
     copies: Copies,
@@ -240,6 +347,14 @@ thread_local! {
 /// Where a controller that attaches on this thread sends its commands.
 pub fn connect(commands: Option<Sender<Command>>) {
     WORKER.with(|worker| worker.replace(commands));
+}
+
+pub(crate) fn send_update_command(command: Command) {
+    WORKER.with(|worker| {
+        if let Some(sender) = worker.borrow().as_ref() {
+            let _ = sender.send(command);
+        }
+    });
 }
 
 fn name(path: &str) -> &str {
@@ -272,17 +387,35 @@ fn view_row(view: &View) -> Value {
         phase,
         actions,
     } = view;
+    let export = job.payload.export();
+    let update_target = match &job.payload {
+        Payload::Update {
+            account_id,
+            start_item,
+        } => Some(json!({
+            "account": account_id,
+            "start": start_item,
+            "saved": job.checkpoint.as_ref().map(|checkpoint| checkpoint.anchor.as_str()),
+        })),
+        Payload::Import(_) => None,
+    };
     json!({
         "id": job.id, "generation": job.generation, "account": job.account.address,
+        "kind": job.payload.kind().code(),
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
         "created": job.created_ms, "started": job.started_ms, "settled": job.settled_ms,
-        "folder": matches!(job.selection, Selection::Folder(_)), "names": names(&job.selection),
+        "folder": matches!(export, Some(Selection::Folder(_))), "names": export.map_or_else(Vec::new, names),
         "position": position, "phase": phase.map(|phase| phase.code()),
         "progress": job.progress.map(|progress| json!({
             "cursor": progress.cursor, "total": progress.total, "failed": progress.failed,
             "added": progress.totals.created, "reused": progress.totals.reused,
-            "skipped": progress.totals.skipped,
+            "skipped": progress.totals.skipped, "suppressed": progress.totals.suppressed,
         })),
+        "updateProgress": job.checkpoint.as_ref().map(|checkpoint| json!({
+            "processed": checkpoint.step, "added": checkpoint.added,
+            "matched": checkpoint.matched, "failed": checkpoint.failed, "suppressed": checkpoint.suppressed,
+        })),
+        "updateTarget": update_target,
         "actions": {
             "stop": actions.stop, "resume": actions.resume, "cancel": actions.cancel,
             "choose": actions.choose,
@@ -308,6 +441,20 @@ fn text(value: &Value) -> QString {
     QString::from(value.to_string().as_str())
 }
 
+fn copies_json(copies: &Copies) -> Value {
+    let page = copies.page.as_ref();
+    let rows = page.map_or(&[][..], |page| &page.rows);
+    json!({
+        "ready": page.is_some(), "total": page.map_or(0, |page| page.total),
+        "otherAccounts": page.map_or(0, |page| page.other_accounts), "more": copies.more,
+        "rows": rows.iter().map(|item| json!({
+            "id": item.row.position.id, "kind": item.row.kind, "instant": item.row.position.instant_ms,
+            "localTime": item.row.local_time, "image": browse_images::source(copies.images, item.row.thumbnail.as_ref()),
+            "accounts": item.row.accounts.iter().map(|account| &account.address).collect::<Vec<_>>(), "differs": item.differs,
+        })).collect::<Vec<_>>(),
+    })
+}
+
 fn paths(list: &QString) -> Vec<String> {
     serde_json::from_str::<Value>(&list.to_string())
         .ok()
@@ -322,14 +469,21 @@ fn paths(list: &QString) -> Vec<String> {
 
 impl JobControllerRust {
     fn clear_copies(&mut self) {
-        if self.copies.images != 0 {
-            browse_images::release(self.copies.images);
-        }
         self.copies = Copies::default();
     }
+}
 
-    fn show_copies(&mut self, root: &Path, page: Option<Duplicates>, first: bool) {
-        let copies = &mut self.copies;
+impl Drop for Copies {
+    fn drop(&mut self) {
+        if self.images != 0 {
+            browse_images::release(self.images);
+        }
+    }
+}
+
+impl Copies {
+    fn show(&mut self, root: &Path, page: Option<Duplicates>, first: bool) {
+        let copies = self;
         let full = page
             .as_ref()
             .is_some_and(|page| page.rows.len() == DUPLICATE_PAGE);
@@ -394,6 +548,135 @@ impl ffi::JobController {
         }))
     }
 
+    fn update_history(&self) -> QString {
+        text(
+            &json!({"rows": self.rust().update_history.iter().map(job_row).collect::<Vec<_>>(),
+            "more": self.more_update_history}),
+        )
+    }
+
+    fn slideshow(&self) -> QString {
+        let (state, seconds) = self.slideshow;
+        text(&json!({"state": state, "seconds": seconds}))
+    }
+
+    fn opened_update(&self) -> QString {
+        text(
+            &json!({"id": self.update_open_id, "job": self.update_open.as_ref().map(view_row),
+            "confirmed": copies_json(&self.update_copies[0]), "likely": copies_json(&self.update_copies[1]),
+            "failed": self.viewer_issues.json(true), "notices": self.viewer_issues.json(false)}),
+        )
+    }
+
+    fn open_update(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        if id == self.update_open_id {
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.update_open_id = id.clone();
+            state.update_open = None;
+            state.update_copies = Default::default();
+            state.viewer_issues = ViewerIssues::default();
+        }
+        if !id.is_empty() {
+            self.send(Command::View(id));
+            self.as_mut().load_update_copies();
+            self.as_mut().load_viewer_issues();
+        }
+        self.opened_update_changed();
+    }
+
+    fn load_update_copies(mut self: Pin<&mut Self>) {
+        if self.update_open_id.is_empty() {
+            return;
+        }
+        self.as_mut().rust_mut().update_copies_request += 1;
+        for likely in [false, true] {
+            self.send(Command::UpdateCopies {
+                id: self.update_open_id.clone(),
+                request: self.update_copies_request,
+                likely,
+                after: None,
+            });
+        }
+    }
+
+    fn more_update_copies(&self, likely: bool) {
+        let copies = &self.update_copies[usize::from(likely)];
+        if copies.more
+            && let Some(last) = copies.last()
+        {
+            self.send(Command::UpdateCopies {
+                id: self.update_open_id.clone(),
+                request: self.update_copies_request,
+                likely,
+                after: Some(last.clone()),
+            });
+        }
+    }
+
+    fn refresh_reports(mut self: Pin<&mut Self>) {
+        // Removal invalidates private paths and thumbnails immediately, even
+        // if a replacement page fails to load.
+        if !self.open_id.is_empty() {
+            let mut state = self.as_mut().rust_mut();
+            state.failed = Issues::default();
+            state.notices = Issues::default();
+            state.clear_copies();
+            self.as_mut().load_open();
+            self.as_mut().issues_changed();
+            self.as_mut().duplicates_changed();
+        }
+        if !self.update_open_id.is_empty() {
+            let mut state = self.as_mut().rust_mut();
+            state.update_copies = Default::default();
+            state.viewer_issues = ViewerIssues::default();
+            self.as_mut().load_update_copies();
+            self.as_mut().load_viewer_issues();
+            self.opened_update_changed();
+        }
+    }
+
+    fn load_viewer_issues(mut self: Pin<&mut Self>) {
+        if self.update_open_id.is_empty() {
+            return;
+        }
+        self.as_mut().rust_mut().viewer_issues_request += 1;
+        for failed in [false, true] {
+            self.send(Command::ViewerIssues {
+                id: self.update_open_id.clone(),
+                request: self.viewer_issues_request,
+                failed,
+                after: None,
+            });
+        }
+    }
+
+    fn more_viewer_issues(&self, failed: bool) {
+        let index = usize::from(failed);
+        if self.viewer_issues.more[index]
+            && let Some(last) = self.viewer_issues.pages[index].last()
+        {
+            self.send(Command::ViewerIssues {
+                id: self.update_open_id.clone(),
+                request: self.viewer_issues_request,
+                failed,
+                after: Some((last.position, last.key.clone())),
+            });
+        }
+    }
+
+    fn more_update_history(self: Pin<&mut Self>) {
+        if let Some(last) = self.rust().update_history.last() {
+            self.send(Command::History(
+                Kind::Update,
+                Some((last.created_ms, last.id.clone())),
+            ));
+        }
+    }
+
     fn issues(&self) -> QString {
         let list = |issues: &Issues| {
             json!({
@@ -407,23 +690,7 @@ impl ffi::JobController {
     }
 
     fn duplicates(&self) -> QString {
-        let page = self.copies.page.as_ref();
-        let rows = page.map_or(&[][..], |page| &page.rows);
-        text(&json!({
-            "ready": page.is_some(),
-            "total": page.map_or(0, |page| page.total),
-            "otherAccounts": page.map_or(0, |page| page.other_accounts),
-            "more": self.copies.more,
-            "rows": rows.iter().map(|item| json!({
-                "id": item.row.position.id,
-                "kind": item.row.kind,
-                "instant": item.row.position.instant_ms,
-                "localTime": item.row.local_time,
-                "image": browse_images::source(self.copies.images, item.row.thumbnail.as_ref()),
-                "accounts": item.row.accounts.iter().map(|account| &account.address).collect::<Vec<_>>(),
-                "differs": !item.values.is_empty(),
-            })).collect::<Vec<_>>(),
-        }))
+        text(&copies_json(&self.copies))
     }
 
     fn setup(&self) -> QString {
@@ -445,6 +712,7 @@ impl ffi::JobController {
     }
 
     fn close(mut self: Pin<&mut Self>) {
+        crate::viewer_controller::close_app();
         let mut state = self.as_mut().rust_mut();
         state.sender = None;
         state.clear_copies();
@@ -499,17 +767,16 @@ impl ffi::JobController {
         else {
             return;
         };
-        let repeated = self
-            .pending
-            .clone()
-            .filter(|request| request.account == account && request.selection == selection);
+        let repeated = self.pending.clone().filter(|request| {
+            request.account == account && request.payload.export() == Some(&selection)
+        });
         let request = match repeated {
             Some(request) => request,
             None => match local_library::new_id() {
                 Ok(id) => Request {
                     id,
                     account,
-                    selection,
+                    payload: Payload::Import(selection),
                 },
                 Err(_) => return self.refused(QString::from("unavailable")),
             },
@@ -565,9 +832,11 @@ impl ffi::JobController {
         if !self.open_id.is_empty() {
             self.send(Command::View(self.open_id.clone()));
             self.as_mut().load_duplicates();
+            self.as_mut().rust_mut().issues_request += 1;
             for failed in [true, false] {
                 self.send(Command::Issues {
                     id: self.open_id.clone(),
+                    request: self.issues_request,
                     failed,
                     after: None,
                 });
@@ -577,7 +846,10 @@ impl ffi::JobController {
 
     fn more_history(self: Pin<&mut Self>) {
         if let Some(last) = self.rust().history.last() {
-            self.send(Command::History(Some((last.created_ms, last.id.clone()))));
+            self.send(Command::History(
+                Kind::Import,
+                Some((last.created_ms, last.id.clone())),
+            ));
         }
     }
 
@@ -586,6 +858,7 @@ impl ffi::JobController {
         if let Some(last) = issues.rows.last() {
             self.send(Command::Issues {
                 id: self.open_id.clone(),
+                request: self.issues_request,
                 failed,
                 after: Some(last.clone()),
             });
@@ -631,34 +904,56 @@ impl ffi::JobController {
                 state,
             } => self.set_state(epoch, library_id, state),
             Update::Notice { epoch, notice } if epoch == current => self.notice(notice),
-            Update::History { epoch, rows, first } if epoch == current => {
+            Update::History {
+                epoch,
+                kind,
+                rows,
+                first,
+            } if epoch == current => {
                 {
                     let mut state = self.as_mut().rust_mut();
-                    state.more_history = rows.len() == HISTORY_PAGE;
+                    let history = match kind {
+                        Kind::Import => {
+                            state.more_history = rows.len() == HISTORY_PAGE;
+                            &mut state.history
+                        }
+                        Kind::Update => {
+                            state.more_update_history = rows.len() == HISTORY_PAGE;
+                            &mut state.update_history
+                        }
+                    };
                     if first {
-                        state.history = rows;
+                        *history = rows;
                     } else {
                         // A repeated request can return a page already shown.
                         for row in rows {
-                            if state.history.iter().all(|shown| shown.id != row.id) {
-                                state.history.push(row);
+                            if history.iter().all(|shown| shown.id != row.id) {
+                                history.push(row);
                             }
                         }
                     }
                 }
-                self.history_changed();
+                match kind {
+                    Kind::Import => self.history_changed(),
+                    Kind::Update => self.update_history_changed(),
+                }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
                 self.as_mut().rust_mut().open = view;
                 self.opened_changed();
             }
+            Update::View { epoch, id, view } if epoch == current && id == self.update_open_id => {
+                self.as_mut().rust_mut().update_open = view;
+                self.opened_update_changed();
+            }
             Update::Issues {
                 epoch,
                 id,
+                request,
                 failed,
                 rows,
                 first,
-            } if epoch == current && id == self.open_id => {
+            } if epoch == current && id == self.open_id && request == self.issues_request => {
                 {
                     let mut state = self.as_mut().rust_mut();
                     let state = &mut *state;
@@ -694,11 +989,59 @@ impl ffi::JobController {
             {
                 self.as_mut()
                     .rust_mut()
-                    .show_copies(&root, page, after.is_none());
+                    .copies
+                    .show(&root, page, after.is_none());
                 self.duplicates_changed();
+            }
+            Update::ViewerCopies {
+                epoch,
+                id,
+                request,
+                likely,
+                after,
+                root,
+                page,
+            } if epoch == current
+                && id == self.update_open_id
+                && request == self.update_copies_request =>
+            {
+                let index = usize::from(likely);
+                if after.is_none() || after.as_ref() == self.update_copies[index].last() {
+                    self.as_mut().rust_mut().update_copies[index].show(
+                        &root,
+                        page,
+                        after.is_none(),
+                    );
+                    self.opened_update_changed();
+                }
+            }
+            Update::ViewerIssues {
+                epoch,
+                id,
+                request,
+                failed,
+                after,
+                root,
+                rows,
+            } if epoch == current
+                && id == self.update_open_id
+                && request == self.viewer_issues_request =>
+            {
+                if self.as_mut().rust_mut().viewer_issues.show(
+                    usize::from(failed),
+                    &root,
+                    after,
+                    rows,
+                ) {
+                    self.opened_update_changed();
+                }
             }
             Update::Checked { request, result } if request == self.request => self.checked(result),
             Update::Started(job) => {
+                if job.payload.kind() == Kind::Update {
+                    self.started_update(QString::from(job.id.as_str()));
+                    return;
+                }
                 {
                     let mut state = self.as_mut().rust_mut();
                     state.pending = None;
@@ -707,6 +1050,10 @@ impl ffi::JobController {
                 }
                 self.as_mut().setup_changed();
                 self.started(QString::from(job.id.as_str()));
+            }
+            Update::Playback { state, seconds } => {
+                self.as_mut().rust_mut().slideshow = (state, seconds);
+                self.slideshow_changed();
             }
             Update::Refused(code) => self.refused(QString::from(code)),
             Update::UpgradeFailed(code) => {
@@ -733,6 +1080,12 @@ impl ffi::JobController {
                 current.snapshot = Snapshot::default();
                 current.history.clear();
                 current.more_history = false;
+                current.update_history.clear();
+                current.more_update_history = false;
+                current.update_open_id.clear();
+                current.update_open = None;
+                current.update_copies = Default::default();
+                current.viewer_issues = ViewerIssues::default();
                 current.open_id.clear();
                 current.open = None;
                 current.failed = Issues::default();
@@ -745,20 +1098,29 @@ impl ffi::JobController {
         if other {
             self.as_mut().active_changed();
             self.as_mut().history_changed();
+            self.as_mut().update_history_changed();
+            self.as_mut().opened_update_changed();
             self.as_mut().opened_changed();
             self.as_mut().duplicates_changed();
             self.issues_changed();
         } else if state == "ready" {
-            self.load_open();
+            self.as_mut().load_open();
+            if !self.update_open_id.is_empty() {
+                self.send(Command::View(self.update_open_id.clone()));
+            }
         }
     }
 
     fn notice(mut self: Pin<&mut Self>, notice: Notice) {
         match notice {
             Notice::Changed(job) => {
+                let kind = job.payload.kind();
                 {
                     let mut state = self.as_mut().rust_mut();
-                    let rows = &mut state.history;
+                    let rows = match kind {
+                        Kind::Import => &mut state.history,
+                        Kind::Update => &mut state.update_history,
+                    };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
                         (job.created_ms, &job.id) > (first.created_ms, &first.id)
@@ -769,7 +1131,15 @@ impl ffi::JobController {
                         rows.insert(0, job.clone());
                     }
                 }
-                self.as_mut().history_changed();
+                match kind {
+                    Kind::Import => self.as_mut().history_changed(),
+                    Kind::Update => self.as_mut().update_history_changed(),
+                }
+                if job.id == self.update_open_id {
+                    self.send(Command::View(job.id.clone()));
+                    self.as_mut().load_update_copies();
+                    self.as_mut().load_viewer_issues();
+                }
                 if job.id == self.open_id {
                     self.as_mut().load_open();
                 } else if job.state == State::Done && !self.open_id.is_empty() {
@@ -800,6 +1170,9 @@ impl ffi::JobController {
                     }
                 }
                 self.as_mut().active_changed();
+                if phase.code() == "updating" && job_id == self.update_open_id {
+                    self.send(Command::View(job_id.clone()));
+                }
                 if job_id == self.open_id {
                     self.as_mut().opened_changed();
                     // Later pages load when the owner asks for them.
@@ -808,6 +1181,7 @@ impl ffi::JobController {
                     {
                         self.send(Command::Issues {
                             id: job_id,
+                            request: self.issues_request,
                             failed: true,
                             after: None,
                         });
@@ -931,7 +1305,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let request = Request {
             id: id.into(),
             account: Account::new("owner@example.com").unwrap(),
-            selection: Selection::Folder("/private/export".into()),
+            payload: Payload::Import(Selection::Folder("/private/export".into())),
         };
         Job::new(request, None, created)
     };
@@ -950,6 +1324,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
 
     deliver(state(1, "one", "ready"));
     deliver(Update::History {
+        kind: Kind::Import,
         epoch: 1,
         rows: vec![job("b", 2)],
         first: true,
@@ -1032,6 +1407,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
                 .iter()
                 .map(|media| Duplicate {
                     row: Row {
+                        viewer: None,
                         position: Position {
                             id: (*media).into(),
                             instant_ms: None,
@@ -1042,7 +1418,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
                         thumbnail: None,
                         accounts: vec![],
                     },
-                    values: vec![],
+                    differs: false,
                 })
                 .collect(),
             total,
@@ -1104,6 +1480,36 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let page = parse(controller.duplicates());
         assert_eq!(page["rows"].as_array().unwrap().len(), DUPLICATE_PAGE);
         assert_eq!(page["more"], false);
+    });
+
+    // A late issue page must not put a removed item's private path back.
+    let issue_page = |request| Update::Issues {
+        epoch: 1,
+        id: "c".into(),
+        request,
+        failed: true,
+        first: true,
+        rows: vec![IssueRow {
+            key: "private".into(),
+            position: 1,
+            code: "unreadable".into(),
+            path: Some("removed.jpg".into()),
+        }],
+    };
+    let mut old = 0;
+    with_controller(&mut |controller| old = controller.issues_request);
+    deliver(issue_page(old));
+    with_controller(&mut |mut controller| {
+        assert!(controller.issues().to_string().contains("removed.jpg"));
+        controller.as_mut().refresh_reports();
+        assert_eq!(shown(&controller), (false, String::new()));
+        assert!(controller.failed.rows.is_empty());
+    });
+    deliver(issue_page(old));
+    deliver(copies("c", reopened, &["removed"], None, 1));
+    with_controller(&mut |controller| {
+        assert!(controller.failed.rows.is_empty());
+        assert_eq!(shown(&controller), (false, String::new()));
     });
 
     // Another library drops every row.

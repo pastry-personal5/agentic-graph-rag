@@ -50,6 +50,7 @@ pub use ffi::initialize;
 pub struct BrowserHome {
     pub profile: PathBuf,
     pub cache: PathBuf,
+    pub downloads: PathBuf,
     _lock: File,
 }
 
@@ -62,10 +63,27 @@ impl BrowserHome {
         let home = Self {
             profile: root.join("profile"),
             cache: root.join("cache"),
+            downloads: root.join("update-downloads"),
             _lock: lock,
         };
         private_directory(&home.profile)?;
         private_directory(&home.cache)?;
+        private_directory(&home.downloads)?;
+        // The browser profile lock is already held. Remove abandoned app-owned transfers.
+        for entry in std::fs::read_dir(&home.downloads).map_err(|_| Failure::Storage)? {
+            let entry = entry.map_err(|_| Failure::Storage)?;
+            let name = entry.file_name();
+            if name.to_str().is_some_and(|name| {
+                name.len() == 36
+                    && name.bytes().enumerate().all(|(index, byte)| match index {
+                        8 | 13 | 18 | 23 => byte == b'-',
+                        _ => byte.is_ascii_hexdigit(),
+                    })
+            }) && entry.file_type().map_err(|_| Failure::Storage)?.is_dir()
+            {
+                std::fs::remove_dir_all(entry.path()).map_err(|_| Failure::Storage)?;
+            }
+        }
         Ok(home)
     }
 }
@@ -91,12 +109,20 @@ mod tests {
     fn browser_directories_are_private_and_used_by_one_app() {
         let settings = TempDirectory::new();
         let home = BrowserHome::open(&settings.0).unwrap();
-        for directory in [&home.profile, &home.cache] {
+        for directory in [&home.profile, &home.cache, &home.downloads] {
             assert_eq!(directory.metadata().unwrap().mode() & 0o777, 0o700);
         }
         assert!(matches!(BrowserHome::open(&settings.0), Err(Failure::Busy)));
         let profile = home.profile.clone();
+        let abandoned = home.downloads.join("00000000-0000-4000-8000-000000000001");
+        fs::create_dir(&abandoned).unwrap();
+        fs::write(abandoned.join("photo"), b"partial bytes").unwrap();
+        let other = home.downloads.join("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        fs::create_dir(&other).unwrap();
         drop(home);
+        drop(BrowserHome::open(&settings.0).unwrap());
+        assert!(!abandoned.exists());
+        assert!(other.is_dir());
         fs::set_permissions(&profile, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(BrowserHome::open(&settings.0).is_err());
         fs::remove_dir(&profile).unwrap();

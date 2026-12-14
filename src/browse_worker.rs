@@ -4,8 +4,12 @@ use crate::{
     browse_controller::ffi::BrowseController,
     local_library::{Connection, Failure, browse::Browse},
 };
-use agentic_graph_rag_core::browse::{
-    AccountOption, Cursor, Details, Located, Page, Position, Selection, SelectionBase,
+use agentic_graph_rag_core::{
+    browse::{
+        AccountOption, Cursor, CursorOrder, Details, Located, Page, Position, Row, Selection,
+        SelectionBase,
+    },
+    removal::{self, RemovalStore},
 };
 use cxx_qt::CxxQtThread;
 use std::{
@@ -30,26 +34,64 @@ pub enum Action {
         account: Option<String>,
     },
     Extend(Cursor),
+    ViewerReload {
+        viewport: Option<String>,
+        current: Option<String>,
+        media: Option<String>,
+        selection: SelectionBase,
+    },
     Details(String),
+    ViewerPreview {
+        account: String,
+        item: String,
+    },
     Count(Selection),
+    ViewerCount(Selection),
     Poll(Option<u64>),
+    Removal(RemovalAction),
+}
+
+pub const REMOVED_PAGE: usize = 48;
+
+pub enum RemovalAction {
+    List(Option<removal::Position>),
+    Remove(removal::Remove),
+    Allow(removal::AllowReimport),
+}
+
+pub enum RemovalData {
+    Listed {
+        rows: Vec<removal::Removed>,
+        append: bool,
+    },
+    Erased {
+        id: String,
+    },
+    Allowed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
+    Removal,
     Window,
     Details,
     Count,
+    Preview,
     Poll,
 }
 
 impl Action {
     pub fn lane(&self) -> Lane {
         match self {
-            Self::Reload { .. } | Self::Reveal { .. } | Self::Extend(_) => Lane::Window,
+            Self::Reload { .. }
+            | Self::ViewerReload { .. }
+            | Self::Reveal { .. }
+            | Self::Extend(_) => Lane::Window,
             Self::Details(_) => Lane::Details,
-            Self::Count(_) => Lane::Count,
+            Self::ViewerPreview { .. } => Lane::Preview,
+            Self::Count(_) | Self::ViewerCount(_) => Lane::Count,
             Self::Poll(_) => Lane::Poll,
+            Self::Removal(_) => Lane::Removal,
         }
     }
 }
@@ -83,9 +125,12 @@ pub enum Data {
         accounts: Vec<AccountOption>,
     },
     Extended(Page),
+    StaleViewerPage,
     Details(Box<Located<Details>>),
+    ViewerPreview(Option<Row>),
     Count(u64),
     Polled(Option<Vec<AccountOption>>),
+    Removal(Result<RemovalData, removal::Problem>),
 }
 
 impl Action {
@@ -170,10 +215,61 @@ impl Action {
                     found: db.around(account.as_deref().or(scope), id)?,
                     accounts: db.accounts()?,
                 },
-                Self::Extend(cursor) => Data::Extended(db.page(scope, Some(cursor))?),
+                Self::ViewerReload {
+                    viewport,
+                    current,
+                    media,
+                    selection,
+                } => {
+                    let empty = || Page {
+                        rows: vec![],
+                        later: None,
+                        earlier: None,
+                    };
+                    let (page, current) = if let Some(account) = scope {
+                        let current =
+                            db.viewer_anchor(account, current.as_deref(), media.as_deref())?;
+                        let anchor = match viewport {
+                            Some(key) => db
+                                .viewer_anchor(account, Some(key), None)?
+                                .or_else(|| current.clone()),
+                            None => current.clone(),
+                        };
+                        let page = match anchor {
+                            Some(row) => db.viewer_around(account, row)?,
+                            None => db.viewer_page(account, None)?.unwrap_or_else(empty),
+                        };
+                        (
+                            page,
+                            current.map_or(Located::Missing, |row| Located::Found(row.position)),
+                        )
+                    } else {
+                        (empty(), Located::Missing)
+                    };
+                    Data::Reloaded {
+                        page,
+                        accounts: db.accounts()?,
+                        current,
+                        range: selection.clone(),
+                    }
+                }
+                Self::Extend(cursor) => match cursor.order {
+                    CursorOrder::Capture => Data::Extended(db.page(scope, Some(cursor))?),
+                    CursorOrder::Viewer { .. } => db
+                        .viewer_page(scope.ok_or(Failure::Protocol)?, Some(cursor))?
+                        .map_or(Data::StaleViewerPage, Data::Extended),
+                },
                 Self::Details(id) => Data::Details(Box::new(db.details(scope, id)?)),
+                Self::ViewerPreview { account, item } => {
+                    Data::ViewerPreview(db.viewer_preview(account, item)?)
+                }
                 Self::Count(selection) => Data::Count(db.count(scope, selection)?),
+                Self::ViewerCount(selection) => Data::Count(match scope {
+                    Some(account) => db.viewer_count(account, selection)?,
+                    None => 0,
+                }),
                 Self::Poll(_) => unreachable!(),
+                Self::Removal(_) => unreachable!(),
             })
         })?;
         Ok(Reply {
@@ -182,6 +278,50 @@ impl Action {
             observed: read.observed,
             data: read.value,
             root: db.root().to_owned(),
+        })
+    }
+}
+
+impl RemovalAction {
+    fn run(
+        &self,
+        connection: &Mutex<Connection>,
+        library: &str,
+        db: &Browse,
+    ) -> Result<Reply, Failure> {
+        let writable = connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open_for_import()?;
+        if writable.library_id != library {
+            return Err(Failure::WrongLibrary);
+        }
+        let result = match self {
+            Self::List(after) => writable
+                .removed(after.as_ref(), REMOVED_PAGE + 1)
+                .map(|rows| RemovalData::Listed {
+                    rows,
+                    append: after.is_some(),
+                }),
+            Self::Remove(request) => writable.remove(request).map(|_| RemovalData::Erased {
+                id: request.media_id.clone(),
+            }),
+            Self::Allow(request) => writable
+                .allow_reimport(request)
+                .map(|()| RemovalData::Allowed),
+        };
+        // Removal validates the bound revision and advances it once. Deliver
+        // that commit even if the subsequent Browse reload loses its connection.
+        let revision = match (self, &result) {
+            (Self::Remove(request), Ok(_)) => request.revision + 1,
+            _ => db.revision()?,
+        };
+        Ok(Reply {
+            root: db.root().to_owned(),
+            baseline: revision,
+            started: revision,
+            observed: revision,
+            data: Data::Removal(result),
         })
     }
 }
@@ -242,10 +382,11 @@ impl BrowseWorker {
                                     .open_for_browse(&library, session)?,
                             );
                         }
-                        action.read(
-                            opened.as_ref().ok_or(Failure::Unavailable)?,
-                            scope.as_deref(),
-                        )
+                        let db = opened.as_ref().ok_or(Failure::Unavailable)?;
+                        match &action {
+                            Action::Removal(action) => action.run(&connection, &library, db),
+                            _ => action.read(db, scope.as_deref()),
+                        }
                     })();
                     if result.is_err() {
                         opened = None;

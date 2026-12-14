@@ -5,8 +5,8 @@ use crate::local_library::{FAULT, Failure, Fault, Jobs, import_fixture::FixtureL
 use agentic_graph_rag_core::{
     import::Counts,
     jobs::{
-        self, Event, Job, JobQueue, JobStore, Notice, Phase, Reason, Request, State, StoreError,
-        Trouble,
+        self, Event, Job, JobQueue, JobStore, Kind, Notice, Payload, Phase, Reason, Request, State,
+        StoreError, Trouble,
     },
 };
 use std::{
@@ -41,7 +41,7 @@ fn request(id: &str, owner: &str, folder: &Path) -> Request {
     Request {
         id: id.into(),
         account: Account::new(owner).unwrap(),
-        selection: selection(folder),
+        payload: Payload::Import(selection(folder)),
     }
 }
 
@@ -94,6 +94,59 @@ fn disposable_neo4j_runs_the_job_queue() {
     lost_library(&library, root);
     closed_app(&fixture, &library, root);
     problems(&library, root);
+    mixed_jobs(&fixture, &library, root);
+}
+
+fn mixed_jobs(fixture: &FixtureLibrary, library: &Arc<Writable>, root: &Path) {
+    let queue = open(library, true);
+    let importing = request(
+        "mixed-import",
+        "mixed@example.invalid",
+        &root.join("unused"),
+    );
+    let updating = Request {
+        id: "mixed-update".into(),
+        account: importing.account.clone(),
+        payload: Payload::Update {
+            account_id: "mixed-account".into(),
+            start_item: "start".into(),
+        },
+    };
+    queue.start(&importing).unwrap();
+    queue.start(&updating).unwrap();
+    let store = queue.store();
+    let first = store.claim().unwrap().unwrap();
+    assert_eq!(first.id, importing.id);
+    assert_eq!(store.claim(), Ok(None));
+    store
+        .apply(&first.id, first.generation, &Event::Fail(Reason::Internal))
+        .unwrap();
+    let second = store.claim().unwrap().unwrap();
+    assert_eq!(second.payload, updating.payload);
+    fixture.query(
+        "MATCH (j:AGRJob {id: 'mixed-update'}) SET j.update_step = 1,
+        j.update_anchor = 'end', j.update_added = 1, j.update_matched = 0, j.update_failed = 0",
+    );
+    let done = store
+        .apply(&second.id, second.generation, &Event::Finish)
+        .unwrap();
+    assert_eq!(done.checkpoint.unwrap().anchor, "end");
+    assert!(
+        queue
+            .history(Kind::Import, None, 100)
+            .unwrap()
+            .iter()
+            .all(|job| job.payload.export().is_some())
+    );
+    assert_eq!(
+        queue.history(Kind::Update, None, 100).unwrap()[0].id,
+        updating.id
+    );
+    assert!(
+        troubles(&queue)
+            .iter()
+            .any(|trouble| matches!(trouble, Trouble::Failed(job) if job.id == importing.id))
+    );
 }
 
 /// A command whose reply is lost reports what the library recorded.
@@ -139,7 +192,7 @@ fn fenced_writes(library: &Arc<Writable>, root: &Path) {
     store.add(&request).unwrap();
     let first = store.claim().unwrap().unwrap();
     let begin = |job: &Job| {
-        let chosen = Selection::from(&job.selection);
+        let chosen = Selection::from(job.payload.export().unwrap());
         match library.import_session(&job.id).unwrap() {
             Some(session) => resume(
                 &job.claim(),
@@ -255,7 +308,7 @@ fn commands_during_a_run(library: &Arc<Writable>, root: &Path) {
     assert_eq!(later.state, State::Done);
     assert_eq!(later.progress.unwrap().totals.reused, 2);
     let ids: Vec<_> = queue
-        .history(None, 3)
+        .history(Kind::Import, None, 3)
         .unwrap()
         .into_iter()
         .map(|job| job.id)
@@ -263,7 +316,7 @@ fn commands_during_a_run(library: &Arc<Writable>, root: &Path) {
     assert_eq!(ids, ["later", "short", "long"]);
     let last = job(&queue, "long");
     let next = queue
-        .history(Some((last.created_ms, &last.id)), 50)
+        .history(Kind::Import, Some((last.created_ms, &last.id)), 50)
         .unwrap();
     assert_eq!(next.first().unwrap().id, "fenced");
 }
@@ -298,7 +351,7 @@ fn sources(library: &Arc<Writable>, root: &Path) {
         library,
         &claimed.claim(),
         &claimed.account,
-        Selection::from(&claimed.selection),
+        Selection::from(claimed.payload.export().unwrap()),
         Limits::default(),
     );
     let Ok(Opened::Ready(mut attempt)) = opened else {

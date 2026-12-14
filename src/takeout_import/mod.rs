@@ -26,9 +26,7 @@ pub struct Attempt {
     source: Source,
     /// Verified media kept until its batch commits, so a retry in this attempt
     /// does not read the source again.
-    prepared: Option<(u64, u64, Vec<Prepared>)>,
-    /// Entries committed by this attempt that could not be imported.
-    failed: u64,
+    prepared: Option<(u64, u64, u64, Vec<Prepared>)>,
     /// Largest number of bytes staged at one time.
     #[cfg(test)]
     pub peak_staging: u64,
@@ -93,7 +91,6 @@ fn attempt(claim: &Claim, session: Session, source: Source) -> Opened {
         claim: claim.clone(),
         source,
         prepared: None,
-        failed: 0,
         #[cfg(test)]
         peak_staging: 0,
     }))
@@ -131,47 +128,47 @@ impl Attempt {
             .finish();
         let session = self.session.clone();
         let claim = self.claim.clone();
-        let batch = |items| Batch {
+        let batch = Batch {
             claim: &claim,
             session: &session,
             key,
             from: cursor,
             to,
             work,
-            items,
+            items: &[],
+            suppression_revision: 0,
         };
-        let receipt = match library.batch_receipt(&batch(&[]))? {
-            Some(receipt) => receipt,
-            None => {
-                // Committed work moves the cursor, so this skips wasted decoding.
-                if cursor != self.session.progress.cursor {
-                    return Err(Interruption::StaleCursor.into());
-                }
-                let ready = self
-                    .prepared
-                    .as_ref()
-                    .is_some_and(|(from, end, _)| (*from, *end) == (cursor, to));
-                if !ready {
-                    let items = (cursor..to)
-                        .map(|position| self.prepare(library, position))
-                        .collect::<Result<_, _>>()?;
-                    self.prepared = Some((cursor, to, items));
-                }
-                let items = self
-                    .prepared
-                    .as_ref()
-                    .map_or(&[][..], |(_, _, items)| items);
-                library.commit_batch(&batch(items))?
+        let receipt = loop {
+            if let Some(receipt) = library.batch_receipt(&batch)? {
+                break receipt;
+            }
+            // Committed work moves the cursor, so this skips wasted decoding.
+            if cursor != self.session.progress.cursor {
+                return Err(Interruption::StaleCursor.into());
+            }
+            let ready = self
+                .prepared
+                .as_ref()
+                .is_some_and(|(from, end, ..)| (*from, *end) == (cursor, to));
+            if !ready {
+                let revision = library.suppression_revision()?;
+                let items = (cursor..to)
+                    .map(|position| self.prepare(library, position))
+                    .collect::<Result<_, _>>()?;
+                self.prepared = Some((cursor, to, revision, items));
+            }
+            let (_, _, revision, items) =
+                self.prepared.as_ref().ok_or(Interruption::StaleCursor)?;
+            match library.commit_batch(&Batch {
+                items,
+                suppression_revision: *revision,
+                ..batch
+            }) {
+                Err(ImportError::SuppressionChanged) => self.prepared = None,
+                result => break result?,
             }
         };
-        // A lost reply keeps the items, so count them once the receipt is known.
-        if let Some((_, _, items)) = self.prepared.take_if(|(from, ..)| *from == cursor) {
-            self.failed += items
-                .iter()
-                .flat_map(|item| &item.issues)
-                .filter(|issue| Issue::FAILED.contains(issue))
-                .count() as u64;
-        }
+        self.prepared.take_if(|(from, ..)| *from == cursor);
         if receipt.cursor > self.session.progress.cursor {
             self.session.progress = receipt;
         }
@@ -213,10 +210,17 @@ impl Attempt {
         work.sort_unstable();
         let mut repaired = 0;
         for (position, media_id) in work {
+            let revision = library.suppression_revision()?;
             if let Ok(media) = self.decode(library, position)?
-                && media.thumbnail.is_some()
+                && library.repair_thumbnail(
+                    &self.claim,
+                    &self.session,
+                    &media_id,
+                    &self.source.work[position].locator,
+                    &media,
+                    revision,
+                )?
             {
-                library.repair_thumbnail(&self.claim, &media_id, &media)?;
                 repaired += 1;
             }
         }

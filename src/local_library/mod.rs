@@ -5,11 +5,15 @@ mod jobs;
 mod merge;
 mod native;
 mod neo4j;
+mod removal;
 mod settings;
+mod updates;
+mod viewer_browse;
 mod writable;
 
 pub use imports::{Batch, ImportError, IssueRow, Outcome, Prepared, Session};
 pub use jobs::Jobs;
+pub use updates::ViewerIssue;
 pub use writable::Writable;
 
 pub(crate) use native::{new_id, no_allow_acl, uid};
@@ -93,6 +97,7 @@ impl Failure {
 pub(crate) enum Fault {
     PartialSchema,
     CaptureBackfill,
+    ViewerCountBackfill,
     CopiesCreated,
     DuplicatesMerged,
     SchemaPublished,

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 pub struct AccountOption {
     pub id: String,
     pub address: String,
+    pub imported: bool,
 }
 
 /// Natural key order is the reverse of display order. An absent instant
@@ -27,12 +28,59 @@ pub struct ThumbnailRef {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub position: Position,
+    pub viewer: Option<ViewerRow>,
     /// Every account that holds the item, by address.
     pub accounts: Vec<AccountOption>,
     pub filename: String,
     pub kind: String,
     pub local_time: Option<String>,
     pub thumbnail: Option<ThumbnailRef>,
+}
+
+impl Row {
+    pub fn media_id(&self) -> &str {
+        self.viewer
+            .as_ref()
+            .map_or(&self.position.id, |row| &row.media_id)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewerRow {
+    pub media_id: String,
+    pub position: ViewerPosition,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewerPosition {
+    Linked {
+        head: String,
+        head_ms: u64,
+        occurrence: String,
+    },
+    Isolated(String),
+    Takeout(String),
+}
+
+impl ViewerPosition {
+    pub fn row_id(&self) -> String {
+        match self {
+            Self::Linked { occurrence, .. } | Self::Isolated(occurrence) => {
+                format!("v:{occurrence}")
+            }
+            Self::Takeout(media) => format!("m:{media}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CursorOrder {
+    #[default]
+    Capture,
+    Viewer {
+        revision: u64,
+        position: ViewerPosition,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +92,7 @@ pub struct Details {
     pub capture_source: Option<String>,
     pub caption: Option<String>,
     pub location: Option<Place>,
+    pub location_from_viewer: bool,
     pub format: Option<String>,
     pub dimensions: Option<(u64, u64)>,
     pub duration_ms: Option<i64>,
@@ -54,8 +103,8 @@ pub struct Details {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Duplicate {
     pub row: Row,
-    /// What each account recorded, if they disagree.
-    pub values: Vec<AccountValues>,
+    /// Whether the accounts recorded different dates or captions.
+    pub differs: bool,
 }
 
 /// One page of the copies that an import found.
@@ -74,7 +123,7 @@ pub enum Direction {
 }
 
 /// A cursor is exclusive and can be used only with its original read session,
-/// account and direction. Its position refers to the live capture order.
+/// account, order and direction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cursor {
     pub library_id: String,
@@ -82,6 +131,7 @@ pub struct Cursor {
     pub account_id: Option<String>,
     pub direction: Direction,
     pub position: Position,
+    pub order: CursorOrder,
 }
 
 #[derive(Debug)]

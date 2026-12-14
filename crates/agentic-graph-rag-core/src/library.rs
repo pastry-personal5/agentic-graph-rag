@@ -1,10 +1,11 @@
 /// The qualified Neo4j Community release.
 pub const SERVER_VERSION: &str = "2026.11.0";
 /// The current graph schema. Version 1 held only the library's identity,
-/// version 2 added imports, version 3 added jobs, and version 4 added Browse.
-pub const SCHEMA_VERSION: u64 = 5;
+/// versions 2 to 5 added imports, jobs, Browse and shared account copies.
+/// Version 6 adds viewer occurrences and version 7 adds removal markers.
+pub const SCHEMA_VERSION: u64 = 7;
 /// How many leading definitions each version has, starting with version 1.
-const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [2, 15, 18, 20, 25];
+const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [2, 15, 18, 20, 25, 33, 40];
 
 /// How many leading definitions a known schema version has.
 pub fn definitions_in(version: u64) -> Option<usize> {

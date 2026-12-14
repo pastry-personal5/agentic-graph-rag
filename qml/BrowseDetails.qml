@@ -13,6 +13,41 @@ Item {
     readonly property var detail: view.details
     readonly property var photo: detail?.row
     readonly property string captureText: capture.detailText
+    readonly property RemoveItemSheet confirmation: removeSheetLoader.item as RemoveItemSheet
+    readonly property bool confirmationOpen: confirmation?.visible ?? false
+    property bool showingRemoved: false
+    property var removalTarget: null
+
+    Loader {
+        id: removeSheetLoader
+        active: root.removalTarget !== null
+        onLoaded: (item as RemoveItemSheet).open()
+        sourceComponent: RemoveItemSheet {
+            target: root.removalTarget
+            onAccepted: root.controller.requestRemoval(target.id, target.revision)
+            onClosed: {
+                root.removalTarget = null
+                if (!root.view.removal?.busy)
+                    removeButton.forceActiveFocus()
+            }
+        }
+    }
+
+    Loader {
+        id: removedLoader
+        anchors.fill: parent
+        active: root.showingRemoved
+        onLoaded: (item as RemovedItems).focusBack()
+        sourceComponent: RemovedItems {
+            removal: root.view.removal ?? ({})
+            onBackRequested: {
+                root.showingRemoved = false
+                removedButton.forceActiveFocus()
+            }
+            onMoreRequested: root.controller.loadRemoved(true)
+            onAllowRequested: id => root.controller.allowReimport(id)
+        }
+    }
 
     BrowseCapture {
         id: capture
@@ -31,7 +66,7 @@ Item {
         if (details.origin)
             data.push({name: qsTr("Capture source"),
                 value: details.origin === "sidecar" ? qsTr("Google Takeout sidecar")
-                    : qsTr("Embedded metadata")})
+                    : details.origin === "viewer" ? qsTr("Google Photos") : qsTr("Embedded metadata")})
         if (details.caption)
             data.push({name: qsTr("Caption"), value: details.caption})
         // The accounts recorded different dates or captions.
@@ -41,7 +76,8 @@ Item {
         if (details.location) {
             const coordinates = qsTr("%1°, %2°").arg(details.location.lat).arg(details.location.lon)
             const altitude = details.location.alt === null ? "" : qsTr(" · %1 m").arg(details.location.alt)
-            data.push({name: qsTr("Location"), value: coordinates + altitude})
+            data.push({name: details.location.fromViewer ? qsTr("Location from Google Photos") : qsTr("Location"),
+                value: coordinates + altitude})
         }
         if (details.size)
             data.push({name: qsTr("Dimensions"), value: qsTr("%L1 × %L2 pixels").arg(details.size[0]).arg(details.size[1])})
@@ -57,6 +93,7 @@ Item {
     ScrollView {
         id: scroll
         anchors.fill: parent
+        visible: !root.showingRemoved
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -71,6 +108,46 @@ Item {
                 font.pixelSize: 24
                 font.weight: Font.DemiBold
                 Accessible.role: Accessible.Heading
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: !root.upgradeRequired && root.view.status !== "unavailable"
+                spacing: 12
+
+                ShellButton {
+                    id: removeButton
+                    objectName: "removeFromLibraryAction"
+                    visible: Boolean(root.photo)
+                    enabled: !root.view.removal?.busy && Boolean(root.view.removeRevision)
+                    text: qsTr("Remove from library…")
+                    onClicked: root.removalTarget = {
+                        id: root.photo.id, revision: root.view.removeRevision,
+                        description: capture.instantText || capture.localText || capture.kindText,
+                        accounts: root.photo.accounts, image: root.photo.image
+                    }
+                }
+
+                ShellButton {
+                    id: removedButton
+                    objectName: "removedItemsAction"
+                    enabled: !root.view.removal?.busy
+                    text: qsTr("Removed items")
+                    onClicked: {
+                        root.showingRemoved = true
+                        root.controller.loadRemoved(false)
+                    }
+                }
+            }
+
+            Label {
+                visible: Boolean(root.view.removal?.notice)
+                Layout.fillWidth: true
+                color: palette.placeholderText
+                wrapMode: Text.WordWrap
+                text: root.view.removal?.notice === "stale" ? qsTr("The library changed. Review the item and confirm again.")
+                    : root.view.removal?.notice === "missing" ? qsTr("This item is no longer in the library.")
+                    : qsTr("The library could not confirm the change. Refresh and try again.")
             }
 
             Label {

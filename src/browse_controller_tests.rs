@@ -14,6 +14,7 @@ use std::{
 
 fn row(id: &str, instant: i64) -> Row {
     Row {
+        viewer: None,
         position: Position {
             instant_ms: Some(instant),
             id: id.into(),
@@ -21,6 +22,7 @@ fn row(id: &str, instant: i64) -> Row {
         accounts: vec![AccountOption {
             id: "account".into(),
             address: "fixture@example.invalid".into(),
+            imported: true,
         }],
         filename: format!("{id}.jpg"),
         kind: "photo".into(),
@@ -54,6 +56,7 @@ fn detail(row: Row) -> Data {
         capture_source: None,
         caption: None,
         location: None,
+        location_from_viewer: false,
         format: None,
         dimensions: None,
         duration_ms: None,
@@ -207,6 +210,25 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert_eq!(controller.scope.as_deref(), Some("far-account"));
         assert_eq!(controller.details.as_ref().unwrap().row.position.id, "far");
     });
+    with_controller(&mut |controller| {
+        controller.preview_viewer_item(&QString::from("far-account"), &QString::from("slide"));
+    });
+    deliver(receive(), Data::ViewerPreview(Some(row("far", -1))));
+    with_controller(&mut |controller| {
+        assert!(controller.viewer_preview.is_some());
+        controller.request_removal(&QString::from("far"), &QString::from("4"));
+    });
+    let request = receive();
+    assert!(matches!(request.action, Action::Removal(_)));
+    deliver(
+        request,
+        Data::Removal(Ok(RemovalData::Erased { id: "far".into() })),
+    );
+    with_controller(&mut |controller| {
+        assert!(controller.viewer_preview.is_none());
+        assert!(controller.details.is_none());
+        assert!(controller.rows.is_empty());
+    });
     browse_worker::fixture_sender(None);
 }
 
@@ -214,6 +236,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
 fn read_window_eviction_keeps_reverse_continuation_and_deduplicates_moved_ids() {
     let make_row = |index| row(&format!("row-{index}"), index);
     let cursor = Cursor {
+        order: Default::default(),
         library_id: "fixture".into(),
         session: 1,
         account_id: None,

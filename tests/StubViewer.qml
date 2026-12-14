@@ -9,6 +9,7 @@ QtObject {
     property string script: "1"
     property var calls: []
     property bool signingIn: false
+    property bool updateQualified: false
 
     function show(state: string, extra: var): void { view = JSON.stringify(Object.assign({state: state, host: "127.0.0.1"}, extra ?? {})) }
     function call(...args): void { calls = [...calls, args.join(" ")] }
@@ -22,4 +23,8 @@ QtObject {
     function profileFailed(): void { call("profileFailed") }
     function nextProbe(): string { return "" }
     function probed(ticket: string, reply: string): void { call("probed", ticket, reply) }
+    function attachPlayback(visible: bool): void { call("playback", visible) }
+    function controlUpdate(action: string): void { call("update", action) }
+    function playbackCommand(): string { return "" }
+    function acceptPhotoDownload(url: url): string { return "" }
 }

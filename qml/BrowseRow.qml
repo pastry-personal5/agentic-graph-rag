@@ -9,6 +9,7 @@ Column {
 
     required property var photo
     required property bool unknownHeading
+    property string groupHeading: ""
     required property bool selected
     required property bool focused
     readonly property string accounts: photo.accounts.join(", ")
@@ -20,12 +21,12 @@ Column {
     }
 
     Label {
-        visible: root.unknownHeading
+        visible: root.unknownHeading || root.groupHeading !== ""
         width: root.width
         height: visible ? 30 : 0
         leftPadding: 14
         verticalAlignment: Text.AlignVCenter
-        text: qsTr("Unknown capture time")
+        text: root.unknownHeading ? qsTr("Unknown capture time") : root.groupHeading
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
     }

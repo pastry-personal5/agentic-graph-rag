@@ -1,14 +1,17 @@
 //! Import records in Neo4j. Each write runs behind the library's write lock
 //! and leaves a receipt that proves whether it committed.
 
-use super::{Failure, Fault, interrupt, jobs, native, neo4j::Transaction, writable::Writable};
+use super::{
+    Failure, Fault, interrupt, jobs, native, neo4j::Transaction, removal, writable::Writable,
+};
 use crate::takeout_import::{THUMBNAIL_RECIPE, media::Media, source::AttachedSidecar};
 use agentic_graph_rag_core::{
     import::{
-        Account, Counts, Digest, INVENTORY_VERSION, Interruption, Issue, Observation, Origin,
-        Place, Receipt, Resolver, Summary,
+        Account, Counts, Digest, INVENTORY_VERSION, Interruption, Issue, Observation, Place,
+        Receipt, Resolver, Summary,
     },
     jobs::Claim,
+    update, viewer,
 };
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -20,6 +23,7 @@ pub enum ImportError {
     Library(Failure),
     /// A commit may have succeeded. Repeat the same request to resolve it.
     Unresolved,
+    SuppressionChanged,
 }
 
 impl From<Failure> for ImportError {
@@ -78,6 +82,7 @@ pub struct Batch<'a> {
     pub to: u64,
     pub work: Digest,
     pub items: &'a [Prepared],
+    pub suppression_revision: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,7 +96,8 @@ pub struct IssueRow {
     pub path: Option<String>,
 }
 
-const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id}) RETURN i.id, i.account_id, a.key, i.kind, i.fingerprint, i.inventory_version, i.total, i.state = 'finished', i.cursor, i.created, i.reused, i.skipped, i.issues";
+const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id}) RETURN i.id, i.account_id, a.key, i.kind, i.fingerprint, i.inventory_version, i.total, i.state = 'finished', i.cursor, i.created, i.reused, i.skipped, i.issues,
+    i.suppressed, coalesce(i.failed, COUNT { MATCH (x:AGRIssue {import_id: i.id}) WHERE x.code IN $failed_codes })";
 
 fn session(rows: &[Vec<Value>]) -> Result<Option<Session>, Failure> {
     let [row] = rows else {
@@ -129,7 +135,9 @@ pub(super) fn receipt(row: &[Value]) -> Option<Receipt> {
             reused: number(2)?,
             skipped: number(3)?,
             issues: number(4)?,
+            suppressed: number(5).unwrap_or_default(),
         },
+        failed: number(6).unwrap_or_default(),
     })
 }
 
@@ -140,7 +148,7 @@ fn find_session(
 ) -> Result<Option<Session>, Failure> {
     session(&transaction.run(
         &format!("MATCH (i:AGRImport {{{property}: $value}}) {SESSION}"),
-        json!({ "value": value }),
+        json!({ "value": value, "failed_codes": Issue::FAILED.map(Issue::code) }),
     )?)
 }
 
@@ -162,7 +170,7 @@ impl Command<'_> {
         self.matching(&transaction.run(Self::FIND, json!({ "key": self.receipt_key() }))?)
     }
 
-    const FIND: &'static str = "MATCH (r:AGRReceipt {key: $key}) RETURN r.operation, r.from, r.work, r.cursor, r.created, r.reused, r.skipped, r.issues";
+    const FIND: &'static str = "MATCH (r:AGRReceipt {key: $key}) RETURN r.operation, r.from, r.work, r.cursor, r.created, r.reused, r.skipped, r.issues, r.suppressed, r.failed";
 
     fn matching(&self, rows: &[Vec<Value>]) -> Result<Option<Receipt>, ImportError> {
         let Some(row) = rows.first() else {
@@ -180,6 +188,7 @@ impl Command<'_> {
             reused,
             skipped,
             issues,
+            suppressed,
         } = result.totals;
         transaction
             .run(
@@ -192,7 +201,8 @@ impl Command<'_> {
                     "work": self.work.to_string(),
                     "result": {
                         "cursor": result.cursor, "created": created, "reused": reused,
-                        "skipped": skipped, "issues": issues,
+                        "skipped": skipped, "issues": issues, "suppressed": suppressed,
+                        "failed": result.failed,
                     },
                 }),
             )
@@ -306,18 +316,6 @@ impl Writable {
     /// Commit a batch, its provenance, issues, receipt and cursor together.
     pub fn commit_batch(&self, batch: &Batch<'_>) -> Result<Receipt, ImportError> {
         let _files = self.lock_files()?;
-        for item in batch.items {
-            if let Outcome::Usable {
-                media,
-                thumbnail: Some(digest),
-                ..
-            } = &item.outcome
-                && let Some(thumbnail) = &media.thumbnail
-            {
-                self.publish_thumbnail(digest, &thumbnail.jpeg)?;
-            }
-        }
-        interrupt(Fault::ThumbnailsPublished)?;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         let command = batch.command();
@@ -330,18 +328,50 @@ impl Writable {
         if session.finished || session.progress.cursor != batch.from {
             return Err(Interruption::StaleCursor.into());
         }
-        let (counts, changed) = write_items(&transaction, &session, batch.items)?;
+        let keys: Vec<_> = batch
+            .items
+            .iter()
+            .map(|item| item.source_key.as_str())
+            .collect();
+        let marked = removal::marked(&transaction, &session.account_id, &keys)?;
+        let items: Vec<_> = batch
+            .items
+            .iter()
+            .filter(|item| !marked.contains(&item.source_key))
+            .collect();
+        if !items.is_empty()
+            && removal::revision(&transaction, &self.library_id)? != batch.suppression_revision
+        {
+            return Err(ImportError::SuppressionChanged);
+        }
+        for item in &items {
+            if let Outcome::Usable {
+                media,
+                thumbnail: Some(digest),
+                ..
+            } = &item.outcome
+                && let Some(thumbnail) = &media.thumbnail
+            {
+                self.publish_thumbnail(digest, &thumbnail.jpeg)?;
+            }
+        }
+        interrupt(Fault::ThumbnailsPublished)?;
+        let (mut counts, failed, changed) = write_items(&transaction, &session, &items)?;
+        counts.suppressed = (batch.items.len() - items.len()) as u64;
         let mut totals = session.progress.totals;
         totals.add(counts);
         let result = Receipt {
             cursor: batch.to,
             totals,
+            failed: session.progress.failed + failed,
         };
         transaction.run(
-            "MATCH (i:AGRImport {id: $id}) SET i.cursor = $cursor, i.created = $created, i.reused = $reused, i.skipped = $skipped, i.issues = $issues",
+            "MATCH (i:AGRImport {id: $id}) SET i.cursor = $cursor, i.created = $created, i.reused = $reused,
+                i.skipped = $skipped, i.issues = $issues, i.suppressed = $suppressed, i.failed = $failed",
             json!({
                 "id": session.id, "cursor": result.cursor, "created": totals.created,
                 "reused": totals.reused, "skipped": totals.skipped, "issues": totals.issues,
+                "suppressed": totals.suppressed, "failed": result.failed,
             }),
         )?;
         if changed {
@@ -378,11 +408,16 @@ impl Writable {
             return Err(Interruption::StaleCursor.into());
         }
         jobs::finish(&transaction, claim)?;
-        transaction.run(
+        let account = transaction.run(
             "MATCH (i:AGRImport {id: $id}) SET i.state = 'finished'
-             WITH i MATCH (a:AGRAccount {id: i.account_id}) WHERE $usable SET a.imported = true",
+             WITH i MATCH (a:AGRAccount {id: i.account_id})
+             WHERE $usable AND NOT coalesce(a.imported, false)
+             SET a.imported = true RETURN a.id",
             json!({ "id": session.id, "usable": session.progress.totals.usable() > 0 }),
         )?;
+        if !account.is_empty() {
+            advance_revision(&transaction)?;
+        }
         command.write(&transaction, session.progress)?;
         command.commit(self, transaction, session.progress)
     }
@@ -476,24 +511,41 @@ impl Writable {
     pub fn repair_thumbnail(
         &self,
         claim: &Claim,
+        session: &Session,
         media_id: &str,
+        locator: &str,
         media: &Media,
-    ) -> Result<(), ImportError> {
+        revision: u64,
+    ) -> Result<bool, ImportError> {
         let Some(thumbnail) = &media.thumbnail else {
-            return Ok(());
+            return Ok(false);
         };
         let digest = Digest::of(&thumbnail.jpeg).to_string();
         let _files = self.lock_files()?;
-        self.publish_thumbnail(&digest, &thumbnail.jpeg)?;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         jobs::require_running(&transaction, claim)?;
+        let source = transaction.run(
+            "MATCH (m:AGRMedia {id: $id})<-[:AGR_SOURCE_OF]-(s:AGRSource {account_id: $account,
+                fingerprint: $fingerprint, locator: $locator}) WHERE m.thumbnail IS NULL RETURN s.key",
+            json!({"id": media_id, "account": session.account_id, "fingerprint": session.fingerprint, "locator": locator}),
+        )?;
+        let Some(key) = source.first().and_then(|row| row[0].as_str()) else {
+            return Ok(false);
+        };
+        if !removal::marked(&transaction, &session.account_id, &[key])?.is_empty()
+            || removal::revision(&transaction, &self.library_id)? != revision
+        {
+            return Ok(false);
+        }
+        self.publish_thumbnail(&digest, &thumbnail.jpeg)?;
         attach_thumbnails(
             &transaction,
             &[json!({ "id": media_id, "properties": thumbnail_properties(media, &digest) })],
         )?;
         advance_revision(&transaction)?;
-        Ok(transaction.commit()?)
+        transaction.commit()?;
+        Ok(true)
     }
 
     #[cfg(test)]
@@ -525,7 +577,7 @@ impl Batch<'_> {
     }
 }
 
-fn advance_revision(transaction: &Transaction<'_>) -> Result<(), Failure> {
+pub(super) fn advance_revision(transaction: &Transaction<'_>) -> Result<(), Failure> {
     transaction
         .run(
             "MATCH (l:AGRLibrary {key: 'library'}) SET l.revision = l.revision + 1",
@@ -545,7 +597,7 @@ fn attach_thumbnails(transaction: &Transaction<'_>, rows: &[Value]) -> Result<()
         .map(|_| ())
 }
 
-fn thumbnail_properties(media: &Media, digest: &str) -> Value {
+pub(super) fn thumbnail_properties(media: &Media, digest: &str) -> Value {
     let thumbnail = media.thumbnail.as_ref();
     json!({
         "thumbnail": digest,
@@ -564,10 +616,7 @@ fn put_place(properties: &mut Map<String, Value>, prefix: &str, place: Option<Pl
 }
 
 fn observation_row(source_key: &str, seen: &Observation) -> Value {
-    let origin = match seen.origin {
-        Origin::Sidecar => "sidecar",
-        Origin::Embedded => "embedded",
-    };
+    let origin = seen.origin.code();
     let mut properties = Map::new();
     properties.insert("key".into(), json!(format!("{source_key}:{origin}")));
     properties.insert("origin".into(), json!(origin));
@@ -579,15 +628,22 @@ fn observation_row(source_key: &str, seen: &Observation) -> Value {
     json!({ "source": source_key, "properties": properties })
 }
 
+struct KnownSource {
+    digest: String,
+    media_id: String,
+    viewer_item: Option<String>,
+}
+
 /// Apply items in work order. Returns the counts and whether library data
 /// changed.
 fn write_items(
     transaction: &Transaction<'_>,
     session: &Session,
-    items: &[Prepared],
-) -> Result<(Counts, bool), ImportError> {
+    items: &[&Prepared],
+) -> Result<(Counts, u64, bool), ImportError> {
     let usable: Vec<_> = items
         .iter()
+        .copied()
         .filter_map(|item| match &item.outcome {
             Outcome::Usable { digest, .. } => Some((item, *digest)),
             _ => None,
@@ -596,14 +652,27 @@ fn write_items(
     let keys: Vec<_> = usable.iter().map(|(item, _)| &item.source_key).collect();
     let mut known = HashMap::new();
     for row in transaction.run(
-        "UNWIND $keys AS key MATCH (s:AGRSource {key: key})-[:AGR_SOURCE_OF]->(m:AGRMedia) RETURN s.key, s.digest, m.id",
+        "UNWIND $keys AS key MATCH (s:AGRSource {key: key})-[:AGR_SOURCE_OF]->(m:AGRMedia)
+         RETURN s.key, s.digest, m.id, s.viewer_item",
         json!({ "keys": keys }),
     )? {
-        let [Value::String(key), Value::String(digest), Value::String(media)] = row.as_slice()
+        let [
+            Value::String(key),
+            Value::String(digest),
+            Value::String(media),
+            viewer,
+        ] = row.as_slice()
         else {
             return Err(Failure::Protocol.into());
         };
-        known.insert(key.clone(), (digest.clone(), media.clone()));
+        known.insert(
+            key.clone(),
+            KnownSource {
+                digest: digest.clone(),
+                media_id: media.clone(),
+                viewer_item: viewer.as_str().map(str::to_owned),
+            },
+        );
     }
     let mut by_text: HashMap<String, Digest> = HashMap::new();
     for (_, digest) in &usable {
@@ -631,10 +700,16 @@ fn write_items(
     }
 
     let mut counts = Counts::default();
+    let mut failed = 0;
     let mut new_media: HashMap<String, (&Prepared, &Media)> = HashMap::new();
-    let (mut sources, mut observations) = (vec![], vec![]);
+    let has_viewer_items = !transaction.run(
+        "MATCH (s:AGRSource {account_id: $account, kind: 'viewer'}) WHERE s.viewer_item IS NOT NULL RETURN s.key LIMIT 1",
+        json!({"account": session.account_id}),
+    )?.is_empty();
+    let mut viewer_merges = HashMap::<String, (Digest, String)>::new();
+    let (mut sources, mut observations, mut backfill) = (vec![], vec![], vec![]);
     let (mut thumbnails, mut issues) = (vec![], vec![]);
-    for item in items {
+    for &item in items {
         let mut found = item.issues.clone();
         let mut media_id = None;
         match &item.outcome {
@@ -646,12 +721,88 @@ fn write_items(
                 media,
                 thumbnail,
             } => {
-                let id = if let Some((recorded, id)) = known.get(&item.source_key) {
-                    if *recorded != digest.to_string() {
-                        return Err(Interruption::SourceChanged.into());
+                let recorded = known.get(&item.source_key);
+                let digest_text = digest.to_string();
+                if recorded.is_some_and(|source| source.digest != digest_text) {
+                    return Err(Interruption::SourceChanged.into());
+                }
+                let title = sidecar.as_ref().map(|sidecar| sidecar.title.as_str());
+                let matching = title.map_or_else(update::MatchKeys::default, |title| {
+                    update::match_keys(
+                        title,
+                        if media.kind == "video" {
+                            viewer::Kind::Video
+                        } else {
+                            viewer::Kind::Photo
+                        },
+                        (media.width, media.height),
+                        sidecar
+                            .as_ref()
+                            .and_then(|sidecar| sidecar.observation.instant_ms)
+                            .or(media.observation.instant_ms),
+                        media.observation.local_time.as_deref(),
+                    )
+                });
+                let utc = matching.utc.map(|key| key.to_string());
+                let local = matching.local.map(|key| key.to_string());
+                if has_viewer_items {
+                    let mut viewers = match recorded.and_then(|source| source.viewer_item.as_deref()) {
+                        Some(viewer_item) => transaction.run(
+                            "MATCH (:AGRSource {kind: 'viewer', account_id: $account, viewer_item: $item})
+                               -[:AGR_SOURCE_OF]->(m:AGRMedia)
+                             RETURN DISTINCT m.id, m.summary, m.digest LIMIT 2",
+                            json!({"account": session.account_id, "item": viewer_item}),
+                        )?,
+                        None => vec![],
+                    };
+                    if viewers.is_empty() && (utc.is_some() || local.is_some()) {
+                        viewers = transaction.run(
+                            "CALL () {
+                             MATCH (s:AGRSource {match_utc: $utc}) RETURN s
+                             UNION MATCH (s:AGRSource {match_local: $local}) RETURN s
+                         }
+                         WITH s WHERE s.kind = 'viewer' AND s.account_id = $account
+                         MATCH (s)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE m.digest IS NULL
+                         RETURN DISTINCT m.id, m.summary, m.digest LIMIT 2",
+                            json!({"account": session.account_id, "utc": utc, "local": local}),
+                        )?;
+                    }
+                    match viewers.as_slice() {
+                        [row] if let Some(original) = row[2].as_str() => {
+                            if original != digest_text {
+                                found.push(Issue::AmbiguousMedia);
+                            }
+                        }
+                        [row] => {
+                            let viewer = row[0].as_str().ok_or(Failure::Protocol)?;
+                            if let Some((first_digest, _)) = viewer_merges.get(viewer) {
+                                if first_digest != digest {
+                                    found.push(Issue::AmbiguousMedia);
+                                }
+                            } else if let Some(candidate) = resolver.existing(*digest) {
+                                viewer_merges.insert(
+                                    viewer.to_owned(),
+                                    (*digest, candidate.media_id.clone()),
+                                );
+                            } else {
+                                let summary = row[1]
+                                    .as_str()
+                                    .and_then(Summary::from_json)
+                                    .ok_or(Failure::Protocol)?;
+                                promote_viewer_media(transaction, viewer, item, media, *digest)?;
+                                resolver.add(*digest, viewer.to_owned(), summary);
+                            }
+                        }
+                        [] => {}
+                        _ => found.push(Issue::AmbiguousMedia),
+                    }
+                }
+                let id = if let Some(source) = recorded {
+                    if title.is_some() {
+                        backfill.push(json!({"key": item.source_key, "title": title, "utc": utc, "local": local}));
                     }
                     counts.reused += 1;
-                    id.clone()
+                    source.media_id.clone()
                 } else {
                     let mut seen: Vec<_> = sidecar
                         .iter()
@@ -678,6 +829,10 @@ fn write_items(
                             "path": item.path,
                             "bytes": item.bytes,
                             "digest": digest.to_string(),
+                            "kind": "takeout",
+                            "title": title,
+                            "match_utc": utc,
+                            "match_local": local,
                             "sidecar_locator": sidecar.as_ref().map(|sidecar| &sidecar.locator),
                             "sidecar_digest":
                                 sidecar.as_ref().map(|sidecar| sidecar.digest.to_string()),
@@ -710,6 +865,10 @@ fn write_items(
             }));
         }
         counts.issues += found.len() as u64;
+        failed += found
+            .iter()
+            .filter(|issue| Issue::FAILED.contains(issue))
+            .count() as u64;
     }
 
     let (mut created, mut updated) = (vec![], vec![]);
@@ -723,11 +882,15 @@ fn write_items(
             }
             if let Some(local) = &changes.local_time {
                 properties.insert("local_time".into(), json!(local));
+                properties.insert("viewer_local".into(), Value::Null);
             }
             if let Some(caption) = &changes.caption {
                 properties.insert("caption".into(), json!(caption));
             }
             put_place(&mut properties, "", changes.place);
+            if changes.place.is_some() {
+                properties.insert("viewer_location".into(), Value::Null);
+            }
         }
         if let Some((item, media)) = new_media.get(&candidate.media_id) {
             if !properties.contains_key("capture_ms") {
@@ -786,7 +949,27 @@ fn write_items(
     }
     let held: Vec<_> = sources.iter().map(|row| &row["media"]).collect();
     sync_copies(transaction, &session.account_id, &held)?;
-    let mut changed = !sources.is_empty();
+    if !viewer_merges.is_empty() {
+        merge_viewer_media(transaction, &viewer_merges)?;
+    }
+    let changed_ids: Vec<_> = held
+        .iter()
+        .filter_map(|id| id.as_str())
+        .chain(viewer_merges.values().map(|(_, id)| id.as_str()))
+        .collect();
+    super::updates::refresh_capture(transaction, &changed_ids, None)?;
+    let mut changed = !sources.is_empty() || !viewer_merges.is_empty();
+    if !backfill.is_empty() {
+        let rows = transaction.run(
+            "UNWIND $rows AS row MATCH (s:AGRSource {key: row.key})
+             WHERE s.title IS NULL OR (s.match_utc IS NULL AND row.utc IS NOT NULL)
+               OR (s.match_local IS NULL AND row.local IS NOT NULL)
+             SET s.title = coalesce(s.title, row.title), s.match_utc = coalesce(s.match_utc, row.utc),
+                 s.match_local = coalesce(s.match_local, row.local) RETURN count(s)",
+            json!({"rows": backfill}),
+        )?;
+        changed |= rows[0][0] != 0;
+    }
     if !thumbnails.is_empty() {
         let ids: Vec<_> = thumbnails.iter().map(|row| &row["id"]).collect();
         let missing = transaction.run(
@@ -796,7 +979,71 @@ fn write_items(
         changed |= missing[0][0] != 0;
         attach_thumbnails(transaction, &thumbnails)?;
     }
-    Ok((counts, changed))
+    Ok((counts, failed, changed))
+}
+
+fn promote_viewer_media(
+    transaction: &Transaction<'_>,
+    id: &str,
+    item: &Prepared,
+    media: &Media,
+    digest: Digest,
+) -> Result<(), Failure> {
+    transaction.run(
+        "MATCH (m:AGRMedia {id: $id}) SET m += $properties",
+        json!({"id": id, "properties": {
+            "digest": digest.to_string(), "filename": item.path.rsplit('/').next(),
+            "kind": media.kind, "format": media.format, "width": media.width, "height": media.height,
+            "duration_ms": media.duration_ms, "bytes": item.bytes,
+        }}),
+    )?;
+    Ok(())
+}
+
+fn merge_viewer_media(
+    transaction: &Transaction<'_>,
+    merges: &HashMap<String, (Digest, String)>,
+) -> Result<(), Failure> {
+    let changes: Vec<_> = merges
+        .iter()
+        .map(|(old, (_, keep))| json!({"from": old, "keep": keep}))
+        .collect();
+    for statement in [
+        "UNWIND $changes AS row
+         MATCH (from:AGRMedia {id: row.from}), (keep:AGRMedia {id: row.keep})
+         FOREACH (_ IN CASE WHEN keep.thumbnail IS NULL AND from.thumbnail IS NOT NULL THEN [1] ELSE [] END |
+             SET keep.thumbnail = from.thumbnail, keep.thumbnail_bytes = from.thumbnail_bytes,
+                 keep.thumbnail_recipe = from.thumbnail_recipe, keep.thumbnail_frame_ms = from.thumbnail_frame_ms,
+                 keep.rendition_digest = from.rendition_digest)
+         FOREACH (_ IN CASE WHEN keep.capture_ms IS NULL AND from.capture_ms IS NOT NULL THEN [1] ELSE [] END |
+             SET keep.capture_ms = from.capture_ms, keep.viewer_capture = from.viewer_capture REMOVE keep.capture_unknown)
+         FOREACH (_ IN CASE WHEN keep.local_time IS NULL AND from.local_time IS NOT NULL THEN [1] ELSE [] END |
+             SET keep.local_time = from.local_time, keep.viewer_local = from.viewer_local)
+         FOREACH (_ IN CASE WHEN keep.latitude IS NULL AND from.latitude IS NOT NULL THEN [1] ELSE [] END |
+             SET keep.latitude = from.latitude, keep.longitude = from.longitude, keep.altitude = from.altitude,
+                 keep.viewer_location = from.viewer_location)
+         SET keep.caption = coalesce(keep.caption, from.caption)",
+        "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
+            (s:AGRSource)-[link:AGR_SOURCE_OF]->(:AGRMedia {id: row.from})
+         MERGE (s)-[:AGR_SOURCE_OF]->(keep) DELETE link",
+        "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
+            (from:AGRMedia {id: row.from})<-[:AGR_COPY_OF]-(old:AGRCopy)
+         MERGE (c:AGRCopy {key: row.keep + ':' + old.account_id})
+         ON CREATE SET c.account_id = old.account_id, c.media_id = row.keep, c.viewer_count = 0
+         MERGE (c)-[:AGR_COPY_OF]->(keep)
+         SET c.viewer_count = c.viewer_count + old.viewer_count DETACH DELETE old",
+        "UNWIND $changes AS row MATCH (i:AGRIssue {media_id: row.from})
+         WHERE i.key <> 'thumbnail:' + row.from SET i.media_id = row.keep",
+        "UNWIND $changes AS row MATCH (old:AGRIssue {key: 'thumbnail:' + row.from}), (keep:AGRMedia {id: row.keep})
+         MERGE (i:AGRIssue {key: 'thumbnail:' + row.keep})
+         SET i.media_id = row.keep, i.code = old.code, i.resolved = keep.thumbnail IS NOT NULL DELETE old",
+        "UNWIND $changes AS row MATCH (m:AGRMedia {id: row.keep})<-[:AGR_COPY_OF]-(c:AGRCopy)
+         SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",
+        "UNWIND $changes AS row MATCH (m:AGRMedia {id: row.from}) DETACH DELETE m",
+    ] {
+        transaction.run(statement, json!({"changes": changes}))?;
+    }
+    Ok(())
 }
 
 /// Record that the account holds these items, and give every copy of them the
@@ -813,7 +1060,7 @@ fn sync_copies(
         .run(
             "UNWIND $ids AS id MATCH (m:AGRMedia {id: id})
              MERGE (held:AGRCopy {key: id + ':' + $account})
-             ON CREATE SET held.media_id = id, held.account_id = $account
+             ON CREATE SET held.media_id = id, held.account_id = $account, held.viewer_count = 0
              MERGE (held)-[:AGR_COPY_OF]->(m)
              WITH DISTINCT m MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy)
              SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",

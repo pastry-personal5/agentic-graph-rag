@@ -172,6 +172,7 @@ impl Default for Limits {
 pub struct AttachedSidecar {
     pub locator: String,
     pub digest: Digest,
+    pub title: String,
     pub observation: Observation,
 }
 
@@ -1535,6 +1536,7 @@ fn order(entries: Vec<Entry>, version: u64) -> Vec<Work> {
                             Box::new(AttachedSidecar {
                                 locator: source.locator.clone(),
                                 digest: *digest,
+                                title: sidecar.title.clone(),
                                 observation: sidecar.observation.clone(),
                             })
                         }),

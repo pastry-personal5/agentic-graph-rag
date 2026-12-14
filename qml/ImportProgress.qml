@@ -216,6 +216,11 @@ ScrollView {
                         label: qsTr("Skipped")
                         value: qsTr("%L1").arg(root.job.progress?.skipped ?? 0)
                     }
+                    Fact {
+                        visible: (root.job.progress?.suppressed ?? 0) > 0
+                        label: qsTr("Previously removed")
+                        value: qsTr("%L1").arg(root.job.progress?.suppressed ?? 0)
+                    }
                 }
             }
 

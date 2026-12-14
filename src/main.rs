@@ -12,6 +12,9 @@ mod job_worker;
 #[cfg(target_os = "macos")]
 mod library_controller;
 #[cfg(target_os = "macos")]
+#[cfg(test)]
+mod library_update;
+#[cfg(target_os = "macos")]
 mod local_library;
 mod search_controller;
 mod synthetic_photos;
@@ -19,6 +22,7 @@ mod synthetic_photos;
 mod takeout_import;
 #[cfg(target_os = "macos")]
 mod viewer_controller;
+mod viewer_playback;
 #[cfg(target_os = "macos")]
 mod webengine;
 
@@ -142,7 +146,10 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
         eprintln!("Could not open the application window");
         return ExitCode::FAILURE;
     }
-    if app.exec() == 0 {
+    let result = app.exec();
+    #[cfg(target_os = "macos")]
+    viewer_controller::close_app();
+    if result == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -164,11 +171,15 @@ fn start_workers(
 )> {
     // The library works without the browser, which reports its own failure.
     let home = webengine::BrowserHome::open(&directory).ok();
-    viewer_controller::connect(home.as_ref(), log.clone());
+    let viewer = agentic_graph_rag_core::update::ViewerPort::default();
+    // A development run can qualify the adapter against the owner's test accounts.
+    let qualify = cfg!(debug_assertions)
+        && std::env::var_os("AGENTIC_GRAPH_RAG_QUALIFY_VIEWER").is_some_and(|value| value == "1");
+    viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone(), qualify);
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
         directory, config,
     )));
-    let jobs = job_worker::JobWorker::start(connection.clone(), log.clone())?;
+    let jobs = job_worker::JobWorker::start(connection.clone(), log.clone(), viewer)?;
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;
     let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;

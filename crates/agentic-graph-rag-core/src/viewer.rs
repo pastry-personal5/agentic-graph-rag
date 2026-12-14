@@ -58,7 +58,7 @@ pub fn classify(scheme: &str, user_info: &str, host: &str, port: Option<u16>, pa
     }
 }
 
-fn valid_item(id: &str) -> bool {
+pub(crate) fn valid_item(id: &str) -> bool {
     (1..=256).contains(&id.len())
         && id
             .bytes()
@@ -283,6 +283,7 @@ mod tests {
         let accounts = [AccountOption {
             id: "one".into(),
             address: " First.Last@Example.com ".into(),
+            imported: true,
         }];
         let item = Page::Item("AF1".into());
         let known = "first.last@example.com";

@@ -55,6 +55,7 @@ pub enum Reason {
     Owner,
     Storage,
     Source(Interruption),
+    Update(UpdateReason),
 }
 
 impl Reason {
@@ -66,6 +67,7 @@ impl Reason {
             Self::Owner => "owner",
             Self::Storage => "storage",
             Self::Source(reason) => reason.code(),
+            Self::Update(reason) => reason.code(),
         }
     }
 
@@ -79,7 +81,52 @@ impl Reason {
         ]
         .into_iter()
         .chain(Interruption::ALL.map(Self::Source))
+        .chain(UpdateReason::ALL.map(Self::Update))
         .find(|reason| reason.code() == code)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateReason {
+    ImportIncomplete,
+    ViewerAccount,
+    SignedOut,
+    AccountUnclear,
+    ViewerMoved,
+    ViewerUnavailable,
+    ItemUnavailable,
+    RepeatedItem,
+    PhotoDownloadUnavailable,
+    LibraryBusy,
+}
+
+impl UpdateReason {
+    const ALL: [Self; 10] = [
+        Self::ImportIncomplete,
+        Self::ViewerAccount,
+        Self::SignedOut,
+        Self::AccountUnclear,
+        Self::ViewerMoved,
+        Self::ViewerUnavailable,
+        Self::ItemUnavailable,
+        Self::RepeatedItem,
+        Self::PhotoDownloadUnavailable,
+        Self::LibraryBusy,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ImportIncomplete => "import_incomplete",
+            Self::ViewerAccount => "viewer_account",
+            Self::SignedOut => "signed_out",
+            Self::AccountUnclear => "account_unclear",
+            Self::ViewerMoved => "viewer_moved",
+            Self::ViewerUnavailable => "viewer_unavailable",
+            Self::ItemUnavailable => "item_unavailable",
+            Self::RepeatedItem => "repeated_item",
+            Self::PhotoDownloadUnavailable => "photo_download_unavailable",
+            Self::LibraryBusy => "library_busy",
+        }
     }
 }
 
@@ -88,6 +135,58 @@ impl Reason {
 pub enum Selection {
     Folder(String),
     Archives(Vec<String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Import,
+    Update,
+}
+
+impl Kind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Import => "import",
+            Self::Update => "update",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Payload {
+    Import(Selection),
+    Update {
+        account_id: String,
+        start_item: String,
+    },
+}
+
+impl Payload {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Self::Import(_) => Kind::Import,
+            Self::Update { .. } => Kind::Update,
+        }
+    }
+
+    pub fn export(&self) -> Option<&Selection> {
+        match self {
+            Self::Import(selection) => Some(selection),
+            Self::Update { .. } => None,
+        }
+    }
+}
+
+/// The viewer anchor is private and remains usable when its visible occurrence is removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateCheckpoint {
+    pub step: u64,
+    pub anchor: String,
+    pub occurrence: Option<String>,
+    pub added: u64,
+    pub matched: u64,
+    pub suppressed: u64,
+    pub failed: u64,
 }
 
 /// Committed progress of a job's import session.
@@ -106,14 +205,14 @@ pub struct Progress {
 pub struct Request {
     pub id: String,
     pub account: Account,
-    pub selection: Selection,
+    pub payload: Payload,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub id: String,
     pub account: Account,
-    pub selection: Selection,
+    pub payload: Payload,
     pub state: State,
     pub reason: Option<Reason>,
     /// The lowest queued sequence runs next.
@@ -125,6 +224,7 @@ pub struct Job {
     pub settled_ms: Option<u64>,
     /// Missing until the export has been checked.
     pub progress: Option<Progress>,
+    pub checkpoint: Option<Box<UpdateCheckpoint>>,
 }
 
 /// Identifies one run of a job. Writes require that the run is still current.
@@ -155,13 +255,11 @@ pub struct Rejected;
 pub type Queued = Option<(i64, i64)>;
 
 impl Job {
-    pub const KIND: &'static str = "import";
-
     pub fn new(request: Request, queued: Queued, now_ms: u64) -> Self {
         Self {
             id: request.id,
             account: request.account,
-            selection: request.selection,
+            payload: request.payload,
             state: State::Queued,
             reason: None,
             sequence: queued.map_or(0, |(_, last)| last + 1),
@@ -170,6 +268,7 @@ impl Job {
             started_ms: None,
             settled_ms: None,
             progress: None,
+            checkpoint: None,
         }
     }
 
@@ -204,7 +303,7 @@ impl Job {
             (State::Running, Event::Finish) => (State::Done, None),
             (State::Running, Event::Fail(reason)) => (State::Failed, Some(*reason)),
             (State::Stopped, Event::Choose(selection)) if self.needs_source() => {
-                self.selection = selection.clone();
+                self.payload = Payload::Import(selection.clone());
                 return Ok(());
             }
             _ => return Err(Rejected),
@@ -240,7 +339,9 @@ impl Job {
 
     /// Whether its source stopped the job.
     pub fn needs_source(&self) -> bool {
-        self.state == State::Stopped && matches!(self.reason, Some(Reason::Source(_)))
+        self.payload.kind() == Kind::Import
+            && self.state == State::Stopped
+            && matches!(self.reason, Some(Reason::Source(_)))
     }
 }
 
@@ -251,6 +352,7 @@ pub enum Phase {
     Checking,
     Importing,
     Verifying,
+    Updating,
 }
 
 impl Phase {
@@ -259,6 +361,7 @@ impl Phase {
             Self::Checking => "checking",
             Self::Importing => "importing",
             Self::Verifying => "verifying",
+            Self::Updating => "updating",
         }
     }
 }

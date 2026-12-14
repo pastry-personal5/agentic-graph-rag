@@ -48,6 +48,7 @@ Item {
             viewer.cachePath = setup.root + "/cache"
             viewer.show("no_item", {address: "one@example.com"})
             viewer.signingIn = false
+            viewer.updateQualified = false
             // An earlier test can leave the same event behind.
             viewer.calls = []
             browser = createTemporaryObject(browserComponent, host)
@@ -124,6 +125,8 @@ Item {
         }
 
         function test_downloadsAreCanceled(): void {
+            viewer.updateQualified = true
+            tryVerify(() => viewer.calls.includes("playback true"))
             let seen = null
             const record = download => seen = download
             browser.profile.downloadRequested.connect(record)
@@ -168,9 +171,13 @@ Item {
         }
 
         function test_hidingMutesAndKeepsThePage(): void {
+            viewer.updateQualified = true
+            tryVerify(() => viewer.calls.includes("playback true"))
             compare(browser.page.audioMuted, false)
             browser.visible = false
             compare(browser.page.audioMuted, true)
+            verify(viewer.calls.includes("update stop"))
+            verify(viewer.calls.includes("playback false"))
             compare(js("document.title"), "fixture")
             browser.visible = true
             compare(browser.page.audioMuted, false)

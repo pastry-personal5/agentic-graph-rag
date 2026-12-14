@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../qml" as App
 
 Item {
     id: host
@@ -10,6 +11,18 @@ Item {
     Component {
         id: stub
         StubJobs {}
+    }
+
+    Component {
+        id: browseStub
+        QtObject {
+            signal removalCommitted(bool restoreFocus)
+        }
+    }
+
+    Component {
+        id: updateSetup
+        App.UpdateSetup { width: 600; height: 410; viewer: ({}); accounts: []; qualified: true }
     }
 
     TestCase {
@@ -70,6 +83,16 @@ Item {
             jobs.setup = JSON.stringify({checking: false, error: error ?? null, folder: names.length === 1, names: names});
         }
 
+        function test_removalRefreshesReportsOutsideBrowse() {
+            const browse = createTemporaryObject(browseStub, host)
+            shell.browseController = browse
+            shell.run("open_import", null)
+            tryCompare(shell, "importActive", true)
+            browse.removalCommitted(false)
+            compare(lastCall(), "refreshReports")
+            compare(shell.importActive, true)
+        }
+
         function test_setupExplainsWhatIsMissing() {
             shell.run("open_import", null);
             const start = control("startImportButton");
@@ -114,6 +137,43 @@ Item {
             tryCompare(control("importAccount"), "text", "new@example.com");
             jobs.open("");
             tryCompare(control("importAccountField"), "text", "");
+        }
+
+        function test_updateSetupAndProgressKeepTheOpenImport() {
+            const imported = jobs.row("import-one", "done");
+            const updated = jobs.row("update-one", "stopped", {kind: "update", reason: "viewer_account"});
+            jobs.show(imported);
+            jobs.publish([imported, updated]);
+            shell.run("open_update_library", null);
+            verify(findChild(shell, "updatePrerequisite"));
+            shell.runJob("view_progress", updated);
+            compare(lastCall(), "openUpdate update-one");
+            tryVerify(() => shell.selectedJob?.id === "update-one");
+            compare(JSON.parse(jobs.opened).id, "import-one");
+            shell.run("open_import", null);
+            tryVerify(() => shell.selectedJob?.id === "import-one");
+        }
+
+        function test_qualifiedUpdateSetupRequiresAnImportedAccountAndItem() {
+            const setup = createTemporaryObject(updateSetup, host);
+            const hint = findChild(setup, "updatePrerequisite");
+            compare(setup.eligible, false);
+            compare(hint.text, "Finish importing a Google Takeout export first.");
+
+            setup.accounts = [{id: "a", address: "one@example.invalid", imported: true}];
+            setup.viewer = {state: "no_item", address: "one@example.invalid"};
+            compare(setup.eligible, false);
+            compare(hint.text, "Open a photo in the main Google Photos timeline.");
+            setup.viewer = {state: "account_not_in_library", address: "other@example.invalid"};
+            compare(setup.eligible, false);
+            compare(hint.text, "The open Google Photos account needs a completed import.");
+
+            setup.viewer = {state: "account_unclear", kind: "photo", item: "saved", document: 3, route: 5};
+            compare(setup.eligible, false);
+            compare(hint.text, "Confirm the account that holds the open item.");
+            setup.viewer = Object.assign({}, setup.viewer, {confirmedAccount: "a", confirmedAddress: "one@example.invalid"});
+            compare(setup.eligible, true);
+            compare(hint.text, "");
         }
 
         function test_controlsFollowTheAvailableActions_data() {

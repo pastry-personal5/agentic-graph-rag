@@ -1,14 +1,17 @@
 use crate::{
     browse_images,
-    browse_worker::{self, Action, Data, Lane, Reply, Request},
-    local_library::{Failure, browse::PAGE_SIZE},
+    browse_worker::{
+        self, Action, Data, Lane, REMOVED_PAGE, RemovalAction, RemovalData, Reply, Request,
+    },
+    local_library::{Failure, browse::PAGE_SIZE, new_id},
 };
 use agentic_graph_rag_core::{
     browse::{
-        AccountOption, Cursor, Details, Direction, Located, Page, Position, Row, Selection,
-        SelectionBase,
+        AccountOption, Cursor, CursorOrder, Details, Direction, Located, Page, Position, Row,
+        Selection, SelectionBase, ViewerPosition,
     },
     import::Origin,
+    removal::{self, AllowReimport, Remove},
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -41,8 +44,14 @@ pub mod ffi {
         #[qinvokable]
         fn poll(self: Pin<&mut BrowseController>);
         #[qinvokable]
+        #[cxx_name = "previewViewerItem"]
+        fn preview_viewer_item(self: Pin<&mut BrowseController>, account: &QString, item: &QString);
+        #[qinvokable]
         #[cxx_name = "setAccount"]
         fn set_account(self: Pin<&mut BrowseController>, account: &QString);
+        #[qinvokable]
+        #[cxx_name = "setOrder"]
+        fn set_order(self: Pin<&mut BrowseController>, order: &QString);
         #[qinvokable]
         #[cxx_name = "rememberViewport"]
         fn remember_viewport(self: Pin<&mut BrowseController>, id: &QString, offset: f64);
@@ -61,6 +70,15 @@ pub mod ffi {
         fn clear_selection(self: Pin<&mut BrowseController>);
         #[qinvokable]
         fn reveal(self: Pin<&mut BrowseController>, id: &QString, account: &QString);
+        #[qinvokable]
+        #[cxx_name = "requestRemoval"]
+        fn request_removal(self: Pin<&mut BrowseController>, id: &QString, revision: &QString);
+        #[qinvokable]
+        #[cxx_name = "loadRemoved"]
+        fn load_removed(self: Pin<&mut BrowseController>, more: bool);
+        #[qinvokable]
+        #[cxx_name = "allowReimport"]
+        fn allow_reimport(self: Pin<&mut BrowseController>, id: &QString);
 
         #[qsignal]
         #[cxx_name = "viewChanged"]
@@ -68,6 +86,9 @@ pub mod ffi {
         #[qsignal]
         #[cxx_name = "rowsChanged"]
         fn rows_changed(self: Pin<&mut BrowseController>);
+        #[qsignal]
+        #[cxx_name = "removalCommitted"]
+        fn removal_committed(self: Pin<&mut BrowseController>, restore_focus: bool);
         #[qsignal]
         #[cxx_name = "recoveryRequested"]
         fn recovery_requested(self: Pin<&mut BrowseController>);
@@ -82,8 +103,8 @@ pub struct BrowseControllerRust {
     saved_library: String,
     session: u64,
     sequence: u64,
-    pending: [Option<(u64, Action)>; 4],
-    latest: [u64; 4],
+    pending: [Option<(u64, Action)>; 6],
+    latest: [u64; 6],
     in_flight: Option<(u64, u64)>,
     window_loading: bool,
     pending_step: Option<Step>,
@@ -93,6 +114,7 @@ pub struct BrowseControllerRust {
     accounts: Vec<AccountOption>,
     accounts_revision: Option<u64>,
     scope: Option<String>,
+    viewer_order: bool,
     rows: Vec<Row>,
     earlier: Option<Cursor>,
     later: Option<Cursor>,
@@ -100,6 +122,7 @@ pub struct BrowseControllerRust {
     known_revision: u64,
     viewport: Option<(Position, f64)>,
     current: Option<Position>,
+    current_media: Option<String>,
     focus: Option<Position>,
     range_anchor: Option<Position>,
     selection: Selection,
@@ -108,11 +131,17 @@ pub struct BrowseControllerRust {
     count: Option<u64>,
     count_revision: Option<u64>,
     details: Option<Details>,
+    viewer_preview: Option<(String, String, Row)>,
     notice: &'static str,
     error: Option<Lane>,
     scroll_id: String,
     scroll_epoch: u64,
     reveal_epoch: u64,
+
+    removed: Vec<removal::Removed>,
+    removed_more: bool,
+    removal_busy: bool,
+    removal_notice: &'static str,
 }
 
 struct Step {
@@ -148,8 +177,9 @@ impl ffi::BrowseController {
                 else { "ready" },
             "paging": state.window_loading && state.view_revision.is_some(),
             "changed": state.view_revision.is_some_and(|revision| state.known_revision > revision),
-            "accounts": state.accounts.iter().map(|a| json!({"id": a.id, "address": a.address})).collect::<Vec<_>>(),
+            "accounts": state.accounts.iter().map(|a| json!({"id": a.id, "address": a.address, "imported": a.imported})).collect::<Vec<_>>(),
             "account": state.scope.as_deref().unwrap_or(""),
+            "order": if state.viewer_order { "viewer" } else { "capture" },
             "earlier": state.earlier.is_some(),
             "later": state.later.is_some(),
             "viewport": anchor.map(|(id, _)| id.as_str()).unwrap_or(""),
@@ -166,7 +196,22 @@ impl ffi::BrowseController {
                 || state.count.is_some_and(|count| count > 1)
                 || (state.count.is_none() && !state.selection.overrides.is_empty()),
             "details": state.details.as_ref().map(|details| details_json(details, state.image_epoch)),
+            "viewerPreview": state.viewer_preview.as_ref().map(|(account, item, row)| json!({
+                "account": account, "item": item, "image": browse_images::source(state.image_epoch, row.thumbnail.as_ref()),
+            })),
+            "revision": state.known_revision.to_string(),
             "notice": state.notice,
+            "removeRevision": state.view_revision.map(|revision| revision.to_string()),
+            "removal": {
+                "busy": state.removal_busy, "notice": state.removal_notice,
+                "more": state.removed_more,
+                "rows": state.removed.iter().map(|row| json!({
+                    "id": row.position.group_id, "time": row.position.removed_ms,
+                    "accounts": row.accounts.iter().map(|account| json!({
+                        "address": account.address, "takeout": account.takeout, "viewer": account.viewer,
+                    })).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            },
         }).to_string().as_str())
     }
 
@@ -188,19 +233,26 @@ impl ffi::BrowseController {
         {
             let mut state = self.as_mut().rust_mut();
             state.session += 1;
-            state.pending = [const { None }; 4];
+            state.pending = [const { None }; 6];
+            state.viewer_preview = None;
             state.window_loading = false;
             state.pending_step = None;
             state.error = None;
             state.notice = "";
             state.library = library;
             state.root = None;
+            state.removal_busy = false;
+            state.removed.clear();
+            state.removed_more = false;
+            state.removal_notice = "";
             state.clear_window();
             if !state.library.is_empty() && state.library != state.saved_library {
                 state.saved_library = state.library.clone();
                 state.scope = None;
                 state.viewport = None;
                 state.current = None;
+                state.current_media = None;
+                state.viewer_order = false;
                 state.focus = None;
                 state.range_anchor = None;
                 state.selection = Selection::default();
@@ -233,6 +285,107 @@ impl ffi::BrowseController {
         }
     }
 
+    fn preview_viewer_item(mut self: Pin<&mut Self>, account: &QString, item: &QString) {
+        let (account, item) = (account.to_string(), item.to_string());
+        let lane = Lane::Preview as usize;
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.viewer_preview = None;
+            state.pending[lane] = None;
+            state.latest[lane] = 0;
+        }
+        if !self.library.is_empty() && !account.is_empty() && !item.is_empty() {
+            self.as_mut()
+                .enqueue(Action::ViewerPreview { account, item });
+        }
+        self.publish(false);
+    }
+
+    fn request_removal(mut self: Pin<&mut Self>, id: &QString, revision: &QString) {
+        if self.removal_busy || self.library.is_empty() {
+            return;
+        }
+        let id = id.to_string();
+        let valid = revision
+            .to_string()
+            .parse::<u64>()
+            .ok()
+            .filter(|rev| Some(*rev) == self.view_revision);
+        let Some(revision) = valid.filter(|_| {
+            self.details
+                .as_ref()
+                .is_some_and(|d| d.row.position.id == id)
+        }) else {
+            self.as_mut().rust_mut().removal_notice = "stale";
+            self.refresh();
+            return;
+        };
+        let Ok(command_id) = new_id() else {
+            return self.removal_error("unavailable");
+        };
+        let request = Remove {
+            command_id,
+            library_id: self.library.clone(),
+            media_id: id,
+            revision,
+        };
+        self.removal_command(RemovalAction::Remove(request));
+    }
+
+    fn load_removed(self: Pin<&mut Self>, more: bool) {
+        let after = if more {
+            let Some(row) = self.removed.last().filter(|_| self.removed_more) else {
+                return;
+            };
+            Some(row.position.clone())
+        } else {
+            None
+        };
+        self.removal_command(RemovalAction::List(after));
+    }
+
+    fn allow_reimport(self: Pin<&mut Self>, id: &QString) {
+        let group_id = id.to_string();
+        if !self
+            .removed
+            .iter()
+            .any(|row| row.position.group_id == group_id)
+        {
+            return;
+        }
+        let Ok(command_id) = new_id() else {
+            return self.removal_error("unavailable");
+        };
+        let request = AllowReimport {
+            command_id,
+            library_id: self.library.clone(),
+            group_id,
+        };
+        self.removal_command(RemovalAction::Allow(request));
+    }
+
+    fn removal_command(mut self: Pin<&mut Self>, action: RemovalAction) {
+        if self.removal_busy || self.library.is_empty() {
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.removal_busy = true;
+            state.removal_notice = "";
+        }
+        self.as_mut().enqueue(Action::Removal(action));
+        self.view_changed();
+    }
+
+    fn removal_error(mut self: Pin<&mut Self>, code: &'static str) {
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.removal_busy = false;
+            state.removal_notice = code;
+        }
+        self.view_changed();
+    }
+
     fn set_account(mut self: Pin<&mut Self>, account: &QString) {
         let account = account.to_string();
         let scope = (!account.is_empty()).then_some(account);
@@ -244,6 +397,34 @@ impl ffi::BrowseController {
             return;
         }
         self.as_mut().rust_mut().change_scope(scope);
+        self.as_mut().reload();
+        self.publish(true);
+    }
+
+    fn set_order(mut self: Pin<&mut Self>, order: &QString) {
+        let viewer = match order.to_string().as_str() {
+            "viewer" => true,
+            "capture" => false,
+            _ => return,
+        };
+        if viewer == self.viewer_order {
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            let media = state
+                .current_media
+                .clone()
+                .or_else(|| state.details.as_ref().map(|d| d.row.media_id().to_owned()));
+            let scope = state.scope.clone();
+            state.change_scope(scope);
+            state.current = media.clone().map(|id| Position {
+                instant_ms: None,
+                id,
+            });
+            state.current_media = media;
+            state.viewer_order = viewer;
+        }
         self.as_mut().reload();
         self.publish(true);
     }
@@ -346,6 +527,9 @@ impl ffi::BrowseController {
         if self.library.is_empty() || id.is_empty() {
             return;
         }
+        if self.viewer_order {
+            self.as_mut().set_order(&QString::from("capture"));
+        }
         self.as_mut().enqueue(Action::Reveal {
             id: id.to_string(),
             account: (!account.is_empty()).then(|| account.to_string()),
@@ -354,10 +538,19 @@ impl ffi::BrowseController {
     }
 
     fn reload(mut self: Pin<&mut Self>) {
-        let action = Action::Reload {
-            viewport: self.viewport.as_ref().map(|(key, _)| key.clone()),
-            current: self.current.as_ref().map(|key| key.id.clone()),
-            selection: self.selection.base.clone(),
+        let action = if self.viewer_order {
+            Action::ViewerReload {
+                viewport: self.viewport.as_ref().map(|(key, _)| key.id.clone()),
+                current: self.current.as_ref().map(|key| key.id.clone()),
+                media: self.current_media.clone(),
+                selection: self.selection.base.clone(),
+            }
+        } else {
+            Action::Reload {
+                viewport: self.viewport.as_ref().map(|(key, _)| key.clone()),
+                current: self.current.as_ref().map(|key| key.id.clone()),
+                selection: self.selection.base.clone(),
+            }
         };
         let version = self.selection_version;
         {
@@ -379,7 +572,25 @@ impl ffi::BrowseController {
                     .or_else(|| state.current.clone())
                     .unwrap_or_else(|| key.clone());
                 state.range_anchor = Some(start.clone());
-                state.selection.range(start, key.clone());
+                if state.viewer_order {
+                    let first = state
+                        .rows
+                        .iter()
+                        .position(|row| row.position.id == start.id);
+                    let last = state.rows.iter().position(|row| row.position.id == key.id);
+                    state.selection = match first.zip(last) {
+                        Some((first, last)) => Selection {
+                            base: SelectionBase::Explicit,
+                            overrides: state.rows[first.min(last)..=first.max(last)]
+                                .iter()
+                                .map(|row| (row.position.id.clone(), true))
+                                .collect(),
+                        },
+                        None => Selection::single(&key.id),
+                    };
+                } else {
+                    state.selection.range(start, key.clone());
+                }
             } else {
                 if toggle {
                     state.selection.toggle(&key);
@@ -420,15 +631,33 @@ impl ffi::BrowseController {
         {
             return;
         }
+        let media = if state.viewer_order {
+            state
+                .rows
+                .iter()
+                .find(|row| row.position.id == id)
+                .map(|row| row.media_id().to_owned())
+                .or_else(|| state.current_media.clone())
+        } else {
+            Some(id)
+        };
         state.current = Some(key);
+        state.current_media.clone_from(&media);
         state.details = None;
-        self.enqueue(Action::Details(id));
+        if let Some(media) = media {
+            self.enqueue(Action::Details(media));
+        }
     }
 
     fn load_count(mut self: Pin<&mut Self>) {
         let selection = self.selection.clone();
         self.as_mut().rust_mut().count = None;
-        self.enqueue(Action::Count(selection));
+        let action = if self.viewer_order {
+            Action::ViewerCount(selection)
+        } else {
+            Action::Count(selection)
+        };
+        self.enqueue(action);
     }
 
     fn enqueue(mut self: Pin<&mut Self>, action: Action) {
@@ -467,7 +696,12 @@ impl ffi::BrowseController {
             state.in_flight = Some((session, id));
         } else {
             state.window_loading = false;
-            state.error = Some(lane);
+            if lane == Lane::Removal {
+                state.removal_busy = false;
+                state.removal_notice = "unavailable";
+            } else if lane != Lane::Preview {
+                state.error = Some(lane);
+            }
         }
     }
 
@@ -508,8 +742,12 @@ impl ffi::BrowseController {
                         | Failure::ServerVersion
                         | Failure::RequiredIndex
                 );
-                self.as_mut().rust_mut().error = Some(lane);
-                self.as_mut().view_changed();
+                if lane == Lane::Removal {
+                    self.as_mut().removal_error("unavailable");
+                } else if lane != Lane::Preview {
+                    self.as_mut().rust_mut().error = Some(lane);
+                    self.as_mut().view_changed();
+                }
                 if recover {
                     self.as_mut().recovery_requested();
                 }
@@ -535,7 +773,11 @@ impl ffi::BrowseController {
             } => {
                 {
                     let mut state = self.as_mut().rust_mut();
-                    state.view_revision = Some(reply.baseline);
+                    state.view_revision = Some(if state.viewer_order {
+                        reply.started
+                    } else {
+                        reply.baseline
+                    });
                     state.accounts_revision = Some(reply.started);
                     state.accounts = accounts;
                     state.replace(page);
@@ -612,15 +854,20 @@ impl ffi::BrowseController {
                 }
                 window_changed = true;
             }
+            Data::StaleViewerPage => self.as_mut().reload(),
             Data::Details(details) => match *details {
                 Located::Found(details) => {
                     let mut state = self.as_mut().rust_mut();
-                    state.current = Some(details.row.position.clone());
+                    state.current_media = Some(details.row.media_id().into());
+                    if !state.viewer_order {
+                        state.current = Some(details.row.position.clone());
+                    }
                     state.details = Some(details);
                 }
                 other => {
                     let mut state = self.as_mut().rust_mut();
                     state.current = None;
+                    state.current_media = None;
                     state.details = None;
                     state.notice = if matches!(other, Located::OutsideAccount) {
                         "outside"
@@ -636,6 +883,12 @@ impl ffi::BrowseController {
                     state.count_revision = Some(reply.started);
                 }
             }
+            Data::ViewerPreview(row) => {
+                let Action::ViewerPreview { account, item } = action else {
+                    unreachable!();
+                };
+                self.as_mut().rust_mut().viewer_preview = row.map(|row| (account, item, row));
+            }
             Data::Polled(accounts) => {
                 if let Some(accounts) = accounts {
                     let mut state = self.as_mut().rust_mut();
@@ -649,9 +902,80 @@ impl ffi::BrowseController {
                     self.as_mut().load_count();
                 }
             }
+            Data::Removal(result) => {
+                self.as_mut().rust_mut().removal_busy = false;
+                match result {
+                    Ok(RemovalData::Listed { mut rows, append }) => {
+                        let mut state = self.as_mut().rust_mut();
+                        state.removed_more = rows.len() > REMOVED_PAGE;
+                        rows.truncate(REMOVED_PAGE);
+                        if !append {
+                            state.removed.clear();
+                        }
+                        state.removed.extend(rows);
+                    }
+                    Ok(RemovalData::Allowed) => {
+                        self.as_mut().load_removed(false);
+                    }
+                    Ok(RemovalData::Erased { id }) => {
+                        self.as_mut().after_erasure(&id);
+                        window_changed = true;
+                    }
+                    Err(problem) => {
+                        let code = match problem {
+                            removal::Problem::Stale => "stale",
+                            removal::Problem::Missing => "missing",
+                            _ => "unavailable",
+                        };
+                        self.as_mut().removal_error(code);
+                        if code != "unavailable" {
+                            self.as_mut().reload();
+                        }
+                    }
+                }
+            }
         }
         self.as_mut().publish(window_changed);
         self.dispatch();
+    }
+
+    fn after_erasure(mut self: Pin<&mut Self>, id: &str) {
+        let selected = self.current_media.as_deref() == Some(id)
+            || self.current.as_ref().is_some_and(|row| row.id == id);
+        if selected {
+            self.as_mut().invalidate_details();
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            if state
+                .viewer_preview
+                .as_ref()
+                .is_some_and(|(_, _, row)| row.media_id() == id)
+            {
+                state.viewer_preview = None;
+            }
+            let removed = state.rows.iter().position(|row| row.media_id() == id);
+            state.rows.retain(|row| row.media_id() != id);
+            let nearby = removed
+                .and_then(|index| state.rows.get(index).or_else(|| state.rows.last()))
+                .map(|row| row.position.clone());
+            if selected {
+                state.current = nearby.clone();
+                state.current_media = nearby
+                    .as_ref()
+                    .and_then(|key| state.rows.iter().find(|row| row.position.id == key.id))
+                    .map(|row| row.media_id().to_owned());
+                state.focus = nearby;
+                state.selection = state
+                    .current
+                    .as_ref()
+                    .map_or_else(Selection::default, |row| Selection::single(&row.id));
+                state.range_anchor = None;
+            }
+            state.bump_images();
+        }
+        self.as_mut().removal_committed(selected);
+        self.reload();
     }
 
     fn invalidate_details(mut self: Pin<&mut Self>) {
@@ -670,6 +994,7 @@ impl ffi::BrowseController {
                 .rows
                 .iter()
                 .chain(state.details.iter().map(|details| &details.row))
+                .chain(state.viewer_preview.iter().map(|(_, _, row)| row))
                 .filter_map(|row| row.thumbnail.as_ref()),
         );
         self.as_mut().view_changed();
@@ -690,8 +1015,10 @@ impl BrowseControllerRust {
         self.clear_window();
         self.selection = Selection::default();
         self.selection_version += 1;
-        self.pending = [const { None }; 4];
-        self.latest = [0; 4];
+        for lane in [Lane::Window, Lane::Details, Lane::Count, Lane::Poll] {
+            self.pending[lane as usize] = None;
+            self.latest[lane as usize] = 0;
+        }
     }
 
     fn lookup(&self, id: &str) -> Option<&Position> {
@@ -720,6 +1047,9 @@ impl BrowseControllerRust {
     }
 
     fn restore_selection(&mut self, current: Located<Position>, range: SelectionBase) {
+        let single_viewer_row = self.viewer_order
+            && self.selection.overrides.is_empty()
+            && matches!(self.selection.base, SelectionBase::Single(_));
         self.notice = if matches!(current, Located::OutsideAccount) {
             "outside"
         } else if matches!(current, Located::Missing) && self.current.is_some() {
@@ -734,6 +1064,7 @@ impl BrowseControllerRust {
         if matches!(self.selection.base, SelectionBase::Range { .. })
             && range == SelectionBase::Explicit
             || self.selection == Selection::default()
+            || single_viewer_row
         {
             self.selection = self
                 .current
@@ -766,18 +1097,34 @@ impl BrowseControllerRust {
             Direction::Earlier => (page.earlier.is_some(), self.later.is_some()),
             Direction::Later => (page.later.is_some(), self.earlier.is_some()),
         };
-        let mut by_id: HashMap<_, _> = self
-            .rows
-            .drain(..)
-            .map(|row| (row.position.id.clone(), row))
-            .collect();
-        by_id.extend(
-            page.rows
-                .into_iter()
-                .map(|row| (row.position.id.clone(), row)),
-        );
-        let mut rows: Vec<_> = by_id.into_values().collect();
-        rows.sort_unstable_by(|a, b| b.position.cmp(&a.position));
+        let mut rows = if self.viewer_order {
+            let mut previous = std::mem::take(&mut self.rows);
+            let mut added = page.rows;
+            match direction {
+                Direction::Earlier => {
+                    previous.append(&mut added);
+                    previous
+                }
+                Direction::Later => {
+                    added.append(&mut previous);
+                    added
+                }
+            }
+        } else {
+            let mut by_id: HashMap<_, _> = self
+                .rows
+                .drain(..)
+                .map(|row| (row.position.id.clone(), row))
+                .collect();
+            by_id.extend(
+                page.rows
+                    .into_iter()
+                    .map(|row| (row.position.id.clone(), row)),
+            );
+            let mut rows: Vec<_> = by_id.into_values().collect();
+            rows.sort_unstable_by(|a, b| b.position.cmp(&a.position));
+            rows
+        };
         let excess = rows.len().saturating_sub(RETAINED_ROWS);
         if direction == Direction::Earlier {
             rows.drain(..excess);
@@ -787,6 +1134,13 @@ impl BrowseControllerRust {
         let edge = |row: &Row, direction| Cursor {
             position: row.position.clone(),
             direction,
+            order: match (&cursor.order, &row.viewer) {
+                (CursorOrder::Viewer { revision, .. }, Some(viewer)) => CursorOrder::Viewer {
+                    revision: *revision,
+                    position: viewer.position.clone(),
+                },
+                _ => CursorOrder::Capture,
+            },
             ..cursor.clone()
         };
         let (later, earlier) = match direction {
@@ -827,8 +1181,13 @@ impl BrowseControllerRust {
 }
 
 fn row_json(row: &Row, image_epoch: u64) -> Value {
+    let group = row.viewer.as_ref().map(|viewer| match &viewer.position {
+        ViewerPosition::Linked { head, .. } => head.as_str(),
+        _ => "unverified",
+    });
     json!({
         "id": row.position.id,
+        "group": group,
         "instant": row.position.instant_ms,
         "localTime": row.local_time,
         "kind": row.kind,
@@ -840,16 +1199,15 @@ fn row_json(row: &Row, image_epoch: u64) -> Value {
 fn details_json(details: &Details, image_epoch: u64) -> Value {
     json!({
         "row": row_json(&details.row, image_epoch),
-        "origin": details.capture_origin.map(|origin| match origin {
-            Origin::Sidecar => "sidecar",
-            Origin::Embedded => "embedded",
-        }),
+        "origin": details.capture_origin.map(Origin::code),
         "accountValues": details.account_values.iter().map(|seen| json!({
             "account": seen.address, "instant": seen.instant_ms,
             "localTime": seen.local_time, "caption": seen.caption,
         })).collect::<Vec<_>>(),
         "caption": details.caption,
-        "location": details.location.map(|p| json!({"lat": p.latitude, "lon": p.longitude, "alt": p.altitude})),
+        "location": details.location.map(|p| json!({
+            "lat": p.latitude, "lon": p.longitude, "alt": p.altitude, "fromViewer": details.location_from_viewer
+        })),
         "format": details.format,
         "size": details.dimensions,
         "duration": details.duration_ms,

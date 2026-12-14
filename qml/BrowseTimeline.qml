@@ -110,11 +110,14 @@ Item {
             Layout.margins: 14
             spacing: 7
 
-            Label {
-                text: qsTr("Capture date and time")
-                font.weight: Font.DemiBold
-                font.pixelSize: 16
-                Accessible.role: Accessible.Heading
+            ComboBox {
+                objectName: "browseOrder"
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Timeline order")
+                model: [qsTr("Capture date and time"), qsTr("Google Photos order")]
+                currentIndex: root.view.order === "viewer" ? 1 : 0
+                enabled: root.view.status !== "unavailable"
+                onActivated: root.controller.setOrder(currentIndex === 1 ? "viewer" : "capture")
             }
 
             Label {
@@ -216,7 +219,7 @@ Item {
             keyNavigationEnabled: false
             activeFocusOnTab: root.rows.length > 0
             Accessible.role: Accessible.List
-            Accessible.name: qsTr("Capture timeline")
+            Accessible.name: root.view.order === "viewer" ? qsTr("Google Photos timeline") : qsTr("Capture timeline")
 
             onContentYChanged: root.viewportMoved()
             onMovementEnded: root.pageAtEdge()
@@ -244,7 +247,14 @@ Item {
                 required property var modelData
                 width: timeline.width
                 photo: modelData
-                unknownHeading: photo.instant === null && (index === 0 || root.rows[index - 1]?.instant !== null)
+                unknownHeading: !photo.group && photo.instant === null && (index === 0 || root.rows[index - 1]?.instant !== null)
+                groupHeading: {
+                    if (!photo.group || root.rows[index - 1]?.group === photo.group)
+                        return ""
+                    if (photo.group === "unverified")
+                        return qsTr("Unverified order")
+                    return index > 0 ? qsTr("Gap · Relative order unknown") : ""
+                }
                 selected: root.view.selected[photo.id] === true
                 focused: timeline.activeFocus && (root.view.focus === photo.id
                     || (root.view.focus === "" && index === Math.max(0, root.indexFor(root.view.viewport))))
@@ -262,6 +272,8 @@ Item {
                 wrapMode: Text.WordWrap
                 color: palette.placeholderText
                 text: {
+                    if (root.view.order === "viewer" && !root.view.account && root.view.status === "empty")
+                        return qsTr("Choose one account to see its Google Photos order.")
                     switch (root.view.status) {
                     case "loading": return qsTr("Loading timeline…")
                     case "empty": return qsTr("No photos or videos in this view.")

@@ -20,8 +20,52 @@ FocusScope {
     readonly property WebEngineView page: pageLoader.item as WebEngineView
     readonly property bool pageHasFocus: page?.activeFocus ?? false
     property string blockedHost: ""
+    property string openItemMessage: ""
+    property var updateSession: null
+    property var slideshow: ({state: "", seconds: 0})
+    property string resumeSession: ""
+    readonly property bool slideshowQualified: controller.updateQualified ?? false
+    readonly property bool playbackAttached: slideshowQualified && visible && page !== null
+    property WebEngineDownloadRequest photoTransfer: null
+    readonly property int storedPhotoLimit: 128 * 1024 * 1024
+    onPlaybackAttachedChanged: {
+        controller.attachPlayback(playbackAttached)
+        if (!playbackAttached)
+            cancelPhotoTransfer()
+    }
+    readonly property string observedAccount: status.account ?? status.confirmedAccount ?? ""
+    readonly property var resumeTarget: updateSession?.updateTarget
+    readonly property bool canResume: resumeSession !== "" && updateSession?.id === resumeSession
+        && updateSession.state === "stopped" && observedAccount === resumeTarget?.account
+        && status.item === (resumeTarget?.saved ?? resumeTarget?.start)
+    readonly property bool canStart: status.kind === "photo"
+        && (status.state === "verified" && status.imported || Boolean(status.confirmedAccount))
+
+    onVisibleChanged: {
+        if (!visible && slideshowQualified)
+            controller.controlUpdate("stop")
+    }
     property WebEngineProfile profile: null
     signal closeRequested()
+    signal progressRequested(var session)
+
+    function openSavedItem(account: string, address: string, item: string): void {
+        openItemMessage = qsTr("Open the Google Photos timeline for %1, then select Open Item again.").arg(address)
+        if (!page || !controller.savedItemUrl)
+            return
+        const current = page.url
+        const ticket = String(status.document) + ":" + String(status.route)
+        page.runJavaScript(controller.script, WebEngineScript.ApplicationWorld, reply => {
+            if (!root?.visible || String(root.page?.url) !== String(current) || typeof reply !== "string")
+                return
+            const destination = root.controller.savedItemUrl(current, account, item, ticket, reply)
+            if (destination !== "") {
+                root.openItemMessage = ""
+                if (String(current) !== destination)
+                    root.page.url = destination
+            }
+        })
+    }
 
     function focusPage(): void {
         if (page)
@@ -40,6 +84,8 @@ FocusScope {
     }
 
     function message(): string {
+        if (openItemMessage !== "")
+            return openItemMessage
         const address = status.address ?? ""
         switch (status.state) {
         case "unavailable":
@@ -51,12 +97,13 @@ FocusScope {
         case "unsupported":
             return qsTr("The app could not read this page. Select Reload or open the item again.")
         case "account_unclear":
-            return qsTr("The signed-in account could not be identified.")
+            return status.confirmedAddress ? qsTr("Account confirmed as %1.").arg(status.confirmedAddress)
+                : qsTr("The signed-in account could not be identified.")
         case "account_not_in_library":
             return (upgradeRequired ? qsTr("Upgrade the local library in Import to look for %1.")
                 : qsTr("%1 has no imported items in this library.")).arg(address)
         case "no_item":
-            return qsTr("Signed in as %1. Open a photo or video to choose where an update starts.").arg(address)
+            return qsTr("Signed in as %1. Open a photo to choose where an update starts.").arg(address)
         case "wrong_context":
             return qsTr("Open this item from the main Photos timeline.")
         case "verified":
@@ -86,9 +133,63 @@ FocusScope {
             controller.profileFailed()
     }
 
+    function cancelPhotoTransfer(): void {
+        const transfer = photoTransfer
+        photoTransfer = null
+        transfer?.cancel()
+    }
+
+    function checkPhotoTransfer(): void {
+        const transfer = photoTransfer
+        if (!transfer)
+            return
+        if (!controller.photoDownloadActive()) {
+            cancelPhotoTransfer()
+        } else if (transfer.receivedBytes > storedPhotoLimit || transfer.receivedBytes < 0) {
+            cancelPhotoTransfer()
+            controller.photoDownloadFinished(false)
+        } else if (transfer.isFinished || transfer.state === WebEngineDownloadRequest.DownloadInterrupted) {
+            photoTransfer = null
+            const succeeded = transfer.state === WebEngineDownloadRequest.DownloadCompleted
+                && transfer.receivedBytes > 0
+                && (transfer.totalBytes < 0 || transfer.totalBytes === transfer.receivedBytes)
+            if (!succeeded)
+                transfer.cancel()
+            controller.photoDownloadFinished(succeeded)
+        }
+    }
+
     Connections {
         target: root.profile
-        function onDownloadRequested(download: var): void { download.cancel() }
+        function onDownloadRequested(download: WebEngineDownloadRequest): void {
+            const accept = root.playbackAttached && !root.photoTransfer && download.view === root.page
+                && !download.isSavePageDownload && download.totalBytes <= root.storedPhotoLimit
+                && (download.mimeType.startsWith("image/") || download.mimeType === "application/octet-stream")
+            const directory = accept ? root.controller.acceptPhotoDownload(download.url) : ""
+            if (directory === "") {
+                download.cancel()
+                return
+            }
+            download.downloadDirectory = directory
+            download.downloadFileName = "photo"
+            root.photoTransfer = download
+            download.accept()
+        }
+    }
+
+    Timer {
+        interval: 80
+        repeat: true
+        running: root.playbackAttached
+        onTriggered: {
+            root.checkPhotoTransfer()
+            const command = root.controller.playbackCommand()
+            if (command === "")
+                return
+            const request = JSON.parse(command)
+            root.page?.runJavaScript(request.script, WebEngineScript.ApplicationWorld,
+                reply => root?.controller?.playbackReply(request.ticket, typeof reply === "string" ? reply : ""))
+        }
     }
 
     Timer {
@@ -179,6 +280,20 @@ FocusScope {
                     onClicked: root.closeRequested()
                 }
             }
+        }
+
+        SlideshowBar {
+            Layout.fillWidth: true
+            visible: root.page !== null
+            qualified: root.slideshowQualified
+            canStart: root.canStart
+            canResume: root.canResume
+            resumeSession: root.resumeSession
+            slideshow: root.slideshow
+            session: root.updateSession
+            onStartRequested: (seconds, resume) => root.controller.startUpdate(JSON.stringify(root.status), seconds, resume)
+            onControlRequested: action => root.controller.controlUpdate(action)
+            onProgressRequested: session => root.progressRequested(session)
         }
 
         Loader {

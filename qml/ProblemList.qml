@@ -59,7 +59,7 @@ ColumnLayout {
                 objectName: "viewProblemButton"
                 visible: row.job !== null
                 text: qsTr("View progress")
-                Accessible.name: qsTr("%1, import for %2").arg(text).arg(row.job?.account ?? "")
+                Accessible.name: row.job ? qsTr("%1, %2").arg(text).arg(words.title(row.job)) : text
                 onClicked: root.commandRequested("view_progress", row.job)
             }
         }

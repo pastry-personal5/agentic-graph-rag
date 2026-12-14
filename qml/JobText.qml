@@ -3,7 +3,8 @@ import QtQuick
 /// Words for job states, reasons and issues.
 QtObject {
     function title(job: var): string {
-        return qsTr("Import · %1").arg(job.account)
+        return job.kind === "update" ? qsTr("Update library · %1").arg(job.account)
+            : qsTr("Import · %1").arg(job.account)
     }
 
     function ordinal(position: int): string {
@@ -29,6 +30,7 @@ QtObject {
         case "checking": return qsTr("Checking export")
         case "importing": return qsTr("Importing")
         case "verifying": return qsTr("Verifying export")
+        case "updating": return qsTr("Updating library")
         default: return ""
         }
     }
@@ -96,15 +98,39 @@ QtObject {
             return qsTr("The library was unavailable while this job ran. Resume it to continue from its checkpoint.")
         case "storage":
             return qsTr("The app could not save files. Free some disk space and check folder access, then resume.")
+        case "import_incomplete":
+            return qsTr("Finish the account’s initial import, then start a new update.")
+        case "viewer_account":
+            return qsTr("Open %1 in Google Photos, then resume.").arg(job.account)
+        case "signed_out":
+            return qsTr("Sign in to Google Photos, then resume.")
+        case "account_unclear":
+            return qsTr("Confirm the Google Photos account for the saved item, then resume.")
+        case "viewer_moved":
+            return qsTr("The Google Photos page changed. Resume to continue from the saved item.")
+        case "viewer_unavailable":
+            return qsTr("The app could not verify the Google Photos page. Check the page, then resume.")
+        case "item_unavailable":
+            return qsTr("The saved item could not be opened in the main Photos timeline.")
+        case "library_busy":
+            return qsTr("The library was busy. Reopen the saved item and resume.")
+        case "photo_download_unavailable":
+            return qsTr("The stored photo could not be downloaded. Reopen the saved item and resume to retry.")
+        case "repeated_item":
+            return qsTr("Google Photos returned to an item this update already visited. Start a new update.")
         default:
             return exportProblem(job.reason)
         }
     }
 
     function outcome(job: var): string {
+        if (job.kind === "update" && job.state === "done")
+            return (job.updateProgress?.failed ?? 0) > 0 ? qsTr("Some Google Photos items could not be read completely.") : ""
         const progress = job.progress
         if (job.state !== "done" || !progress)
             return reason(job)
+        if (progress.added + progress.reused === 0 && (progress.suppressed ?? 0) > 0 && progress.skipped === 0)
+            return qsTr("The library skipped previously removed items.")
         if (progress.added + progress.reused === 0)
             return qsTr("Nothing in this export could be imported.")
         return progress.failed > 0 ? qsTr("Some files could not be imported.") : ""
@@ -112,6 +138,8 @@ QtObject {
 
     function issue(code: string): string {
         switch (code) {
+        case "item_unreadable": return qsTr("Could not read Google Photos details")
+        case "image_unavailable": return qsTr("Google Photos image unavailable")
         case "damaged_entry": return qsTr("Damaged in the export")
         case "media_too_large": return qsTr("Too large to import")
         case "unsafe_entry": return qsTr("Unsafe path or link")
@@ -134,6 +162,8 @@ QtObject {
     function problem(row: var): string {
         switch (row.kind) {
         case "entries":
+            if (row.job.kind === "update")
+                return outcome(row.job)
             return row.job.progress.failed === 1 ? qsTr("1 file could not be imported.")
                 : qsTr("%L1 files could not be imported.").arg(row.job.progress.failed)
         case "thumbnails":
@@ -146,6 +176,8 @@ QtObject {
     }
 
     function refused(code: string): string {
+        if (code === "busy")
+            return qsTr("The library is busy. Try again after the current write finishes.")
         return code === "rejected"
             ? qsTr("The job changed before the command arrived. Check its current state.")
             : qsTr("The library did not confirm the command. Check the job before trying again.")

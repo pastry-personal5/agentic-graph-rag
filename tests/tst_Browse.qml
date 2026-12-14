@@ -30,11 +30,13 @@ Item {
                     status: "ready", paging: false, changed: false, earlier: true, later: false,
                     accounts: [{id: "a", address: "fixture@example.invalid"}], account: "",
                     viewport: "", offset: 0, focus: "", current: "", scroll: "", scrollEpoch: 0,
-                    revealEpoch: 0, selected: {}, count: 0, bulkSelection: false, details: null
+                    revealEpoch: 0, selected: {}, count: 0, bulkSelection: false, details: null,
+                    removeRevision: "42", removal: {busy: false, notice: "", rows: []}
                 })
                 property string view: JSON.stringify(state)
                 property string selectionCommand: ""
                 property string keyboardCommand: ""
+                property string removalCommand: ""
 
                 function rememberViewport(id, offset) {
                     state.viewport = id
@@ -43,6 +45,7 @@ Item {
                 function loadMore(older) {}
                 function refresh() {}
                 function setAccount(id) { update({account: id}) }
+                function setOrder(order) { update({order: order}) }
                 function select(id, toggle, range) {
                     selectionCommand = [id, toggle, range].join(" ")
                     update({current: id, focus: id, selected: {[id]: true}})
@@ -52,6 +55,22 @@ Item {
                 }
                 function selectAll() { keyboardCommand = "all" }
                 function clearSelection() { keyboardCommand = "clear" }
+                function requestRemoval(id, revision) {
+                    removalCommand = id + " " + revision
+                    update({details: null, removal: {busy: false, notice: "", rows: []}})
+                }
+                function loadRemoved(more) {
+                    removalCommand = more ? "more" : "list"
+                    update({removal: {busy: false, notice: "", rows: [
+                        {id: "group", time: 1700000000000, accounts: [
+                            {address: "fixture@example.invalid", takeout: true, viewer: false}
+                        ]}
+                    ]}})
+                }
+                function allowReimport(id) {
+                    removalCommand = "allow " + id
+                    update({removal: {busy: false, notice: "", rows: []}})
+                }
                 function update(changes) {
                     state = Object.assign({}, state, changes)
                 }
@@ -80,6 +99,64 @@ Item {
     TestCase {
         name: "Browse"
         when: windowShown
+
+        function test_googlePhotosOrderLabelsGapsAndUnverifiedItems() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            const order = findChild(app, "browseOrder")
+            tryCompare(order, "currentIndex", 0)
+            order.currentIndex = 1
+            order.activated(1)
+            compare(app.stub.state.order, "viewer")
+            app.stub.update({account: "a"})
+            const photo = {kind: "photo", instant: null, localTime: null, accounts: ["fixture@example.invalid"], image: ""}
+            app.stub.rows = JSON.stringify(["first", "second", "unverified"].map((group, index) =>
+                Object.assign({}, photo, {id: "v:" + index, group: group})))
+            const list = findChild(app, "browseTimeline")
+            tryCompare(list, "count", 3)
+            tryVerify(() => list.itemAtIndex(2))
+            compare(list.itemAtIndex(1).groupHeading, "Gap · Relative order unknown")
+            compare(list.itemAtIndex(2).groupHeading, "Unverified order")
+        }
+
+        function test_removalBindsSelectionAndAllowsReimport() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            const photo = {id: "bound", instant: 0, kind: "photo", accounts: ["fixture@example.invalid"], image: ""}
+            app.stub.update({details: {row: photo, duration: null, poster: null}})
+            const remove = findChild(app, "removeFromLibraryAction")
+            tryCompare(remove, "enabled", true)
+            tryCompare(remove, "visible", true)
+            waitForRendering(app)
+            mouseClick(remove)
+            tryVerify(() => app.details.removalTarget !== null, 1000, "Remove action captured its target")
+            tryVerify(() => app.details.confirmation?.opened)
+            const cancel = findChild(app.details.confirmation.footer, "keepLibraryItem")
+            verify(cancel)
+            tryCompare(cancel, "activeFocus", true)
+            mouseClick(cancel)
+            tryCompare(app.details, "confirmationOpen", false)
+            compare(app.stub.removalCommand, "")
+
+            mouseClick(remove)
+            tryVerify(() => app.details.confirmation?.opened)
+            app.stub.update({removeRevision: "43"})
+            const confirm = findChild(app.details.confirmation.footer, "confirmRemoveLibraryItem")
+            verify(confirm)
+            mouseClick(confirm)
+            tryCompare(app.stub, "removalCommand", "bound 42")
+            tryCompare(app.details, "confirmationOpen", false)
+
+            mouseClick(findChild(app, "removedItemsAction"))
+            tryCompare(app.stub, "removalCommand", "list")
+            const list = findChild(app, "removedItemsList")
+            tryCompare(list, "count", 1)
+            tryVerify(() => list.itemAtIndex(0))
+            const allow = findChild(list.itemAtIndex(0), "allowReimportButton")
+            mouseClick(allow)
+            tryCompare(app.stub, "removalCommand", "allow group")
+            tryCompare(list, "count", 0)
+        }
 
         function test_pointerAndKeyboardCommandsAreScoped() {
             const app = createTemporaryObject(browseFixture, root)

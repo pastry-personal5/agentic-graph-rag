@@ -8,6 +8,7 @@ use crate::local_library::{
 };
 use agentic_graph_rag_core::browse::Located;
 use agentic_graph_rag_core::import::Counts;
+use agentic_graph_rag_core::removal::{AllowReimport, RemovalStore, Remove};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -95,6 +96,7 @@ fn counts(created: u64, reused: u64, skipped: u64, issues: u64) -> Counts {
         created,
         reused,
         skipped,
+        suppressed: 0,
         issues,
     }
 }
@@ -276,6 +278,7 @@ fn disposable_neo4j_imports_and_recovers() {
     formats_and_accounts(&library, &inputs.0);
     browse_committed_batches(&fixture, &library, &inputs.0);
     identity(&library, &inputs.0);
+    suppress_removed_takeout_aliases(&fixture, &library, &inputs.0);
     duplicates(&fixture, &library, &inputs.0);
     issues_and_outcomes(&library, &inputs.0);
     sessions(&library, &inputs.0);
@@ -290,6 +293,56 @@ fn disposable_neo4j_imports_and_recovers() {
     let second = fixture.second_settings();
     assert_eq!(fixture.open(second).unwrap().recover(), Ok(0));
     verify_integrity(&fixture.open(second).unwrap());
+}
+
+fn suppress_removed_takeout_aliases(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
+    let owner = "suppressed@example.invalid";
+    let mut files = vec![];
+    copy(&mut files, "2026", "removed.jpg", &jpeg(9001), TAKEN, "");
+    let selection = folder(root, "suppression", &files);
+    let mut first = begin(library, "before-removal", owner, &selection);
+    assert_eq!(run(library, &mut first, 10).totals.created, 1);
+    let account = first.session.account_id.clone();
+    let first_id = media_by_path(library, &account)
+        .into_values()
+        .next()
+        .unwrap();
+    let revision = fixture.query("MATCH (l:AGRLibrary) RETURN l.revision")[0][0]
+        .as_u64()
+        .unwrap();
+    let removal = library
+        .remove(&Remove {
+            command_id: "suppress-takeout".into(),
+            library_id: library.library_id.clone(),
+            media_id: first_id.clone(),
+            revision,
+        })
+        .unwrap();
+    let mut second = begin(library, "during-removal", owner, &selection);
+    let suppressed = run(library, &mut second, 10);
+    assert_eq!(
+        (
+            suppressed.totals.usable(),
+            suppressed.totals.suppressed,
+            suppressed.failed
+        ),
+        (0, 1, 0)
+    );
+    assert!(media_by_path(library, &account).is_empty());
+    library
+        .allow_reimport(&AllowReimport {
+            command_id: "allow-takeout".into(),
+            library_id: library.library_id.clone(),
+            group_id: removal.group_id,
+        })
+        .unwrap();
+    let mut third = begin(library, "after-removal", owner, &selection);
+    assert_eq!(run(library, &mut third, 10).totals.created, 1);
+    let new_id = media_by_path(library, &account)
+        .into_values()
+        .next()
+        .unwrap();
+    assert_ne!(new_id, first_id);
 }
 
 fn browse_committed_batches(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
@@ -562,11 +615,7 @@ fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
                 .iter()
                 .map(|a| a.address.as_str())
                 .collect();
-            (
-                item.row.position.instant_ms,
-                held.join(" "),
-                item.values.len(),
-            )
+            (item.row.position.instant_ms, held.join(" "), item.differs)
         })
         .collect();
     assert_eq!(
@@ -575,22 +624,16 @@ fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
             (
                 Some((TAKEN + 10) * 1000),
                 "da@example.com db@example.com".into(),
-                2
+                true
             ),
             (
                 Some((TAKEN + 5) * 1000),
                 "da@example.com db@example.com dc@example.com".into(),
-                0
+                false
             ),
-            (None, "da@example.com db@example.com".into(), 0),
+            (None, "da@example.com db@example.com".into(), false),
         ]
     );
-    let captions: Vec<_> = report.rows[0]
-        .values
-        .iter()
-        .map(|seen| seen.caption.as_deref())
-        .collect();
-    assert_eq!(captions, [Some("One"), Some("Two")]);
     let Located::Found(details) = fixture
         .browse(1)
         .details(None, &report.rows[0].row.position.id)
@@ -598,7 +641,12 @@ fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     else {
         panic!("shared details")
     };
-    assert_eq!(details.account_values, report.rows[0].values);
+    let captions: Vec<_> = details
+        .account_values
+        .iter()
+        .map(|seen| seen.caption.as_deref())
+        .collect();
+    assert_eq!(captions, [Some("One"), Some("Two")]);
 
     // Small pages return every item once, in the same order.
     for size in [1, 2] {
@@ -614,13 +662,44 @@ fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
         }
         assert_eq!(paged, report.rows);
     }
+    // A page stays readable when its captions exceed one database response.
+    let mut long = vec![];
+    for (album, item) in (0..5).flat_map(|album| (0..10).map(move |item| (album, item))) {
+        let caption = format!(r#","description":"{item}{}""#, "x".repeat(12_000));
+        copy(
+            &mut long,
+            &format!("{album}"),
+            &format!("{item}.jpg"),
+            &jpeg(720 + item),
+            TAKEN,
+            &caption,
+        );
+    }
+    let long = folder(root, "copies-long", &long);
+    run(
+        library,
+        &mut begin(library, "long-a", "la@example.com", &long),
+        50,
+    );
+    run(
+        library,
+        &mut begin(library, "long-b", "lb@example.com", &long),
+        50,
+    );
+    let page = found("long-a").unwrap();
+    assert_eq!((page.total, page.rows.len()), (10, 10));
+    assert!(page.rows.iter().all(|item| !item.differs));
+
     // A repeated import keeps its original sources and shows the same list.
     run(
         library,
         &mut begin(library, "copies-again", "da@example.com", &first),
         50,
     );
-    assert_eq!(found("copies-again"), Some(report));
+    let repeated = found("copies-again").unwrap();
+    assert_eq!(repeated.rows, report.rows);
+    assert_eq!(repeated.total, report.total);
+    assert_eq!(repeated.other_accounts, report.other_accounts + 2);
 }
 
 fn issues_and_outcomes(library: &Writable, root: &Path) {

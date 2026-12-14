@@ -8,12 +8,15 @@ QtObject {
     property string active: JSON.stringify({jobs: [], problems: []})
     property string history: JSON.stringify({rows: [], more: false})
     property string opened: JSON.stringify({id: "", job: null, chooseError: null})
+    property string updateHistory: JSON.stringify({rows: [], more: false})
+    property string openedUpdate: JSON.stringify({id: "", job: null})
     property string issues: JSON.stringify({failed: {rows: [], more: false}, notices: {rows: [], more: false}})
     property string duplicates: JSON.stringify({ready: false, total: 0, otherAccounts: 0, more: false, rows: []})
     property string setup: JSON.stringify({checking: false, error: null, folder: false, names: []})
     property var calls: []
     signal jobChanged(string job)
     signal started(string id)
+    signal startedUpdate(string id)
     signal refused(string code)
 
     readonly property var none: ({stop: false, resume: false, cancel: false, choose: false})
@@ -46,6 +49,14 @@ QtObject {
     function resume(id: string, generation: int): void { call("resume", id, generation) }
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }
     function moreHistory(): void { call("moreHistory") }
+    function moreUpdateHistory(): void { call("moreUpdateHistory") }
+    function moreUpdateCopies(likely: bool): void { call("moreUpdateCopies", likely) }
+    function moreViewerIssues(failed: bool): void { call("moreViewerIssues", failed) }
+    function refreshReports(): void { call("refreshReports") }
+    function openUpdate(id: string): void {
+        call("openUpdate", id)
+        openedUpdate = JSON.stringify({id: id, job: JSON.parse(active).jobs.find(job => job.id === id) ?? null})
+    }
     function moreIssues(failed: bool): void { call("moreIssues", failed) }
     function moreDuplicates(): void { call("moreDuplicates") }
     function upgrade(paths: string): void { call("upgrade", paths) }

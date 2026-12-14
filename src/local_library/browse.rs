@@ -4,8 +4,8 @@ use super::{Connection, Failure, Writable, settings};
 use crate::takeout_import::{THUMBNAIL_RECIPE, media::THUMBNAIL_BYTES};
 use agentic_graph_rag_core::{
     browse::{
-        AccountOption, Cursor, Details, Direction, Located, Page, Position, Row, Selection,
-        SelectionBase, ThumbnailRef,
+        AccountOption, Cursor, CursorOrder, Details, Direction, Located, Page, Position, Row,
+        Selection, SelectionBase, ThumbnailRef,
     },
     import::{self, AccountValues, Digest, Observation, Origin, Place, Summary},
     library::SCHEMA_VERSION,
@@ -19,7 +19,7 @@ pub const PAGE_SIZE: usize = 48;
 const ACCOUNTS: &str = "accounts: COLLECT {
     MATCH (m)<-[:AGR_COPY_OF]-(held:AGRCopy)
     MATCH (a:AGRAccount {id: held.account_id})
-    RETURN a {.id, .address}
+    RETURN a {.id, .address, .imported}
 }";
 
 /// What `read_row` expects for item `m`.
@@ -31,8 +31,8 @@ pub(super) fn row_fields() -> String {
 }
 
 pub struct Browse {
-    binding: Writable,
-    session: u64,
+    pub(super) binding: Writable,
+    pub(super) session: u64,
 }
 
 pub struct Observed<T> {
@@ -107,7 +107,11 @@ impl Browse {
         })
     }
 
-    fn query(&self, statement: &str, mut params: Value) -> Result<Vec<Vec<Value>>, Failure> {
+    pub(super) fn query(
+        &self,
+        statement: &str,
+        mut params: Value,
+    ) -> Result<Vec<Vec<Value>>, Failure> {
         let statement = self.guarded(statement, &mut params);
         self.binding.store().select(&statement, params)
     }
@@ -131,7 +135,7 @@ impl Browse {
              WHERE EXISTS {
                  MATCH (c:AGRCopy) WHERE c.account_id = a.id
              }
-             RETURN {id: a.id, address: a.address} AS result",
+             RETURN a {.id, .address, .imported} AS result",
             json!({}),
         )?;
         accounts(rows.iter().map(|row| &row[0]))
@@ -144,6 +148,9 @@ impl Browse {
                     && cursor.session == self.session
                     && cursor.account_id.as_deref() == scope =>
             {
+                if cursor.order != CursorOrder::Capture {
+                    return Err(Failure::Protocol);
+                }
                 (cursor.direction, Some(&cursor.position))
             }
             Some(_) => return Err(Failure::Protocol),
@@ -200,6 +207,7 @@ impl Browse {
             account_id: scope.map(str::to_owned),
             direction,
             position: row.position.clone(),
+            order: CursorOrder::Capture,
         };
         Page {
             later: rows
@@ -294,6 +302,14 @@ impl Browse {
                 if row.position.instant_ms.is_none() && row.local_time.is_none() {
                     return Ok(None);
                 }
+                let viewer_key = if row.position.instant_ms.is_some() {
+                    "viewer_capture"
+                } else {
+                    "viewer_local"
+                };
+                if value[viewer_key].is_string() {
+                    return Ok(Some((Origin::Viewer, None)));
+                }
                 let summary =
                     Summary::from_json(value["summary"].as_str().ok_or(Failure::Protocol)?)
                         .ok_or(Failure::Protocol)?;
@@ -308,10 +324,7 @@ impl Browse {
                      RETURN CASE WHEN $sidecar THEN s.sidecar_locator ELSE s.path END AS result",
                     json!({
                         "id": id, "source": source, "sidecar": origin == Origin::Sidecar,
-                        "observation": format!("{source}:{}", match origin {
-                            Origin::Embedded => "embedded",
-                            Origin::Sidecar => "sidecar",
-                        }),
+                        "observation": format!("{source}:{}", origin.code()),
                     }),
                 )?;
                 Ok(Some((
@@ -342,6 +355,7 @@ impl Browse {
                     .as_f64()
                     .zip(value["longitude"].as_f64())
                     .and_then(|(lat, lon)| Place::new(lat, lon, value["altitude"].as_f64())),
+                location_from_viewer: value["viewer_location"] == true,
                 format: optional_string(&value["format"]),
                 dimensions: value["width"].as_u64().zip(value["height"].as_u64()),
                 duration_ms: value["duration_ms"].as_i64(),
@@ -542,6 +556,7 @@ pub(super) fn read_row(value: &Value) -> Result<Row, Failure> {
         })
     };
     Ok(Row {
+        viewer: None,
         position: Position {
             id: string(&value["id"])?,
             instant_ms: value["capture_ms"].as_i64(),
@@ -565,6 +580,7 @@ fn accounts<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Vec<AccountOp
             Ok(AccountOption {
                 id: string(&value["id"])?,
                 address: string(&value["address"])?,
+                imported: value["imported"].as_bool().unwrap_or_default(),
             })
         })
         .collect::<Result<Vec<_>, Failure>>()?;
@@ -574,7 +590,9 @@ fn accounts<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Vec<AccountOp
 
 /// Follows a match of items `m` and returns what each of their sources states.
 pub(super) const OBSERVED: &str = "MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)<-[:AGR_OBSERVED_IN]-(o:AGRObservation)
+     WHERE o.origin <> 'viewer' OR o.key = s.viewer_observation
      MATCH (a:AGRAccount {id: s.account_id})
+     WITH m, s, o, a ORDER BY o.observed_ms, s.key
      RETURN o {.origin, .instant_ms, .local_time, .caption, media: m.id, source: s.key, address: a.address}";
 
 /// Group `OBSERVED` rows by item. Items whose accounts agree hold no values.
@@ -587,6 +605,7 @@ pub(super) fn account_values(
         let origin = match value["origin"].as_str() {
             Some("sidecar") => Origin::Sidecar,
             Some("embedded") => Origin::Embedded,
+            Some("viewer") => Origin::Viewer,
             _ => return Err(Failure::Protocol),
         };
         items.entry(string(&value["media"])?).or_default().push((

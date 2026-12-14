@@ -1,0 +1,120 @@
+use super::*;
+use crate::local_library::{FAULT, import_fixture::FixtureLibrary};
+use agentic_graph_rag_core::import::Digest;
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_removes_shared_items() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let library = fixture.open("app").unwrap();
+    let revision = || {
+        fixture.query("MATCH (l:AGRLibrary) RETURN l.revision")[0][0]
+            .as_u64()
+            .unwrap()
+    };
+    let sample = include_bytes!("../../tests/fixtures/pixel.webp");
+    let digest = Digest::of(sample).to_string();
+    {
+        let _files = library.lock_files().unwrap();
+        library.publish_thumbnail(&digest, sample).unwrap();
+    }
+    fixture.query(&format!(
+        "CREATE (:AGRAccount {{id: 'a', address: 'a@example.invalid'}}),
+                (:AGRAccount {{id: 'b', address: 'b@example.invalid'}}),
+                (m:AGRMedia {{id: 'removed', kind: 'video', filename: 'removed.mp4', thumbnail: '{digest}'}}),
+                (shared:AGRMedia {{id: 'survivor', kind: 'photo', filename: 'photo.jpg', thumbnail: '{digest}'}}),
+                (:AGRCopy {{key: 'removed:a', account_id: 'a'}})-[:AGR_COPY_OF]->(m),
+                (:AGRCopy {{key: 'removed:b', account_id: 'b'}})-[:AGR_COPY_OF]->(m),
+                (target:AGRSource {{key: 'target', account_id: 'a', kind: 'viewer', viewer_item: 'a-item'}})-[:AGR_SOURCE_OF]->(m),
+                (:AGRSource {{key: 'target-repeat', account_id: 'a', kind: 'viewer', viewer_item: 'repeat'}})-[:AGR_SOURCE_OF]->(m),
+                (targetB:AGRSource {{key: 'target-b', account_id: 'b', viewer_item: 'b-item'}})-[:AGR_SOURCE_OF]->(m),
+                (:AGRObservation {{key: 'private', caption: 'private'}})-[:AGR_OBSERVED_IN]->(targetB),
+                (:AGRIssue {{key: 'issue', media_id: 'removed'}}),
+                (:AGRJob {{id: 'job', update_occurrence: 'target', update_anchor: 'a-item'}}),
+                (:AGRReceipt {{key: 'step', occurrence: 'target', added: 1}}),
+                (before:AGRSource {{key: 'before', kind: 'viewer', viewer_head: 1, viewer_pending: true}})-[:AGR_SOURCE_OF]->(shared),
+                (after:AGRSource {{key: 'after', kind: 'viewer'}})-[:AGR_SOURCE_OF]->(shared),
+                (before)-[:AGR_NEXT]->(target)-[:AGR_NEXT]->(after), (before)-[:AGR_NEXT_PENDING]->(after)"
+    ));
+    let command = |name: &str, id: &str, revision| Remove {
+        command_id: name.into(),
+        library_id: library.library_id.clone(),
+        media_id: id.into(),
+        revision,
+    };
+    assert_eq!(
+        library.remove(&command("old", "removed", revision() + 1)),
+        Err(Problem::Stale)
+    );
+    let first = command("first", "removed", revision());
+    FAULT.set(Some(Fault::CommitReplyLost));
+    let removed = library.remove(&first).unwrap();
+    assert_eq!(library.remove(&first), Ok(removed.clone()));
+    assert!(library.thumbnail_intact(&digest));
+    let reopened = fixture.open("app").unwrap();
+    let rows = reopened.removed(None, 1).unwrap();
+    assert_eq!(
+        rows[0]
+            .accounts
+            .iter()
+            .map(|account| account.address.as_str())
+            .collect::<Vec<_>>(),
+        ["a@example.invalid", "b@example.invalid"]
+    );
+    assert!(rows[0].accounts[1].takeout && rows[0].accounts[1].viewer);
+    assert!(library.removed(Some(&removed), 1).unwrap().is_empty());
+    assert_eq!(fixture.query("RETURN COUNT { (:AGRRemovalMarker) }, COUNT { (:AGRObservation) }, COUNT { (:AGRIssue) }, COUNT { ()-[:AGR_NEXT|AGR_NEXT_PENDING]->() }"),
+        [[json!(4), json!(0), json!(0), json!(0)]]);
+    assert_eq!(fixture.query("MATCH (j:AGRJob {id: 'job'}), (r:AGRReceipt {key: 'step'}) RETURN j.update_occurrence, j.update_anchor, r.occurrence, r.added"),
+        [[serde_json::Value::Null, json!("a-item"), serde_json::Value::Null, json!(1)]]);
+
+    let allow = AllowReimport {
+        command_id: "allow".into(),
+        library_id: library.library_id.clone(),
+        group_id: removed.group_id,
+    };
+    FAULT.set(Some(Fault::CommitReplyLost));
+    library.allow_reimport(&allow).unwrap();
+    assert!(library.removed(None, 2).unwrap().is_empty());
+    FAULT.set(Some(Fault::StoppedAfterCommit));
+    library
+        .remove(&command("second", "survivor", revision()))
+        .unwrap();
+    assert!(library.thumbnail_intact(&digest));
+    library.recover().unwrap();
+    assert!(!library.thumbnail_intact(&digest));
+    library.allow_reimport(&allow).unwrap();
+    assert_eq!(
+        library.removed(None, 2).unwrap()[0].position.group_id,
+        "second"
+    );
+
+    // The qualified ID conflicts with the viewer's actual binding. Removing
+    // the viewer first must neither block Takeout removal nor share its marker.
+    let viewer_key = update::source_key("a", "conflict");
+    fixture.query(&format!(
+        "CREATE (v:AGRMedia {{id: 'viewer'}}), (t:AGRMedia {{id: 'takeout'}}),
+                (:AGRCopy {{key: 'viewer:a', account_id: 'a'}})-[:AGR_COPY_OF]->(v),
+                (:AGRCopy {{key: 'takeout:a', account_id: 'a'}})-[:AGR_COPY_OF]->(t),
+                (:AGRSource {{key: '{viewer_key}', account_id: 'a', kind: 'viewer', viewer_item: 'conflict'}})-[:AGR_SOURCE_OF]->(v),
+                (:AGRSource {{key: 'export', account_id: 'a', kind: 'takeout', viewer_item: 'conflict'}})-[:AGR_SOURCE_OF]->(t)"
+    ));
+    library
+        .remove(&command("third", "viewer", revision()))
+        .unwrap();
+    let fourth = library
+        .remove(&command("fourth", "takeout", revision()))
+        .unwrap();
+    library
+        .allow_reimport(&AllowReimport {
+            command_id: "allow-fourth".into(),
+            group_id: fourth.group_id,
+            library_id: library.library_id.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        fixture.query("MATCH (m:AGRRemovalMarker)-[:AGR_MARKED_IN]->(g) RETURN m.key, g.id"),
+        [[json!(viewer_key), json!("third")]]
+    );
+}

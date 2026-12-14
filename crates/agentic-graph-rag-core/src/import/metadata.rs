@@ -6,6 +6,17 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub enum Origin {
     Sidecar,
     Embedded,
+    Viewer,
+}
+
+impl Origin {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Sidecar => "sidecar",
+            Self::Embedded => "embedded",
+            Self::Viewer => "viewer",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,15 +108,30 @@ pub struct AccountValues {
 /// One entry per account, sorted by address, or nothing when they agree. Each
 /// item is an address, a source key and that source's observations.
 pub fn account_values(sources: &[(String, String, Vec<Observation>)]) -> Vec<AccountValues> {
-    let mut accounts: BTreeMap<&str, (Summary, Effective)> = BTreeMap::new();
+    let mut accounts: BTreeMap<&str, (Summary, Effective, Effective)> = BTreeMap::new();
     for (address, key, observations) in sources {
-        let (summary, effective) = accounts.entry(address).or_default();
+        let (summary, effective, viewer) = accounts.entry(address).or_default();
         effective.update(summary.absorb(key, observations));
+        for seen in observations
+            .iter()
+            .filter(|seen| seen.origin == Origin::Viewer)
+        {
+            viewer.update(Effective {
+                instant_ms: seen.instant_ms,
+                local_time: seen.local_time.clone(),
+                caption: seen.caption.clone(),
+                ..Effective::default()
+            });
+        }
+    }
+    for (_, effective, viewer) in accounts.values_mut() {
+        viewer.update(std::mem::take(effective));
+        *effective = std::mem::take(viewer);
     }
     let differs = |value: fn(&Effective) -> Option<String>| {
         accounts
             .values()
-            .filter_map(|(_, effective)| value(effective))
+            .filter_map(|(_, effective, _)| value(effective))
             .collect::<BTreeSet<_>>()
             .len()
             > 1
@@ -118,7 +144,7 @@ pub fn account_values(sources: &[(String, String, Vec<Observation>)]) -> Vec<Acc
     }
     accounts
         .into_iter()
-        .map(|(address, (_, seen))| AccountValues {
+        .map(|(address, (_, seen, _))| AccountValues {
             address: address.to_owned(),
             instant_ms: seen.instant_ms,
             local_time: seen.local_time,
@@ -156,7 +182,10 @@ impl Summary {
     }
 
     fn extend(&mut self, observations: &[Observation]) {
-        for seen in observations {
+        for seen in observations
+            .iter()
+            .filter(|seen| seen.origin != Origin::Viewer)
+        {
             // Takeout instants carry whole seconds, so compare at that precision.
             self.instants
                 .extend(seen.instant_ms.map(|ms| ms.div_euclid(1000)));
@@ -210,7 +239,10 @@ impl Summary {
     pub fn absorb(&mut self, source_key: &str, observations: &[Observation]) -> Effective {
         self.extend(observations);
         let mut effective = Effective::default();
-        for seen in observations {
+        for seen in observations
+            .iter()
+            .filter(|seen| seen.origin != Origin::Viewer)
+        {
             let embedded = u64::from(seen.origin == Origin::Embedded);
             let [instant, local, place, caption] = &mut self.winners;
             if seen.instant_ms.is_some() && wins(instant, embedded, source_key) {
@@ -316,6 +348,10 @@ pub struct Resolver {
 }
 
 impl Resolver {
+    pub fn existing(&self, digest: Digest) -> Option<&Candidate> {
+        self.candidates.get(&digest)?.first()
+    }
+
     /// Add a stored record.
     pub fn add(&mut self, digest: Digest, media_id: String, summary: Summary) {
         self.candidates.entry(digest).or_default().push(Candidate {

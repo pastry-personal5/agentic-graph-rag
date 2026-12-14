@@ -61,7 +61,7 @@ MainWindow {
         interval: 1500
         repeat: true
         triggeredOnStart: true
-        running: (root.browseActive || root.browserOpen) && root.browseLibrary !== "" && !root.shuttingDown
+        running: (root.browseActive || root.updateActive || root.browserOpen) && root.browseLibrary !== "" && !root.shuttingDown
         onTriggered: browse.poll()
     }
 

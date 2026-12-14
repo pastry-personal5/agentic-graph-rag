@@ -141,6 +141,7 @@ pub struct Counts {
     pub created: u64,
     pub reused: u64,
     pub skipped: u64,
+    pub suppressed: u64,
     pub issues: u64,
 }
 
@@ -149,6 +150,7 @@ impl Counts {
         self.created += other.created;
         self.reused += other.reused;
         self.skipped += other.skipped;
+        self.suppressed += other.suppressed;
         self.issues += other.issues;
     }
 
@@ -162,4 +164,5 @@ impl Counts {
 pub struct Receipt {
     pub cursor: u64,
     pub totals: Counts,
+    pub failed: u64,
 }

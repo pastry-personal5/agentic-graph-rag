@@ -57,7 +57,7 @@ impl FixtureLibrary {
         Self { root }
     }
 
-    fn connection(&self, settings: &str) -> Connection {
+    pub(super) fn connection(&self, settings: &str) -> Connection {
         Connection {
             libraries: Some(self.root.join("libraries")),
             ..fixture_connection(&self.root.join(settings))
@@ -157,6 +157,8 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "2-populated" | "2-pending-v3" => (2, true),
         "3-populated" => (3, true),
         "4-duplicates" => (4, true),
+        "5-populated" => (5, true),
+        "6-populated" => (6, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -180,9 +182,41 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         }
         if from == 4 {
             create_duplicates(&fixture);
+        }
+        if from >= 4 {
             // Version 4 marks every item without a capture time.
             fixture.query(
                 "MATCH (m:AGRMedia) WHERE m.capture_ms IS NULL SET m.capture_unknown = true",
+            );
+        }
+        if from >= 5 {
+            fixture.query(
+                "MATCH (m:AGRMedia) CREATE (:AGRCopy {key: m.id + ':a', account_id: 'a',
+                  media_id: m.id, capture_ms: m.capture_ms, capture_unknown: m.capture_unknown})
+                  -[:AGR_COPY_OF]->(m) REMOVE m.account_id",
+            );
+        }
+        if from == 6 {
+            fixture.query("MATCH (c:AGRCopy) SET c.viewer_count = 0");
+            fixture.query(
+                "MATCH (c:AGRCopy {key: 'm:a'})-[:AGR_COPY_OF]->(m)
+                 SET c.viewer_count = 1
+                 WITH m MATCH (a:AGRAccount {id: 'a'})
+                 SET a.key = a.address, a.imported = true
+                 CREATE (:AGRSource {key: 'viewer', kind: 'viewer', account_id: 'a',
+                  viewer_item: 'item', viewer_unverified: true})-[:AGR_SOURCE_OF]->(m),
+                 (:AGRJob {id: 'prior-update', kind: 'update', state: 'stopped',
+                  reason: 'owner', address: a.address, account_key: a.key, sequence: 0,
+                  generation: 2, created_ms: 1, started_ms: 2, settled_ms: 3,
+                  update_account: 'a', update_start: 'first', update_step: 1,
+                  update_anchor: 'item', update_occurrence: 'viewer', update_added: 1,
+                  update_matched: 0, update_failed: 0}),
+                 (:AGRReceipt {key: 'update:prior-update:viewer', job_id: 'prior-update',
+                  step: 1, occurrence: 'viewer', added: 1, matched: 0, failed: 0}),
+                 (:AGRJob {id: 'prior-import', kind: 'import', state: 'stopped',
+                  reason: 'owner', address: a.address, account_key: a.key, sequence: 1,
+                  generation: 2, created_ms: 1, started_ms: 2, settled_ms: 3,
+                  folder: true, paths: ['/synthetic/takeout']})",
             );
         }
         return;
@@ -191,7 +225,8 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     let contents = || {
         fixture.query(
             "MATCH (n) WHERE NOT n:AGRLibrary AND NOT n:AGRCopy
-             RETURN labels(n)[0], n {.*, capture_unknown: null, account_id: null},
+             RETURN labels(n)[0], n {.*, capture_unknown: null, account_id: null,
+                    caption: left(n.caption, 20), summary: size(n.summary)},
                 COUNT { (n)-[:AGR_SOURCE_OF|AGR_OBSERVED_IN]-() }
              ORDER BY labels(n)[0], coalesce(n.id, n.key)",
         )
@@ -200,10 +235,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     assert_eq!(
         before.len(),
         match from {
-            // Each of the 607 duplicates has a source and an observation, and
+            // Each of the 907 duplicates has a source and an observation, and
             // four issues refer to them.
-            4 => 525 + 607 * 3 + 4 + 1,
-            3 => 525,
+            4 => 525 + 907 * 3 + 4 + 1,
+            3 | 5 => 525,
+            6 => 529,
             _ if populated => 5,
             _ => 0,
         }
@@ -219,6 +255,16 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_copy_capture",
             "DROP CONSTRAINT agr_copy_key",
             "AGRCopy",
+        ),
+        5 => (
+            "agr_source_viewer_item",
+            "DROP INDEX agr_source_viewer_item",
+            "ForeignJob",
+        ),
+        6 => (
+            "agr_removal_id",
+            "DROP CONSTRAINT agr_removal_id",
+            "AGRRemoval",
         ),
         _ => (
             "agr_media_unknown",
@@ -344,22 +390,34 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         assert!(count > 0 && count < 261);
     }
     // Copies exist before the version that defines them is published.
-    FAULT.set(Some(Fault::CopiesCreated));
-    assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
-    assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+    if from < 5 {
+        FAULT.set(Some(Fault::CopiesCreated));
+        assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
+        assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+    }
     if from == 4 {
-        let duplicated = || {
-            fixture.query(
-                "MATCH (m:AGRMedia) WITH m.digest AS d, count(*) AS c WHERE c > 1 RETURN count(d)",
-            )[0][0]
+        let redundant = || {
+            fixture.query("MATCH (m:AGRMedia) WITH m.digest AS d, count(*) AS c RETURN sum(c - 1)")
+                [0][0]
                 .as_u64()
                 .unwrap()
         };
-        assert_eq!(duplicated(), 303);
+        assert_eq!(redundant(), 603);
         FAULT.set(Some(Fault::DuplicatesMerged));
         assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
-        assert!((1..303).contains(&duplicated()));
+        assert!((1..603).contains(&redundant()));
         assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+    }
+    if from < 6 {
+        FAULT.set(Some(Fault::ViewerCountBackfill));
+        assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
+        assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+    }
+    if from == 5 {
+        assert_eq!(
+            fixture.query("MATCH (c:AGRCopy {viewer_count: 0}) RETURN count(c)"),
+            [[json!(512)]]
+        );
     }
     FAULT.set(Some(Fault::SchemaPublished));
     assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
@@ -396,6 +454,14 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         fixture.query("MATCH (m:AGRMedia) WHERE m.account_id IS NOT NULL RETURN count(m)"),
         [[json!(0)]]
     );
+    assert_eq!(
+        fixture.query(
+            "MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m) WHERE c.viewer_count IS NULL OR c.viewer_count <>
+                  COUNT { (m)<-[:AGR_SOURCE_OF]-(:AGRSource {kind: 'viewer', account_id: c.account_id}) }
+             RETURN count(c)"
+        ),
+        [[json!(0)]]
+    );
     if from == 4 {
         verify_merged(&fixture);
     } else {
@@ -403,8 +469,8 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     }
     if populated {
         let expected = match from {
-            4 => 521 + 303,
-            3 => 521,
+            4 => 521 + 304,
+            3 | 5 | 6 => 521,
             _ => 1,
         };
         assert_eq!(
@@ -437,9 +503,59 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     }
     fixture.upgrade("app", &backup).unwrap();
 
+    if from == 6 {
+        verify_update_migration(&fixture);
+    }
+
     // A missing definition blocks imports after the upgrade too.
     fixture.query("DROP INDEX agr_media_capture");
     assert_eq!(open_error("app"), Some(Failure::RequiredIndex));
+}
+
+fn verify_update_migration(fixture: &FixtureLibrary) {
+    use agentic_graph_rag_core::jobs::{Event, JobStore, Kind, Payload, Request, State};
+    use std::sync::Arc;
+
+    let library = Arc::new(fixture.open("app").unwrap());
+    let jobs = Jobs(library.clone());
+    let saved = jobs.job("prior-update").unwrap().unwrap();
+    let import = jobs.job("prior-import").unwrap().unwrap();
+    let before =
+        fixture.query("MATCH (r:AGRReceipt {job_id: 'prior-update'}) RETURN properties(r)");
+    assert_eq!(before.len(), 1);
+    for _ in 0..2 {
+        jobs.recover_updates().unwrap();
+        assert_eq!(
+            jobs.history(Kind::Update, None, 10).unwrap().as_slice(),
+            std::slice::from_ref(&saved)
+        );
+        assert_eq!(jobs.job("prior-import").unwrap(), Some(import.clone()));
+        assert_eq!(
+            fixture.query("MATCH (r:AGRReceipt {job_id: 'prior-update'}) RETURN properties(r)"),
+            before
+        );
+    }
+    let _owner = library.lock_playback().unwrap();
+    let (resumed, interval) = jobs
+        .begin_update(
+            Request {
+                id: "unused".into(),
+                account: saved.account.clone(),
+                payload: Payload::Update {
+                    account_id: "a".into(),
+                    start_item: "item".into(),
+                },
+            },
+            Some(&saved.id),
+            99,
+        )
+        .unwrap();
+    assert_eq!(interval, 15);
+    assert_eq!(resumed.state, State::Running);
+    assert_eq!(resumed.checkpoint, saved.checkpoint);
+    jobs.apply(&import.id, import.generation, &Event::Resume)
+        .unwrap();
+    assert_eq!(jobs.claim().unwrap().unwrap().id, import.id);
 }
 
 /// One duplicate as version 4 stored it.
@@ -453,8 +569,8 @@ struct Old {
     thumbnail: Option<&'static str>,
 }
 
-/// 300 files that two accounts hold, one that an account holds three times,
-/// and two whose thumbnails need repair.
+/// 300 files that two accounts hold, one that an account holds three times, two
+/// whose thumbnails need repair, and one with 300 records and long captions.
 fn create_duplicates(fixture: &FixtureLibrary) {
     use agentic_graph_rag_core::import::{Observation, Origin, Summary};
 
@@ -496,6 +612,23 @@ fn create_duplicates(fixture: &FixtureLibrary) {
     rows.last_mut().unwrap().thumbnail = Some("poster");
     rows.push(old("x-1", "x", "a", "x1", Some(1000), "X"));
     rows.push(old("x-2", "x", "b", "x2", Some(1000), "X"));
+    for n in 0..300 {
+        // The last record has the lowest source key.
+        let id = if n == 0 {
+            "g-1".into()
+        } else {
+            format!("g-1{n:03}")
+        };
+        let caption = format!("G{n:03} {}", "x".repeat(4000));
+        rows.push(old(
+            &id,
+            "g",
+            "a",
+            &format!("g{}", 999 - n),
+            Some(n * 1000),
+            &caption,
+        ));
+    }
     let rows: Vec<_> = rows
         .iter()
         .map(|old| {
@@ -547,7 +680,7 @@ fn verify_merged(fixture: &FixtureLibrary) {
                  COUNT { MATCH (:AGRObservation)-[:AGR_OBSERVED_IN]->(:AGRSource)-[:AGR_SOURCE_OF]->(:AGRMedia) }"
         ),
         // The last source has no observation.
-        [[json!(303), json!(608), json!(607)]]
+        [[json!(304), json!(908), json!(907)]]
     );
     assert_eq!(
         fixture.query(
@@ -560,11 +693,12 @@ fn verify_merged(fixture: &FixtureLibrary) {
     );
     assert_eq!(
         fixture.query(
-            "MATCH (m:AGRMedia) WHERE m.id IN ['h-1', 't-1', 'x-1']
-             RETURN m.id, m.capture_ms, m.capture_unknown, m.caption, m.thumbnail, m.thumbnail_recipe, COUNT { (m)<-[:AGR_COPY_OF]-() }
+            "MATCH (m:AGRMedia) WHERE m.id IN ['g-1', 'h-1', 't-1', 'x-1']
+             RETURN m.id, m.capture_ms, m.capture_unknown, left(m.caption, 4), m.thumbnail, m.thumbnail_recipe, COUNT { (m)<-[:AGR_COPY_OF]-() }
              ORDER BY m.id"
         ),
         [
+            [json!("g-1"), json!(299000), Value::Null, json!("G299"), Value::Null, Value::Null, json!(1)],
             [json!("h-1"), json!(1000), Value::Null, json!("H"), json!("poster"), json!(1), json!(2)],
             [json!("t-1"), json!(6000), Value::Null, json!("T3"), Value::Null, Value::Null, json!(1)],
             [json!("x-1"), json!(1000), Value::Null, json!("X"), Value::Null, Value::Null, json!(2)],

@@ -10,7 +10,7 @@ fn request(id: &str) -> Request {
     Request {
         id: id.into(),
         account: Account::new(&format!("{id}@example.com")).unwrap(),
-        selection: Selection::Folder(format!("/exports/{id}")),
+        payload: Payload::Import(Selection::Folder(format!("/exports/{id}"))),
     }
 }
 
@@ -129,12 +129,22 @@ impl JobStore for &Memory {
             .collect();
         jobs.sort_by_key(|job| std::cmp::Reverse(job.settled_ms));
         let mut seen = std::collections::HashSet::new();
-        jobs.retain(|job| seen.insert(job.account.key.clone()));
+        jobs.retain(|job| seen.insert((job.account.key.clone(), job.payload.kind())));
         Ok(jobs)
     }
 
-    fn history(&self, _: Option<(u64, &str)>, _: usize) -> Result<Vec<Job>, StoreError> {
-        Ok(self.jobs()?.clone())
+    fn history(
+        &self,
+        kind: Kind,
+        _: Option<(u64, &str)>,
+        _: usize,
+    ) -> Result<Vec<Job>, StoreError> {
+        Ok(self
+            .jobs()?
+            .iter()
+            .filter(|job| job.payload.kind() == kind)
+            .cloned()
+            .collect())
     }
 
     fn missing_thumbnails(&self) -> Result<u64, StoreError> {
@@ -448,8 +458,8 @@ fn a_source_problem_blocks_resume_until_the_source_opens() {
     assert_eq!(queue.resume("a", 1), Err(StoreError::Rejected));
     let other = Selection::Folder("/moved".into());
     assert_eq!(
-        queue.choose("a", 1, other.clone()).unwrap().selection,
-        other
+        queue.choose("a", 1, other.clone()).unwrap().payload,
+        Payload::Import(other.clone())
     );
     script.ready.store(true, Ordering::Relaxed);
     expected.resume = true;
@@ -538,4 +548,86 @@ fn only_an_accounts_latest_import_is_a_problem() {
         queue.snapshot().unwrap().troubles.as_slice(),
         [Trouble::FailedEntries(job)] if job.id == "third"
     ));
+}
+
+#[test]
+fn import_and_update_share_queue_but_keep_separate_history_and_problems() {
+    let store = Memory::default();
+    let script = Script::new(
+        &store,
+        [
+            Step::End(Outcome::Interrupted(Interruption::SourceDamaged)),
+            Step::End(Outcome::UpdateInterrupted(UpdateReason::AccountUnclear)),
+            Step::Finish,
+        ],
+    );
+    let queue = open(&store, &script, true);
+    let import = request("import");
+    let update = Request {
+        id: "update".into(),
+        account: import.account.clone(),
+        payload: Payload::Update {
+            account_id: "account".into(),
+            start_item: "item".into(),
+        },
+    };
+    queue.start(&import).unwrap();
+    queue.start(&update).unwrap();
+    queue.run_next().unwrap();
+    queue.run_next().unwrap();
+    let stopped = queue.view(&update.id).unwrap().unwrap();
+    assert_eq!(
+        stopped.job.reason,
+        Some(Reason::Update(UpdateReason::AccountUnclear))
+    );
+    assert!(stopped.actions.resume);
+    assert!(!stopped.actions.choose);
+    queue.resume(&update.id, stopped.job.generation).unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(*script.ran.lock().unwrap(), ["import", "update", "update"]);
+    assert!(
+        matches!(queue.snapshot().unwrap().troubles.as_slice(), [Trouble::Failed(job)] if job.id == "import")
+    );
+    assert_eq!(
+        queue.history(Kind::Import, None, 10).unwrap()[0].id,
+        "import"
+    );
+    assert_eq!(
+        queue.history(Kind::Update, None, 10).unwrap()[0].id,
+        "update"
+    );
+}
+
+#[test]
+fn update_run_reasons_round_trip_and_settle_by_kind_of_failure() {
+    for reason in UpdateReason::ALL {
+        let store = Memory::default();
+        let script = Script::new(&store, [Step::End(Outcome::UpdateInterrupted(reason))]);
+        let queue = open(&store, &script, true);
+        let job = Request {
+            payload: Payload::Update {
+                account_id: "account".into(),
+                start_item: "item".into(),
+            },
+            ..request("update")
+        };
+        queue.start(&job).unwrap();
+        queue.run_next().unwrap();
+        let expected = if matches!(
+            reason,
+            UpdateReason::ImportIncomplete | UpdateReason::RepeatedItem
+        ) {
+            State::Failed
+        } else {
+            State::Stopped
+        };
+        assert_eq!(
+            state(&store, "update"),
+            (expected, Some(Reason::Update(reason)))
+        );
+        assert_eq!(
+            Reason::from_code(reason.code()),
+            Some(Reason::Update(reason))
+        );
+    }
 }

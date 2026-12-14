@@ -104,7 +104,12 @@ impl Connection {
             if from < 4 {
                 store.backfill_capture_unknown(id, from)?;
             }
-            merge::merge_duplicates(&store, id, from)?;
+            if from < 5 {
+                merge::merge_duplicates(&store, id, from)?;
+            }
+            if from < 6 {
+                store.backfill_viewer_count(id, from)?;
+            }
             store.publish_upgrade(id, from)?;
             interrupt(Fault::SchemaPublished)?;
             if !upgraded()? {
@@ -197,6 +202,14 @@ impl Writable {
         })
     }
 
+    pub(crate) fn lock_playback(&self) -> Result<File, Failure> {
+        settings::lock_file(&self.root.join("update-playback.lock"))
+    }
+
+    pub(crate) fn check_update_writer(&self) -> Result<(), Failure> {
+        self.lock_files().map(drop)
+    }
+
     /// Take this before the graph lock whenever both are needed.
     pub(super) fn lock_files(&self) -> Result<File, Failure> {
         self.target.lock_library()
@@ -280,6 +293,18 @@ impl Writable {
         let path = self.root.join(Self::thumbnail_reference(digest));
         settings::private_file(&path)
             && fs::read(path).is_ok_and(|bytes| Digest::of(&bytes).to_string() == digest)
+    }
+
+    /// The caller holds the file lock and has checked for surviving references.
+    pub(super) fn unlink_thumbnail(&self, digest: &str) -> Result<(), Failure> {
+        if digest.len() != 64 || !lower_hex(digest) {
+            return Err(Failure::Protocol);
+        }
+        match fs::remove_file(self.root.join(Self::thumbnail_reference(digest))) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Failure::Storage),
+        }
     }
 
     /// Delete thumbnails that no committed record uses. Hold the file lock, and

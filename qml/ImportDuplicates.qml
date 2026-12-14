@@ -9,7 +9,13 @@ ColumnLayout {
     id: root
 
     required property var page
-    readonly property string summary: page.total === 1
+    property string mode: "import"
+    readonly property string heading: mode === "likely" ? qsTr("Likely copies")
+        : mode === "confirmed" ? qsTr("Confirmed copies") : qsTr("Duplicates")
+    readonly property string summary: mode === "likely"
+        ? (page.total ? qsTr("%L1 possible matches in other accounts.").arg(page.total) : qsTr("No likely copies found."))
+        : mode === "confirmed" && page.total > 0 ? qsTr("%L1 visited items are also in another account.").arg(page.total)
+        : page.total === 1
         ? qsTr("1 item in this export is also in another account.")
         : page.total > 1 ? qsTr("%L1 items in this export are also in another account.").arg(page.total)
         : page.otherAccounts > 0 ? qsTr("No copies found in other accounts.")
@@ -19,7 +25,7 @@ ColumnLayout {
     spacing: 6
 
     Label {
-        text: qsTr("Duplicates")
+        text: root.heading
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
     }
@@ -121,15 +127,16 @@ ColumnLayout {
 
     ShellButton {
         objectName: "moreDuplicatesButton"
-        visible: root.page.more
+        visible: root.page.more ?? false
         text: qsTr("Show more")
-        Accessible.name: qsTr("%1, %2").arg(text).arg(qsTr("Duplicates"))
+        Accessible.name: qsTr("%1, %2").arg(text).arg(root.heading)
         onClicked: root.moreRequested()
     }
     Label {
         Layout.fillWidth: true
-        visible: root.page.total > 0
-        text: qsTr("This list reflects imported exports. It cannot see photos you delete later in Google Photos.")
+        visible: root.page.total > 0 && root.mode !== "confirmed"
+        text: root.mode === "likely" ? qsTr("The date, filename and dimensions match. The original files may differ.")
+            : qsTr("This list reflects imported exports. It cannot see photos you delete later in Google Photos.")
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         color: palette.placeholderText

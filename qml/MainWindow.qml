@@ -27,21 +27,25 @@ ScaffoldWindow {
     readonly property var activeJobs: JSON.parse(jobController.active)
     readonly property var importHistory: JSON.parse(jobController.history)
     readonly property var openedImport: JSON.parse(jobController.opened)
+    readonly property var updateHistory: JSON.parse(jobController.updateHistory ?? '{"rows":[],"more":false}')
+    readonly property var openedUpdate: JSON.parse(jobController.openedUpdate ?? '{"id":"","job":null}')
     readonly property var importIssues: JSON.parse(jobController.issues)
     readonly property var importDuplicates: JSON.parse(jobController.duplicates)
     readonly property var importSelection: JSON.parse(jobController.setup)
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
+    readonly property bool updateActive: destinations[selectedDestination].id === "open_update_library"
     readonly property bool browseActive: destinations[selectedDestination].id === "open_browse"
     readonly property bool timelineHasFocus: mainCommandsAvailable && browseActive && !browserOpen
         && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
-    /// The job selected in Import, with its current state.
-    readonly property var selectedJob: importActive && !browserOpen && libraryState === "ready" && jobsAvailable ? openedImport.job : null
+    readonly property var selectedJob: !browserOpen && jobsAvailable
+        ? (importActive ? openedImport.job : updateActive ? openedUpdate.job : null) : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
     readonly property bool bottomExpanded: bottom.expanded
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
+        || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
@@ -120,6 +124,8 @@ ScaffoldWindow {
         if (!browserOpen)
             return
         browserOpen = false
+        if (browser)
+            browser.openItemMessage = ""
         if (browserInvoker?.visible && browserInvoker.enabled)
             browserInvoker.forceActiveFocus()
         else
@@ -131,7 +137,10 @@ ScaffoldWindow {
     function runJob(command: string, job: var): void {
         if (!mainCommandsAvailable)
             return
-        if (command === "view_progress" && job || command === "new_import") {
+        if (command === "new_update" || command === "view_progress" && job?.kind === "update") {
+            browserOpen = false
+            showUpdate(command === "new_update" ? "" : job.id)
+        } else if (command === "view_progress" && job || command === "new_import") {
             browserOpen = false
             showImport(command === "new_import" ? "" : job.id)
         } else if (!jobsAvailable || !job)
@@ -142,6 +151,15 @@ ScaffoldWindow {
             jobController.resume(job.id, job.generation)
         else if (command === "cancel_job")
             cancelSheet.ask(job)
+        else if (command === "open_update_item" && job.kind === "update" && job.state === "stopped"
+                 && job.updateTarget && openBrowserAvailable) {
+            openBrowser()
+            const target = job.updateTarget
+            if (browser) {
+                browser.resumeSession = job.id
+                browser.openSavedItem(target.account, job.account, target.saved ?? target.start)
+            }
+        }
         else if (command === "replace_export")
             Qt.callLater(replaceImportExport, job.id, job.generation)
     }
@@ -200,6 +218,12 @@ ScaffoldWindow {
         Qt.callLater(focusImport)
     }
 
+    function showUpdate(jobId: string): void {
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_update_library")
+        jobController.openUpdate(jobId)
+        Qt.callLater(() => (workspace.listItem as ImportHistory)?.focusSelection())
+    }
+
     function focusImport(): void {
         if (!importActive || browserOpen || !mainWindowActive || consentOpen)
             return
@@ -217,6 +241,16 @@ ScaffoldWindow {
     JobText { id: words }
 
     Connections {
+        target: root.browseController
+
+        function onRemovalCommitted(restoreFocus: bool): void {
+            root.jobController.refreshReports()
+            if (restoreFocus && root.browseActive)
+                Qt.callLater(root.focusBrowse)
+        }
+    }
+
+    Connections {
         target: root.jobController
 
         function onJobChanged(job: string): void {
@@ -230,6 +264,12 @@ ScaffoldWindow {
             root.importAccount = ""
             if (root.importActive && root.openedImport.id === "")
                 root.showImport(id)
+        }
+        function onStartedUpdate(id: string): void {
+            if (root.browserOpen || root.updateActive)
+                root.jobController.openUpdate(id)
+            if (root.browserOpen && root.browser)
+                root.browser.resumeSession = id
         }
         function onRefused(code: string): void {
             bottom.record(true, words.refused(code))
@@ -250,9 +290,12 @@ ScaffoldWindow {
             objectName: "googlePhotosBrowser"
             controller: root.viewerController
             startUrl: root.browserStartUrl
+            updateSession: root.openedUpdate.job
+            slideshow: JSON.parse(root.jobController.slideshow ?? "{}")
             upgradeRequired: root.importUpgrade
             separatorColor: root.separatorColor
             onCloseRequested: root.run("close_google_photos", null)
+            onProgressRequested: session => root.runJob("view_progress", session)
         }
     }
 
@@ -282,6 +325,59 @@ ScaffoldWindow {
             openId: root.openedImport.id
             onCommandRequested: (command, job) => root.runJob(command, job)
             onMoreRequested: root.jobController.moreHistory()
+        }
+    }
+
+    Component {
+        id: updateListPane
+
+        ImportHistory {
+            update: true
+            history: root.updateHistory
+            jobs: root.activeJobs.jobs
+            openId: root.openedUpdate.id
+            onCommandRequested: (command, job) => root.runJob(command, job)
+            onMoreRequested: root.jobController.moreUpdateHistory()
+        }
+    }
+
+    Component {
+        id: updateSetupPane
+
+        UpdateSetup {
+            id: updateSetup
+            readonly property var browse: JSON.parse(root.browseController?.view ?? "{}")
+            readonly property string previewAccount: viewer.account ?? viewer.confirmedAccount ?? ""
+            readonly property string previewItem: viewer.item ?? ""
+            readonly property string previewKey: JSON.stringify([previewAccount, previewItem, browse.revision])
+            function updatePreview(): void {
+                root.browseController?.previewViewerItem?.(previewAccount, previewItem)
+            }
+
+            viewer: JSON.parse(root.viewerController?.view ?? "{}")
+            accounts: browse.accounts ?? []
+            qualified: root.viewerController?.updateQualified ?? false
+            previewSource: browse.viewerPreview?.account === previewAccount && browse.viewerPreview?.item === previewItem
+                ? browse.viewerPreview.image : ""
+            onPreviewKeyChanged: Qt.callLater(updateSetup.updatePreview)
+            Component.onCompleted: Qt.callLater(updateSetup.updatePreview)
+            onOpenBrowserRequested: root.openBrowser()
+            onConfirmRequested: (account, document) => root.viewerController?.confirmAccount(account, document)
+        }
+    }
+
+    Component {
+        id: updateProgressPane
+
+        UpdateProgress {
+            job: root.openedUpdate.job
+            confirmed: root.openedUpdate.confirmed ?? ({rows: []})
+            likely: root.openedUpdate.likely ?? ({rows: []})
+            failed: root.openedUpdate.failed ?? ({rows: []})
+            notices: root.openedUpdate.notices ?? ({rows: []})
+            onCommandRequested: (command, job) => root.runJob(command, job)
+            onMoreCopiesRequested: likely => root.jobController.moreUpdateCopies(likely)
+            onMoreIssuesRequested: failed => root.jobController.moreViewerIssues(failed)
         }
     }
 
@@ -528,8 +624,10 @@ ScaffoldWindow {
                         destination: root.destinations[root.selectedDestination].id
                         listContent: !visible ? null
                             : root.browseActive && root.browseController ? browseListPane
+                            : root.updateActive && root.jobsAvailable ? updateListPane
                             : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
                         destinationContent: root.browseActive && root.browseController ? browseDetailsPane
+                            : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updateProgressPane : updateSetupPane)
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
                             : !root.jobsAvailable ? placeholderPane

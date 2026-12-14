@@ -26,12 +26,16 @@ impl JobRunner for ImportRunner {
             Err(ImportError::Interrupted(reason)) => Outcome::Interrupted(reason),
             Err(ImportError::Library(Failure::Storage)) => Outcome::Storage,
             // Reopening the library settles any commit still unknown.
-            Err(ImportError::Library(_) | ImportError::Unresolved) => Outcome::LibraryLost,
+            Err(
+                ImportError::Library(_) | ImportError::Unresolved | ImportError::SuppressionChanged,
+            ) => Outcome::LibraryLost,
         }
     }
 
     fn source_ready(&self, job: &Job) -> bool {
-        source::check(&Selection::from(&job.selection)).is_ok()
+        job.payload
+            .export()
+            .is_some_and(|selection| source::check(&Selection::from(selection)).is_ok())
     }
 }
 
@@ -44,7 +48,7 @@ fn import(
     report(Phase::Checking, job.progress);
     let cancel = limits.cancel.clone();
     let claim = job.claim();
-    let selection = Selection::from(&job.selection);
+    let selection = Selection::from(job.payload.export().ok_or(Interruption::NotRunning)?);
     let opened = match library.import_session(&job.id)? {
         Some(session) => resume(&claim, session, &job.account, selection, limits)?,
         None => start(library, &claim, &job.account, selection, limits)?,
@@ -53,13 +57,12 @@ fn import(
         // Finishing the session also settles the job, so this cannot be Running.
         return Err(Interruption::StaleCursor.into());
     };
-    let before = job.progress.map_or(0, |progress| progress.failed);
     let progress = |attempt: &Attempt| {
         Some(Progress {
             cursor: attempt.session.progress.cursor,
             total: attempt.session.total,
             totals: attempt.session.progress.totals,
-            failed: before + attempt.failed,
+            failed: attempt.session.progress.failed,
         })
     };
     let total = attempt.session.total;
