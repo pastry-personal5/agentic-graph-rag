@@ -1215,3 +1215,32 @@ fn disposable_neo4j_imports_a_private_export() {
     assert_eq!(library.recover(), Ok(0));
     verify_integrity(&library);
 }
+
+/// One scenario of `disposable_neo4j_imports_and_recovers` on its own fresh
+/// instance, followed by the same integrity checks. Duplicates, interruptions and
+/// thumbnail repair build on earlier imports and run only in the full test.
+macro_rules! focused_import {
+    ($($name:ident => |$fixture:ident, $library:ident, $root:ident| $scenario:expr),* $(,)?) => {$(
+        #[test]
+        #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+        fn $name() {
+            let $fixture = FixtureLibrary::new();
+            $fixture.initialize();
+            let $library = $fixture.open("app").unwrap();
+            let inputs = TempDirectory::new();
+            let $root = &inputs.0;
+            $scenario;
+            verify_integrity(&$library);
+        }
+    )*};
+}
+
+focused_import! {
+    disposable_neo4j_import_formats_and_accounts => |f, l, r| formats_and_accounts(&l, r),
+    disposable_neo4j_import_browses_committed_batches => |f, l, r| browse_committed_batches(&f, &l, r),
+    disposable_neo4j_import_identity => |f, l, r| identity(&l, r),
+    disposable_neo4j_import_suppresses_removed_aliases => |f, l, r| suppress_removed_takeout_aliases(&f, &l, r),
+    disposable_neo4j_import_issues_and_outcomes => |f, l, r| issues_and_outcomes(&l, r),
+    disposable_neo4j_import_sessions => |f, l, r| sessions(&l, r),
+    disposable_neo4j_import_resources => |f, l, r| resources(&l, r),
+}

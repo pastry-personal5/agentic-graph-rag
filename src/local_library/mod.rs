@@ -6,10 +6,12 @@ mod merge;
 mod native;
 mod neo4j;
 mod removal;
+mod sessions;
 mod settings;
 mod updates;
 mod viewer_browse;
 mod writable;
+mod writes;
 
 pub use imports::{Batch, ImportError, IssueRow, Outcome, Prepared, Session};
 pub use jobs::Jobs;

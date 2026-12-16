@@ -1,6 +1,6 @@
 //! Removal markers and erasure of a shared media record.
 
-use super::{Failure, Fault, Writable, interrupt, jobs, neo4j::Transaction, updates};
+use super::{Failure, Fault, Writable, interrupt, jobs, neo4j::Transaction, updates, writes};
 use agentic_graph_rag_core::{
     import::Hasher,
     removal::{Account, AllowReimport, Position, Problem, RemovalStore, Remove, Removed},
@@ -56,38 +56,6 @@ fn settle(
         receipt(&transaction, key, binding)?.ok_or(Problem::Unavailable)?;
     }
     Ok(())
-}
-
-fn advance(transaction: &Transaction<'_>) -> Result<(), Failure> {
-    transaction.run(
-        "MATCH (l:AGRLibrary {key: 'library'})
-         SET l.revision = l.revision + 1, l.suppression_revision = l.suppression_revision + 1",
-        json!({}),
-    )?;
-    Ok(())
-}
-
-const REVISION: &str =
-    "MATCH (l:AGRLibrary {key: 'library', id: $library}) RETURN l.suppression_revision";
-
-pub(super) fn revision(transaction: &Transaction<'_>, library: &str) -> Result<u64, Failure> {
-    revision_value(&transaction.run(REVISION, json!({"library": library}))?)
-}
-
-fn revision_value(rows: &[Vec<serde_json::Value>]) -> Result<u64, Failure> {
-    rows.first()
-        .and_then(|row| row[0].as_u64())
-        .ok_or(Failure::WrongLibrary)
-}
-
-impl Writable {
-    pub fn suppression_revision(&self) -> Result<u64, Failure> {
-        revision_value(
-            &self
-                .store()
-                .select(REVISION, json!({"library": self.library_id}))?,
-        )
-    }
 }
 
 pub(super) fn marked(
@@ -207,7 +175,7 @@ impl RemovalStore for Writable {
         } else {
             None
         };
-        advance(&transaction)?;
+        writes::advance_suppression(&transaction)?;
         settle(self, transaction, &key, &binding)?;
         // Recovery retries orphan cleanup on reopen, including failed unlinks.
         if interrupt(Fault::StoppedAfterCommit).is_ok()
@@ -251,7 +219,7 @@ impl RemovalStore for Writable {
                                   group_id: $group, removed_ms: $removed_ms})",
             json!({"group": request.group_id, "receipt": key, "binding": binding, "removed_ms": removed_ms}),
         )?;
-        advance(&transaction)?;
+        writes::advance_suppression(&transaction)?;
         settle(self, transaction, &key, &binding)
     }
 

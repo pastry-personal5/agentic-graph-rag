@@ -116,7 +116,7 @@ impl FixtureLibrary {
     }
 
     pub fn open(&self, settings: &str) -> Result<Writable, Failure> {
-        self.connection(settings).open_for_import()
+        self.connection(settings).open_writable()
     }
 
     pub fn browse(&self, session: u64) -> super::browse::Browse {
