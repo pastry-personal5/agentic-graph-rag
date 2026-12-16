@@ -26,7 +26,7 @@ pub enum Kind {
     ClaudeCode,
     /// Qwen Code over ACP, with the model its profile home routes to Ollama.
     QwenAcp,
-    /// Native Ollama chat at a fixed loopback endpoint.
+    /// Native Ollama chat at a loopback endpoint the owner can change.
     Ollama,
 }
 
@@ -180,8 +180,10 @@ pub struct Backend {
     pub revision: u64,
     /// Codex and Qwen Code ACP only. The text the owner entered, validated by [`profile_home`].
     pub profile_home: String,
-    /// Direct Ollama only.
+    /// Ollama - Local only. Built by [`ollama_endpoint`] when the owner edits it.
     pub endpoint: String,
+    /// Ollama - Local only. Whether the model may think before it answers.
+    pub think: bool,
     pub grants: Grants,
 }
 
@@ -194,6 +196,7 @@ impl Backend {
             revision: 1,
             profile_home: String::new(),
             endpoint: kind.spec().endpoint.unwrap_or_default().into(),
+            think: false,
             grants: Grants::default(),
         }
     }
@@ -248,6 +251,61 @@ pub fn alias_error<'a>(
     } else {
         None
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndpointError {
+    HostEmpty,
+    /// The connection is plain HTTP, so only this Mac is allowed.
+    HostNotLocal,
+    PortInvalid,
+}
+
+impl EndpointError {
+    pub fn code(self) -> &'static str {
+        match self {
+            EndpointError::HostEmpty => "host_empty",
+            EndpointError::HostNotLocal => "host_not_local",
+            EndpointError::PortInvalid => "port_invalid",
+        }
+    }
+}
+
+/// Builds an Ollama endpoint from a host on this Mac and a port.
+pub fn ollama_endpoint(host: &str, port: &str) -> Result<String, EndpointError> {
+    let host = host.trim();
+    let host = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    if host.is_empty() {
+        return Err(EndpointError::HostEmpty);
+    }
+    let ip = host.parse::<std::net::IpAddr>().ok();
+    if !(host.eq_ignore_ascii_case("localhost") || ip.is_some_and(|ip| ip.is_loopback())) {
+        return Err(EndpointError::HostNotLocal);
+    }
+    let port = port
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or(EndpointError::PortInvalid)?;
+    Ok(match ip {
+        Some(std::net::IpAddr::V6(ip)) => format!("http://[{ip}]:{port}"),
+        _ => format!("http://{}:{port}", host.to_ascii_lowercase()),
+    })
+}
+
+/// The host and port of an endpoint [`ollama_endpoint`] built.
+pub fn endpoint_parts(endpoint: &str) -> (String, String) {
+    let address = endpoint.strip_prefix("http://").unwrap_or(endpoint);
+    let (host, port) = address.rsplit_once(':').unwrap_or((address, ""));
+    let host = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    (host.into(), port.into())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -467,6 +525,8 @@ impl Preferences {
                 if row.kind != backend.kind || row.profile_home != backend.profile_home {
                     backend.grants = Grants::default();
                     backend.revision = row.revision + 1;
+                } else if row.endpoint != backend.endpoint || row.think != backend.think {
+                    backend.revision = row.revision + 1;
                 }
                 if !backend.kind.has_grants() {
                     backend.grants = Grants::default();
@@ -537,6 +597,7 @@ impl Preferences {
                     "revision": backend.revision,
                     "profile_home": backend.profile_home,
                     "endpoint": backend.endpoint,
+                    "think": backend.think,
                     "read_files": backend.grants.read_files,
                     "run_commands": backend.grants.run_commands,
                 })
@@ -593,6 +654,11 @@ impl Preferences {
                 revision: row.get("revision")?.as_u64()?,
                 profile_home: text(row, "profile_home")?,
                 endpoint: text(row, "endpoint")?,
+                // Files from before P1-M30 have no thinking field.
+                think: match row.get("think") {
+                    None => false,
+                    Some(value) => value.as_bool()?,
+                },
                 grants: Grants::default()
                     .with_read_files(flag(row, "read_files")?)
                     .with_run_commands(flag(row, "run_commands")?),
@@ -601,7 +667,8 @@ impl Preferences {
                 .is_none()
                 && preferences.backend(&backend.id).is_none()
                 && (kind.has_grants() || backend.grants == Grants::default())
-                && (kind.spec().endpoint.is_none() || !backend.endpoint.is_empty());
+                && (kind.spec().endpoint.is_none() || !backend.endpoint.is_empty())
+                && (kind == Kind::Ollama || !backend.think);
             if !valid {
                 return None;
             }
@@ -732,6 +799,7 @@ pub struct Profile {
     pub kind: Kind,
     pub profile_home: String,
     pub endpoint: String,
+    pub think: bool,
     pub model: String,
     pub effort: Option<Effort>,
     pub grants: Grants,
@@ -765,6 +833,7 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
         kind: backend.kind,
         profile_home: backend.profile_home.clone(),
         endpoint: backend.endpoint.clone(),
+        think: backend.think,
         model,
         // Only listed models report efforts.
         effort: if backend.kind.pinned_model().is_none() {
@@ -828,6 +897,63 @@ mod tests {
             profile_home: "/Users/owner/.codex".into(),
             ..Backend::new(id.into(), Kind::Codex)
         }
+    }
+
+    #[test]
+    fn accepts_only_ollama_endpoints_on_this_mac() {
+        for (host, port, endpoint) in [
+            ("127.0.0.1", "8186", "http://127.0.0.1:8186"),
+            (" 127.0.0.2 ", " 11434 ", "http://127.0.0.2:11434"),
+            ("::1", "8186", "http://[::1]:8186"),
+            ("[::1]", "1", "http://[::1]:1"),
+            ("LocalHost", "65535", "http://localhost:65535"),
+        ] {
+            assert_eq!(ollama_endpoint(host, port).as_deref(), Ok(endpoint));
+            let (host, port) = endpoint_parts(endpoint);
+            assert_eq!(ollama_endpoint(&host, &port).as_deref(), Ok(endpoint));
+        }
+        assert_eq!(
+            endpoint_parts("http://[::1]:8186"),
+            ("::1".into(), "8186".into())
+        );
+        for (host, port, error) in [
+            (" ", "8186", EndpointError::HostEmpty),
+            ("192.168.1.5", "8186", EndpointError::HostNotLocal),
+            ("example.com", "8186", EndpointError::HostNotLocal),
+            ("0.0.0.0", "8186", EndpointError::HostNotLocal),
+            ("127.0.0.1", "0", EndpointError::PortInvalid),
+            ("127.0.0.1", "65536", EndpointError::PortInvalid),
+            ("127.0.0.1", "", EndpointError::PortInvalid),
+            ("127.0.0.1", "81a", EndpointError::PortInvalid),
+        ] {
+            assert_eq!(ollama_endpoint(host, port), Err(error), "{host}:{port}");
+        }
+    }
+
+    #[test]
+    fn new_ollama_settings_start_a_new_revision() {
+        let mut preferences = Preferences::default();
+        let row = Backend {
+            alias: "local".into(),
+            ..Backend::new("o".into(), Kind::Ollama)
+        };
+        preferences.put_backend(row.clone());
+        preferences.put_backend(Backend {
+            endpoint: "http://127.0.0.1:11434".into(),
+            ..row.clone()
+        });
+        assert_eq!(preferences.backends[0].revision, 2);
+        preferences.put_backend(Backend {
+            think: true,
+            ..preferences.backends[0].clone()
+        });
+        assert_eq!(preferences.backends[0].revision, 3);
+        preferences.assign(Task::Answer, "o");
+        preferences.set_model(Task::Answer, "qwen3.6:35b-a3b", None);
+        let all = [Task::Answer];
+        let profile = resolve(&preferences, Task::Answer, Support::Supported, &all).unwrap();
+        assert!(profile.think);
+        assert_eq!(profile.endpoint, "http://127.0.0.1:11434");
     }
 
     fn luna(efforts: &[Effort], default: Option<Effort>) -> ModelDescriptor {
@@ -1206,8 +1332,16 @@ mod tests {
         preferences.assign(Task::Answer, "gone");
 
         let value: Value = serde_json::from_str(&preferences.to_json()).unwrap();
-        assert_eq!(Preferences::from_json(&value), Ok(preferences));
+        assert_eq!(Preferences::from_json(&value), Ok(preferences.clone()));
         assert_eq!(value["backends"][1]["endpoint"], OLLAMA_ENDPOINT);
+
+        // A file from before P1-M30 reads as thinking off.
+        let mut older = value.clone();
+        older["backends"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("think");
+        assert_eq!(Preferences::from_json(&older), Ok(preferences));
 
         let changed = |edit: &dyn Fn(&mut Value)| {
             let mut value = value.clone();

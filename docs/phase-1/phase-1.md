@@ -138,6 +138,16 @@ Plan: [Overview](milestone-12-settings-and-ai-backends-overview.md) · [Architec
 
 Notes: Completed with four backend types described in one type table. Settings saves backends, task assignments, permissions, and the call limit, and shows alt-ai's task support. The native folder picker and the 1× bitmap checks are exempt. Qwen Code ACP - Local's test prompt still fails on Qwen Code 0.30.3, which alt-ai has not qualified. [Acceptance evidence](milestone-12-settings-and-ai-backends-overview.md#acceptance-evidence-so-far)
 
+### P1-M30 — Ollama - Local Settings
+
+Status: Done
+
+Goal: Let the owner set the host, port, and thinking of an Ollama - Local backend from its row in Settings.
+
+Plan: [Overview](milestone-30-ollama-local-settings-overview.md) · [Architecture](milestone-30-ollama-local-settings-architecture.md)
+
+Notes: Completed with a **More** menu and a **Settings…** sheet on Ollama - Local rows. Hosts are limited to this Mac. The live check covered an unreachable port, Restore Defaults, and thinking on. [Acceptance evidence](milestone-30-ollama-local-settings-overview.md#acceptance-evidence-so-far)
+
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
 Status: Planned

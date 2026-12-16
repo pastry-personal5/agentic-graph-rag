@@ -81,7 +81,14 @@ ColumnLayout {
         Label { text: qsTr("Type"); color: root.mutedText; Layout.preferredWidth: 150 }
         Label { text: qsTr("Alias"); color: root.mutedText; Layout.preferredWidth: 180 }
         Label { text: qsTr("Profile Home"); color: root.mutedText; Layout.fillWidth: true }
-        Item { Layout.preferredWidth: 36 }
+        Item { Layout.preferredWidth: 36 + 10 + 36 }
+    }
+
+    OllamaSettingsSheet {
+        id: ollamaSheet
+        controller: root.controller
+        mutedText: root.mutedText
+        defaults: root.typeInfo("ollama")
     }
 
     Repeater {
@@ -189,6 +196,36 @@ ColumnLayout {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Remove backend")
                     onClicked: root.controller?.removeBackend(row.backend.id)
+                }
+
+                ShellButton {
+                    id: moreButton
+                    objectName: "moreButton"
+                    visible: row.backend.type === "ollama"
+                    implicitWidth: 36
+                    text: "⋯"
+                    enabled: row.backend.saved === true
+                    Accessible.name: qsTr("More actions for backend %1").arg(row.name)
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("More")
+                    // Right-aligned, because the button sits at the window's right edge.
+                    onClicked: moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height)
+
+                    Menu {
+                        id: moreMenu
+                        objectName: "moreMenu"
+
+                        MenuItem {
+                            objectName: "ollamaSettingsItem"
+                            text: qsTr("Settings…")
+                            onTriggered: ollamaSheet.show(row.backend)
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: 36
+                    visible: !moreButton.visible
                 }
             }
 

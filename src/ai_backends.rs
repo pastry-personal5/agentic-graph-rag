@@ -198,8 +198,8 @@ fn effort_to(effort: Effort) -> ReasoningEffort {
 }
 
 /// Provider settings for a request on a backend type.
-fn options(kind: Kind, effort: Option<Effort>, prediction_limit: u32) -> ProviderOptions {
-    match kind {
+fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> ProviderOptions {
+    match backend.kind {
         Kind::Codex => {
             let mut options = CodexOptions::default();
             options.reasoning_effort = effort.map(effort_to);
@@ -208,14 +208,14 @@ fn options(kind: Kind, effort: Option<Effort>, prediction_limit: u32) -> Provide
         Kind::ClaudeCode | Kind::QwenAcp => ProviderOptions::Default,
         Kind::Ollama => {
             let mut options = OllamaOptions::default();
-            options.think = Some(false);
+            options.think = Some(backend.think);
             options.prediction_limit = Some(prediction_limit);
             ProviderOptions::Ollama(options)
         }
     }
 }
 
-fn request_shape(kind: Kind, shape: Shape, effort: Option<Effort>) -> RequestShape {
+fn request_shape(backend: &Backend, shape: Shape, effort: Option<Effort>) -> RequestShape {
     let (parts, schema) = match shape {
         Shape::Text { schema } => (vec![PartShape::Text], schema),
         Shape::Image { media_type, schema } => (
@@ -233,7 +233,7 @@ fn request_shape(kind: Kind, shape: Shape, effort: Option<Effort>) -> RequestSha
         vec![MessageShape::new(Role::User, parts)],
     );
     request.json_schema = schema;
-    request.options = options(kind, effort, 1024);
+    request.options = options(backend, effort, 1024);
     request
 }
 
@@ -253,7 +253,7 @@ pub async fn support(
     tasks
         .iter()
         .filter_map(|&(task, effort)| {
-            let shape = request_shape(backend.kind, task.shape(backend.kind)?, effort);
+            let shape = request_shape(backend, task.shape(backend.kind)?, effort);
             let answer = match &report {
                 Ok(report) => report.support(&shape),
                 Err(error) => Err(*error),
@@ -300,7 +300,8 @@ pub async fn test_backend(
     model: &str,
 ) -> Result<(), &'static str> {
     let mut request = Request::text(TEST_PROMPT);
-    request.options = options(backend.kind, None, 16);
+    // Ollama counts thinking against the limit, so a thinking reply needs room.
+    request.options = options(backend, None, if backend.think { 1024 } else { 16 });
     let operation = client
         .run(host.profile(backend, model), request)
         .await
@@ -407,6 +408,20 @@ done
             alias: "main".into(),
             profile_home: fixture.root.join("codex home").to_string_lossy().into(),
             ..Backend::new("a".into(), Kind::Codex)
+        }
+    }
+
+    #[test]
+    fn ollama_requests_carry_the_rows_thinking() {
+        for think in [false, true] {
+            let row = Backend {
+                think,
+                ..Backend::new("o".into(), Kind::Ollama)
+            };
+            let ProviderOptions::Ollama(sent) = options(&row, None, 16) else {
+                panic!("not Ollama options");
+            };
+            assert_eq!(sent.think, Some(think));
         }
     }
 

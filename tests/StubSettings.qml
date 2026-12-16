@@ -21,7 +21,8 @@ QtObject {
             {value: "codex", label: "Codex - Remote", homeHint: "~/.codex", grants: "optional"},
             {value: "claude_code", label: "Claude Code - Remote", homeHint: null, grants: "optional"},
             {value: "qwen_acp", label: "Qwen Code ACP - Local", homeHint: "~/.qwen", grants: "required"},
-            {value: "ollama", label: "Ollama - Local", homeHint: null, grants: "none"}
+            {value: "ollama", label: "Ollama - Local", homeHint: null, grants: "none",
+                defaultHost: "127.0.0.1", defaultPort: "8186"}
         ]
         return {file: "", callLimit: "10000", callLimitError: "", types: types, backends: [], tasks: tasks}
     }
@@ -63,7 +64,7 @@ QtObject {
         const id = "b" + nextId++
         call("addBackend", [])
         update(next => next.backends.push({id: id, alias: "", type: "codex", profileHome: "",
-            aliasError: "", homeError: "", saved: false, savedAlias: null, readFiles: false,
+            host: "", port: "", think: false, aliasError: "", homeError: "", saved: false, savedAlias: null, readFiles: false,
             runCommands: false, listing: "", test: ""}))
         return id
     }
@@ -74,6 +75,9 @@ QtObject {
             const row = find(next, id)
             row.type = type
             row.profileHome = ""
+            row.host = type === "ollama" ? "127.0.0.1" : ""
+            row.port = type === "ollama" ? "8186" : ""
+            row.think = false
             row.readFiles = row.runCommands = false
         })
     }
@@ -98,6 +102,17 @@ QtObject {
             row.profileHome = path
             row.homeError = path.startsWith("/") ? "" : "home_relative"
         })
+    }
+
+    /// Accepts only 127.0.0.1 or localhost, a simpler rule than the core's.
+    function setOllama(id: string, host: string, port: string, think: bool): string {
+        call("setOllama", [id, host, port, think])
+        const error = host === "" ? "host_empty"
+            : host !== "127.0.0.1" && host !== "localhost" ? "host_not_local"
+            : !/^[0-9]+$/.test(port) || Number(port) < 1 || Number(port) > 65535 ? "port_invalid" : ""
+        if (error === "")
+            update(next => Object.assign(find(next, id), {host: host, port: port, think: think}))
+        return error
     }
 
     function removeBackend(id: string): void {

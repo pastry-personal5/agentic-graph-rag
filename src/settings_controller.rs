@@ -5,7 +5,7 @@
 use crate::ai_backends::{self, FileState, Host};
 use agentic_graph_rag_core::ai::{
     Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, WaitReason,
-    alias_error, call_limit, candidate, listed,
+    alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint,
 };
 use alt_ai::Client;
 use cxx_qt::{CxxQtType, Threading};
@@ -59,6 +59,18 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "setProfileHome"]
         fn set_profile_home(self: Pin<&mut SettingsController>, id: &QString, path: &QString);
+
+        /// Saves an Ollama - Local row's connection. Returns an error code,
+        /// or an empty string when it saved.
+        #[qinvokable]
+        #[cxx_name = "setOllama"]
+        fn set_ollama(
+            self: Pin<&mut SettingsController>,
+            id: &QString,
+            host: &QString,
+            port: &QString,
+            think: bool,
+        ) -> QString;
 
         #[qinvokable]
         #[cxx_name = "removeBackend"]
@@ -243,6 +255,27 @@ impl ffi::SettingsController {
                 backend.profile_home = path;
             }
         });
+    }
+
+    fn set_ollama(
+        self: Pin<&mut Self>,
+        id: &QString,
+        host: &QString,
+        port: &QString,
+        think: bool,
+    ) -> QString {
+        match ollama_endpoint(&host.to_string(), &port.to_string()) {
+            Ok(endpoint) => {
+                self.edit(&id.to_string(), |backend| {
+                    if backend.kind == Kind::Ollama {
+                        backend.endpoint = endpoint;
+                        backend.think = think;
+                    }
+                });
+                QString::default()
+            }
+            Err(error) => QString::from(error.code()),
+        }
     }
 
     /// Validates the row with one change, then saves it or keeps it as a draft.
@@ -597,11 +630,14 @@ impl SettingsControllerRust {
             },
             "types": Kind::ALL.map(|kind| {
                 let spec = kind.spec();
+                let (host, port) = spec.endpoint.map(endpoint_parts).unzip();
                 json!({
                     "value": spec.code,
                     "label": spec.label,
                     "homeHint": spec.home_hint,
                     "grants": spec.grants.code(),
+                    "defaultHost": host,
+                    "defaultPort": port,
                 })
             }),
             "callLimit": limit_text,
@@ -621,11 +657,15 @@ impl SettingsControllerRust {
             Some(Some(Err(ListError::Unavailable))) => "list_unavailable",
             Some(Some(Err(ListError::InvalidProfile))) => "list_invalid_profile",
         };
+        let (host, port) = endpoint_parts(&backend.endpoint);
         json!({
             "id": backend.id,
             "alias": backend.alias,
             "type": backend.kind.code(),
             "profileHome": backend.profile_home,
+            "host": host,
+            "port": port,
+            "think": backend.think,
             "aliasError": draft.and_then(|draft| draft.alias_error).unwrap_or(""),
             "homeError": draft.and_then(|draft| draft.home_error).unwrap_or(""),
             "saved": self.preferences.backend(&backend.id).is_some(),

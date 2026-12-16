@@ -21,7 +21,7 @@ The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/
 ### Use the main window
 
 - Choose a destination in the sidebar or the **Navigate** menu. The destinations show when their workflows are pending.
-- Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. Category controls arrive in later milestones.
+- Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. **General** and **AI backends** have controls; the other categories arrive in later milestones.
 - Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library and job changes for the session. **Jobs** lists running, queued and stopped jobs. **Problems** lists what needs your attention.
 
 ### Upgrade the library
@@ -60,7 +60,7 @@ Select **Recheck** next to **Library connected** to run a manual check. If the s
 - If startup or initialization was interrupted, restart the service and select **Retry**. Keep the original database and the app’s private `library-state.json` together. The app uses the recorded identity to resume the approved setup.
 - If the app reports a different library, reconnect the original database. For an incompatible schema or a failed required index, check your Neo4j database and use a compatible app version. Keep an occupied database or unresolved initialization intact while investigating.
 
-In **Settings → AI backends**, assign a saved backend item to each task in **Task assignments**. For Codex, choose a model and supported reasoning effort. You can also apply one backend item to all tasks. Remote backends receive the data needed for the tasks you assign to them. Set the default **Call limit** for new jobs here. [AI processing](product-behavior.md#ai-processing)
+In **Settings → AI backends**, select **Add backend**, choose its **Type**, and give it an alias. Codex and Qwen Code ACP also need a **Profile Home** folder. Ollama - Local connects to `127.0.0.1:8186` with thinking off. To change that, select the **More** button (⋯) at the end of its row, then **Settings…**. The host must be on this Mac, because the connection is not encrypted. Select **Test Backend** to send one short prompt and see whether the backend answered. Assign a saved backend item to each task in **Task assignments**. For Codex and Ollama - Local, choose a model, and a reasoning effort when the model offers one. Each row shows whether alt-ai supports that task, or why not. You can also apply one backend item to all tasks. **Read files** and **Run commands** start off. Qwen Code ACP tasks wait until both are on, because the app can't limit Qwen Code's own tools. Remote backends receive the data needed for the tasks you assign to them. Set the default **Call limit** for new jobs in **Settings → General**. [AI processing](product-behavior.md#ai-processing)
 
 ## Import and update Google Photos
 

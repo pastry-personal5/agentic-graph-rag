@@ -147,6 +147,90 @@ Item {
             compare(count("profileHomeField"), 0)
         }
 
+        /// A visible item anywhere in the window, popups included, or null.
+        function shown(name) {
+            let found = null
+            const visit = item => {
+                if (item.objectName === name && item.visible)
+                    found = found ?? item
+                for (const child of item.children)
+                    visit(child)
+            }
+            // The topmost item holds both the content and the popup overlay.
+            let top = settings.contentItem
+            while (top.parent)
+                top = top.parent
+            visit(top)
+            return found
+        }
+
+        function inOverlay(name) {
+            const found = shown(name)
+            verify(found !== null, name + " exists")
+            return found
+        }
+
+        function openOllamaSettings() {
+            const button = named("moreButton")
+            mouseClick(button)
+            const menu = button.data.find(entry => entry.objectName === "moreMenu")
+            tryCompare(menu, "opened", true)
+            compare(menu.itemAt(0).text, "Settings…")
+            menu.itemAt(0).click()
+            tryVerify(() => shown("ollamaHostField") !== null)
+        }
+
+        function test_editsOllamaSettingsFromTheMoreMenu() {
+            addSavedBackend("main", "codex")
+            compare(count("moreButton"), 0)
+            const id = addSavedBackend("local", "ollama")
+            compare(count("moreButton"), 1)
+            compare(named("moreButton").Accessible.name, "More actions for backend local")
+
+            openOllamaSettings()
+            compare(inOverlay("ollamaSheetTitle").text, "Settings for local")
+            const hostField = inOverlay("ollamaHostField")
+            const portField = inOverlay("ollamaPortField")
+            const thinkBox = inOverlay("ollamaThinkBox")
+            compare(hostField.text, "127.0.0.1")
+            compare(portField.text, "8186")
+            compare(thinkBox.checked, false)
+            tryVerify(() => hostField.activeFocus)
+
+            hostField.text = "192.168.1.5"
+            mouseClick(inOverlay("saveOllamaSettings"))
+            compare(lastCall().args, [id, "192.168.1.5", "8186", false])
+            verify(shown("ollamaHostField") !== null, "An error keeps the sheet open")
+            compare(inOverlay("ollamaHostError").text,
+                "Use an address on this Mac, such as 127.0.0.1 or localhost.")
+
+            hostField.text = "localhost"
+            portField.text = "0"
+            mouseClick(inOverlay("saveOllamaSettings"))
+            compare(inOverlay("ollamaPortError").text, "Enter a port from 1 to 65535.")
+            verify(portField.activeFocus)
+
+            portField.text = "11434"
+            mouseClick(thinkBox)
+            mouseClick(inOverlay("saveOllamaSettings"))
+            compare(lastCall().args, [id, "localhost", "11434", true])
+            tryVerify(() => shown("ollamaHostField") === null)
+            compare(stub.state.backends[1].port, "11434")
+
+            openOllamaSettings()
+            compare(inOverlay("ollamaPortField").text, "11434")
+            compare(inOverlay("ollamaThinkBox").checked, true)
+            mouseClick(inOverlay("restoreOllamaDefaults"))
+            compare(inOverlay("ollamaHostField").text, "127.0.0.1")
+            compare(inOverlay("ollamaPortField").text, "8186")
+            compare(inOverlay("ollamaThinkBox").checked, false)
+            const calls = stub.calls.length
+            mouseClick(inOverlay("cancelOllamaSettings"))
+            tryVerify(() => shown("ollamaHostField") === null)
+            compare(stub.calls.length, calls, "Cancel saves nothing")
+            compare(stub.state.backends[1].port, "11434")
+        }
+
         function test_assignsTasksAndAppliesOneBackendToAll() {
             const codex = addSavedBackend("main", "codex")
             const claude = addSavedBackend("claude", "claude_code")
