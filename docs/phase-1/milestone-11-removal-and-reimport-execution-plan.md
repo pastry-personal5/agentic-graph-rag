@@ -87,6 +87,33 @@ Each stage 6 case maps to the assertions that already exist and the gaps stage 2
 
 **Exit evidence.** One atomic graph change per command, stable replay results, a preserved order gap for each account, and identical asset reference decisions before and after recovery.
 
+## Stage 2 verification
+
+Stage 2 ran on `cffe4bc` (main, 2026-12-16). The removal transaction, Allow reimport and asset recovery already satisfy the stage requirements, so no production code changed. The work was auditing every write against the architecture and hardening `disposable_neo4j_removes_shared_items` so the exit evidence is proven on a fresh instance.
+
+### Audit
+
+1. Receipt order. `RemovalStore::remove` in [removal.rs](../../src/local_library/removal.rs) takes the file lock, then the graph lock, and checks the `remove:{command_id}` receipt before the target or the revision. A matching binding replays the original position. A reused command ID with a different binding reports `Stale` before any write. A stale revision reports `Stale` and the dropped transaction rolls back through its `Drop`. A missing target reports `Missing`. `allow_reimport` checks its own receipt before the group and takes only the graph lock.
+2. One transaction per removal. The same transaction enumerates the sources and holding accounts, creates the group, receipt and the missing scoped markers — exact Takeout and viewer keys plus the viewer alias derived from a qualified Takeout ID when the account's committed bindings agree — keeps existing marker ownership through the `NOT EXISTS` guard, purges copies, sources, observations, item-linked issues and thumbnail references, clears `update_occurrence` from jobs, sessions and receipts while keeping anchors, cursors and counters, and bumps both revisions through `advance_suppression` before settling.
+3. Edges. `DETACH DELETE` removes active, pending and retired (`AGR_NEXT_PAST`) edges incident to the removed sources. `cut_boundaries` invalidates the pending evidence that could fill the vacated slots — outgoing pending edges of each predecessor and incoming pending edges of each successor — and collects every affected endpoint, including sources whose pending edges die with the removed sources. `updates::positions` recomputes the surviving endpoints in the same transaction, erasing a head that no longer has a next and marking a lone endpoint unverified. Reconsideration promotes only pending edges that already exist, so the vacated slots cannot be refilled from stale evidence while unrelated pending pairs stay eligible.
+4. Assets. The file lock is held across the reference check, the commit settlement and the unlink, and the orphan decision happens before the commit. A failed unlink leaves the orphan for `Writable::recover`, which sweeps staging and orphans once per library before the first dispatch. `repair_thumbnail` in [imports.rs](../../src/local_library/imports.rs) revalidates the running claim, the media, the source binding, the marker and the stamped suppression revision under the same file-then-graph lock order, so a repair prepared before a removal or Allow reimport discards itself.
+5. Allow reimport. It removes only the chosen group's markers and group, saves its own receipt and advances both revisions in one transaction. Checkpoints and local media stay untouched until an ordinary observation commits.
+
+### Fixture hardening
+
+`disposable_neo4j_removes_shared_items` now also seeds an account-b order chain (`before-b → target-b → after-b`), a retired edge from a surviving endpoint into the removed occurrence, a stale pending predecessor of a surviving endpoint, an unrelated pending pair, and an update session occurrence. After the first removal it asserts:
+
+- the exact remaining edge set: only the surviving endpoint's active edge and the unrelated pending pair, proving both accounts keep their order gap, the retired edge vanishes, and the stale pending evidence is invalidated;
+- recomputed positions: erased heads, unverified lone endpoints, the untouched retired-endpoint head, and the cleared pending flags;
+- the session and job occurrences cleared with their remote anchors and receipt counters kept;
+- probes that produce no writes: a reused command ID with a different binding (`Stale`), a new command against the retired ID (`Missing`), and a `BeforeCommit` interruption that leaves the record, the shared thumbnail and the revision untouched.
+
+The result passed on a fresh instance in 12.16s. `cargo fmt`, `cargo clippy -D warnings` and the 60 desktop plus 48 core tests are clean with the change.
+
+### Deferred with their stage 6 cases
+
+The end-to-end stale-repair discard after retirement and fresh reimport, and the independent `A → C` reobservation linking the survivors, are stage 6 acceptance cases ("Replies, repair and files" and "Shared removal"). The code paths are audited above and the fixtures land with those cases. Commit-driven reconsideration after removal runs in the stage 4 and 6 suppression scenarios; the update fixture scenarios `reconciles_qualified_ids`, `preserves_interrupted_order` and `browses_viewer_order` already exercise reconsideration on every commit.
+
 ## 3. Finish Takeout suppression
 
 1. Carry the qualified ID from the attached sidecar through preparation, including when a known media entry fails decoding. Reuse the existing Takeout qualifier and account-scoped viewer key function. Keep inventory position, exact key, batch fingerprint, and receipt identity compatible. Preserve separate inventory-level notices, including notices for excluded folders.

@@ -35,7 +35,19 @@ fn disposable_neo4j_removes_shared_items() {
                 (:AGRReceipt {{key: 'step', occurrence: 'target', added: 1}}),
                 (before:AGRSource {{key: 'before', kind: 'viewer', viewer_head: 1, viewer_pending: true}})-[:AGR_SOURCE_OF]->(shared),
                 (after:AGRSource {{key: 'after', kind: 'viewer'}})-[:AGR_SOURCE_OF]->(shared),
-                (before)-[:AGR_NEXT]->(target)-[:AGR_NEXT]->(after), (before)-[:AGR_NEXT_PENDING]->(after)"
+                (before)-[:AGR_NEXT]->(target)-[:AGR_NEXT]->(after), (before)-[:AGR_NEXT_PENDING]->(after),
+                (beforeB:AGRSource {{key: 'before-b', kind: 'viewer', viewer_head: 2}})-[:AGR_SOURCE_OF]->(shared),
+                (afterB:AGRSource {{key: 'after-b', kind: 'viewer'}})-[:AGR_SOURCE_OF]->(shared),
+                (beforeB)-[:AGR_NEXT]->(targetB)-[:AGR_NEXT]->(afterB),
+                (retiredFrom:AGRSource {{key: 'retired-from', kind: 'viewer', viewer_head: 7}})-[:AGR_SOURCE_OF]->(shared),
+                (retiredTo:AGRSource {{key: 'retired-to', kind: 'viewer'}})-[:AGR_SOURCE_OF]->(shared),
+                (retiredFrom)-[:AGR_NEXT_PAST]->(target), (retiredFrom)-[:AGR_NEXT]->(retiredTo),
+                (stale:AGRSource {{key: 'stale-pending', kind: 'viewer', viewer_pending: true}})-[:AGR_SOURCE_OF]->(shared),
+                (stale)-[:AGR_NEXT_PENDING]->(after),
+                (keptFrom:AGRSource {{key: 'kept-pending-from', kind: 'viewer', viewer_pending: true}})-[:AGR_SOURCE_OF]->(shared),
+                (keptTo:AGRSource {{key: 'kept-pending-to', kind: 'viewer', viewer_pending: true}})-[:AGR_SOURCE_OF]->(shared),
+                (keptFrom)-[:AGR_NEXT_PENDING]->(keptTo),
+                (:AGRUpdateSession {{id: 'sess', update_occurrence: 'target', update_anchor: 'a-item'}})"
     ));
     let command = |name: &str, id: &str, revision| Remove {
         command_id: name.into(),
@@ -64,10 +76,63 @@ fn disposable_neo4j_removes_shared_items() {
     );
     assert!(rows[0].accounts[1].takeout && rows[0].accounts[1].viewer);
     assert!(library.removed(Some(&removed), 1).unwrap().is_empty());
-    assert_eq!(fixture.query("RETURN COUNT { (:AGRRemovalMarker) }, COUNT { (:AGRObservation) }, COUNT { (:AGRIssue) }, COUNT { ()-[:AGR_NEXT|AGR_NEXT_PENDING]->() }"),
-        [[json!(4), json!(0), json!(0), json!(0)]]);
-    assert_eq!(fixture.query("MATCH (j:AGRJob {id: 'job'}), (r:AGRReceipt {key: 'step'}) RETURN j.update_occurrence, j.update_anchor, r.occurrence, r.added"),
-        [[serde_json::Value::Null, json!("a-item"), serde_json::Value::Null, json!(1)]]);
+    assert_eq!(fixture.query("RETURN COUNT { (:AGRRemovalMarker) }, COUNT { (:AGRObservation) }, COUNT { (:AGRIssue) }"),
+        [[json!(4), json!(0), json!(0)]]);
+    assert_eq!(fixture.query("MATCH (j:AGRJob {id: 'job'}), (r:AGRReceipt {key: 'step'}), (s:AGRUpdateSession {id: 'sess'}) RETURN j.update_occurrence, j.update_anchor, r.occurrence, r.added, s.update_occurrence, s.update_anchor"),
+        [[serde_json::Value::Null, json!("a-item"), serde_json::Value::Null, json!(1), serde_json::Value::Null, json!("a-item")]]);
+    // Both accounts keep their order gap. The retired edge vanishes with the
+    // removed occurrence while its surviving endpoint keeps its own order and
+    // position. Pending evidence for the vacated slots is invalidated, and
+    // the unrelated pending pair stays for ordinary reconsideration.
+    assert_eq!(fixture.query("MATCH (a)-[e]->(b) WHERE type(e) IN ['AGR_NEXT', 'AGR_NEXT_PENDING', 'AGR_NEXT_PAST'] RETURN type(e), a.key, b.key ORDER BY type(e), a.key"),
+        [[json!("AGR_NEXT"), json!("retired-from"), json!("retired-to")],
+         [json!("AGR_NEXT_PENDING"), json!("kept-pending-from"), json!("kept-pending-to")]]);
+    assert_eq!(fixture.query("MATCH (s:AGRSource {key: 'before'}) RETURN s.viewer_head IS NULL, s.viewer_unverified, s.viewer_pending IS NULL"),
+        [[json!(true), json!(true), json!(true)]]);
+    assert_eq!(
+        fixture.query("MATCH (s:AGRSource {key: 'after'}) RETURN s.viewer_unverified"),
+        [[json!(true)]]
+    );
+    assert_eq!(fixture.query("MATCH (s:AGRSource {key: 'before-b'}) RETURN s.viewer_head IS NULL, s.viewer_unverified"),
+        [[json!(true), json!(true)]]);
+    assert_eq!(
+        fixture.query("MATCH (s:AGRSource {key: 'after-b'}) RETURN s.viewer_unverified"),
+        [[json!(true)]]
+    );
+    assert_eq!(
+        fixture.query("MATCH (s:AGRSource {key: 'retired-from'}) RETURN s.viewer_head"),
+        [[json!(7)]]
+    );
+    assert_eq!(
+        fixture.query("MATCH (s:AGRSource {key: 'stale-pending'}) RETURN s.viewer_pending IS NULL"),
+        [[json!(true)]]
+    );
+    // A reused command ID with a different binding and a new command against
+    // the retired ID produce no writes.
+    assert_eq!(
+        library.remove(&command("first", "survivor", revision())),
+        Err(Problem::Stale)
+    );
+    assert_eq!(
+        library.remove(&command("missing-probe", "removed", revision())),
+        Err(Problem::Missing)
+    );
+    assert_eq!(fixture.query("RETURN COUNT { (:AGRRemoval) }, COUNT { (:AGRReceipt {key: 'remove:missing-probe'}) }, COUNT { (:AGRMedia {id: 'survivor'}) }"),
+        [[json!(1), json!(0), json!(1)]]);
+    // An interruption before the commit leaves the record, its shared
+    // thumbnail and the revision untouched.
+    let before_interrupt = revision();
+    FAULT.set(Some(Fault::BeforeCommit));
+    assert_eq!(
+        library.remove(&command("interrupted", "survivor", before_interrupt)),
+        Err(Problem::Unavailable)
+    );
+    assert_eq!(revision(), before_interrupt);
+    assert!(library.thumbnail_intact(&digest));
+    assert_eq!(
+        fixture.query("RETURN COUNT { (:AGRRemoval) }, COUNT { (:AGRMedia {id: 'survivor'}) }"),
+        [[json!(1), json!(1)]]
+    );
 
     let allow = AllowReimport {
         command_id: "allow".into(),
