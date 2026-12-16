@@ -1217,8 +1217,8 @@ fn disposable_neo4j_imports_a_private_export() {
 }
 
 /// One scenario of `disposable_neo4j_imports_and_recovers` on its own fresh
-/// instance, followed by the same integrity checks. Duplicates, interruptions and
-/// thumbnail repair build on earlier imports and run only in the full test.
+/// instance, followed by the same integrity checks. Duplicates and thumbnail
+/// repair build on earlier imports and run only in the full test.
 macro_rules! focused_import {
     ($($name:ident => |$fixture:ident, $library:ident, $root:ident| $scenario:expr),* $(,)?) => {$(
         #[test]
@@ -1243,4 +1243,6 @@ focused_import! {
     disposable_neo4j_import_issues_and_outcomes => |f, l, r| issues_and_outcomes(&l, r),
     disposable_neo4j_import_sessions => |f, l, r| sessions(&l, r),
     disposable_neo4j_import_resources => |f, l, r| resources(&l, r),
+    // Receipt replay after interruptions reuses a photo the formats scenario imports.
+    disposable_neo4j_import_interruptions => |f, l, r| { formats_and_accounts(&l, r); interruptions(&f, &l, r) },
 }
