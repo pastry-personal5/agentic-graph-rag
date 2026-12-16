@@ -46,8 +46,49 @@ Traced ownership at the baseline:
 - **Writable open.** `Connection::open_for_import` is called by the job worker, the Browse removal worker and the import fixture.
 - **Queued Update variants.** `Payload::Update` and `Kind::Update` describe foreground sessions in job storage, the job controller, the viewer controller and update history. Only queue dispatch of updates is legacy, through the test-only [dispatcher](../../src/library_update.rs). The variants stay. The core [queue tests](../../crates/agentic-graph-rag-core/src/jobs/tests.rs) already run Import and Update kinds through one scripted queue and serve as reuse evidence.
 
+### Stages 2 and 3 writer, sessions and fixtures
+
+- [writes.rs](../../src/local_library/writes.rs) owns the visible and suppression revision bumps, the suppression revision read and thumbnail properties. Update and Removal no longer reach into Import for them. [sessions.rs](../../src/local_library/sessions.rs) holds the foreground session lifecycle apart from queue storage. `open_for_import` became `open_writable`.
+- Each umbrella fixture keeps its full run and gains focused selectors for its independent scenarios. A selector calls the same scenario helper on a fresh instance, so no assertion moved or was duplicated. Of the 18 candidate scenarios, 12 pass alone. The other six build on earlier commits, as shown by their failures alone: viewer reuse during import, legacy queue dispatch and the stored-photo port expect jobs and records from the update test's earlier steps, and duplicates, interruptions and thumbnail repair expect earlier imports. Those six stay in the full tests.
+- Every fixture whose covered area changed passed on a fresh instance: both umbrellas three times each, the job queue, removal, planned initialization, Browse capture time, and foreground recovery across a Neo4j restart. Umbrella medians were 23.56 s for updates and 22.25 s for imports, unchanged from the baseline. The upgrade fixture was not run because neither the schema nor the upgrade path changed.
+- Timing at the merged revision, median of three warm runs with a fresh instance each and nothing else running: `disposable_neo4j_update_reconciles_qualified_ids` took 9.86 s against 23.56 s for the full update test, and `disposable_neo4j_import_identity` took 9.66 s against 22.25 s for the full Import test. Adding the 4.8 s to provision an instance, focused feedback takes about 14.6 s instead of 28.4 s. At the merged revision, `make check` passed 60 desktop and 48 core tests, `qmllint` reported no warnings, and the Qt Quick suite passed 65 with 17 skips.
+
 ### Stage 4 desktop composition
 
 - The bottom pane now decides which job summaries need attention and formats them, and Update library setup requests its own preview through the Browse controller. The shell routes controller signals and passes controllers only.
 - Qt Quick tests passed offscreen with 65 passed and 17 skipped, the same skips as the baseline. New cases cover attention levels for five job states, refusals, and the setup's own preview requests. `qmllint` stayed clean. The project QML review lint flagged only `var` properties that follow the shell's existing convention and test-only model reads.
 - A live Peekaboo check on a disposable library at 1500 × 932 covered initialization, the ready state, the empty Update library setup prerequisite and the Activity entries. The app log had no QML warnings. No pre-change capture or larger-size capture exists, so the visual baseline comparison remains open.
+
+## P1-M11 handoff
+
+Delivered on branch `p1-m29-refactoring`. The revision is recorded when the branch merges. Product behavior, schema 7 and the job, checkpoint and receipt formats are unchanged.
+
+| Boundary | Module path |
+|---|---|
+| Writable open | `Connection::open_writable` in [writable.rs](../../src/local_library/writable.rs), formerly `open_for_import`. Called by the job worker, the Browse removal worker and the import fixture. |
+| Lock order | Queue, playback, file, then the library node. `lock_queue`, `lock_playback` and `lock_files` live in [writable.rs](../../src/local_library/writable.rs). The graph lock is `Store::lock` in [neo4j.rs](../../src/local_library/neo4j.rs). |
+| Library-wide revisions | `advance_visible`, `advance_suppression` and `suppression` in [writes.rs](../../src/local_library/writes.rs), shared by Import, Update, repair, Remove and Allow reimport |
+| Thumbnail properties | `writes::thumbnail_properties`. File publication, unlink, orphan and staging recovery stay in [writable.rs](../../src/local_library/writable.rs). |
+| Import commit and receipt | `commit_batch`, `batch_receipt` and `receipt` in [imports.rs](../../src/local_library/imports.rs). Job settlement imports `imports::receipt` explicitly. |
+| Foreground step commit and receipt | `UpdateStore::commit` and `receipt` in [updates.rs](../../src/local_library/updates.rs) |
+| Foreground session lifecycle | `Jobs::recover_updates`, `begin_update` and `interrupt_update` in [sessions.rs](../../src/local_library/sessions.rs), separate from queue storage in [jobs.rs](../../src/local_library/jobs.rs) |
+| Remove and Allow reimport | `RemovalStore` for `Writable` in [removal.rs](../../src/local_library/removal.rs). Scoped markers stay there as `removal::marked`. |
+| Repair | `recover`, `repairable` and `repair_thumbnail` in [imports.rs](../../src/local_library/imports.rs) |
+| Browse commands and report invalidation | [browse_worker.rs](../../src/browse_worker.rs) and [browse_controller.rs](../../src/browse_controller.rs). `MainWindow` refreshes reports on `removalCommitted`. |
+
+Selector successors for M11. Every pre-M29 selector M11 names still runs unchanged, each on a fresh instance with the [fixture setup](../contribution-guide.md#test-data).
+
+| Pre-M29 selector | Successor | Result after M29 |
+|---|---|---|
+| `disposable_neo4j_removes_shared_items` | Unchanged | Passed |
+| `disposable_neo4j_imports_and_recovers` | Unchanged, plus seven focused `disposable_neo4j_import_*` scenarios | Passed three times. The focused scenarios passed. |
+| `disposable_neo4j_updates_the_library` | Unchanged, plus five focused `disposable_neo4j_update_*` scenarios | Passed three times. The focused scenarios passed. |
+| `disposable_neo4j_recovers_foreground_update_after_restart` | Unchanged, on its own instance started with `neo4j start` | Passed, including the service restart |
+| Schema initialization | `disposable_neo4j_recovers_planned_initialization` | Passed |
+| `6-populated` upgrade | `disposable_neo4j_upgrades_a_previous_library` | Not run. M29 left the schema and upgrade code unchanged, so M11's stage 1 runs it with the dump. |
+
+M11 still owns these, unchanged by M29:
+
+- Qualified Takeout alias suppression and foreground viewer suppression. [Takeout suppression](milestone-11-removal-and-reimport-execution-plan.md#3-finish-takeout-suppression) · [Viewer suppression](milestone-11-removal-and-reimport-execution-plan.md#4-finish-foreground-viewer-suppression)
+- Stale confirmations, refresh after a committed removal, and Removed items. [Browse cases](milestone-11-removal-and-reimport-execution-plan.md#5-finish-browse-confirmation-refresh-and-removed-items)
+- Removal races in both commit orders, reply loss and cleanup. [Fixture cases](milestone-11-removal-and-reimport-execution-plan.md#6-run-focused-fixtures-and-close-the-milestone)
