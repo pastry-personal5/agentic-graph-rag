@@ -62,14 +62,18 @@ Item {
                 function loadRemoved(more) {
                     removalCommand = more ? "more" : "list"
                     update({removal: {busy: false, notice: "", rows: [
-                        {id: "group", time: 1700000000000, accounts: [
+                        {id: "first-group", time: 1700000000000, accounts: [
                             {address: "fixture@example.invalid", takeout: true, viewer: false}
+                        ]},
+                        {id: "second-group", time: 1700000000000, accounts: [
+                            {address: "other@example.invalid", takeout: true, viewer: true}
                         ]}
                     ]}})
                 }
                 function allowReimport(id) {
                     removalCommand = "allow " + id
-                    update({removal: {busy: false, notice: "", rows: []}})
+                    const rows = state.removal.rows.filter(row => row.id !== id)
+                    update({removal: {busy: false, notice: "", rows: rows}})
                 }
                 function update(changes) {
                     state = Object.assign({}, state, changes)
@@ -122,7 +126,8 @@ Item {
         function test_removalBindsSelectionAndAllowsReimport() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)
-            const photo = {id: "bound", instant: 0, kind: "photo", accounts: ["fixture@example.invalid"], image: ""}
+            const photo = {id: "bound", instant: 0, kind: "photo",
+                accounts: ["fixture@example.invalid", "other@example.invalid"], image: ""}
             app.stub.update({details: {row: photo, duration: null, poster: null}})
             const remove = findChild(app, "removeFromLibraryAction")
             tryCompare(remove, "enabled", true)
@@ -131,12 +136,21 @@ Item {
             mouseClick(remove)
             tryVerify(() => app.details.removalTarget !== null, 1000, "Remove action captured its target")
             tryVerify(() => app.details.confirmation?.opened)
+            const confirmationText = Array.from(app.details.confirmation.contentItem.children)
+                .filter(item => item.visible && typeof item.text === "string")
+                .map(item => item.text).join("\n")
+            verify(confirmationText.includes(photo.accounts.join(", ")))
+            verify(confirmationText.includes("local information for all listed accounts"))
+            verify(confirmationText.includes("The item stays in Google Photos."))
+            verify(confirmationText.includes("Older backups can still contain it."))
             const cancel = findChild(app.details.confirmation.footer, "keepLibraryItem")
             verify(cancel)
             tryCompare(cancel, "activeFocus", true)
             mouseClick(cancel)
             tryCompare(app.details, "confirmationOpen", false)
-            compare(app.stub.removalCommand, "")
+            tryCompare(remove, "activeFocus", true)
+            tryCompare(app.stub, "removalCommand", "")
+            tryVerify(() => app.details.photo?.id === "bound")
 
             mouseClick(remove)
             tryVerify(() => app.details.confirmation?.opened)
@@ -150,12 +164,15 @@ Item {
             mouseClick(findChild(app, "removedItemsAction"))
             tryCompare(app.stub, "removalCommand", "list")
             const list = findChild(app, "removedItemsList")
-            tryCompare(list, "count", 1)
-            tryVerify(() => list.itemAtIndex(0))
-            const allow = findChild(list.itemAtIndex(0), "allowReimportButton")
+            verify(!!list, "Object exists")
+            tryCompare(list, "count", 2)
+            tryVerify(() => list.itemAtIndex(1))
+            const allow = findChild(list.itemAtIndex(1), "allowReimportButton")
+            verify(!!allow, "Object exists")
             mouseClick(allow)
-            tryCompare(app.stub, "removalCommand", "allow group")
-            tryCompare(list, "count", 0)
+            tryCompare(app.stub, "removalCommand", "allow second-group")
+            tryCompare(list, "count", 1)
+            tryVerify(() => list.model[0]?.id === "first-group")
         }
 
         function test_pointerAndKeyboardCommandsAreScoped() {
