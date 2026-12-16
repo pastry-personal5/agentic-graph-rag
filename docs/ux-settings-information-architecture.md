@@ -48,7 +48,7 @@ Use a single card containing a full-width table with one row per AI task categor
 |--------|---------|
 | **Task** | A read-only task name. Show assignment errors in the same row. |
 | **AI Backend** | A selector for saved backend items, labeled by alias and type. Show **Choose backend** for an unassigned task. |
-| **Model** | For Codex, a selector populated from the models the selected backend's Codex installation lists. If the list is unavailable, keep the saved model and show why. For Claude Code and Ollama Qwen, show the model reported by the adapter when known, or a dash. |
+| **Model** | For Codex, a selector populated from the models the selected backend's Codex installation lists. If the list is unavailable, keep the saved model and show why. For Claude Code and Ollama Qwen, show the model their profile pins. |
 | **Reasoning Effort** | For Codex, a selector with the efforts supported by the selected model. Show a dash when the model has no effort setting or the backend is Claude Code or Ollama Qwen. |
 
 Choosing a different backend clears that row's model and effort selections. Changing a Codex model keeps the selected effort if the new model supports it. Otherwise prompt for an effort when the model offers one. Keep unavailable saved choices visible with a reason and let the owner replace them in the row. Include the task name and column label in each selector's accessible name.
