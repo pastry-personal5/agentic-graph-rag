@@ -78,7 +78,7 @@ pub struct Password(Vec<u8>);
 impl Password {
     // Every instance is ready for the native adapter, including fixture callers.
     pub fn from_input(password: String) -> Result<Self, Failure> {
-        let mut password = Self(password.into_bytes());
+        let password = Self(password.into_bytes());
         if password.0 == b"neo4j"
             || password.0.is_empty()
             || password.0.len() > 4096
@@ -86,8 +86,12 @@ impl Password {
         {
             return Err(Failure::Credentials);
         }
-        password.0.push(0);
-        Ok(password)
+        // Pushing in place could reallocate and free an unzeroed copy; `password`
+        // is zeroed on drop. The raw config bytes still hold a copy, so this is best effort.
+        let mut terminated = Vec::with_capacity(password.0.len() + 1);
+        terminated.extend_from_slice(&password.0);
+        terminated.push(0);
+        Ok(Self(terminated))
     }
 
     #[cfg(test)]
