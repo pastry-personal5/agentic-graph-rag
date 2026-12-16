@@ -6,6 +6,9 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-16 — Exempted all owner-run tests for P1-M11. Assigned acceptance to automated Qt Quick, controller and disposable Neo4j tests, with applicable native GUI checks run by the implementer. [M11 validation](milestone-11-removal-and-reimport-execution-plan.md#6-run-focused-fixtures-and-close-the-milestone)
+- 2026-12-16 — Reviewed P1-M11 against the existing schema 7 implementation and M10 closeout. Planned the remaining qualified Takeout alias and foreground suppression work, and specified post-M29 checks for replay, cleanup and shared-item removal. The execution plan adds explicit handling for decode failures, stale confirmation libraries, lost refreshes after a committed command, and both orders of ingestion and removal commits. [Removal architecture](milestone-11-removal-and-reimport-architecture.md) · [Execution plan](milestone-11-removal-and-reimport-execution-plan.md)
+
 - 2026-12-16 — Completed P1-M10 after live playback through the end of the timeline, stored-file comparisons for both upload qualities, and Takeout ID qualification on six pairs. Standard builds now enable eligible accounts to start and resume updates. [Owner run evidence](milestone-10-update-library-overview.md#december-16-owner-run)
 
 - 2026-12-14 — The owner moved P1-M29 immediately after P1-M10 completion. P1-M11 resumes after P1-M29 and uses its library write and test boundaries. [Phase 1 order](phase-1.md#p1-m29--refactoring)

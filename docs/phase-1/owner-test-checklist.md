@@ -2,12 +2,12 @@
 
 Status: Active
 
-Use this checklist on your Mac for the Google Photos slideshow and local removal. Each test tells you what to click and what you should see.
+Use this checklist on your Mac for the Google Photos slideshow. The local removal walkthrough is optional for P1-M11, which exempts all owner-run tests. [P1-M11 validation](milestone-11-removal-and-reimport-execution-plan.md#6-run-focused-fixtures-and-close-the-milestone)
 
 ## Before you start
 
 - Use two Google test accounts and a separate, disposable test library. Get the prepared test settings folder and test endpoint from the developer. The folder contains `global_config.yaml` for the running test database.
-- Have a small Google Photos Takeout export for each account. For the slideshow, have one unedited **Original quality** upload and its original file, one **Storage saver** upload, and a few neighboring items in the main Photos timeline. Include an identical test photo in both exports for the removal check.
+- Have a small Google Photos Takeout export for each account. For the slideshow, have one unedited **Original quality** upload and its original file, one **Storage saver** upload, and a few neighboring items in the main Photos timeline. Include an identical test photo in both exports if you choose to try the optional removal walkthrough.
 - Keep the files on your Mac. If Google denies access or shows a CAPTCHA or sign-in challenge during playback, stop and record the message.
 
 ## 1. Open the test app and import
@@ -30,8 +30,6 @@ Use this checklist on your Mac for the Google Photos slideshow and local removal
 3. Click **Import** → **New import**. Enter the first test account’s email address, click **Choose Export…**, pick its export, then click **Start import**. Wait for it to finish. Repeat for the second account.
 4. Click **Browse**. **Pass** if you can pick each test account and see its photos.
 
-You can do test 3 as soon as both imports finish.
-
 ## 2. Play, pause, and stop Google Photos
 
 1. Click **Update library** → **Open Google Photos**. Sign in to the first test account. Open the Original quality photo from the main **Photos** timeline. **Pass** if the bar shows the right account and photo, and **Slideshow interval** shows **15**. If **Start slideshow** stays disabled, copy the explanation into your results.
@@ -47,12 +45,14 @@ For Takeout matching, keep the small exports on your Mac. In each test account, 
 
 ## 3. Remove a photo and allow it back
 
-Use the photo that appears in both test exports. Leave one other photo in view as a reference.
+This walkthrough is optional and its results are outside P1-M11 acceptance.
 
-1. In **Browse**, click the shared test photo, then **Remove from library…**. Check that the confirmation lists both accounts and says the photo stays in Google Photos. **Pass** if **Cancel** has focus and clicking it closes the dialog and leaves the photo available in Browse.
-2. Click **Remove from library…** again and click **Remove**. **Pass** if the photo disappears from Browse for both test accounts and the other photo stays. Check **Removed items** for the removed photo. If the photo was between two saved neighbors in **Google Photos order**, check that there is a gap where it was.
-3. Click **Import** → **New import** and run the same Takeout export again for either account. **Pass** if the import finishes and the removed photo stays out of Browse.
-4. Go to **Browse** → **Removed items** and click **Allow reimport** for that photo. Click **Import** → **New import** and run that same export again. **Pass** if the photo is back in Browse once the import finishes.
+Use the identical photo from both exports. Before removing it, check that it appears under each account and that its **Item details** lists both accounts. For the order check, use a prepared **Google Photos order** timeline with the shared photo between two saved neighbors. Record the order check as skipped if the fixture has no saved neighbors.
+
+1. In **Browse**, click the shared test photo, then **Remove from library…**. Check that the confirmation lists both accounts and explains what happens to local information, Google Photos and older backups. **Pass** if **Cancel** has focus and clicking it returns you to the same photo.
+2. Click **Remove from library…** again and click **Remove**. **Pass** if the photo disappears from Browse for both test accounts, unrelated photos stay, and focus returns to the timeline. In **Removed items**, find the entry by removal time and the two accounts. In the prepared timeline, verify that the two surviving neighbors remain in separate segments.
+3. Click **Import** → **New import** and run one account's same Takeout export again. **Pass** if its progress reports the photo as suppressed and the photo stays out of Browse.
+4. Go to **Browse** → **Removed items** and click **Allow reimport** for that entry. Check that the entry disappears and the photo stays absent from Browse until another observation. Run the same export again. **Pass** if the photo returns for the account you imported and the job reports it as added.
 
 ## Send back your results
 
@@ -65,9 +65,6 @@ Pause, Resume, and Stop:
 Stopped history and Browse order:
 Second account and Close Google Photos:
 Video details and verified end:
-Cancel and confirm removal:
-Photo stays removed after repeat import:
-Photo returns after Allow reimport and import:
 Original file, Storage saver download, and Takeout samples ready:
 Problem or skip reason:
 ```
