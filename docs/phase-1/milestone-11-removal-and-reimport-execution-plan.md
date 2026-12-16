@@ -21,7 +21,7 @@ The following paths describe the pre-M29 baseline inspected at `7dde358`. Resolv
 
 ## 1. Establish the post-M29 baseline
 
-1. Record the delivered revision, module paths, and test selectors for the library write transaction, file lock, receipt settlement, thumbnail recovery, import runner, foreground viewer, Browse controller, and reports. Use the delivered M29 boundaries and document any mismatches with the paths in this plan. [M29 implementation sequence](milestone-29-refactoring-architecture.md#implementation-sequence)
+1. Use the M29 handoff to record the delivered revision, module paths, and test selectors for the library write transaction, file lock, receipt settlement, thumbnail recovery, import runner, foreground viewer, Browse controller, and reports. Document any mismatches with the paths in this plan. [M29 handoff](milestone-29-refactoring-architecture.md#p1-m11-handoff)
 2. Trace Remove, Allow reimport, one Takeout batch, one foreground step, and one repair through their normal entry points. Record the library ID, operation binding, revision or generation, progress cursor, and file-lock lifetime at each write. Keep media preparation outside the graph lock. Use the shared writer's file-lock-before-graph-lock order where assets are involved.
 3. Run the focused baseline removal, Takeout, viewer, and Browse suites. Map each planned case below to an existing assertion or a coverage gap before adding a fixture. Use the prior single-account owner test and earlier fixture runs as historical evidence. [Existing acceptance evidence](milestone-11-removal-and-reimport-overview.md#acceptance-evidence-so-far)
 

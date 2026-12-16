@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-16 — Reviewed P1-M29 against the completed foreground Update library code and existing schema 7 removal work. Clarified queue and session ownership, write and recovery checks, fixture timing, and the deliverables for P1-M11. Recorded the full lock order, mapped the queue, Browse, initialization and upgrade fixtures to the stages that change their code, added the Import umbrella to the timing baseline, and kept core tests in place unless their module moves. [Refactoring plan](milestone-29-refactoring-architecture.md)
+
 - 2026-12-16 — Exempted all owner-run tests for P1-M11. Assigned acceptance to automated Qt Quick, controller and disposable Neo4j tests, with applicable native GUI checks run by the implementer. [M11 validation](milestone-11-removal-and-reimport-execution-plan.md#6-run-focused-fixtures-and-close-the-milestone)
 - 2026-12-16 — Reviewed P1-M11 against the existing schema 7 implementation and M10 closeout. Planned the remaining qualified Takeout alias and foreground suppression work, and specified post-M29 checks for replay, cleanup and shared-item removal. The execution plan adds explicit handling for decode failures, stale confirmation libraries, lost refreshes after a committed command, and both orders of ingestion and removal commits. [Removal architecture](milestone-11-removal-and-reimport-architecture.md) · [Execution plan](milestone-11-removal-and-reimport-execution-plan.md)
 

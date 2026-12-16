@@ -116,7 +116,7 @@ Goal: Establish reusable library write, job and GUI boundaries, and shorten focu
 
 Plan: [Overview](milestone-29-refactoring-overview.md) · [Architecture](milestone-29-refactoring-architecture.md)
 
-Notes: Start after P1-M10 is complete. Deliver before P1-M11.
+Notes: P1-M10 is complete. Deliver the [writer, asset recovery, and fixture handoff](milestone-29-refactoring-architecture.md#p1-m11-handoff) before P1-M11 resumes.
 
 ### P1-M11 — Removal and Reimport
 
