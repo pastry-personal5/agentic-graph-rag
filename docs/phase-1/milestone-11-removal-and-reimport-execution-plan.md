@@ -266,3 +266,54 @@ Use fixture gates or fault injection at preparation, transaction and reply bound
 2. Run focused Browse and shell or Import report Qt Quick scenarios and the applicable aggregate suite. Run `make dev-build` before `qmllint -I target/cxxqt/qml_modules qml/*.qml`. Start the loopback viewer fixture server for affected browser integration tests and verify those tests execute. Run `make check` for formatting, Clippy and the Rust test suite. [Required validation](../contribution-guide.md#required-validation) · [Qt Quick validation](../contribution-guide.md#qt-quick-validation)
 3. Use the Qt Quick Browse and shell suites for the confirmation, focus, report refresh and Allow reimport interactions. Use disposable fixtures for shared-item visibility in both accounts and orders, the order gap, repeat-import suppression and fresh import. For applicable native GUI requirements, the implementer runs Peekaboo with a synthetic or disposable library and records any blocked checks. Apply the existing P1-M64 deferrals for accessibility, keyboard navigation and long-running live tests. Continue to verify ordinary focus recovery. [Native GUI verification](../contribution-guide.md#gui-verification-with-peekaboo) · [Test scope](../contribution-guide.md#test-scope-by-milestone)
 4. For each completion item, record the tested revision, command or walkthrough step, fixture and fault point where applicable, result, and location of any private evidence. Keep personal account details and file paths out of committed evidence. Mark checks only when results exist. Update the overview, phase status and changelog in the implementation closeout, and carry forward removal and late-publication requirements to the milestones that introduce additional evidence. [Completion checklist](milestone-11-removal-and-reimport-overview.md#completion-checklist) · [Definition of done](../development-process.md#definition-of-done)
+
+## Stage 6 completion
+
+Stage 6 ran the focused fixtures on fresh instances and closed the milestone. The fixture commit is `129a967`; the queue logs live under `/private/tmp/agentic-logs/` on the test Mac.
+
+### Fixture cases
+
+The deferred interleavings landed as focused scenarios with umbrella calls, each passing on its own fresh instance:
+
+- `disposable_neo4j_import_commits_before_confirmation` — "Takeout commits first". A second account attaches its copies through Import after the confirmation snapshot; the prepared confirmation is rejected as stale by the writer's revision check, and a fresh confirmation removes the qualified photo for both accounts: the group lists both addresses, the markers cover both accounts' exact and alias keys, the survivor keeps both copies, no issue references the retired record, both accounts' re-imports suppress through their own keys and reuse the survivor, and Browse shows the gap per holding account.
+- `disposable_neo4j_import_removal_commits_before_takeout` — "Removal commits before Takeout" through the normal runner. An interrupted commit caches the prepared batch under the pre-removal revision; the removal commits afterwards; the retry suppresses the marked entry once, keeps the ordinary entry's outcome and the standalone Trash notice, advances a single time and stores one receipt. A fully marked stale batch settles against the old revision without publishing its prepared images.
+- `disposable_neo4j_update_relinks_after_removal` — "Shared removal" addition. After a removal retires the middle slide, an independent observation of the survivors links them with fresh verified evidence on the vacated page slot: one new live edge, no edge touching the retired slide, the retired slide stays retired, and the survivors keep one reverified source each.
+- `disposable_neo4j_import_repairs_after_removal` — "Replies, repair and files". A repair carrying the pre-removal suppression revision cannot attach to the retired record or to its replacement after Allow reimport and a fresh reimport; the current revision repairs the replacement. The repair revalidates against the suppression revision, which recovery leaves behind the visible revision.
+- The removal fixture gained same-time groups that page by removal time and group ID across a page boundary with no missing or repeated group.
+- The upgrade migration check asserts the legacy record's absent suppressed counter reads as zero.
+
+### Validation runs
+
+- The baseline suites passed on fresh instances at `51f916c`: planned initialization, shared removal, the import umbrella and its eight focused scenarios, the update umbrella and its six focused scenarios, the foreground restart, the `6-populated` upgrade with its dump cycle, and the capture-time browse. One queue failure was a mistyped case name; the corrected `import-browses_committed_batches` passed.
+- The new scenarios, the changed fixtures, both umbrellas and the upgrade passed on fresh instances at `129a967`. The first umbrella run caught the new Browse page assertion needing account scoping for the shared library; the focused scenario had already passed.
+- `make check` passes: 61 desktop tests (28 ignored fixture tests) and 51 core tests. `make dev-build` and `qmllint` report no warnings. The offscreen Qt Quick suite with the loopback viewer fixture server passed 85 tests with the 1 documented P1-M64 skip. The import queue fixture stays not applicable: the stage changes neither the runner nor the job progress contract.
+
+### Native verification
+
+Peekaboo ran against the rebuilt app and a fresh disposable library provisioned per the contribution guide, with the corrected import-guaranteed seed shape (summary property, account-scoped source keys):
+
+- The first run initialized schema 7 through the setup dialog, and the seeded shared items appeared in Capture order with both accounts. Item details loaded — the stage 5 run could not reach them with its incomplete seed — and the Remove button enabled.
+- Opening **Remove from library…** showed the title, the frozen capture-time description, both affected accounts and the full wording, with the rest of the window inert. The stage 5 run verified **Cancel** as the focused safe default and its focus restoration on the same sheet. The sheet capture is saved with the run evidence under `/private/tmp/`.
+- Blocked: the macOS GUI session locked before the Remove confirmation and stayed locked for the remainder of the run, so the post-removal Browse eviction rendering, the Removed items view (wording, Allow reimport) and timeline focus restoration remain unchecked natively. Their behavior is covered by the Qt Quick suite and the controller tests, and the committed-removal database evidence is recorded in stage 5.
+
+### Case coverage
+
+| Stage 6 case | Evidence |
+| --- | --- |
+| Shared removal | The removal fixture (stages 2–5) plus the relink scenario for the independent A → C observation and the per-account Browse gap in `commits_before_confirmation`. |
+| Takeout commits first | `commits_before_confirmation`. |
+| Removal commits before Takeout | `removal_commits_before_takeout` at the runner level; the writer-level interleaving from stage 3. |
+| Viewer commits first | Component coverage: the stale confirmation check (`commits_before_confirmation`, controller tests), removal purge and boundary cut (removal fixture), the next accepted slide linking only through fresh evidence with no incoming link from the retired endpoint (`relinks_survivors_after_removal`), and the stage 4 boundary settlement. The single fully gated interleaving is not implemented; see remaining gaps. |
+| Removal commits before viewer | The stage 4 fixture boundaries and the relink scenario. |
+| Allow crosses preparation | The stage 3 writer-level and stage 4 hint/check races; the Allow replay after re-removal in the suppression scenario proves the later group and its markers survive. |
+| Conflicts and limits | The removal fixture (conflicting binding, marker ownership), the suppression scenario (account isolation), the same-time paging addition, and the fresh-ID-after-Allow coverage in the import and update fixtures. Alias-free observations follow ordinary matching through the fresh-ID path. |
+| Replies, repair and files | The removal fixture (lost reply, interruption, reopen reclaim), the import interruptions scenario, and `repairs_after_removal`. |
+| Schema compatibility | Planned initialization, the `6-populated` upgrade with interrupted publication, the migration anchor preservation, the zero legacy counter, and the removal fixture's reopen with continued suppression. |
+| Desktop completion | The stage 5 controller and Qt Quick coverage (stale snapshots, duplicate submissions, paging, current-destination focus) plus the native sheet verification above. |
+
+### Remaining gaps
+
+- The native post-removal UI checks, blocked by the locked GUI session (recorded above).
+- The fully gated "Viewer commits first" interleaving: confirmation snapshot, post-snapshot verified commit, reconfirmation and removal of the committed occurrence, then a resumed job verifying the next accepted slide draws no incoming link from the retired endpoint. Each assertion has component coverage above; the single gated fixture remains a follow-up.
+- The owner-run tests stay exempt, and the P1-M64 accessibility, keyboard navigation and long-running live test deferrals apply unchanged.
+- The [architecture carry-forward](milestone-11-removal-and-reimport-architecture.md#delivery-and-handoffs) keeps the transaction boundary and late-result checks for P1-M13 task recovery, P1-M14 generated text and P1-M15 claim publication as those milestones add private evidence.

@@ -120,13 +120,13 @@ Notes: P1-M10 is complete. Deliver the [writer, asset recovery, and fixture hand
 
 ### P1-M11 — Removal and Reimport
 
-Status: Planned
+Status: Done
 
 Goal: Remove shared items and their private evidence across all holding accounts and suppress known source keys until the owner allows reimport. Extend cleanup coverage as later milestones add generated text, vectors, and review history.
 
 Plan: [Overview](milestone-11-removal-and-reimport-overview.md) · [Architecture](milestone-11-removal-and-reimport-architecture.md) · [Execution plan](milestone-11-removal-and-reimport-execution-plan.md)
 
-Notes: Start from the [P1-M29 handoff](milestone-29-refactoring-overview.md#p1-m11-handoff) and its library write and test boundaries. Owner-run tests are exempt for P1-M11. [Earlier acceptance evidence](milestone-11-removal-and-reimport-overview.md#acceptance-evidence-so-far)
+Notes: Completed with the stage 6 fixture runs. Removal, suppression, recovery and Allow reimport passed the focused disposable fixtures on fresh instances, the Qt Quick confirmation suite, and the implementer's native sheet run; owner-run tests are exempt, and the post-removal native UI checks remain blocked by the locked GUI session. [Acceptance evidence](milestone-11-removal-and-reimport-overview.md#acceptance-evidence-so-far)
 
 ### P1-M12 — Settings and AI Backends
 
