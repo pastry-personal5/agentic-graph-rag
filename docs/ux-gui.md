@@ -107,7 +107,7 @@ Apply these queue controls to import, analyze and review jobs. [States and queue
 - When another job is running, keep the Start button available and explain beside it that the new job will join the queue.
 - Offer only the controls valid for the current state. Include the job kind and account in each control's accessible name, since several jobs can show the same buttons. **Stop** and **Resume** act immediately. Explain beside **Stop** that the job can be resumed and the next queued job will run.
 - **Cancel job…** opens a window-attached sheet with **Keep job** as the safe default and **Cancel job** as the confirming button. Explain that the job cannot be resumed and that saved results stay in the library.
-- For a stopped job, show the reason and what resolves it. Keep **Resume** disabled until the cause is resolved. After a call limit, show an editable **Call limit** for the job beside its call usage, and enable **Resume** once the value is above the calls already used. The same field is available while a job is queued.
+- For a stopped job, show the reason and what resolves it. Keep **Resume** disabled until the cause is resolved. After a call limit, show an editable **Call limit** for the job beside its call usage, and enable **Resume** once the value is above the calls used and reserved. The same field is available while a job is queued.
 - Keep call usage visible and distinguish a reached call limit from a failed job. Use a determinate indicator when the total is known. Otherwise show ongoing work and counts without a percentage.
 - Keep focus on the job when its state changes. If the focused control disappears, move focus to the next available control for that job.
 
