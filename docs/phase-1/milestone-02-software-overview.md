@@ -25,7 +25,7 @@ The [Phase 1 plan](phase-1.md#milestones) assigns these capabilities and checks 
 - [x] Design evidence gathering, validation, merges, atomic commits and undo. [Review and repair](../software-architecture.md#review-and-repair)
 - [x] Define the Review destination, multiple selection, progress and change list in the [GUI specification](../ux-gui.md#reviewing-the-graph), [information architecture](../ux-information-architecture.md), [terms](../ux-terms.md) and [action catalog](../ux-actions.md#action-catalog).
 - [x] Add [acceptance cases](#review-acceptance-cases) and schedule [Review](phase-1.md#p1-m25--review).
-- [x] Add Review and multiple selection to the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked pointer and keyboard selection, the filters, items left out because they wait for analysis, progress, fixes shown in Graph, single and whole-review undo, undone fixes staying undone, and repeat analysis replacing fixes, with no page errors.
+- [x] Add Review and multiple selection to the [offline prototype](../archive/prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked pointer and keyboard selection, the filters, items left out because they wait for analysis, progress, fixes shown in Graph, single and whole-review undo, undone fixes staying undone, and repeat analysis replacing fixes, with no page errors.
 - [x] Verify links, anchors and whitespace in the affected documentation. Local links and anchors resolved, apart from the two existing filename templates in the [development process](../development-process.md). The prototype's shortcut list matched the action catalog, and `git diff --check` passed.
 
 ### Review acceptance cases
@@ -50,7 +50,7 @@ Use deterministic providers and synthetic items that have been analyzed.
 
 - [x] Specify that review fixes survive a repeat analysis, how follow-up jobs start, and per-job call limits. [Product behavior](../product-behavior.md#starting-the-next-step-automatically) · [Review and repair](../software-architecture.md#review-and-repair)
 - [x] Rename the transfer screen to **Confirm moves and copies** across the docs and prototype.
-- [x] Show the follow-up checkbox, per-job call limits and retained fixes in the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome checked the low-limit warning, default reset, a follow-up review of the same items, no follow-up from a stopped import until it is resumed and done, and fixes kept after a repeat analysis, with no page errors.
+- [x] Show the follow-up checkbox, per-job call limits and retained fixes in the [offline prototype](../archive/prototypes/index.html) and verify them in a browser. Headless Chrome checked the low-limit warning, default reset, a follow-up review of the same items, no follow-up from a stopped import until it is resumed and done, and fixes kept after a repeat analysis, with no page errors.
 
 ## Jobs and Analyze revision
 
@@ -60,7 +60,7 @@ This revision supersedes triple extraction during Import and Update library and 
 - [x] Specify the job states, controls and single queue, including limits, failures and app restart. [Product behavior](../product-behavior.md#jobs-and-the-job-queue) · [Job queue design](../software-architecture.md#job-queue)
 - [x] Define Analyze, the Jobs tab and the job controls in the [GUI specification](../ux-gui.md#job-controls), [information architecture](../ux-information-architecture.md), [terms](../ux-terms.md#jobs) and [action catalog](../ux-actions.md#action-catalog).
 - [x] Update the [acceptance cases](#import-enrichment-acceptance-cases) for the two steps and the queue.
-- [x] Add Analyze, the queue and the job controls to the [offline prototype](../prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked the sidebar order, queue order, stop and resume, cancel confirmation, account mismatch, call limit recovery, waiting and all-item analysis, and the graph before and after analysis, with no page errors.
+- [x] Add Analyze, the queue and the job controls to the [offline prototype](../archive/prototypes/index.html) and verify them in a browser. Headless Chrome at 1500 × 900 checked the sidebar order, queue order, stop and resume, cancel confirmation, account mismatch, call limit recovery, waiting and all-item analysis, and the graph before and after analysis, with no page errors.
 - [x] Verify links, anchors and whitespace in the affected documentation. Local links and anchors resolved, apart from two existing filename templates in the [development process](../development-process.md). The prototype's shortcut list matched the action catalog, and `git diff --check` passed.
 
 ## Import enrichment revision
@@ -163,9 +163,9 @@ Use a controllable clock and deterministic providers.
 
 ## HTML UX prototype
 
-- [x] Open the [prototype](../prototypes/index.html) locally. Verified Search, Browse, Graph, Import, Update library and Settings in headless Chrome using the synthetic scenarios.
+- [x] Open the [prototype](../archive/prototypes/index.html) locally. Verified Search, Browse, Graph, Import, Update library and Settings in headless Chrome using the synthetic scenarios.
 - [x] Verify pane sizing, keyboard navigation, focus restoration, and background progress across destinations. Chrome checks covered pointer and keyboard resizing, cited evidence, account switching, continued analysis after Stop, and removal and reimport.
-- [x] Link the prototype and its [walkthrough](../prototypes/README.md) from the documentation index. Verified the documentation links and local assets.
+- [x] Link the prototype and its [walkthrough](../archive/prototypes/README.md) from the documentation index. Verified the documentation links and local assets.
 
 ## Settings layout revision
 
@@ -181,9 +181,9 @@ Use a controllable clock and deterministic providers.
 
 ## HTML Settings prototype revision
 
-- [x] Mirror the Settings sidebar, bitmap icons, preference layout, and 26-action shortcut table in the [offline prototype](../prototypes/index.html). Compared every table action with the catalog.
+- [x] Mirror the Settings sidebar, bitmap icons, preference layout, and 26-action shortcut table in the [offline prototype](../archive/prototypes/index.html). Compared every table action with the catalog.
 - [x] Verify shortcut editing, empty and multiple bindings, conflict handling, reset, persistence, contextual action dispatch, keyboard focus, and larger text in headless Chrome. Existing application walkthroughs also passed.
-- [x] Update the [prototype walkthrough](../prototypes/README.md) and verify local scripts, bitmap assets, and documentation links.
+- [x] Update the [prototype walkthrough](../archive/prototypes/README.md) and verify local scripts, bitmap assets, and documentation links.
 
 ## Canonical action reference
 
@@ -199,7 +199,7 @@ Use a controllable clock and deterministic providers.
 ## Graph and Import controls revision
 
 - [x] Specify how to select media in Graph and open the same item in Browse or Graph using bitmap icon links. [GUI specification](../ux-gui.md#search-browse-and-graph)
-- [x] Specify and prototype the Google account text field and system file picker in Import. [Import controls](../ux-gui.md#importing-and-updating-the-library) · [Prototype walkthrough](../prototypes/README.md)
+- [x] Specify and prototype the Google account text field and system file picker in Import. [Import controls](../ux-gui.md#importing-and-updating-the-library) · [Prototype walkthrough](../archive/prototypes/README.md)
 - [x] Verify the prototype workflows and affected documentation links. Headless Chrome showed eight directly selectable Graph nodes, kept the selected photo on the round trip through Browse, adjusted Browse filters for an excluded historical item, opened a single-file chooser, and started a synthetic run with the chosen ZIP filename. JavaScript syntax, local links and whitespace checks passed.
 
 ## Generated media text storage revision
