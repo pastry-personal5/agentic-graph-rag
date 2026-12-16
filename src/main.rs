@@ -172,10 +172,7 @@ fn start_workers(
     // The library works without the browser, which reports its own failure.
     let home = webengine::BrowserHome::open(&directory).ok();
     let viewer = agentic_graph_rag_core::update::ViewerPort::default();
-    // A development run can qualify the adapter against the owner's test accounts.
-    let qualify = cfg!(debug_assertions)
-        && std::env::var_os("AGENTIC_GRAPH_RAG_QUALIFY_VIEWER").is_some_and(|value| value == "1");
-    viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone(), qualify);
+    viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
         directory, config,
     )));

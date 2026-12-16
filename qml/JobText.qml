@@ -178,6 +178,8 @@ QtObject {
     function refused(code: string): string {
         if (code === "busy")
             return qsTr("The library is busy. Try again after the current write finishes.")
+        if (code === "import_incomplete")
+            return reason({reason: code})
         return code === "rejected"
             ? qsTr("The job changed before the command arrived. Check its current state.")
             : qsTr("The library did not confirm the command. Check the job before trying again.")

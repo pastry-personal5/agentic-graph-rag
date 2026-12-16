@@ -36,7 +36,6 @@ mod ffi {
         #[qproperty(QString, profilePath, READ = profile_path, CONSTANT)]
         #[qproperty(QString, cachePath, READ = cache_path, CONSTANT)]
         #[qproperty(QString, script, READ = script, CONSTANT)]
-        #[qproperty(bool, updateQualified, READ = update_qualified, CONSTANT)]
         type ViewerController = super::ViewerControllerRust;
 
         fn view(self: &ViewerController) -> QString;
@@ -44,7 +43,6 @@ mod ffi {
         fn profile_path(self: &ViewerController) -> QString;
         fn cache_path(self: &ViewerController) -> QString;
         fn script(self: &ViewerController) -> QString;
-        fn update_qualified(self: &ViewerController) -> bool;
         #[qinvokable]
         #[cxx_name = "startUpdate"]
         fn start_update(
@@ -74,6 +72,9 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "expectsPhotoDownload"]
         fn expects_photo_download(self: &ViewerController, url: &QUrl) -> bool;
+        #[qinvokable]
+        #[cxx_name = "awaitingDownloadNavigation"]
+        fn awaiting_download_navigation(self: Pin<&mut ViewerController>) -> bool;
         #[qinvokable]
         #[cxx_name = "photoDownloadFinished"]
         fn photo_download_finished(self: Pin<&mut ViewerController>, succeeded: bool);
@@ -418,7 +419,14 @@ impl Tracker {
             jobs::{Payload, Request},
         };
         let current = self.view();
-        for key in ["document", "route", "item", "account", "confirmedAccount"] {
+        for key in [
+            "document",
+            "route",
+            "item",
+            "kind",
+            "account",
+            "confirmedAccount",
+        ] {
             if observation[key] != current[key] {
                 return None;
             }
@@ -464,7 +472,6 @@ pub struct ViewerControllerRust {
 struct Shared {
     viewer: ViewerPort,
     downloads: PathBuf,
-    qualify: bool,
     profile: String,
     cache: String,
     log: Option<Arc<AppLog>>,
@@ -475,12 +482,7 @@ thread_local! {
 }
 
 /// Without a home the browser reports that it is unavailable.
-pub fn connect(
-    home: Option<&BrowserHome>,
-    log: Option<Arc<AppLog>>,
-    viewer: ViewerPort,
-    qualify: bool,
-) {
+pub fn connect(home: Option<&BrowserHome>, log: Option<Arc<AppLog>>, viewer: ViewerPort) {
     let paths = home.and_then(|home| {
         Some((
             home.profile.to_str()?.to_owned(),
@@ -496,7 +498,6 @@ pub fn connect(
     let shared = paths.map(|(profile, cache, downloads)| Shared {
         downloads,
         viewer,
-        qualify,
         profile,
         cache,
         log,
@@ -562,11 +563,12 @@ fn account_slot(path: &str) -> Option<&str> {
 
 impl ffi::ViewerController {
     fn view(&self) -> QString {
-        let view = if self.unavailable() {
+        let mut view = if self.unavailable() {
             json!({"state": "unavailable", "host": ""})
         } else {
             self.tracker.view()
         };
+        view["playbackNavigation"] = json!(self.playback.navigation_state());
         QString::from(view.to_string().as_str())
     }
 
@@ -590,14 +592,10 @@ impl ffi::ViewerController {
         QString::from(include_str!("viewer-probe.js"))
     }
 
-    fn update_qualified(&self) -> bool {
-        SHARED.with(|held| held.borrow().as_ref().is_some_and(|shared| shared.qualify))
-    }
-
     fn start_update(&self, observation: &QString, seconds: &QString, resume: &QString) {
         use crate::job_worker::Command;
         let resume = resume.to_string();
-        if self.update_qualified()
+        if !self.unavailable()
             && self.playback.ready()
             && let Ok(observation) = serde_json::from_str(&observation.to_string())
             && let Some(request) = self.tracker.update_request(&observation)
@@ -616,8 +614,8 @@ impl ffi::ViewerController {
     fn control_update(&self, action: &QString) {
         use crate::job_worker::Command;
         let command = match action.to_string().as_str() {
-            "pause" if self.update_qualified() => Command::PauseUpdate,
-            "resume" if self.update_qualified() => Command::ContinueUpdate,
+            "pause" => Command::PauseUpdate,
+            "resume" if self.playback.navigation_state().is_empty() => Command::ContinueUpdate,
             "stop" => Command::StopUpdate,
             _ => return,
         };
@@ -625,7 +623,8 @@ impl ffi::ViewerController {
     }
 
     fn attach_playback(mut self: Pin<&mut Self>, visible: bool) {
-        if visible && self.update_qualified() && !self.unavailable() {
+        let navigation = self.playback.navigation_state();
+        if visible && !self.unavailable() {
             let receiver =
                 SHARED.with(|held| held.borrow().as_ref().map(|shared| shared.viewer.attach()));
             if let Some(receiver) = receiver {
@@ -634,10 +633,24 @@ impl ffi::ViewerController {
         } else {
             self.as_mut().rust_mut().playback.detach();
         }
+        if self.playback.navigation_state() != navigation {
+            self.view_changed();
+        }
     }
 
     fn playback_command(mut self: Pin<&mut Self>) -> QString {
-        let command = self.as_mut().rust_mut().playback.command();
+        let navigation = self.playback.navigation_state();
+        let mut state = self.as_mut().rust_mut();
+        let command = if state.tracker.state == Document::Open && state.tracker.page == Page::SignIn
+        {
+            state.playback.signed_out();
+            None
+        } else {
+            state.playback.command()
+        };
+        if state.playback.navigation_state() != navigation {
+            self.as_mut().view_changed();
+        }
         QString::from(
             command
                 .map_or_else(String::new, |value| value.to_string())
@@ -653,12 +666,16 @@ impl ffi::ViewerController {
         });
         let mut state = self.as_mut().rust_mut();
         let state = &mut *state;
+        let navigation = state.playback.navigation_state();
         state.playback.answer(
             &ticket.to_string(),
             &reply.to_string(),
             |value| state.tracker.verified_playback(value),
             staging.as_deref(),
         );
+        if state.playback.navigation_state() != navigation {
+            self.view_changed();
+        }
     }
 
     fn accept_photo_download(mut self: Pin<&mut Self>, url: &QUrl) -> QString {
@@ -685,6 +702,13 @@ impl ffi::ViewerController {
 
     fn expects_photo_download(&self, url: &QUrl) -> bool {
         download_origin(url) && self.photo_download_active()
+    }
+
+    fn awaiting_download_navigation(mut self: Pin<&mut Self>) -> bool {
+        self.as_mut()
+            .rust_mut()
+            .playback
+            .awaiting_download_navigation()
     }
 
     fn photo_download_finished(mut self: Pin<&mut Self>, succeeded: bool) {
@@ -762,9 +786,10 @@ impl ffi::ViewerController {
         self.change(Tracker::load_started);
     }
 
-    fn load_succeeded(self: Pin<&mut Self>, url: &QUrl) {
+    fn load_succeeded(mut self: Pin<&mut Self>, url: &QUrl) {
         let (page, host) = (page(url), url.host_or_default().to_string());
         let slot = account_slot(&url.path().to_string()).map(str::to_owned);
+        self.as_mut().rust_mut().playback.loaded_document();
         self.change(|tracker| tracker.load_succeeded(page, host, slot));
     }
 
@@ -1057,6 +1082,12 @@ mod tests {
         show(&mut tracker, "/u/1/photo/B");
         assert_eq!(tracker.document, epoch);
         assert_eq!(tracker.view()["confirmedAccount"], "one");
+        let verified = tracker
+            .verified_playback(&json!({"address": null, "item": "B", "kind": "photo"}))
+            .unwrap();
+        assert_eq!(verified.account_id, "one");
+        assert_eq!(verified.item_id, "B");
+        assert_eq!(verified.document, epoch);
         show(&mut tracker, "/u/2/photo/B");
         assert_ne!(tracker.document, epoch);
         assert!(tracker.view()["confirmedAccount"].is_null());

@@ -24,26 +24,30 @@ FocusScope {
     property var updateSession: null
     property var slideshow: ({state: "", seconds: 0})
     property string resumeSession: ""
-    readonly property bool slideshowQualified: controller.updateQualified ?? false
-    readonly property bool playbackAttached: slideshowQualified && visible && page !== null
+    readonly property bool playbackAttached: visible && page !== null
     property WebEngineDownloadRequest photoTransfer: null
     property string pendingDownloadNavigation: ""
+    property bool downloadNavigationNeedsReload: false
     readonly property int storedPhotoLimit: 128 * 1024 * 1024
+    readonly property bool canBeginPlayback: playbackAttached && pendingDownloadNavigation === ""
+        && !downloadNavigationNeedsReload && !(status.playbackNavigation ?? "")
     onPlaybackAttachedChanged: {
         controller.attachPlayback(playbackAttached)
         if (!playbackAttached)
             cancelPhotoTransfer()
     }
     readonly property string observedAccount: status.account ?? status.confirmedAccount ?? ""
+    readonly property bool accountEligible: status.state === "verified" && status.imported
+        || Boolean(status.confirmedAccount)
     readonly property var resumeTarget: updateSession?.updateTarget
-    readonly property bool canResume: resumeSession !== "" && updateSession?.id === resumeSession
+    readonly property bool canResume: canBeginPlayback && accountEligible
+        && resumeSession !== "" && updateSession?.id === resumeSession
         && updateSession.state === "stopped" && observedAccount === resumeTarget?.account
         && status.item === (resumeTarget?.saved ?? resumeTarget?.start)
-    readonly property bool canStart: status.kind === "photo"
-        && (status.state === "verified" && status.imported || Boolean(status.confirmedAccount))
+    readonly property bool canStart: canBeginPlayback && accountEligible && status.kind === "photo"
 
     onVisibleChanged: {
-        if (!visible && slideshowQualified)
+        if (!visible)
             controller.controlUpdate("stop")
     }
     property WebEngineProfile profile: null
@@ -85,6 +89,10 @@ FocusScope {
     }
 
     function message(): string {
+        if (downloadNavigationNeedsReload || status.playbackNavigation === "reload_download")
+            return qsTr("The browser could not verify the photo download. Select Reload before resuming the slideshow.")
+        if (status.playbackNavigation === "reload")
+            return qsTr("Google Photos did not settle on the next item. Select Reload before resuming the slideshow.")
         if (openItemMessage !== "")
             return openItemMessage
         const address = status.address ?? ""
@@ -184,7 +192,15 @@ FocusScope {
         running: root.playbackAttached
         onTriggered: {
             root.checkPhotoTransfer()
-            if (root.pendingDownloadNavigation !== "")
+            if (root.pendingDownloadNavigation !== "") {
+                if (!root.controller.awaitingDownloadNavigation()) {
+                    root.pendingDownloadNavigation = ""
+                    root.downloadNavigationNeedsReload = true
+                    root.cancelPhotoTransfer()
+                }
+                return
+            }
+            if (root.downloadNavigationNeedsReload)
                 return
             const command = root.controller.playbackCommand()
             if (command === "")
@@ -288,9 +304,9 @@ FocusScope {
         SlideshowBar {
             Layout.fillWidth: true
             visible: root.page !== null
-            qualified: root.slideshowQualified
             canStart: root.canStart
             canResume: root.canResume
+            canContinue: root.canBeginPlayback
             resumeSession: root.resumeSession
             slideshow: root.slideshow
             session: root.updateSession
@@ -341,6 +357,7 @@ FocusScope {
                 case WebEngineView.LoadSucceededStatus:
                     const returnToPhotos = root.controller.finishesSignIn(url)
                     root.controller.loadSucceeded(url)
+                    root.downloadNavigationNeedsReload = false
                     if (returnToPhotos)
                         url = root.startUrl
                     break

@@ -22,7 +22,7 @@ Item {
 
     Component {
         id: updateSetup
-        App.UpdateSetup { width: 600; height: 410; viewer: ({}); accounts: []; qualified: true }
+        App.UpdateSetup { width: 600; height: 410; viewer: ({}); accounts: [] }
     }
 
     TestCase {
@@ -55,6 +55,15 @@ Item {
             }
             if (component)
                 component.destroy();
+        }
+
+        function test_updateRefusalExplainsMissingInitialImport() {
+            const activity = control("libraryActivity");
+            const before = activity.count;
+            jobs.refused("import_incomplete");
+            tryCompare(activity, "count", before + 1);
+            tryVerify(() => activity.itemAtIndex(before)?.message
+                      === "Finish the account’s initial import, then start a new update.");
         }
 
         // Views create their rows when the window is next polished.
@@ -154,7 +163,7 @@ Item {
             tryVerify(() => shell.selectedJob?.id === "import-one");
         }
 
-        function test_qualifiedUpdateSetupRequiresAnImportedAccountAndItem() {
+        function test_updateSetupRequiresAnImportedAccountAndItem() {
             const setup = createTemporaryObject(updateSetup, host);
             const hint = findChild(setup, "updatePrerequisite");
             compare(setup.eligible, false);

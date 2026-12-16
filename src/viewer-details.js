@@ -13,7 +13,7 @@
             globalThis.agrOpenedInfo = undefined;
             return result("info_closed");
         }
-        if (closes.length === 1 && opens.length === 0 && !opened.closing) {
+        if (closes.length === 1 && opens.length <= 1 && !opened.closing) {
             opened.closing = true;
             closes[0].click();
         }
@@ -26,7 +26,8 @@
         opens[0].click();
         return result("waiting");
     }
-    if (closes.length !== 1 || opens.length !== 0)
+    // The toolbar can retain its Open info button while the panel is visible.
+    if (closes.length !== 1)
         return result("waiting");
 
     const panels = [...owner.querySelectorAll("aside, [role=complementary], [role=dialog], [role=region], c-wiz")]
@@ -54,9 +55,8 @@
     const months = ["January", "February", "March", "April", "May", "June", "July", "August",
         "September", "October", "November", "December"];
     const pad = number => String(number).padStart(2, "0");
-    let time;
-    let offset;
-    for (let i = fields + 1; i + 1 < lines.length; i++) {
+    let capture;
+    for (let i = 0; i + 1 < lines.length; i++) {
         const day = /^([A-Z][a-z]+) (\d{1,2})(?:, (\d{4}))?$/.exec(lines[i]);
         const clock = /^(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?|Today|Yesterday), (\d{1,2}):(\d{2}) ?(am|pm)$/i.exec(lines[i + 1]);
         if (!day || !clock || +clock[1] < 1 || +clock[1] > 12 || +clock[2] > 59)
@@ -68,14 +68,19 @@
         tomorrow.setDate(tomorrow.getDate() + 1);
         const year = day[3] ?? (tomorrow.getFullYear() -
             Number(month * 32 + +day[2] > (tomorrow.getMonth() + 1) * 32 + tomorrow.getDate()));
-        time = `${year}:${pad(month)}:${pad(day[2])} ${pad(+clock[1] % 12 + (/pm/i.test(clock[3]) ? 12 : 0))}:${clock[2]}:00`;
+        const time = `${year}:${pad(month)}:${pad(day[2])} ${pad(+clock[1] % 12 + (/pm/i.test(clock[3]) ? 12 : 0))}:${clock[2]}:00`;
         const zone = lines[i + 2] ?? "";
         const explicit = /^GMT([+-])(\d{1,2}):(\d{2})$/.exec(zone);
+        let offset;
         if (zone === "GMT" || zone === "UTC")
             offset = "+00:00";
         else if (explicit && +explicit[2] <= 18 && +explicit[3] < 60 && (+explicit[2] < 18 || +explicit[3] === 0))
             offset = `${explicit[1]}${pad(explicit[2])}:${explicit[3]}`;
-        break;
+        if (capture && (time !== capture.time || offset !== capture.offset)) {
+            capture = undefined;
+            break;
+        }
+        capture = { time, offset };
     }
 
     const coordinates = new Set();
@@ -98,6 +103,6 @@
     return result("info", {
         width: Number(item.dataset.width), height: Number(item.dataset.height),
         filename: filenames.length === 1 ? filenames[0] : null,
-        caption: caption?.trim() || null, time, offset, latitude, longitude
+        caption: caption?.trim() || null, ...capture, latitude, longitude
     });
 }

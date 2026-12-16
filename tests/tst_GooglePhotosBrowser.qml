@@ -48,13 +48,14 @@ Item {
             viewer.cachePath = setup.root + "/cache"
             viewer.show("no_item", {address: "one@example.com"})
             viewer.signingIn = false
-            viewer.updateQualified = false
             viewer.expectedDownload = ""
+            viewer.downloadNavigationPending = true
             // An earlier test can leave the same event behind.
             viewer.calls = []
             browser = createTemporaryObject(browserComponent, host)
             verify(browser)
             tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"), 15000)
+            tryVerify(() => viewer.calls.includes("playback true"))
             viewer.calls = []
         }
 
@@ -127,8 +128,6 @@ Item {
         }
 
         function test_downloadsAreCanceled(): void {
-            viewer.updateQualified = true
-            tryVerify(() => viewer.calls.includes("playback true"))
             let seen = null
             const record = download => seen = download
             browser.profile.downloadRequested.connect(record)
@@ -140,7 +139,6 @@ Item {
         }
 
         function test_attachmentNavigationKeepsTheVerifiedDocument(): void {
-            viewer.updateQualified = true
             viewer.expectedDownload = host.pages + "/download"
             let seen = null
             browser.profile.downloadRequested.connect(download => seen = download)
@@ -155,6 +153,53 @@ Item {
             click("location.href = '/allowed'")
             tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/allowed"))
             verify(viewer.calls.includes("started"))
+        }
+
+        function test_abandonedAttachmentRequiresReloadBeforePlayback(): void {
+            viewer.show("verified", {address: "one@example.com", kind: "photo", imported: true})
+            tryCompare(browser, "canStart", true)
+
+            // Inject the state established by LoadStarted without delivering a terminal event.
+            browser.pendingDownloadNavigation = host.pages + "/download"
+            tryCompare(browser, "canStart", false)
+            viewer.downloadNavigationPending = false
+            tryCompare(browser, "downloadNavigationNeedsReload", true)
+            tryCompare(browser, "pendingDownloadNavigation", "")
+            compare(browser.canStart, false)
+            browser.slideshow = {state: "paused", seconds: 15}
+            const resume = findChild(browser, "resumeSlideshowButton")
+            verify(!!resume, "Object exists")
+            tryCompare(resume, "enabled", false)
+
+            click("location.href = 'https://localhost:18733/secure'")
+            tryVerify(() => viewer.calls.includes("lost"))
+            compare(browser.downloadNavigationNeedsReload, true)
+            compare(browser.canStart, false)
+            compare(resume.enabled, false)
+
+            browser.page.url = host.pages + "/start"
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"))
+            tryCompare(browser, "canStart", true)
+            tryCompare(resume, "enabled", true)
+        }
+
+        function test_unsettledNextRequiresFreshDocument(): void {
+            viewer.show("verified", {address: "one@example.com", kind: "photo", imported: true,
+                        playbackNavigation: "pending"})
+            tryCompare(browser, "canStart", false)
+            browser.slideshow = {state: "paused", seconds: 15}
+            const resume = findChild(browser, "resumeSlideshowButton")
+            verify(!!resume, "Object exists")
+            tryCompare(resume, "enabled", false)
+            viewer.show("verified", {address: "one@example.com", kind: "photo", imported: true,
+                        playbackNavigation: "reload"})
+            tryCompare(browser, "canStart", false)
+            const reload = findChild(browser, "reloadGooglePhotosButton")
+            verify(!!reload, "Object exists")
+            mouseClick(reload)
+            tryVerify(() => viewer.calls.includes("succeeded " + host.pages + "/start"))
+            tryCompare(browser, "canStart", true)
+            tryCompare(resume, "enabled", true)
         }
 
         function test_storedDownloadMatchesTheMenuLabelWithItsShortcut(): void {
@@ -192,6 +237,53 @@ Item {
             compare(js("document.body.dataset.clicked"), "DownloadShift+D")
         }
 
+        function test_readsInfoWhileTheOpenButtonStaysVisible(): void {
+            const playback = fetch("/playback-script")
+            js(`
+                history.pushState({}, "", "/photo/fixture");
+                document.body.innerHTML = \`
+                    <div class="fzyONc" data-media-key="fixture">
+                        <c-wiz data-media-key="fixture" data-width="640" data-height="480">Photo</c-wiz>
+                        <button aria-label="Open info">Open info</button>
+                        <aside data-p='["fixture"]' hidden>
+                            <h1>Info</h1>
+                            <button aria-label="Close info">Close info</button>
+                            <div>Dec 12, 2024</div>
+                            <div>Thu, 3:15 pm</div>
+                            <div>GMT+9:00</div>
+                            <h2>Details</h2>
+                            <div>fixture.jpg</div>
+                        </aside>
+                    </div>\`;
+                const panel = document.querySelector("aside");
+                document.querySelector('[aria-label="Open info"]').onclick = () => panel.hidden = false;
+                document.querySelector('[aria-label="Close info"]').onclick = () => panel.hidden = true;
+                true;
+            `)
+            const command = phase => JSON.parse(js(`(${playback.script})({
+                phase: "${phase}",
+                probe: () => JSON.stringify({item: "fixture", address: "one@example.com", kind: "photo"}),
+                readInfo: (${playback.details})
+            })`))
+            compare(command("read_info").state, "waiting")
+            const info = command("read_info")
+            compare(info.state, "info")
+            compare(info.filename, "fixture.jpg")
+            compare(info.time, "2024:12:12 15:15:00")
+            compare(info.offset, "+09:00")
+
+            js(`document.querySelector("aside").insertAdjacentHTML("beforeend",
+                "<div>Jan 1, 2020</div><div>Wed, 9:00 am</div><div>UTC</div>"); 1`)
+            const ambiguous = command("read_info")
+            compare(ambiguous.filename, "fixture.jpg")
+            compare(ambiguous.time, undefined)
+            compare(ambiguous.offset, undefined)
+
+            compare(command("close_info").state, "waiting")
+            compare(command("close_info").state, "info_closed")
+            compare(js('document.querySelector("aside").hidden'), true)
+        }
+
         function test_devicePermissionsAreDenied(): void {
             js("window.out = {}; Notification.requestPermission().then(r => out.notify = r);"
                 + "navigator.geolocation.getCurrentPosition(() => out.place = 'granted', e => out.place = e.code);"
@@ -226,8 +318,6 @@ Item {
         }
 
         function test_hidingMutesAndKeepsThePage(): void {
-            viewer.updateQualified = true
-            tryVerify(() => viewer.calls.includes("playback true"))
             compare(browser.page.audioMuted, false)
             browser.visible = false
             compare(browser.page.audioMuted, true)

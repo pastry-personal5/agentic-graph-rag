@@ -356,7 +356,6 @@ ScaffoldWindow {
 
             viewer: JSON.parse(root.viewerController?.view ?? "{}")
             accounts: browse.accounts ?? []
-            qualified: root.viewerController?.updateQualified ?? false
             previewSource: browse.viewerPreview?.account === previewAccount && browse.viewerPreview?.item === previewItem
                 ? browse.viewerPreview.image : ""
             onPreviewKeyChanged: Qt.callLater(updateSetup.updatePreview)

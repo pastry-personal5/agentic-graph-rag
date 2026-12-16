@@ -15,8 +15,7 @@ Item {
 
         SlideshowBar {
             width: root.width
-            qualified: false
-            canStart: true
+            canStart: false
             canResume: false
             resumeSession: ""
             slideshow: ({state: "", seconds: 0})
@@ -40,13 +39,13 @@ Item {
             mouseClick(control)
         }
 
-        function test_startsWithChosenIntervalOnlyWhenQualified(): void {
+        function test_startsWithChosenIntervalWhenEligible(): void {
             const bar = createTemporaryObject(barComponent, root)
             const start = findChild(bar, "startSlideshowButton")
             const interval = findChild(bar, "slideshowInterval")
             const starts = createTemporaryObject(signalSpy, root, {target: bar, signalName: "startRequested"})
             compare(start.enabled, false)
-            bar.qualified = true
+            bar.canStart = true
             compare(interval.text, "15")
             interval.text = "0"
             compare(start.enabled, false)
@@ -59,7 +58,7 @@ Item {
         }
 
         function test_pauseResumeAndStopFollowPlaybackState(): void {
-            const bar = createTemporaryObject(barComponent, root, {qualified: true})
+            const bar = createTemporaryObject(barComponent, root)
             const controls = createTemporaryObject(signalSpy, root, {target: bar, signalName: "controlRequested"})
             const pause = findChild(bar, "pauseSlideshowButton")
             const resume = findChild(bar, "resumeSlideshowButton")

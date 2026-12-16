@@ -1,4 +1,5 @@
 use super::*;
+use agentic_graph_rag_core::browse::ViewerRow;
 use cxx_qt::casting::Downcast;
 use cxx_qt_lib::{QByteArray, QCoreApplication, QQmlApplicationEngine, QUrl};
 use std::{
@@ -194,7 +195,9 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         if id == "far" && account == "far-account")
     );
     let mut far = row("far", -1);
+    far.accounts.push(far.accounts[0].clone());
     far.accounts[0].id = "far-account".into();
+    far.accounts[0].address = "other@example.invalid".into();
     deliver(
         request,
         Data::Revealed {
@@ -202,7 +205,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
             accounts: far.accounts.clone(),
         },
     );
-    deliver(receive(), detail(far));
+    deliver(receive(), detail(far.clone()));
     deliver(receive(), Data::Count(1));
     with_controller(&mut |controller| {
         assert_eq!(controller.scroll_id, "far");
@@ -210,6 +213,62 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert_eq!(controller.scope.as_deref(), Some("far-account"));
         assert_eq!(controller.details.as_ref().unwrap().row.position.id, "far");
     });
+
+    with_controller(&mut |controller| controller.set_order(&QString::from("viewer")));
+    let mut request = receive();
+    for (scope, occurrence) in [("far-account", "first"), ("account", "second")] {
+        assert_eq!(request.scope.as_deref(), Some(scope));
+        assert!(
+            matches!(&request.action, Action::ViewerReload { media: Some(id), .. } if id == "far")
+        );
+        let position = ViewerPosition::Isolated(occurrence.into());
+        let mut viewer_row = far.clone();
+        viewer_row.position.id = position.row_id();
+        viewer_row.viewer = Some(ViewerRow {
+            media_id: "far".into(),
+            position,
+        });
+        deliver(
+            request,
+            Data::Reloaded {
+                page: page(vec![viewer_row.clone()]),
+                current: Located::Found(viewer_row.position.clone()),
+                accounts: far.accounts.clone(),
+                range: SelectionBase::Explicit,
+            },
+        );
+        let details = receive();
+        assert!(matches!(&details.action, Action::Details(id) if id == "far"));
+        deliver(details, detail(far.clone()));
+        deliver(receive(), Data::Count(1));
+        with_controller(&mut |controller| {
+            assert_eq!(controller.focus.as_ref(), Some(&viewer_row.position));
+            assert_eq!(
+                controller.selection,
+                Selection::single(&viewer_row.position.id)
+            );
+        });
+        with_controller(&mut |controller| {
+            if scope == "far-account" {
+                controller.set_account(&QString::from("account"));
+            } else {
+                controller.set_order(&QString::from("capture"));
+            }
+        });
+        request = receive();
+    }
+    assert!(matches!(&request.action, Action::Reload { current: Some(id), .. } if id == "far"));
+    deliver(
+        request,
+        reload(vec![far.clone()], Located::Found(far.position.clone())),
+    );
+    deliver(receive(), detail(far.clone()));
+    deliver(receive(), Data::Count(1));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.focus.as_ref(), Some(&far.position));
+        assert_eq!(controller.selection, Selection::single("far"));
+    });
+
     with_controller(&mut |controller| {
         controller.preview_viewer_item(&QString::from("far-account"), &QString::from("slide"));
     });

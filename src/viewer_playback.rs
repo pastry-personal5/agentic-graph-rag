@@ -26,6 +26,13 @@ pub struct Driver {
     receiver: Option<ViewerReceiver>,
     pending: Option<Pending>,
     serial: u64,
+    reload: Option<Reload>,
+}
+
+#[derive(Clone, Copy)]
+enum Reload {
+    Next,
+    Download,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +64,7 @@ struct Pending {
     downloaded: bool,
     file_verified: bool,
     end_seen: bool,
+    next_dispatched: bool,
 }
 
 struct DownloadDirectory(PathBuf);
@@ -74,34 +82,71 @@ impl Driver {
     }
 
     pub fn detach(&mut self) {
-        self.pending = None;
+        self.abandon();
         self.receiver = None;
     }
 
     pub fn invalidate(&mut self) {
-        self.pending = None;
+        self.abandon();
         if let Some(receiver) = &self.receiver {
             receiver.invalidate_document();
         }
     }
 
+    fn abandon(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            self.reload = self.reload.or_else(|| pending.unsettled_navigation());
+        }
+    }
+
+    pub fn loaded_document(&mut self) {
+        self.reload = None;
+    }
+
+    pub fn navigation_state(&self) -> &'static str {
+        match self.reload {
+            Some(Reload::Next) => "reload",
+            Some(Reload::Download) => "reload_download",
+            None if self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.next_dispatched) =>
+            {
+                "pending"
+            }
+            None => "",
+        }
+    }
+
     pub fn ready(&self) -> bool {
-        self.receiver.is_some() && self.pending.is_none()
+        self.receiver.is_some() && self.pending.is_none() && self.reload.is_none()
+    }
+
+    pub fn signed_out(&mut self) {
+        let result = Err(UpdateReason::SignedOut.into());
+        if self.pending.is_some() {
+            self.finish(result);
+        } else if let Some(call) = self.receiver.as_ref().and_then(ViewerReceiver::try_recv) {
+            call.finish(result);
+        }
     }
 
     pub fn command(&mut self) -> Option<Value> {
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| !pending.may_settle() || Instant::now() >= pending.deadline)
-            && let Some(pending) = self.pending.take()
+        if let Some(pending) = &self.pending
+            && (!pending.may_settle() || Instant::now() >= pending.deadline)
         {
-            let reason = if matches!(pending.call.operation, Operation::Download(_)) {
-                UpdateReason::PhotoDownloadUnavailable
-            } else {
-                UpdateReason::ViewerUnavailable
-            };
-            pending.call.finish(Err(reason.into()));
+            let stop = pending.unavailable();
+            self.finish(Err(stop));
+        }
+        if let Some(reload) = self.reload {
+            if let Some(call) = self.receiver.as_ref().and_then(ViewerReceiver::try_recv) {
+                let reason = match reload {
+                    Reload::Next => UpdateReason::ViewerUnavailable,
+                    Reload::Download => UpdateReason::PhotoDownloadUnavailable,
+                };
+                call.finish(Err(reason.into()));
+            }
+            return None;
         }
         if self.pending.is_none() {
             self.pending = Some(Pending {
@@ -119,6 +164,7 @@ impl Driver {
                 downloaded: false,
                 file_verified: false,
                 end_seen: false,
+                next_dispatched: false,
             });
         }
         let pending = self.pending.as_mut()?;
@@ -136,7 +182,10 @@ impl Driver {
             Phase::ReadInfo => "read_info",
             Phase::CloseInfo => "close_info",
             Phase::Poster => "poster",
-            Phase::Advance => "next",
+            Phase::Advance => {
+                pending.next_dispatched = true;
+                "next"
+            }
             Phase::Settle => "settle",
             Phase::Menu => "menu",
             Phase::FindDownload => "find_download",
@@ -182,6 +231,11 @@ impl Driver {
         if ticket.parse::<u64>().ok() != pending.in_flight || pending.in_flight.is_none() {
             return;
         }
+        if Instant::now() >= pending.deadline {
+            let stop = pending.unavailable();
+            self.finish(Err(stop));
+            return;
+        }
         let may_settle = pending.may_settle();
         pending.in_flight = None;
         let result = if !may_settle {
@@ -209,10 +263,25 @@ impl Driver {
         if pending.phase != Phase::Download
             || !pending.click_dispatched
             || !pending.call.is_current()
+            || Instant::now() >= pending.deadline
         {
             return None;
         }
         Some(&pending.directory.as_ref()?.0)
+    }
+
+    pub fn awaiting_download_navigation(&mut self) -> bool {
+        let Some(pending) = &self.pending else {
+            return false;
+        };
+        if !matches!(pending.call.operation, Operation::Download(_)) || !pending.click_dispatched {
+            return false;
+        }
+        if pending.call.is_current() && Instant::now() < pending.deadline {
+            return true;
+        }
+        self.finish(Err(UpdateReason::PhotoDownloadUnavailable.into()));
+        false
     }
 
     pub fn accept_download(&mut self) -> Option<&Path> {
@@ -244,12 +313,35 @@ impl Driver {
 
     fn finish(&mut self, result: Result<Reply, Stop>) {
         if let Some(pending) = self.pending.take() {
+            if result.is_err() {
+                self.reload = self.reload.or_else(|| pending.unsettled_navigation());
+            }
             pending.call.finish(result);
         }
     }
 }
 
 impl Pending {
+    fn unsettled_navigation(&self) -> Option<Reload> {
+        if self.next_dispatched {
+            Some(Reload::Next)
+        } else if self.click_dispatched && !self.accepted {
+            // Qt's download signal has no playback ticket. Fence a click whose
+            // request could still arrive before accepting a new one.
+            Some(Reload::Download)
+        } else {
+            None
+        }
+    }
+
+    fn unavailable(&self) -> Stop {
+        match self.call.operation {
+            Operation::Download(_) => UpdateReason::PhotoDownloadUnavailable,
+            _ => UpdateReason::ViewerUnavailable,
+        }
+        .into()
+    }
+
     fn may_settle(&self) -> bool {
         self.call.is_current()
             || self.call.is_pending()
@@ -288,14 +380,7 @@ impl Pending {
         if std::env::var_os("AGR_OWNER_SLIDESHOW_TRACE").is_some()
             && let Some(fields) = value["diagnostic"].as_array()
         {
-            let counts: Vec<_> = fields
-                .iter()
-                .map(|field| field.as_u64().or_else(|| field.as_bool().map(u64::from)))
-                .collect();
-            eprintln!(
-                "owner slideshow {:?} state={state} counts={counts:?}",
-                self.phase
-            );
+            eprintln!("{}", trace_line(self.phase, state, fields));
         }
         if self.phase == Phase::Advance && state == "sent" {
             self.phase = Phase::Settle;
@@ -326,8 +411,11 @@ impl Pending {
                 account,
                 item: expected,
             } => {
-                if item.account_id != *account || item.item_id != *expected {
-                    return Some(Err(UpdateReason::ViewerMoved.into()));
+                if item.account_id != *account {
+                    return Some(Err(UpdateReason::ViewerAccount.into()));
+                }
+                if item.item_id != *expected {
+                    return Some(Err(UpdateReason::ItemUnavailable.into()));
                 }
                 None
             }
@@ -428,13 +516,22 @@ impl Pending {
                 None
             }
             (_, "moved") => Some(Err(UpdateReason::ViewerMoved.into())),
-            _ => Some(Err(match self.call.operation {
-                Operation::Download(_) => UpdateReason::PhotoDownloadUnavailable,
-                _ => UpdateReason::ViewerUnavailable,
-            }
-            .into())),
+            _ => Some(Err(self.unavailable())),
         }
     }
+}
+
+fn trace_line(phase: Phase, state: &str, fields: &[Value]) -> String {
+    let state = match state {
+        "download_ready" | "end" | "info" | "info_closed" | "info_unavailable" | "menu"
+        | "moved" | "poster" | "ready" | "sent" | "unavailable" | "waiting" => state,
+        _ => "invalid",
+    };
+    let counts: Vec<_> = fields
+        .iter()
+        .map(|field| field.as_u64().or_else(|| field.as_bool().map(u64::from)))
+        .collect();
+    format!("owner slideshow {phase:?} state={state} counts={counts:?}")
 }
 
 fn poster(value: &Value) -> Option<Vec<u8>> {
@@ -546,10 +643,207 @@ mod tests {
     ) {
         driver.answer(
             ticket,
-            &json!({"state": state, "observation": {"address": "one@example.invalid"}}).to_string(),
+            &json!({
+                "state": state,
+                "observation": {"address": "one@example.invalid"},
+                "diagnostic": [1, true]
+            })
+            .to_string(),
             |_| Ok(item.clone()),
             staging,
         );
+    }
+
+    #[test]
+    fn expired_probe_cannot_complete_or_interfere_with_the_next_request() {
+        let port = ViewerPort::default();
+        let mut driver = Driver::default();
+        driver.attach(port.attach());
+        let source = item("source", 1);
+        let claim = Claim {
+            job_id: "fixture".into(),
+            generation: 1,
+        };
+        let later_claim = Claim {
+            job_id: "later-fixture".into(),
+            generation: 2,
+        };
+        let cancel = Cancel::default();
+        let request = Request {
+            claim: &claim,
+            step: 1,
+            cancel: &cancel,
+        };
+        let later = Request {
+            claim: &later_claim,
+            ..request
+        };
+        for callback_before_poll in [false, true] {
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(|| port.verify(&request, &source));
+                let first = command(&mut driver, "probe");
+                reply(&mut driver, &first, "ready", &source, None);
+                let expired = command(&mut driver, "probe");
+                driver.pending.as_mut().unwrap().deadline = Instant::now();
+                if callback_before_poll {
+                    reply(&mut driver, &expired, "ready", &source, None);
+                } else {
+                    assert!(driver.command().is_none());
+                }
+                assert_eq!(
+                    worker.join().unwrap(),
+                    Err(UpdateReason::ViewerUnavailable.into())
+                );
+                assert!(driver.ready());
+                let next = scope.spawn(|| port.verify(&later, &source));
+                let ticket = command(&mut driver, "probe");
+                reply(&mut driver, &expired, "ready", &source, None);
+                reply(&mut driver, &ticket, "ready", &source, None);
+                assert!(!next.is_finished());
+                let ticket = command(&mut driver, "probe");
+                reply(&mut driver, &ticket, "ready", &source, None);
+                assert_eq!(next.join().unwrap(), Ok(source.clone()));
+            });
+        }
+    }
+
+    #[test]
+    fn sign_in_page_interrupts_a_probe_that_cannot_reply_from_photos() {
+        let port = ViewerPort::default();
+        let mut driver = Driver::default();
+        driver.attach(port.attach());
+        let source = item("source", 1);
+        let claim = Claim {
+            job_id: "fixture".into(),
+            generation: 1,
+        };
+        let request = Request {
+            claim: &claim,
+            step: 1,
+            cancel: &Cancel::default(),
+        };
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| port.verify(&request, &source));
+            let probe = command(&mut driver, "probe");
+            driver.signed_out();
+            reply(&mut driver, &probe, "ready", &source, None);
+            assert_eq!(worker.join().unwrap(), Err(UpdateReason::SignedOut.into()));
+            assert!(driver.ready());
+            assert!(driver.command().is_none());
+        });
+    }
+
+    #[test]
+    fn current_reports_account_and_anchor_mismatches_separately() {
+        let port = ViewerPort::default();
+        let mut driver = Driver::default();
+        driver.attach(port.attach());
+        let wrong_account = VerifiedItem {
+            account_id: "other-account".into(),
+            ..item("source", 1)
+        };
+        let claim = Claim {
+            job_id: "fixture".into(),
+            generation: 1,
+        };
+        let request = Request {
+            claim: &claim,
+            step: 1,
+            cancel: &Cancel::default(),
+        };
+        for (observed, reason) in [
+            (wrong_account, UpdateReason::ViewerAccount),
+            (item("other-item", 1), UpdateReason::ItemUnavailable),
+        ] {
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(|| port.current(&request, "account", "source"));
+                let probe = command(&mut driver, "probe");
+                reply(&mut driver, &probe, "ready", &observed, None);
+                assert_eq!(worker.join().unwrap(), Err(reason.into()));
+                assert!(driver.ready());
+            });
+        }
+    }
+
+    #[test]
+    fn playback_trace_keeps_only_known_state_labels_and_numeric_counts() {
+        let fields = json!([
+            true,
+            2,
+            "private-item",
+            "original.jpg",
+            "https://example.invalid/photo"
+        ]);
+        let fields = fields.as_array().unwrap();
+        assert_eq!(
+            trace_line(Phase::Probe, "ready", fields),
+            "owner slideshow Probe state=ready counts=[Some(1), Some(2), None, None, None]"
+        );
+        assert_eq!(
+            trace_line(Phase::Probe, "owner@example.invalid", fields),
+            "owner slideshow Probe state=invalid counts=[Some(1), Some(2), None, None, None]"
+        );
+    }
+
+    #[test]
+    fn unsettled_next_blocks_playback_until_a_new_document_loads() {
+        let port = ViewerPort::default();
+        let mut driver = Driver::default();
+        driver.attach(port.attach());
+        let source = item("source", 1);
+        let destination = item("next", 2);
+        let claim = Claim {
+            job_id: "fixture".into(),
+            generation: 1,
+        };
+        let request = Request {
+            claim: &claim,
+            step: 2,
+            cancel: &Cancel::default(),
+        };
+        for detach in [false, true] {
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(|| port.next(&request, &source));
+                for _ in 0..2 {
+                    let ticket = command(&mut driver, "probe");
+                    reply(&mut driver, &ticket, "ready", &source, None);
+                }
+                let advance = command(&mut driver, "next");
+                assert_eq!(driver.navigation_state(), "pending");
+                let abandoned = if detach {
+                    driver.detach();
+                    advance
+                } else {
+                    reply(&mut driver, &advance, "sent", &source, None);
+                    let settle = command(&mut driver, "settle");
+                    driver.pending.as_mut().unwrap().deadline = Instant::now();
+                    assert!(driver.command().is_none());
+                    settle
+                };
+                assert!(matches!(
+                    worker.join().unwrap(),
+                    Err(Stop::Viewer(UpdateReason::ViewerUnavailable))
+                ));
+                if detach {
+                    driver.attach(port.attach());
+                }
+                assert_eq!(driver.navigation_state(), "reload");
+                assert!(!driver.ready());
+                assert!(driver.command().is_none());
+                driver.invalidate();
+                assert!(!driver.ready());
+                driver.loaded_document();
+                assert!(driver.ready());
+
+                let worker = scope.spawn(|| port.verify(&request, &source));
+                let probe = command(&mut driver, "probe");
+                reply(&mut driver, &abandoned, "ready", &destination, None);
+                reply(&mut driver, &probe, "ready", &source, None);
+                let probe = command(&mut driver, "probe");
+                reply(&mut driver, &probe, "ready", &source, None);
+                assert_eq!(worker.join().unwrap(), Ok(source.clone()));
+            });
+        }
     }
 
     #[test]
@@ -682,6 +976,8 @@ mod tests {
 
     #[test]
     fn download_accepts_one_request_and_rechecks_item_before_releasing_bytes() {
+        use std::os::unix::fs::PermissionsExt;
+
         let port = ViewerPort::default();
         let mut driver = Driver::default();
         driver.attach(port.attach());
@@ -717,7 +1013,13 @@ mod tests {
                 Some(&directory.0),
             );
             let ticket = command(&mut driver, "download");
-            let path = driver.accept_download().unwrap().join(FILE_NAME);
+            let staging = driver.accept_download().unwrap();
+            assert_eq!(staging.parent(), Some(directory.0.as_path()));
+            assert_eq!(
+                fs::metadata(staging).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            let path = staging.join(FILE_NAME);
             assert!(driver.accept_download().is_none());
             fs::write(&path, b"synthetic stored bytes").unwrap();
             driver.download_finished(true);
@@ -727,6 +1029,109 @@ mod tests {
                 reply(&mut driver, &ticket, "ready", &source, Some(&directory.0));
             }
             assert_eq!(run.join().unwrap().unwrap(), b"synthetic stored bytes");
+            assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
+        });
+    }
+
+    #[test]
+    fn unresolved_download_click_cannot_be_accepted_by_a_later_request() {
+        let port = ViewerPort::default();
+        let mut driver = Driver::default();
+        driver.attach(port.attach());
+        let directory = TempDirectory::new();
+        let stage = Some(directory.0.as_path());
+        let source = item("source", 1);
+        let claim = Claim {
+            job_id: "fixture".into(),
+            generation: 1,
+        };
+        let request = Request {
+            claim: &claim,
+            step: 1,
+            cancel: &Cancel::default(),
+        };
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| port.download(&request, &source));
+            for (phase, state) in [
+                ("probe", "ready"),
+                ("probe", "ready"),
+                ("menu", "menu"),
+                ("find_download", "download_ready"),
+                ("download", "sent"),
+            ] {
+                let ticket = command(&mut driver, phase);
+                reply(&mut driver, &ticket, state, &source, stage);
+            }
+            driver.pending.as_mut().unwrap().deadline = Instant::now();
+            assert!(driver.command().is_none());
+            assert_eq!(
+                run.join().unwrap(),
+                Err(UpdateReason::PhotoDownloadUnavailable.into())
+            );
+            assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
+            assert_eq!(driver.navigation_state(), "reload_download");
+            assert!(driver.accept_download().is_none());
+
+            let retry = scope.spawn(|| port.download(&request, &source));
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !retry.is_finished() {
+                assert!(driver.command().is_none());
+                assert!(Instant::now() < deadline, "blocked download did not return");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(
+                retry.join().unwrap(),
+                Err(UpdateReason::PhotoDownloadUnavailable.into())
+            );
+            driver.invalidate();
+            assert!(!driver.ready());
+            driver.loaded_document();
+            assert!(driver.ready());
+        });
+    }
+
+    #[test]
+    fn unclassified_attachment_expires_even_after_the_file_finishes() {
+        let port = ViewerPort::default();
+        let mut driver = Driver::default();
+        driver.attach(port.attach());
+        let directory = TempDirectory::new();
+        let stage = Some(directory.0.as_path());
+        let source = item("source", 1);
+        let claim = Claim {
+            job_id: "fixture".into(),
+            generation: 1,
+        };
+        let request = Request {
+            claim: &claim,
+            step: 1,
+            cancel: &Cancel::default(),
+        };
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| port.download(&request, &source));
+            for (phase, state) in [
+                ("probe", "ready"),
+                ("probe", "ready"),
+                ("menu", "menu"),
+                ("find_download", "download_ready"),
+            ] {
+                let ticket = command(&mut driver, phase);
+                reply(&mut driver, &ticket, state, &source, stage);
+            }
+            let ticket = command(&mut driver, "download");
+            let path = driver.accept_download().unwrap().join(FILE_NAME);
+            fs::write(path, b"synthetic stored bytes").unwrap();
+            assert!(driver.awaiting_download_navigation());
+            reply(&mut driver, &ticket, "sent", &source, stage);
+            driver.download_finished(true);
+            assert!(driver.awaiting_download_navigation());
+            driver.pending.as_mut().unwrap().deadline = Instant::now();
+            assert!(!driver.awaiting_download_navigation());
+            assert!(matches!(
+                run.join().unwrap(),
+                Err(Stop::Viewer(UpdateReason::PhotoDownloadUnavailable))
+            ));
+            assert!(driver.ready());
             assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
         });
     }

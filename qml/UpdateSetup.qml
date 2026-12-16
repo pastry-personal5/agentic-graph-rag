@@ -9,7 +9,6 @@ Pane {
 
     required property var viewer
     required property var accounts
-    required property bool qualified
     property string previewSource: ""
     signal openBrowserRequested()
     signal confirmRequested(string account, string document)
@@ -100,14 +99,6 @@ Pane {
                 enabled: Boolean(picker.currentValue)
                 onClicked: root.confirmRequested(picker.currentValue, String(root.viewer.document))
             }
-        }
-
-        Label {
-            visible: !root.qualified
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: palette.placeholderText
-            text: qsTr("Automatic updates from Google Photos are not available yet.")
         }
 
         ShellButton {

@@ -7,9 +7,9 @@ import QtQuick.Layouts
 Pane {
     id: root
 
-    required property bool qualified
     required property bool canStart
     required property bool canResume
+    property bool canContinue: true
     required property string resumeSession
     required property var slideshow
     required property var session
@@ -39,7 +39,7 @@ Pane {
 
         Label {
             id: intervalLabel
-            visible: root.qualified && !root.running && !root.canResume
+            visible: !root.running && !root.canResume
             text: qsTr("Slideshow interval")
         }
 
@@ -61,7 +61,7 @@ Pane {
             visible: !root.running && !root.canResume
             text: qsTr("Start slideshow")
             highlighted: true
-            enabled: root.qualified && root.canStart && intervalField.validSeconds
+            enabled: root.canStart && intervalField.validSeconds
             onClicked: root.startRequested(intervalField.text, "")
         }
 
@@ -76,7 +76,7 @@ Pane {
         ShellButton {
             objectName: "resumeSlideshowButton"
             visible: root.canResume || root.running && root.paused
-            enabled: root.qualified
+            enabled: root.canContinue
             text: qsTr("Resume slideshow")
             onClicked: {
                 if (root.running)
@@ -103,8 +103,7 @@ Pane {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: !root.qualified ? qsTr("Automatic updates are unavailable while live Google Photos playback is being verified.")
-                : root.running ? qsTr("%1 · %L2 seconds · %L3 saved").arg(root.playbackMessage()).arg(root.slideshow.seconds).arg(root.session?.updateProgress?.processed ?? 0)
+            text: root.running ? qsTr("%1 · %L2 seconds · %L3 saved").arg(root.playbackMessage()).arg(root.slideshow.seconds).arg(root.session?.updateProgress?.processed ?? 0)
                 : intervalLabel.visible && !intervalField.validSeconds ? qsTr("Enter a positive whole number of seconds.")
                 : ""
         }
