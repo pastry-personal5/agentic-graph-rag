@@ -238,8 +238,6 @@ ScaffoldWindow {
             sidebar.focusSelection()
     }
 
-    JobText { id: words }
-
     Connections {
         target: root.browseController
 
@@ -254,11 +252,7 @@ ScaffoldWindow {
         target: root.jobController
 
         function onJobChanged(job: string): void {
-            const row = JSON.parse(job)
-            const detail = words.outcome(row)
-            const attention = row.state === "failed" || (row.progress?.failed ?? 0) > 0 && row.state === "done"
-                || row.state === "stopped" && !["owner", "app_closed"].includes(row.reason)
-            bottom.record(attention, [words.title(row), words.state(row), detail].filter(part => part !== "").join(" · "), row.id)
+            bottom.recordJob(JSON.parse(job))
         }
         function onStarted(id: string): void {
             root.importAccount = ""
@@ -272,7 +266,7 @@ ScaffoldWindow {
                 root.browser.resumeSession = id
         }
         function onRefused(code: string): void {
-            bottom.record(true, words.refused(code))
+            bottom.refused(code)
         }
     }
 
@@ -345,21 +339,8 @@ ScaffoldWindow {
         id: updateSetupPane
 
         UpdateSetup {
-            id: updateSetup
-            readonly property var browse: JSON.parse(root.browseController?.view ?? "{}")
-            readonly property string previewAccount: viewer.account ?? viewer.confirmedAccount ?? ""
-            readonly property string previewItem: viewer.item ?? ""
-            readonly property string previewKey: JSON.stringify([previewAccount, previewItem, browse.revision])
-            function updatePreview(): void {
-                root.browseController?.previewViewerItem?.(previewAccount, previewItem)
-            }
-
+            browseController: root.browseController
             viewer: JSON.parse(root.viewerController?.view ?? "{}")
-            accounts: browse.accounts ?? []
-            previewSource: browse.viewerPreview?.account === previewAccount && browse.viewerPreview?.item === previewItem
-                ? browse.viewerPreview.image : ""
-            onPreviewKeyChanged: Qt.callLater(updateSetup.updatePreview)
-            Component.onCompleted: Qt.callLater(updateSetup.updatePreview)
             onOpenBrowserRequested: root.openBrowser()
             onConfirmRequested: (account, document) => root.viewerController?.confirmAccount(account, document)
         }

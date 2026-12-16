@@ -36,6 +36,7 @@ Implementation started from `63924f8` on a Mac17,7 with rustc 1.98.0. No [deferr
 - The core crate builds alone with `cargo build -p agentic-graph-rag-core`. Its normal dependencies are `serde_json` and `sha2`, with no Qt, CXX or Neo4j crate.
 - `make check` passed with 60 desktop and 48 core tests. `make dev-build` and `qmllint -I target/cxxqt/qml_modules qml/*.qml` passed with no warnings. The video-frame extraction failure recorded during M11 planning did not recur.
 - `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests` passed 58 tests and skipped 17: 16 browser tests without `tests/viewer_server.py` and the P1-M64 account-name case.
+- Disposable Neo4j fixtures passed at the baseline, each on a fresh instance. Warm medians across three runs were 23.99 s for `disposable_neo4j_updates_the_library` and 22.38 s for `disposable_neo4j_imports_and_recovers`. Single runs took 14.33 s for the job queue, 7.84 s for removal, 6.59 s for planned initialization and 8.90 s for Browse capture time. Provisioning a fresh instance took about 4.8 s.
 - Warm medians across three runs: the queue resume-priority selector took 36 ms, the job-control presentation selector 255 ms with 7 data rows, the whole core suite 680 ms, and the 60 non-ignored desktop tests 1,970 ms.
 
 Traced ownership at the baseline:

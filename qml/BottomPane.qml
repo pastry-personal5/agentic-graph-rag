@@ -44,11 +44,25 @@ Pane {
         record(blocked, message)
     }
 
+    // A finished job with failures, a failed job, or a stop the owner did not
+    // ask for needs attention. Everything else is informational.
+    function recordJob(row: var): void {
+        const attention = row.state === "failed" || (row.progress?.failed ?? 0) > 0 && row.state === "done"
+            || row.state === "stopped" && !["owner", "app_closed"].includes(row.reason)
+        record(attention, [words.title(row), words.state(row), words.outcome(row)].filter(part => part !== "").join(" · "), row.id)
+    }
+
+    function refused(code: string): void {
+        record(true, words.refused(code))
+    }
+
     function record(attention: bool, message: string, jobId = ""): void {
         activity.record(attention ? qsTr("Needs attention") : qsTr("Info"), message, jobId)
         if (attention)
             root.Accessible.announce(message, Accessible.Polite)
     }
+
+    JobText { id: words }
 
     function expand(index: int): void {
         selectedTab = index

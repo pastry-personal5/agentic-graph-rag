@@ -25,6 +25,22 @@ Item {
         App.UpdateSetup { width: 600; height: 410; viewer: ({}); accounts: [] }
     }
 
+    Component {
+        id: previewBrowse
+        QtObject {
+            property string view: JSON.stringify({revision: 1, accounts: [{id: "a", address: "one@example.invalid", imported: true}]})
+            property var requests: []
+            function previewViewerItem(account, item) {
+                requests = requests.concat([[account, item]]);
+            }
+        }
+    }
+
+    Component {
+        id: connectedSetup
+        App.UpdateSetup { width: 600; height: 410; viewer: ({state: "verified", imported: true, kind: "photo", account: "a", item: "one"}) }
+    }
+
     TestCase {
         id: test
         name: "ImportJobs"
@@ -161,6 +177,21 @@ Item {
             compare(JSON.parse(jobs.opened).id, "import-one");
             shell.run("open_import", null);
             tryVerify(() => shell.selectedJob?.id === "import-one");
+        }
+
+        function test_updateSetupPreviewsTheOpenItemThroughBrowse() {
+            const browse = createTemporaryObject(previewBrowse, host);
+            const setup = createTemporaryObject(connectedSetup, host, {browseController: browse});
+            compare(setup.accounts.length, 1);
+            tryCompare(browse, "requests", [["a", "one"]]);
+            compare(setup.previewSource, "");
+
+            browse.view = JSON.stringify({revision: 1, accounts: setup.accounts,
+                viewerPreview: {account: "a", item: "one", image: "image://browse/one"}});
+            compare(setup.previewSource, "image://browse/one");
+            setup.viewer = Object.assign({}, setup.viewer, {item: "two"});
+            tryCompare(browse, "requests", [["a", "one"], ["a", "two"]]);
+            compare(setup.previewSource, "");
         }
 
         function test_updateSetupRequiresAnImportedAccountAndItem() {

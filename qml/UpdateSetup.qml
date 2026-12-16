@@ -8,10 +8,25 @@ Pane {
     id: root
 
     required property var viewer
-    required property var accounts
-    property string previewSource: ""
+    // With a Browse controller, the setup reads accounts and requests the
+    // preview of the open item itself.
+    property var browseController: null
+    readonly property var browse: JSON.parse(browseController?.view ?? "{}")
+    property var accounts: browse.accounts ?? []
+    readonly property string previewAccount: viewer.account ?? viewer.confirmedAccount ?? ""
+    readonly property string previewItem: viewer.item ?? ""
+    readonly property string previewKey: JSON.stringify([previewAccount, previewItem, browse.revision])
+    property string previewSource: browse.viewerPreview?.account === previewAccount && browse.viewerPreview?.item === previewItem
+        ? browse.viewerPreview.image : ""
     signal openBrowserRequested()
     signal confirmRequested(string account, string document)
+
+    function updatePreview(): void {
+        root.browseController?.previewViewerItem?.(previewAccount, previewItem)
+    }
+
+    onPreviewKeyChanged: Qt.callLater(root.updatePreview)
+    Component.onCompleted: Qt.callLater(root.updatePreview)
 
     readonly property var importedAccounts: root.accounts.filter(account => account.imported)
     readonly property bool unclearItem: viewer.state === "account_unclear" && Boolean(viewer.item)

@@ -238,6 +238,35 @@ Item {
             compare(retries, 1);
         }
 
+        function test_jobSummariesReachTheBottomPane_data() {
+            return [
+                {tag: "failed", job: {id: "j1", kind: "import", account: "a@example.invalid", state: "failed"}, level: "Needs attention"},
+                {tag: "done with failures", job: {id: "j2", kind: "import", account: "a@example.invalid", state: "done", progress: {failed: 2}}, level: "Needs attention"},
+                {tag: "stopped by owner", job: {id: "j3", kind: "update", account: "a@example.invalid", state: "stopped", reason: "owner"}, level: "Info"},
+                {tag: "stopped by source", job: {id: "j4", kind: "update", account: "a@example.invalid", state: "stopped", reason: "source_missing"}, level: "Needs attention"},
+                {tag: "done", job: {id: "j5", kind: "import", account: "a@example.invalid", state: "done"}, level: "Info"},
+            ];
+        }
+
+        function test_jobSummariesReachTheBottomPane(data) {
+            const activity = control("libraryActivity");
+            const before = activity.count;
+            jobs.jobChanged(JSON.stringify(data.job));
+            tryCompare(activity, "count", before + 1);
+            const row = activity.model.get(activity.count - 1);
+            compare(row.level, data.level);
+            compare(row.jobId, data.job.id);
+            verify(row.message.startsWith(data.job.kind === "update" ? "Update library · " : "Import · "), row.message);
+        }
+
+        function test_refusalsNeedAttention() {
+            const activity = control("libraryActivity");
+            const before = activity.count;
+            jobs.refused("busy");
+            tryCompare(activity, "count", before + 1);
+            compare(activity.model.get(activity.count - 1).level, "Needs attention");
+        }
+
         function test_activityBoundPreservesReadingPosition() {
             shell.run("show_activity", null);
             const activity = control("libraryActivity");
