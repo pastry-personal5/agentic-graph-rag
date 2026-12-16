@@ -45,3 +45,9 @@ Traced ownership at the baseline:
 - **Revisions.** `imports::advance_revision` bumps the visible revision for Import, Update steps and repair. `removal::advance` bumps the visible and suppression revisions together for Remove and Allow reimport. `removal::revision` reads the suppression revision for Import and Update commits, and `removal::marked` reads scoped markers for both.
 - **Writable open.** `Connection::open_for_import` is called by the job worker, the Browse removal worker and the import fixture.
 - **Queued Update variants.** `Payload::Update` and `Kind::Update` describe foreground sessions in job storage, the job controller, the viewer controller and update history. Only queue dispatch of updates is legacy, through the test-only [dispatcher](../../src/library_update.rs). The variants stay. The core [queue tests](../../crates/agentic-graph-rag-core/src/jobs/tests.rs) already run Import and Update kinds through one scripted queue and serve as reuse evidence.
+
+### Stage 4 desktop composition
+
+- The bottom pane now decides which job summaries need attention and formats them, and Update library setup requests its own preview through the Browse controller. The shell routes controller signals and passes controllers only.
+- Qt Quick tests passed offscreen with 65 passed and 17 skipped, the same skips as the baseline. New cases cover attention levels for five job states, refusals, and the setup's own preview requests. `qmllint` stayed clean. The project QML review lint flagged only `var` properties that follow the shell's existing convention and test-only model reads.
+- A live Peekaboo check on a disposable library at 1500 × 932 covered initialization, the ready state, the empty Update library setup prerequisite and the Activity entries. The app log had no QML warnings. No pre-change capture or larger-size capture exists, so the visual baseline comparison remains open.
