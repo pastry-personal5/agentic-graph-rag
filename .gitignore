@@ -23,3 +23,6 @@ CMakeLists.txt.user*
 
 config/*
 !config/global_config.example.yaml
+
+# Local agent tool state
+/.qwen/
