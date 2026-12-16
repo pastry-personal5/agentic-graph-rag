@@ -1,4 +1,5 @@
 use super::*;
+use crate::browse_worker::REMOVED_PAGE;
 use crate::local_library::{FAULT, import_fixture::FixtureLibrary};
 use agentic_graph_rag_core::import::Digest;
 
@@ -182,4 +183,38 @@ fn disposable_neo4j_removes_shared_items() {
         fixture.query("MATCH (m:AGRRemovalMarker)-[:AGR_MARKED_IN]->(g) RETURN m.key, g.id"),
         [[json!(viewer_key), json!("third")]]
     );
+
+    // Same-time groups page by removal time and group ID without missing or
+    // repeating an entry across a page boundary.
+    fixture.query(&format!(
+        "UNWIND range(0, {}) AS index
+         CREATE (:AGRRemoval {{id: 'page-' + right('00' + toString(index), 2),
+                  removed_ms: 5, accounts: []}})",
+        REMOVED_PAGE + 1
+    ));
+    let all = library.removed(None, 100).unwrap();
+    let mut paged = vec![];
+    let mut after = None;
+    loop {
+        let page = library.removed(after.as_ref(), REMOVED_PAGE + 1).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        paged.extend(page.iter().map(|row| row.position.group_id.clone()));
+        after = page.last().map(|row| row.position.clone());
+    }
+    let all_ids: Vec<_> = all
+        .iter()
+        .map(|row| row.position.group_id.as_str())
+        .collect();
+    assert_eq!(paged, all_ids);
+    // The same-time run appears consecutively in group ID order, and the
+    // page boundary falls inside it.
+    let run: Vec<_> = paged
+        .iter()
+        .skip_while(|id| !id.starts_with("page-"))
+        .take_while(|id| id.starts_with("page-"))
+        .collect();
+    assert_eq!(run.len(), REMOVED_PAGE + 2);
+    assert!(run.windows(2).all(|pair| pair[0] > pair[1]));
 }

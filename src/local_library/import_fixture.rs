@@ -519,6 +519,8 @@ fn verify_update_migration(fixture: &FixtureLibrary) {
     let library = Arc::new(fixture.open("app").unwrap());
     let jobs = Jobs(library.clone());
     let saved = jobs.job("prior-update").unwrap().unwrap();
+    // The legacy record carries no suppressed counter; it reads as zero.
+    assert_eq!(saved.checkpoint.as_ref().unwrap().suppressed, 0);
     let import = jobs.job("prior-import").unwrap().unwrap();
     let before =
         fixture.query("MATCH (r:AGRReceipt {job_id: 'prior-update'}) RETURN properties(r)");
