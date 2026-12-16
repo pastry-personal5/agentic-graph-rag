@@ -34,10 +34,11 @@ FocusScope {
         }
 
         Label {
+            objectName: "removedItemsExplanation"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: palette.placeholderText
-            text: qsTr("Allow reimport makes the item eligible for a future import or update. The library can recognize only sources it has already linked to the item.")
+            text: qsTr("Allow reimport makes this group eligible for a future import or update. The library can recognize only sources it has already linked to the item, so an observation without a known source key can return.")
         }
 
         Label {
@@ -112,6 +113,7 @@ FocusScope {
         }
 
         ShellButton {
+            objectName: "moreRemovedItemsAction"
             visible: root.removal?.more ?? false
             enabled: !root.removal?.busy
             text: qsTr("Show more")

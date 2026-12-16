@@ -296,6 +296,13 @@ impl RemovalAction {
         if writable.library_id != library {
             return Err(Failure::WrongLibrary);
         }
+        // Allow reimport carries no bound revision, so capture the current
+        // revision before the write as its settlement fallback.
+        let before = if matches!(self, Self::Allow(_)) {
+            db.revision().ok()
+        } else {
+            None
+        };
         let result = match self {
             Self::List(after) => writable
                 .removed(after.as_ref(), REMOVED_PAGE + 1)
@@ -310,12 +317,15 @@ impl RemovalAction {
                 .allow_reimport(request)
                 .map(|()| RemovalData::Allowed),
         };
-        // Removal validates the bound revision and advances it once. Deliver
-        // that commit even if the subsequent Browse reload loses its connection.
-        let revision = match (self, &result) {
-            (Self::Remove(request), Ok(_)) => request.revision + 1,
-            _ => db.revision()?,
-        };
+        let revision = settled_revision(
+            match (self, &result) {
+                (Self::Remove(request), Ok(_)) => Some(request.revision),
+                _ => None,
+            },
+            matches!(self, Self::Allow(_)) && result.is_ok(),
+            before,
+            || db.revision(),
+        )?;
         Ok(Reply {
             root: db.root().to_owned(),
             baseline: revision,
@@ -323,6 +333,61 @@ impl RemovalAction {
             observed: revision,
             data: Data::Removal(result),
         })
+    }
+}
+
+/// The revision a settled removal command delivers. A Remove carries the
+/// revision it bound, so its reply never depends on a follow-up read. A
+/// settled Allow reimport keeps its outcome when that read fails and falls
+/// back to the best-effort revision captured before the write, so a failed
+/// re-read can never replace the settled result with an error.
+fn settled_revision(
+    remove_bound: Option<u64>,
+    allow_settled: bool,
+    before: Option<u64>,
+    read: impl FnOnce() -> Result<u64, Failure>,
+) -> Result<u64, Failure> {
+    if let Some(bound) = remove_bound {
+        return Ok(bound + 1);
+    }
+    match read() {
+        Ok(revision) => Ok(revision),
+        Err(_) if allow_settled => Ok(before.map_or(0, |revision| revision + 1)),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settled_removal_replies_survive_a_failed_follow_up_read() {
+        // A settled Remove delivers its bound revision plus one without
+        // reading, even though a read would fail.
+        assert_eq!(
+            settled_revision(Some(6), false, None, || Err(Failure::Database)),
+            Ok(7)
+        );
+        // A settled Allow keeps its result when the follow-up read fails and
+        // falls back to the pre-write revision plus one.
+        assert_eq!(
+            settled_revision(None, true, Some(4), || Err(Failure::Database)),
+            Ok(5)
+        );
+        // With no pre-write revision the fallback cannot advance the known
+        // revision, but the settled result still stands.
+        assert_eq!(
+            settled_revision(None, true, None, || Err(Failure::Database)),
+            Ok(0)
+        );
+        // A successful follow-up read wins for Allow.
+        assert_eq!(settled_revision(None, true, Some(4), || Ok(8)), Ok(8));
+        // A failed read still fails a command whose write did not settle.
+        assert_eq!(
+            settled_revision(None, false, Some(4), || Err(Failure::Database)),
+            Err(Failure::Database)
+        );
     }
 }
 

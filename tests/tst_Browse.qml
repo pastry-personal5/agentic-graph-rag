@@ -31,7 +31,8 @@ Item {
                     accounts: [{id: "a", address: "fixture@example.invalid"}], account: "",
                     viewport: "", offset: 0, focus: "", current: "", scroll: "", scrollEpoch: 0,
                     revealEpoch: 0, selected: {}, count: 0, bulkSelection: false, details: null,
-                    removeRevision: "42", removal: {busy: false, notice: "", rows: []}
+                    removeRevision: "42", libraryEpoch: "1",
+                    removal: {busy: false, notice: "", rows: []}
                 })
                 property string view: JSON.stringify(state)
                 property string selectionCommand: ""
@@ -55,8 +56,8 @@ Item {
                 }
                 function selectAll() { keyboardCommand = "all" }
                 function clearSelection() { keyboardCommand = "clear" }
-                function requestRemoval(id, revision) {
-                    removalCommand = id + " " + revision
+                function requestRemoval(id, revision, epoch) {
+                    removalCommand = [id, revision, epoch].join(" ")
                     update({details: null, removal: {busy: false, notice: "", rows: []}})
                 }
                 function loadRemoved(more) {
@@ -154,11 +155,13 @@ Item {
 
             mouseClick(remove)
             tryVerify(() => app.details.confirmation?.opened)
-            app.stub.update({removeRevision: "43"})
+            // The confirmation keeps the revision and library identity it
+            // captured when it opened, even if the view moves on.
+            app.stub.update({removeRevision: "43", libraryEpoch: "2"})
             const confirm = findChild(app.details.confirmation.footer, "confirmRemoveLibraryItem")
             verify(confirm)
             mouseClick(confirm)
-            tryCompare(app.stub, "removalCommand", "bound 42")
+            tryCompare(app.stub, "removalCommand", "bound 42 1")
             tryCompare(app.details, "confirmationOpen", false)
 
             mouseClick(findChild(app, "removedItemsAction"))
@@ -173,6 +176,34 @@ Item {
             tryCompare(app.stub, "removalCommand", "allow second-group")
             tryCompare(list, "count", 1)
             tryVerify(() => list.model[0]?.id === "first-group")
+        }
+
+        function test_removedItemsStayReachableWhenTheTimelineIsEmpty() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            app.stub.rows = "[]"
+            app.stub.update({status: "empty", details: null})
+            const removed = findChild(app, "removedItemsAction")
+            verify(!!removed, "Object exists")
+            tryCompare(removed, "visible", true)
+            tryCompare(removed, "enabled", true)
+            mouseClick(removed)
+            tryCompare(app.stub, "removalCommand", "list")
+            const explanation = findChild(app, "removedItemsExplanation")
+            verify(!!explanation, "Object exists")
+            tryCompare(explanation, "visible", true)
+            verify(explanation.text.includes("eligible for a future import or update"))
+            verify(explanation.text.includes("an observation without a known source key can return"))
+            app.stub.update({removal: {busy: false, notice: "", more: true, rows: [
+                {id: "first-group", time: 1700000000000, accounts: [
+                    {address: "fixture@example.invalid", takeout: true, viewer: false}
+                ]}
+            ]}})
+            const more = findChild(app, "moreRemovedItemsAction")
+            verify(!!more, "Object exists")
+            tryCompare(more, "visible", true)
+            mouseClick(more)
+            tryCompare(app.stub, "removalCommand", "more")
         }
 
         function test_pointerAndKeyboardCommandsAreScoped() {

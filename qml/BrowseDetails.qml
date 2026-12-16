@@ -24,7 +24,7 @@ Item {
         onLoaded: (item as RemoveItemSheet).open()
         sourceComponent: RemoveItemSheet {
             target: root.removalTarget
-            onAccepted: root.controller.requestRemoval(target.id, target.revision)
+            onAccepted: root.controller.requestRemoval(target.id, target.revision, target.libraryEpoch)
             onClosed: {
                 root.removalTarget = null
                 if (!root.view.removal?.busy)
@@ -123,6 +123,7 @@ Item {
                     text: qsTr("Remove from library…")
                     onClicked: root.removalTarget = {
                         id: root.photo.id, revision: root.view.removeRevision,
+                        libraryEpoch: root.view.libraryEpoch,
                         description: capture.instantText || capture.localText || capture.kindText,
                         accounts: root.photo.accounts, image: root.photo.image
                     }

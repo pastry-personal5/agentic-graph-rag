@@ -49,6 +49,20 @@ fn reload(rows: Vec<Row>, current: Located<Position>) -> Data {
     }
 }
 
+fn removed_row(group: &str, removed_ms: u64) -> removal::Removed {
+    removal::Removed {
+        position: removal::Position {
+            removed_ms,
+            group_id: group.into(),
+        },
+        accounts: vec![removal::Account {
+            address: "fixture@example.invalid".into(),
+            takeout: true,
+            viewer: false,
+        }],
+    }
+}
+
 fn detail(row: Row) -> Data {
     Data::Details(Box::new(Located::Found(Details {
         row,
@@ -269,16 +283,48 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert_eq!(controller.selection, Selection::single("far"));
     });
 
+    // A confirmation captured before the latest library bind is stale even
+    // though the media, revision and selection still match the current view.
+    with_controller(&mut |controller| {
+        controller.request_removal(
+            &QString::from("far"),
+            &QString::from("4"),
+            &QString::from("3"),
+        );
+    });
+    let refresh = receive();
+    assert!(matches!(refresh.action, Action::Reload { .. }));
+    deliver(
+        refresh,
+        reload(vec![far.clone()], Located::Found(far.position.clone())),
+    );
+    deliver(receive(), detail(far.clone()));
+    deliver(receive(), Data::Count(1));
+
     with_controller(&mut |controller| {
         controller.preview_viewer_item(&QString::from("far-account"), &QString::from("slide"));
     });
     deliver(receive(), Data::ViewerPreview(Some(row("far", -1))));
     with_controller(&mut |controller| {
         assert!(controller.viewer_preview.is_some());
-        controller.request_removal(&QString::from("far"), &QString::from("4"));
+        controller.request_removal(
+            &QString::from("far"),
+            &QString::from("4"),
+            &QString::from("4"),
+        );
     });
     let request = receive();
     assert!(matches!(request.action, Action::Removal(_)));
+    // While the command is pending, a duplicate submission cannot enqueue
+    // another removal.
+    with_controller(&mut |controller| {
+        controller.request_removal(
+            &QString::from("far"),
+            &QString::from("4"),
+            &QString::from("4"),
+        );
+    });
+    assert!(requests.try_recv().is_err());
     deliver(
         request,
         Data::Removal(Ok(RemovalData::Erased { id: "far".into() })),
@@ -287,6 +333,71 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert!(controller.viewer_preview.is_none());
         assert!(controller.details.is_none());
         assert!(controller.rows.is_empty());
+    });
+    // The erasure settles with a reload of the surviving window.
+    let refresh = receive();
+    assert!(matches!(refresh.action, Action::Reload { .. }));
+    deliver(refresh, reload(vec![], Located::Missing));
+    deliver(receive(), Data::Count(0));
+    // A removed item cannot be confirmed again: the captured target no
+    // longer matches the open details.
+    with_controller(&mut |controller| {
+        controller.request_removal(
+            &QString::from("far"),
+            &QString::from("4"),
+            &QString::from("4"),
+        );
+    });
+    let refresh = receive();
+    assert!(matches!(refresh.action, Action::Reload { .. }));
+    deliver(refresh, reload(vec![], Located::Missing));
+    deliver(receive(), Data::Count(0));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.removal_notice, "stale");
+        assert!(controller.rows.is_empty());
+    });
+
+    // Removed items page by removal time and group ID, and append on demand.
+    with_controller(&mut |controller| controller.load_removed(false));
+    let request = receive();
+    assert!(matches!(
+        &request.action,
+        Action::Removal(RemovalAction::List(None))
+    ));
+    let first: Vec<_> = (0..=(REMOVED_PAGE as u64))
+        .map(|index| removed_row(&format!("group-{index}"), index))
+        .collect();
+    deliver(
+        request,
+        Data::Removal(Ok(RemovalData::Listed {
+            rows: first,
+            append: false,
+        })),
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(controller.removed.len(), REMOVED_PAGE);
+        assert!(controller.removed_more);
+        controller.load_removed(true);
+    });
+    let request = receive();
+    assert!(matches!(
+        &request.action,
+        Action::Removal(RemovalAction::List(Some(_)))
+    ));
+    deliver(
+        request,
+        Data::Removal(Ok(RemovalData::Listed {
+            rows: vec![removed_row("group-tail", 0)],
+            append: true,
+        })),
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(controller.removed.len(), REMOVED_PAGE + 1);
+        assert!(!controller.removed_more);
+        assert_eq!(
+            controller.removed.last().unwrap().position.group_id,
+            "group-tail"
+        );
     });
     browse_worker::fixture_sender(None);
 }

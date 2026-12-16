@@ -72,7 +72,12 @@ pub mod ffi {
         fn reveal(self: Pin<&mut BrowseController>, id: &QString, account: &QString);
         #[qinvokable]
         #[cxx_name = "requestRemoval"]
-        fn request_removal(self: Pin<&mut BrowseController>, id: &QString, revision: &QString);
+        fn request_removal(
+            self: Pin<&mut BrowseController>,
+            id: &QString,
+            revision: &QString,
+            epoch: &QString,
+        );
         #[qinvokable]
         #[cxx_name = "loadRemoved"]
         fn load_removed(self: Pin<&mut BrowseController>, more: bool);
@@ -202,6 +207,9 @@ impl ffi::BrowseController {
             "revision": state.known_revision.to_string(),
             "notice": state.notice,
             "removeRevision": state.view_revision.map(|revision| revision.to_string()),
+            // Changes whenever the active library identity changes, so a
+            // confirmation captured against an earlier library goes stale.
+            "libraryEpoch": state.session.to_string(),
             "removal": {
                 "busy": state.removal_busy, "notice": state.removal_notice,
                 "more": state.removed_more,
@@ -301,20 +309,34 @@ impl ffi::BrowseController {
         self.publish(false);
     }
 
-    fn request_removal(mut self: Pin<&mut Self>, id: &QString, revision: &QString) {
+    fn request_removal(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        revision: &QString,
+        epoch: &QString,
+    ) {
         if self.removal_busy || self.library.is_empty() {
             return;
         }
         let id = id.to_string();
+        // Revalidate the whole snapshot the sheet captured: the library
+        // identity, the visible revision and the open details. A stale
+        // confirmation requires a fresh deliberate Remove.
+        let bound = epoch
+            .to_string()
+            .parse::<u64>()
+            .is_ok_and(|epoch| epoch == self.session);
         let valid = revision
             .to_string()
             .parse::<u64>()
             .ok()
             .filter(|rev| Some(*rev) == self.view_revision);
         let Some(revision) = valid.filter(|_| {
-            self.details
-                .as_ref()
-                .is_some_and(|d| d.row.position.id == id)
+            bound
+                && self
+                    .details
+                    .as_ref()
+                    .is_some_and(|d| d.row.position.id == id)
         }) else {
             self.as_mut().rust_mut().removal_notice = "stale";
             self.refresh();

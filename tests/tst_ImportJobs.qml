@@ -116,6 +116,11 @@ Item {
             browse.removalCommitted(false)
             compare(lastCall(), "refreshReports")
             compare(shell.importActive, true)
+            // A removal of the selected item keeps the current destination:
+            // completion with Import open never pulls focus back to Browse.
+            browse.removalCommitted(true)
+            compare(lastCall(), "refreshReports")
+            compare(shell.importActive, true)
         }
 
         function test_setupExplainsWhatIsMissing() {
