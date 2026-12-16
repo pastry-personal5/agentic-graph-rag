@@ -62,7 +62,7 @@ Traced ownership at the baseline:
 
 ## P1-M11 handoff
 
-Delivered on branch `p1-m29-refactoring`. The code is complete at `dc936c8`; later commits add evidence only. Product behavior, schema 7 and the job, checkpoint and receipt formats are unchanged.
+Delivered on branch `p1-m29-refactoring`. The code is complete at `357cfaf`; later commits add evidence only. Product behavior, schema 7 and the job, checkpoint and receipt formats are unchanged.
 
 | Boundary | Module path |
 |---|---|
