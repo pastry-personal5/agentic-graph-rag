@@ -83,6 +83,7 @@ Run only the tests [related to the milestone](#test-scope-by-milestone).
 | `disposable_neo4j_upgrades_a_previous_library` | The schema, library upgrade or backup checks |
 | `disposable_neo4j_browses_capture_time` | Capture order, account filters, read isolation, or the Browse indexes |
 | `disposable_neo4j_updates_the_library` | Viewer matching, Next links, step receipts, or update suppression |
+| `disposable_neo4j_recovers_foreground_update_after_restart` | Foreground update recovery across a Neo4j service restart |
 | `disposable_neo4j_removes_shared_items` | Removal, Allow reimport, or thumbnail cleanup |
 | `disposable_neo4j_imports_a_private_export` | Nothing before P1-M64, where it is an acceptance check |
 
@@ -95,6 +96,7 @@ Import tests use the same variable and require the settings directory to be name
 - Run `cargo test --quiet disposable_neo4j_upgrades_a_previous_library -- --ignored` twice on one instance. Set `AGR_FIXTURE_FROM` to `1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, or `6-populated` for both runs. The first run creates a library with that schema version. Stop the service, create a dump with `neo4j-admin database dump`, restart the service, and set `AGR_FIXTURE_BACKUP` to the dump for the second run. The `2-pending-v3` case records a partially applied v3 attempt after the dump exists.
 - Run `cargo test --quiet disposable_neo4j_browses_capture_time -- --ignored --nocapture` to verify timeline order, read isolation and the actual query plans. It prints index names and row counts from the synthetic dataset.
 - Run `cargo test --quiet disposable_neo4j_updates_the_library -- --ignored` for update matching, receipts and viewer order. Run `cargo test --quiet disposable_neo4j_measures_update_steps -- --ignored --nocapture` on a separate fresh instance to measure real step commits and Stop on a 100,000-item synthetic chain.
+- Run `cargo test --quiet disposable_neo4j_recovers_foreground_update_after_restart -- --ignored` on its own fresh instance started with `neo4j start`. The test uses `neo4j` from `PATH` and stops and restarts the service using the fixture's private `conf` directory and `run/neo4j.pid`. Stop that instance after the test.
 - In P1-M64, run `cargo test --release --quiet disposable_neo4j_imports_a_private_export -- --ignored --nocapture` with `AGR_FIXTURE_EXPORT` set to an export. It prints counts only. Delete the instance afterward because it holds private metadata and thumbnails.
 
 The media files in `tests/fixtures` are synthetic and were made with Image I/O and AVFoundation, except a one-pixel WebP sample that Image I/O cannot write.

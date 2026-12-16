@@ -49,10 +49,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M28 architecture](phase-1/milestone-28-one-record-per-photo-architecture.md) | Account copies, import matching, report query and the merging upgrade. |
 | [P1-M10 overview](phase-1/milestone-10-update-library-overview.md) | Account-bound updates, Google Photos order and live acceptance. |
 | [P1-M10 architecture](phase-1/milestone-10-update-library-architecture.md) | Job kinds, viewer requests, item matching, link rules and Google Photos order. |
+| [P1-M29 overview](phase-1/milestone-29-refactoring-overview.md) | Refactoring scope, handoffs and completion checklist. |
+| [P1-M29 architecture](phase-1/milestone-29-refactoring-architecture.md) | Library writes, job and GUI boundaries, graph and AI handoffs, and modular test suites. |
 | [P1-M11 overview](phase-1/milestone-11-removal-and-reimport-overview.md) | Local removal, suppression, Allow reimport and acceptance checks. |
 | [P1-M11 architecture](phase-1/milestone-11-removal-and-reimport-architecture.md) | Atomic removal, asset cleanup and source marker checks. |
-| [P1-M29 overview](phase-1/milestone-29-refactoring-overview.md) | Refactoring scope, handoffs and completion checklist. |
-| [P1-M29 architecture](phase-1/milestone-29-refactoring-architecture.md) | Library writes, job and AI task boundaries, graph edit cases and GUI polish passes. |
 | [P1-M12 overview](phase-1/milestone-12-settings-and-ai-backends-overview.md) | Task profiles, credentials, permissions and default call limit. |
 | [P1-M12 architecture](phase-1/milestone-12-settings-and-ai-backends-architecture.md) | Private preferences, Keychain and capability checks. |
 | [P1-M13 overview](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) | Job estimates, limits and deterministic recovery checks. |

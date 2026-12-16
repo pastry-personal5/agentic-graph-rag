@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-16 — Completed P1-M10 after live playback through the end of the timeline, stored-file comparisons for both upload qualities, and Takeout ID qualification on six pairs. Standard builds now enable eligible accounts to start and resume updates. [Owner run evidence](milestone-10-update-library-overview.md#december-16-owner-run)
+
+- 2026-12-14 — The owner moved P1-M29 immediately after P1-M10 completion. P1-M11 resumes after P1-M29 and uses its library write and test boundaries. [Phase 1 order](phase-1.md#p1-m29--refactoring)
+
+- 2026-12-14 — Refined P1-M29 around existing library write and worker contracts. Added independently runnable test suites, coverage checks and a timing baseline for focused changes. [Architecture](milestone-29-refactoring-architecture.md#modular-test-suites)
+
 - 2026-12-14 — The owner approved HTTPS navigation to `*.google.com` in the embedded browser after sign-in stopped at a blocked link to `gds.google.com`. [Page policy](milestone-09-google-photos-browser-architecture.md#page-policy)
 
 - 2026-12-14 — The owner asked to complete synthetic M10 verification before live qualification. Bound account confirmation to the current Google Photos slot and corrected how update entries appear in Problems. [Synthetic closeout](milestone-10-update-library-overview.md#december-14-synthetic-closeout)

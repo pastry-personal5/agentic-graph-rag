@@ -22,8 +22,7 @@ Use this checklist on your Mac for the Google Photos slideshow and local removal
        echo "Choose the separate test settings folder supplied for this run."
        exit 1
      fi
-     AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS="$test_settings" \
-       AGENTIC_GRAPH_RAG_QUALIFY_VIEWER=1 make dev-run-mac
+     AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS="$test_settings" make dev-run-mac
    )
    ```
 
@@ -40,8 +39,11 @@ You can do test 3 as soon as both imports finish.
 3. Click **Pause slideshow**. Once the bar says **Paused**, wait about 10 seconds. **Pass** if the photo and saved count stay put. Click **Resume slideshow**, let one more photo save, then click **Stop slideshow**. Wait about 10 seconds after it finishes stopping. **Pass** if playback resumes with **5 seconds** and the viewer stays on the same photo after Stop.
 4. Click **View progress** or close the browser, open **Update library**, and click the stopped row in **Update history**. **Pass** if the session shows **Stopped** and a **visited** count. In **Browse**, choose the first account and **Google Photos order**. **Pass** if the saved photos follow the order you just saw.
 5. Open Google Photos again and switch to the second test account with a photo open. Open the Storage saver photo from that account’s main **Photos** timeline and check the account in the bar before starting. Save at least one photo, then click **Close Google Photos** during playback. **Pass** if the photo appears under the second account in **Browse** and the second session shows **Stopped** in **Update history**.
+6. For the technical qualification, start a short pass at a photo near a video and the end of the main timeline. Note whether the pass reaches the video, whether its thumbnail and capture details appear in Browse, and whether the last slide ends the session as **Done**. Confirm the immediate neighbors with ordinary navigation in Google Photos.
 
-For the download comparison, open the same Storage saver photo in your regular browser. Click **More** (three dots) → **Download**. Keep that download and the original file for the Original quality photo handy. Tell the developer where to find them on your Mac so they can compare them with the files recorded by the app. Keep the small Takeout exports handy for the matching check, too.
+For the download comparison, open the same Storage saver photo in your regular browser. Click **More** (three dots) → **Download**. Keep that download and the source file for the Original quality photo on your Mac. Share their local paths with the developer to compare against the digests, dimensions, and formats the app recorded. The app deletes the temporary downloads after processing.
+
+For Takeout matching, keep the small exports on your Mac. In each test account, manually open the main-timeline photos that correspond to entries in the export. The developer compares those known pairs on your Mac and records aggregate match counts.
 
 ## 3. Remove a photo and allow it back
 
@@ -62,6 +64,7 @@ Slideshow timing and direction:
 Pause, Resume, and Stop:
 Stopped history and Browse order:
 Second account and Close Google Photos:
+Video details and verified end:
 Cancel and confirm removal:
 Photo stays removed after repeat import:
 Photo returns after Allow reimport and import:

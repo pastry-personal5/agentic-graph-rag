@@ -69,7 +69,7 @@ In **Settings → AI backends**, assign a saved backend item to each task in **T
 
 Reimporting the same Takeout export can fill in source titles and matching fields that older imports did not save. This can improve matching during later updates while keeping the existing library records for unchanged originals.
 
-The planned jobs save AI-generated titles and descriptions. The planned **Google Photos order** follows one signed-in account's viewer timeline. [Import and timeline order](product-behavior.md#import-and-timeline-order)
+**Google Photos order** follows the portions of one account's main timeline observed during updates. Later milestones add jobs that save AI-generated titles and descriptions. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
 ### Duplicates between accounts
 
@@ -83,7 +83,7 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 - The account must use the address you entered in **Import**. Capitalization does not matter, but dots and plus tags do.
 - Open the item from the main Photos timeline. Albums, search results and shared items cannot start an update.
-- The browser allows HTTPS links to `*.google.com` and the [additional sign-in endpoints](phase-1/milestone-09-google-photos-browser-architecture.md#page-policy). It blocks new windows, unsolicited downloads, and camera, microphone, location or notification requests. The planned slideshow downloads only the current photo through its verified update session.
+- The browser allows HTTPS links to `*.google.com` and the [additional sign-in endpoints](phase-1/milestone-09-google-photos-browser-architecture.md#page-policy). It blocks new windows, unsolicited downloads, and camera, microphone, location or notification requests. The slideshow downloads only the current photo through its verified update session.
 - To sign out, use the account menu on the Google page. The app keeps the session in the private folder `~/Library/Application Support/Agentic Graph RAG/browser`. To remove it completely, quit the app and delete that folder.
 
 ## Browse by capture time

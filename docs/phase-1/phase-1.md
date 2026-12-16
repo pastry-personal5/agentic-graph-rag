@@ -100,31 +100,33 @@ Notes: Completed before P1-M10. The native upgrade, export picker, and account f
 
 ### P1-M10 — Update Library
 
-Status: Active
+Status: Done
 
 Goal: Reconcile slides from an owner-started, foreground Google Photos update and browse verified Google Photos order independently for each account.
 
 Plan: [Overview](milestone-10-update-library-overview.md) · [Architecture](milestone-10-update-library-architecture.md)
 
-Notes: The foreground worker, browser controls, and queued-update migration passed [fixture checks](milestone-10-update-library-overview.md#foreground-implementation-checks). Live updates stay disabled until [technical viewer qualification](milestone-10-update-library-architecture.md#live-viewer-qualification) passes.
-
-### P1-M11 — Removal and Reimport
-
-Status: Active
-
-Goal: Remove shared items and their private evidence across all holding accounts and suppress known source keys until the owner allows reimport. Extend cleanup coverage as later milestones add generated text, vectors, and review history.
-
-Plan: [Overview](milestone-11-removal-and-reimport-overview.md) · [Architecture](milestone-11-removal-and-reimport-architecture.md)
+Notes: Live playback passed on two test accounts, including stored-file comparisons and verified timeline end. Standard builds enable Start and Resume for eligible accounts. [Acceptance evidence](milestone-10-update-library-overview.md#december-16-owner-run)
 
 ### P1-M29 — Refactoring
 
 Status: Planned
 
-Goal: Clarify library write, job, and GUI boundaries so later milestones can add graph edits, AI task categories and job kinds and polish the interface in successive passes.
+Goal: Establish reusable library write, job and GUI boundaries, and shorten focused verification with independently runnable test suites.
 
 Plan: [Overview](milestone-29-refactoring-overview.md) · [Architecture](milestone-29-refactoring-architecture.md)
 
-Notes: Deliver after P1-M11 and before P1-M12.
+Notes: Start after P1-M10 is complete. Deliver before P1-M11.
+
+### P1-M11 — Removal and Reimport
+
+Status: Planned
+
+Goal: Remove shared items and their private evidence across all holding accounts and suppress known source keys until the owner allows reimport. Extend cleanup coverage as later milestones add generated text, vectors, and review history.
+
+Plan: [Overview](milestone-11-removal-and-reimport-overview.md) · [Architecture](milestone-11-removal-and-reimport-architecture.md)
+
+Notes: Resume after P1-M29 using its library write and test boundaries. [Earlier acceptance evidence](milestone-11-removal-and-reimport-overview.md#acceptance-evidence-so-far)
 
 ### P1-M12 — Settings and AI Backends
 

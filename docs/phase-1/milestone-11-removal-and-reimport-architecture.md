@@ -1,6 +1,6 @@
 # P1-M11 — Removal and Reimport Architecture
 
-Status: Active
+Status: Planned
 
 Remove one shared media record and every account copy in a single graph transaction. Suppress known aliases across imports and updates, then reclaim private files once the removal is known to have committed.
 
@@ -44,6 +44,8 @@ Add a removal group with an immutable unique ID and an index for list paging by 
 | `qml/BrowseDetails.qml` and Browse actions | Add the shared confirmation sheet and Removed items view. Use the current target and action availability from the controller. |
 
 ## Delivery and handoffs
+
+Resume after [P1-M29](milestone-29-refactoring-architecture.md#implementation-sequence). Use its transaction, receipt recovery and asset helpers inside the removal and Allow reimport operations. Use its focused fixture and component test setup to verify the existing implementation and complete the outstanding acceptance checks.
 
 1. Add schema 7, indexed marker lookup and removal and reimport receipts. Exercise fresh initialization and upgrades on disposable Neo4j.
 2. Deliver the all-account removal transaction and asset recovery. Add adapter tests for shared thumbnails, occurrence gaps, stale previews, command replay and lost replies.

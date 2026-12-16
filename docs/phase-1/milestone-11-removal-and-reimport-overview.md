@@ -1,6 +1,6 @@
 # P1-M11 — Removal and Reimport
 
-Status: Active
+Status: Planned
 
 Remove a shared item, every account copy and its private evidence from the local library. Suppress later observations that match its known source keys until the owner chooses Allow reimport.
 
@@ -14,7 +14,7 @@ Remove a shared item, every account copy and its private evidence from the local
 
 ## Implementation prerequisites
 
-Build on [P1-M10](milestone-10-update-library-overview.md) schema version 6 and its fixture viewer. Removal verification can proceed with the fixture when live updates remain blocked. Use the [architecture plan](milestone-11-removal-and-reimport-architecture.md), the [local removal contract](../software-architecture.md#writes-and-recovery) and the [Browse confirmation requirements](../ux-gui.md#search-browse-and-graph). Use disposable libraries for destructive tests. Obtain owner approval before testing removal on real library data.
+Resume after [P1-M29 Refactoring](milestone-29-refactoring-overview.md). Use its shared write, asset recovery and test boundaries with the schema version 6 upgrade baseline and fixture viewer from [P1-M10](milestone-10-update-library-overview.md). Removal verification can proceed with the fixture when live updates remain blocked. Use the [architecture plan](milestone-11-removal-and-reimport-architecture.md), the [local removal contract](../software-architecture.md#writes-and-recovery) and the [Browse confirmation requirements](../ux-gui.md#search-browse-and-graph). Use disposable libraries for destructive tests. Obtain owner approval before testing removal on real library data.
 
 ## Completion checklist
 
