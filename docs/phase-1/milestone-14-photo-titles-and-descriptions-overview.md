@@ -6,7 +6,7 @@ Generate titles and descriptions for photos during Import and Update library. Ma
 
 ## Owner decision
 
-The installed local Qwen bundle fails the connector's JPEG digest check. The owner must choose how to resolve this before detailed photo-description planning. The research covers locating the previously qualified bundle or qualifying the installed bundle with synthetic JPEGs and reviewing any connector change upstream. Keep the existing check in place pending the decision. [Deferred decisions](../product-behavior.md#deferred-owner-decisions) · [Compatibility evidence](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result)
+On 2026-12-16 the owner qualified the installed local Qwen digest for JPEG input in alt-ai P4-M1, which resolves the compatibility decision. The connector keeps its exact digest check. [Owner-approved constraints](../product-behavior.md#owner-approved-constraints) · [Compatibility evidence](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result)
 
 ## Scope and prerequisites
 

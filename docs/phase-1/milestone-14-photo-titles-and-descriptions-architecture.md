@@ -2,7 +2,7 @@
 
 Status: Planned
 
-This handoff records the existing architecture contracts. Complete the implementation design after the [owner chooses a JPEG compatibility path](milestone-14-photo-titles-and-descriptions-overview.md#owner-decision).
+This handoff records the existing architecture contracts. The [owner resolved the JPEG compatibility path](milestone-14-photo-titles-and-descriptions-overview.md#owner-decision) on 2026-12-16. Complete the implementation design on that basis.
 
 ## Existing contracts
 

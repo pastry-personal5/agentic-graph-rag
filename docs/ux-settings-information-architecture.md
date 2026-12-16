@@ -22,19 +22,19 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 | Category | Controls in the settings pane |
 |----------|------------------------------|
-| **General** | **Call limit**, the default allowance for new jobs. Each job's setup can change it for that job. |
-| **AI backends** | A table of configured backends, the **Task assignments** card, and backend permission controls. |
+| **General** | **Call limit**, the default allowance for new jobs: a whole number from 1 to 10,000,000, initially 10,000. Show an inline error for other input. Each job's setup can change it for that job. |
+| **AI backends** | A table of configured backends, the **Task assignments** card, and the **Backend permissions** card. |
 | **Web search** | Independent provider controls for text and visual web searches. |
 | **Keyboard Shortcuts** | A table for viewing, editing, and resetting shortcuts, with one row per [app action](ux-actions.md#action-catalog). |
 
 ## AI backends layout
 
-Put **Add backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Task assignments** card below the backend table and the permission controls below the card. Use these columns in order.
+Put **Add backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Task assignments** card below the backend table and the **Backend permissions** card below it. Use these columns in order.
 
 | Column | Content |
 |--------|---------|
 | **Type** | A selector for **Codex**, **Claude Code**, or **Ollama Qwen**. |
-| **Alias** | An editable name. Use one or more ASCII letters, digits, underscores (`_`), or hyphens (`-`). Show an inline message for invalid input. |
+| **Alias** | An editable name of 1 to 32 ASCII letters, digits, underscores (`_`), or hyphens (`-`), unique among backends regardless of letter case. Show an inline message for invalid input. |
 | **Profile Home** | For Codex, show an editable folder path with a bitmap folder button on its right. **Choose Folder…** opens the native macOS folder picker. Choosing a folder fills the field. Canceling preserves its contents. Leave the cell empty for the other types. |
 | **Remove** | A bitmap minus button with the tooltip **Remove backend**. Include the alias in the button's accessible name when available. |
 
@@ -48,7 +48,7 @@ Use a single card containing a full-width table with one row per AI task categor
 |--------|---------|
 | **Task** | A read-only task name. Show assignment errors in the same row. |
 | **AI Backend** | A selector for saved backend items, labeled by alias and type. Show **Choose backend** for an unassigned task. |
-| **Model** | For Codex, a selector populated from the selected backend's available models. For Claude Code and Ollama Qwen, show the model reported by the adapter when known, or a dash. |
+| **Model** | For Codex, a selector populated from the models the selected backend's Codex installation lists. If the list is unavailable, keep the saved model and show why. For Claude Code and Ollama Qwen, show the model reported by the adapter when known, or a dash. |
 | **Reasoning Effort** | For Codex, a selector with the efforts supported by the selected model. Show a dash when the model has no effort setting or the backend is Claude Code or Ollama Qwen. |
 
 Choosing a different backend clears that row's model and effort selections. Changing a Codex model keeps the selected effort if the new model supports it. Otherwise prompt for an effort when the model offers one. Keep unavailable saved choices visible with a reason and let the owner replace them in the row. Include the task name and column label in each selector's accessible name.
@@ -66,6 +66,20 @@ Show the planned task catalog in workflow order. Each workflow enables dispatch 
 | Build graph triples from descriptions | Analyze, [P1-M15](phase-1/phase-1.md#p1-m15--analyze) |
 | Review graph triples | Review, [P1-M25](phase-1/phase-1.md#p1-m25--review) |
 | Answer questions about the library | Ask, [P1-M22](phase-1/phase-1.md#p1-m22--ask) |
+
+### Backend permissions
+
+Use a single card with one row per Codex or Claude Code backend, in backend table order. Omit Ollama Qwen backends because they cannot read files or run commands. Put this explanation below the card heading:
+
+> **Read files** lets the backend read any file your macOS account can open, including files outside the library. **Run commands** lets it run programs as your account, which can change or delete files and use the network.
+
+| Column | Content |
+|--------|---------|
+| **Backend** | The backend's alias and type. |
+| **Read files** | A checkbox, off for a new backend. |
+| **Run commands** | A checkbox, off for a new backend. Turning it on also turns on **Read files**. Turning off **Read files** also turns it off. |
+
+Changing a backend's type or profile home turns off both permissions. A task that needs a permission its backend lacks shows the reason in its **Task assignments** row. Include the backend alias in each checkbox's accessible name.
 
 ## Keyboard Shortcuts layout
 

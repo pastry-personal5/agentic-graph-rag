@@ -132,7 +132,7 @@ Notes: Completed with the stage 6 fixture runs. Removal, suppression, recovery a
 
 Status: Planned
 
-Goal: Save backend choices per AI task, credentials, backend permissions, and the default job call limit in Settings.
+Goal: Save backend choices per AI task, backend permissions, and the default job call limit in Settings.
 
 Plan: [Overview](milestone-12-settings-and-ai-backends-overview.md) · [Architecture](milestone-12-settings-and-ai-backends-architecture.md)
 
