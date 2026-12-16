@@ -130,11 +130,13 @@ Notes: Completed with the stage 6 fixture runs. Removal, suppression, recovery a
 
 ### P1-M12 — Settings and AI Backends
 
-Status: Active
+Status: Done
 
 Goal: Save backend choices per AI task, backend permissions, and the default job call limit in Settings.
 
 Plan: [Overview](milestone-12-settings-and-ai-backends-overview.md) · [Architecture](milestone-12-settings-and-ai-backends-architecture.md)
+
+Notes: Completed with four backend types described in one type table. Settings saves backends, task assignments, permissions, and the call limit, and shows alt-ai's task support. The native folder picker and the 1× bitmap checks are exempt. Qwen Code ACP - Local's test prompt still fails on Qwen Code 0.30.3, which alt-ai has not qualified. [Acceptance evidence](milestone-12-settings-and-ai-backends-overview.md#acceptance-evidence-so-far)
 
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 

@@ -1,6 +1,6 @@
 # P1-M12 — Settings and AI Backends Architecture
 
-Status: Active
+Status: Done
 
 Add a Settings controller backed by a private preferences file in the existing Settings window. Keep validation, task capability, and permission rules in the core crate so job workers apply the same rules as Settings.
 

@@ -1,6 +1,6 @@
 # P1-M12 — Settings and AI Backends
 
-Status: Active
+Status: Done
 
 Save the owner's AI backends, task assignments, backend permissions, and the default call limit. Give later jobs a typed configuration they can validate before dispatch.
 
