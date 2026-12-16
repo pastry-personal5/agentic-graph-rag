@@ -627,6 +627,7 @@ impl SettingsControllerRust {
                 Some(FileState::Ready) => "",
                 Some(FileState::Unreadable) => "unreadable",
                 Some(FileState::Newer) => "newer",
+                Some(FileState::Busy) => "busy",
             },
             "types": Kind::ALL.map(|kind| {
                 let spec = kind.spec();

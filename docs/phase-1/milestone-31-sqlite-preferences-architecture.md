@@ -27,7 +27,7 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 | Above `MIGRATIONS.len()` | Written by a newer app. | `FileState::Newer`, defaults shown, no migration. | Refused. The file is never opened for writing. |
 
 - `MIGRATIONS: &[&str]` lists one SQL script per version. Version *n* is `MIGRATIONS[n - 1]`. Scripts are never edited after release. A change adds a script.
-- `migrate(connection, MIGRATIONS)` begins an `IMMEDIATE` transaction, reads `user_version`, runs the missing scripts in order, sets `user_version` to the list length, and commits. A failure rolls back to the earlier version. Tests pass their own two-step list.
+- `migrate(connection, MIGRATIONS)` begins an `IMMEDIATE` transaction, reads `user_version`, runs the missing scripts in order, sets `user_version` to the list length, and commits. With no missing script it writes nothing, so a load never changes a current database. A failure rolls back to the earlier version. Tests pass their own two-step list.
 - A migration whose data must pass the core rules runs in Rust within the same transaction. Version 1 needs none.
 
 ### Version 1
@@ -71,15 +71,15 @@ CREATE TABLE assignments (
 `src/ai_backends.rs` keeps the signatures `load(directory) -> (Preferences, FileState)` and `save(directory, &Preferences, FileState) -> Result<(), ()>`. Each call opens its own connection, so P1-M13 workers can read preferences from another thread.
 
 - **Old file.** `load` deletes `preferences.json` in the directory if it exists, as the owner approved on 2026-12-17. A missing file is not an error. A failed delete is ignored, since nothing reads the file.
-- **Open.** Create the directory with `private_directory`. If `preferences.sqlite3` does not exist, create it with `OpenOptions::create_new` and mode `0600` before `Connection::open`, so SQLite never creates it with the process umask. SQLite gives its journal the database file's mode. Set `busy_timeout` to five seconds, `journal_mode = DELETE`, and `synchronous = FULL`.
-- **Load.** No file or `user_version` 0: defaults. Otherwise migrate if needed, read the three tables into a `Value` with the core's field names, and validate it through `from_value`. Any SQLite error or failed rule returns defaults with `FileState::Unreadable`.
-- **Save.** Refuse `FileState::Newer`. In one `IMMEDIATE` transaction, run pending migrations, delete every row, and insert the settings row, the backends in order, and the assignments. A failure rolls back and returns `Err(())`, so the controller shows `save_failed` and the earlier preferences stay.
+- **Open.** Create the directory with `private_directory`. If `preferences.sqlite3` does not exist, create it with `OpenOptions::create_new` and mode `0600` before `Connection::open`, so SQLite never creates it with the process umask. SQLite gives its journal the database file's mode. Set `busy_timeout` to five seconds, `journal_mode = DELETE`, `synchronous = FULL`, and `fullfsync = ON`, which matches the `F_FULLFSYNC` that `write_private` got from `sync_all`.
+- **Load.** No file or `user_version` 0: defaults. Otherwise migrate if needed, read the three tables into a `Value` with the core's field names, and validate it through `from_value`. An error about the file's contents (`SQLITE_CORRUPT`, `SQLITE_NOTADB`, `SQLITE_ERROR` such as a missing table, a constraint, type or size error, a value that fails conversion) or a failed rule returns defaults with `FileState::Unreadable`. Any other SQLite error may pass, such as a lock still held after the busy timeout, an I/O error or a full disk. It returns defaults with `FileState::Busy`.
+- **Save.** Refuse `FileState::Newer` and `FileState::Busy`, so a lock or a passing I/O error never turns into a deleted database. Settings shows `busy` until it is opened again. In one `IMMEDIATE` transaction, run pending migrations, delete every row, and insert the settings row, the backends in order, and the assignments. A failure rolls back and returns `Err(())`, so the controller shows `save_failed` and the earlier preferences stay.
 - **Two instances.** SQLite's lock serializes the writes, and the last save wins, as before.
 - Update the doc comments in `ai_backends.rs` and `settings_controller.rs` that name `preferences.json`.
 
 ### Unreadable database
 
-As the [owner decided](milestone-31-sqlite-preferences-overview.md#owner-decisions), if the database was unreadable at load, the next valid save deletes `preferences.sqlite3` and any `preferences.sqlite3-journal`, then creates a new database. The journal must go too: SQLite would otherwise roll a leftover journal back into the new file. A newer database is never deleted.
+As the [owner decided](milestone-31-sqlite-preferences-overview.md#owner-decisions), if the database was unreadable at load, the next valid save deletes `preferences.sqlite3` and any `preferences.sqlite3-journal`, then creates a new database. The journal must go too: SQLite would otherwise roll a leftover journal back into the new file. A newer database is never deleted, and neither is one that the save cannot open for a reason other than its contents.
 
 ## Sequence
 

@@ -11,7 +11,7 @@ use alt_ai::{
     MessageShape, ModelReasoning, OllamaConfig, OllamaOptions, OperationShape, PartShape,
     ProviderOptions, ReasoningEffort, Request, RequestShape, Role,
 };
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
 use serde_json::{Map, json};
 use std::{
     collections::BTreeMap,
@@ -63,14 +63,34 @@ pub enum FileState {
     Unreadable,
     /// Written by a newer app. It is never overwritten.
     Newer,
+    /// Locked by another copy of the app, or failing for now (I/O, disk full).
+    /// It is never overwritten.
+    Busy,
 }
 
-/// Every SQLite failure leaves the database unreadable.
+/// Only an error about the file's contents makes it unreadable. Any other failure may pass,
+/// so it keeps the database.
 impl From<rusqlite::Error> for FileState {
-    fn from(_: rusqlite::Error) -> Self {
-        Self::Unreadable
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            None
+            | Some(
+                ErrorCode::DatabaseCorrupt
+                | ErrorCode::NotADatabase
+                | ErrorCode::Unknown
+                | ErrorCode::ConstraintViolation
+                | ErrorCode::TypeMismatch
+                | ErrorCode::TooBig,
+            ) => Self::Unreadable,
+            Some(_) => Self::Busy,
+        }
     }
 }
+
+#[cfg(not(test))]
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const BUSY_TIMEOUT: Duration = Duration::from_millis(100);
 
 pub fn load(directory: &Path) -> (Preferences, FileState) {
     let _ = fs::remove_file(directory.join(OLD_FILE));
@@ -81,13 +101,13 @@ pub fn load(directory: &Path) -> (Preferences, FileState) {
 }
 
 pub fn save(directory: &Path, preferences: &Preferences, state: FileState) -> Result<(), ()> {
-    if state == FileState::Newer {
+    if matches!(state, FileState::Newer | FileState::Busy) {
         return Err(());
     }
     private_directory(directory).map_err(drop)?;
     let path = directory.join(FILE);
     if state == FileState::Unreadable {
-        if let Err(FileState::Newer) = open(&path, MIGRATIONS) {
+        if let Err(FileState::Newer | FileState::Busy) = open(&path, MIGRATIONS) {
             return Err(());
         }
         // A leftover journal would roll back into the new database.
@@ -105,11 +125,14 @@ pub fn save(directory: &Path, preferences: &Preferences, state: FileState) -> Re
 fn open(path: &Path, migrations: &[&str]) -> Result<Connection, FileState> {
     let connection =
         Connection::open_with_flags(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)?;
-    connection.busy_timeout(Duration::from_secs(5))?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
     if version(&connection)? > migrations.len() {
         return Err(FileState::Newer);
     }
-    connection.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;")?;
+    // fullfsync matches the F_FULLFSYNC that `File::sync_all` gives on macOS.
+    connection.execute_batch(
+        "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;",
+    )?;
     Ok(connection)
 }
 
@@ -121,7 +144,11 @@ fn version(connection: &Connection) -> Result<usize, FileState> {
 /// Runs the scripts the database lacks, inside the caller's transaction.
 fn migrate(transaction: &Transaction, migrations: &[&str]) -> Result<(), FileState> {
     let version = version(transaction)?;
-    for script in migrations.get(version..).ok_or(FileState::Newer)? {
+    let pending = migrations.get(version..).ok_or(FileState::Newer)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    for script in pending {
         transaction.execute_batch(script)?;
     }
     transaction.pragma_update(None, "user_version", migrations.len() as i64)?;
@@ -661,6 +688,14 @@ done
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(load(&directory), (preferences.clone(), FileState::Ready));
 
+        // Loading a current database never writes it.
+        let path = directory.join(FILE);
+        let bytes = fs::read(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        assert_eq!(load(&directory), (preferences.clone(), FileState::Ready));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
         // The P1-M12 file is deleted, never read.
         fs::write(directory.join(OLD_FILE), r#"{"schema":1,"call_limit":3}"#).unwrap();
         fs::remove_file(directory.join(FILE)).unwrap();
@@ -728,6 +763,29 @@ done
         assert!(save(&directory, &changed, FileState::Unreadable).is_err());
         assert!(save(&directory, &changed, FileState::Ready).is_err());
         assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn keeps_a_locked_database() {
+        let fixture = fixture();
+        let directory = fixture.root.join("app");
+        let path = directory.join(FILE);
+        let preferences = full_preferences(&fixture);
+        save(&directory, &preferences, FileState::Ready).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        // Another copy of the app holds the lock past the busy timeout.
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let (shown, state) = load(&directory);
+        assert_eq!((shown, state), (Preferences::default(), FileState::Busy));
+        let changed = Preferences::default();
+        assert!(save(&directory, &changed, state).is_err());
+        assert!(save(&directory, &changed, FileState::Unreadable).is_err());
+        other.execute_batch("ROLLBACK").unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(load(&directory), (preferences, FileState::Ready));
     }
 
     #[test]

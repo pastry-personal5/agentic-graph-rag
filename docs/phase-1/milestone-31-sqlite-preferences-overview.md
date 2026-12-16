@@ -23,6 +23,7 @@ Recorded on 2026-12-17.
 
 - Drop compatibility with `preferences.json`. The app deletes a leftover file when it loads preferences and starts from defaults.
 - On the next valid save, [delete an unreadable database](milestone-31-sqlite-preferences-architecture.md#unreadable-database) and its journal, then create a new one.
+- A database that cannot be opened for a passing reason, such as a lock held by another copy of the app past the busy timeout or an I/O error, loads as busy, not unreadable. Settings shows defaults with a message and refuses saves until it is opened again, so a passing failure never deletes saved preferences.
 - Use bundled SQLite, one table per entity, the file name `preferences.sqlite3`, and a rollback journal.
 - Run P1-M31 before P1-M13.
 - Keep `library-state.json` as it is. Only preferences move to SQLite.
@@ -35,6 +36,7 @@ Recorded on 2026-12-17.
 - [x] A migration test with a two-step list upgrades a version 1 database to version 2, runs each step once and in order, and keeps the saved rows.
 - [x] A test shows that the database file is created owner-only (`0600`).
 - [x] A test shows that a valid save after an unreadable load deletes the bad database and its journal and creates a new one.
+- [x] A test shows that a database locked past the busy timeout loads as busy, refuses saves, and keeps its bytes.
 - [x] No code reads or writes `preferences.json`, and the core has no `from_json`, `to_json`, or `PREFERENCES_VERSION` for preferences.
 - [ ] On the target Mac, run the app with `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` set to a scratch folder that holds a `preferences.json`. Settings opens with defaults, the JSON file is gone, and a change survives a restart.
 - [x] Run the [required validation](../contribution-guide.md#required-validation) and update the architecture docs that name `preferences.json`.

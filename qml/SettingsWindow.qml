@@ -40,6 +40,7 @@ ScaffoldWindow {
         switch (code) {
         case "unreadable": return qsTr("The saved settings could not be read, so defaults are shown. Your next valid change replaces them.")
         case "newer": return qsTr("These settings were saved by a newer version of the app. They are shown as defaults and changes are not saved.")
+        case "busy": return qsTr("The saved settings cannot be opened right now. They may be in use by another copy of the app. Defaults are shown and changes are not saved. Close Settings and open it again to retry.")
         case "save_failed": return qsTr("The last change could not be saved. The previous settings are kept.")
         case "unavailable": return qsTr("Settings are unavailable in this window.")
         default: return ""
