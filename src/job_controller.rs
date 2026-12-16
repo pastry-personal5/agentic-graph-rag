@@ -171,6 +171,11 @@ mod ffi {
         #[qinvokable]
         fn choose(self: &OpenPanel, one_file: bool, message: &QString, prompt: &QString)
         -> QString;
+
+        /// Returns a JSON list with at most one folder.
+        #[qinvokable]
+        #[cxx_name = "chooseFolder"]
+        fn choose_folder(self: &OpenPanel, message: &QString, prompt: &QString) -> QString;
     }
 
     impl cxx_qt::Threading for JobController {}
@@ -179,6 +184,7 @@ mod ffi {
 unsafe extern "C" {
     fn open_panel_choose(
         one_file: bool,
+        one_folder: bool,
         message: *const c_char,
         prompt: *const c_char,
         context: *mut c_void,
@@ -191,27 +197,35 @@ pub struct OpenPanelRust;
 
 impl ffi::OpenPanel {
     fn choose(&self, one_file: bool, message: &QString, prompt: &QString) -> QString {
-        unsafe extern "C" fn accept(context: *mut c_void, path: *const c_char) {
-            // The panel calls back before `open_panel_choose` returns, with the
-            // vector below and a valid string.
-            let (paths, path) =
-                unsafe { (&mut *context.cast::<Vec<String>>(), CStr::from_ptr(path)) };
-            paths.push(path.to_string_lossy().into_owned());
-        }
-        let mut paths: Vec<String> = vec![];
-        let text = |value: &QString| CString::new(value.to_string()).unwrap_or_default();
-        let (message, prompt) = (text(message), text(prompt));
-        unsafe {
-            open_panel_choose(
-                one_file,
-                message.as_ptr(),
-                prompt.as_ptr(),
-                (&raw mut paths).cast(),
-                accept,
-            );
-        }
-        QString::from(json!(paths).to_string().as_str())
+        open_panel(one_file, false, message, prompt)
     }
+
+    fn choose_folder(&self, message: &QString, prompt: &QString) -> QString {
+        open_panel(false, true, message, prompt)
+    }
+}
+
+fn open_panel(one_file: bool, one_folder: bool, message: &QString, prompt: &QString) -> QString {
+    unsafe extern "C" fn accept(context: *mut c_void, path: *const c_char) {
+        // The panel calls back before `open_panel_choose` returns, with the
+        // vector below and a valid string.
+        let (paths, path) = unsafe { (&mut *context.cast::<Vec<String>>(), CStr::from_ptr(path)) };
+        paths.push(path.to_string_lossy().into_owned());
+    }
+    let mut paths: Vec<String> = vec![];
+    let text = |value: &QString| CString::new(value.to_string()).unwrap_or_default();
+    let (message, prompt) = (text(message), text(prompt));
+    unsafe {
+        open_panel_choose(
+            one_file,
+            one_folder,
+            message.as_ptr(),
+            prompt.as_ptr(),
+            (&raw mut paths).cast(),
+            accept,
+        );
+    }
+    QString::from(json!(paths).to_string().as_str())
 }
 
 #[derive(Default)]

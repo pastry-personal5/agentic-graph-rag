@@ -1,0 +1,155 @@
+import QtQuick
+
+/// Stands in for SettingsController. It records calls and applies the
+/// controller's simple rules so the view responds.
+QtObject {
+    id: root
+
+    property var calls: []
+    property var state: fresh()
+    property string view: JSON.stringify(state)
+    property int nextId: 1
+
+    function fresh(): var {
+        const tasks = ["photo_title", "photo_description", "video_title", "video_description",
+            "build_triples", "review_triples", "answer"].map(id => ({
+                id: id, backend: null, type: null, model: null, effort: null, pinnedModel: null,
+                models: [], efforts: [], status: "waiting", reason: "choose_backend"
+            }))
+        // Mirrors Kind::spec in the core crate.
+        const types = [
+            {value: "codex", label: "Codex - Remote", homeHint: "~/.codex", grants: "optional"},
+            {value: "claude_code", label: "Claude Code - Remote", homeHint: null, grants: "optional"},
+            {value: "qwen_acp", label: "Qwen Code ACP - Local", homeHint: "~/.qwen", grants: "required"},
+            {value: "ollama", label: "Ollama - Local", homeHint: null, grants: "none"}
+        ]
+        return {file: "", callLimit: "10000", callLimitError: "", types: types, backends: [], tasks: tasks}
+    }
+
+    function reset(): void {
+        calls = []
+        nextId = 1
+        state = fresh()
+        publish()
+    }
+
+    function publish(): void { view = JSON.stringify(state) }
+
+    /// Changes a copy of the state and stores it back.
+    function update(change: var): void {
+        const next = state
+        change(next)
+        state = next
+        publish()
+    }
+
+    function call(name: string, args: var): void {
+        calls = calls.concat([{name: name, args: args}])
+    }
+
+    function find(next: var, id: string): var { return next.backends.find(row => row.id === id) }
+
+    function point(row: var, backend: var): void {
+        row.backend = backend.id
+        row.type = backend.type
+        row.pinnedModel = {claude_code: "claude-sonnet-4-6", qwen_acp: "qwen3.6:35b-a3b"}[backend.type] ?? null
+        row.model = row.effort = null
+    }
+
+    function open(): void { call("open", []) }
+    function close(): void { call("close", []) }
+
+    function addBackend(): string {
+        const id = "b" + nextId++
+        call("addBackend", [])
+        update(next => next.backends.push({id: id, alias: "", type: "codex", profileHome: "",
+            aliasError: "", homeError: "", saved: false, savedAlias: null, readFiles: false,
+            runCommands: false, listing: "", test: ""}))
+        return id
+    }
+
+    function setType(id: string, type: string): void {
+        call("setType", [id, type])
+        update(next => {
+            const row = find(next, id)
+            row.type = type
+            row.profileHome = ""
+            row.readFiles = row.runCommands = false
+        })
+    }
+
+    function setAlias(id: string, alias: string): void {
+        call("setAlias", [id, alias])
+        update(next => {
+            const row = find(next, id)
+            row.alias = alias
+            row.aliasError = alias === "" ? "alias_empty" : /^[A-Za-z0-9_-]+$/.test(alias) ? "" : "alias_characters"
+            if (row.aliasError === "") {
+                row.saved = true
+                row.savedAlias = alias
+            }
+        })
+    }
+
+    function setProfileHome(id: string, path: string): void {
+        call("setProfileHome", [id, path])
+        update(next => {
+            const row = find(next, id)
+            row.profileHome = path
+            row.homeError = path.startsWith("/") ? "" : "home_relative"
+        })
+    }
+
+    function removeBackend(id: string): void {
+        call("removeBackend", [id])
+        update(next => next.backends = next.backends.filter(row => row.id !== id))
+    }
+
+    function testBackend(id: string): void { call("testBackend", [id]) }
+
+    function assign(task: string, id: string): void {
+        call("assign", [task, id])
+        update(next => {
+            point(next.tasks.find(entry => entry.id === task), find(next, id))
+        })
+    }
+
+    function applyToAll(id: string): void {
+        call("applyToAll", [id])
+        update(next => {
+            for (const row of next.tasks) {
+                if (row.backend !== id)
+                    point(row, find(next, id))
+            }
+        })
+    }
+
+    function setModel(task: string, model: string): void { call("setModel", [task, model]) }
+    function setEffort(task: string, effort: string): void { call("setEffort", [task, effort]) }
+
+    function setReadFiles(id: string, on: bool): void {
+        call("setReadFiles", [id, on])
+        update(next => {
+            const row = find(next, id)
+            row.readFiles = on
+            row.runCommands = row.runCommands && on
+        })
+    }
+
+    function setRunCommands(id: string, on: bool): void {
+        call("setRunCommands", [id, on])
+        update(next => {
+            const row = find(next, id)
+            row.runCommands = on
+            row.readFiles = row.readFiles || on
+        })
+    }
+
+    function setCallLimit(text: string): void {
+        call("setCallLimit", [text])
+        update(next => {
+            next.callLimit = text
+            next.callLimitError = /^[0-9]+$/.test(text) && Number(text) >= 1 && Number(text) <= 10000000 ? "" : "call_limit"
+        })
+    }
+}

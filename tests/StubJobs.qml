@@ -69,6 +69,11 @@ QtObject {
     /// Replaces the system open panel.
     property QtObject panel: QtObject {
         property string answer: "[]"
+        property int folderRequests: 0
         function choose(oneFile: bool, message: string, prompt: string): string { return answer }
+        function chooseFolder(message: string, prompt: string): string {
+            folderRequests += 1
+            return answer
+        }
     }
 }

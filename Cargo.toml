@@ -23,11 +23,13 @@ cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "ea97110acdf4a45758ea044bd30e10f81f695a17" }
 flate2 = "1.1"
 serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 tar = { version = "0.4.46", default-features = false }
+tokio = { version = "1", features = ["rt", "time"] }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [build-dependencies]

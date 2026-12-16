@@ -13,6 +13,10 @@ fn main() {
         "qml/MainMenu.qml",
         "qml/Sidebar.qml",
         "qml/SettingsWindow.qml",
+        "qml/SettingsGeneral.qml",
+        "qml/SettingsBackends.qml",
+        "qml/SettingsTasks.qml",
+        "qml/SettingsPermissions.qml",
         "qml/Workspace.qml",
         "qml/BrowseTimeline.qml",
         "qml/BrowseCapture.qml",
@@ -41,6 +45,7 @@ fn main() {
         "qml/SlideshowBar.qml",
         "qml/ShellButton.qml",
         "qml/ShellField.qml",
+        "qml/ShellCheckBox.qml",
     ]))
     // The default watches the whole repository, including `target`, so every build is stale.
     .crate_include_root(None)
@@ -50,7 +55,7 @@ fn main() {
     .qrc_resources(
         [
             "search", "browse", "graph", "import", "update", "analyze", "review", "settings",
-            "photos", "general", "backends", "web", "keyboard",
+            "photos", "general", "backends", "web", "keyboard", "add", "folder", "remove",
         ]
         .into_iter()
         .flat_map(|icon| {
@@ -76,6 +81,7 @@ fn main() {
             .include_dir("src")
             .file("src/job_controller.rs")
             .file("src/library_controller.rs")
+            .file("src/settings_controller.rs")
             .file("src/viewer_controller.rs")
             .file("src/webengine.rs")
             .qt_module("WebEngineQuick")

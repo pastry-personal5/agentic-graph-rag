@@ -11,6 +11,12 @@ ScaffoldWindow {
     title: qsTr("Settings")
     visible: false
     property int selectedCategory: 0
+    /// Saves Settings and publishes its view as JSON. Absent in previews.
+    property var controller: null
+    /// Opens the folder picker and returns a JSON list of paths.
+    property var chooseFolder: () => "[]"
+    readonly property var view: controller ? JSON.parse(controller.view)
+        : ({file: "unavailable", callLimit: "10000", callLimitError: "", types: [], backends: [], tasks: []})
     readonly property var categories: [
         {id: "generalSettings", label: qsTr("General"), icon: "general"},
         {id: "backendSettings", label: qsTr("AI backends"), icon: "backends"},
@@ -20,11 +26,24 @@ ScaffoldWindow {
 
     function open(): void {
         if (!visible) {
+            controller?.open()
             show()
             sidebar.focusSelection()
         }
         raise()
         requestActivate()
+    }
+
+    onClosing: controller?.close()
+
+    function fileText(code: string): string {
+        switch (code) {
+        case "unreadable": return qsTr("The saved settings could not be read, so defaults are shown. Your next valid change replaces them.")
+        case "newer": return qsTr("These settings were saved by a newer version of the app. They are shown as defaults and changes are not saved.")
+        case "save_failed": return qsTr("The last change could not be saved. The previous settings are kept.")
+        case "unavailable": return qsTr("Settings are unavailable in this window.")
+        default: return ""
+        }
     }
 
     RowLayout {
@@ -73,9 +92,66 @@ ScaffoldWindow {
                 }
 
                 Label {
+                    objectName: "settingsFileMessage"
                     Layout.leftMargin: 26
                     Layout.rightMargin: 26
                     Layout.fillWidth: true
+                    visible: text !== ""
+                    text: root.fileText(root.view.file)
+                    color: "#ffb86b"
+                    wrapMode: Text.WordWrap
+                }
+
+                SettingsGeneral {
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    Layout.fillWidth: true
+                    visible: root.selectedCategory === 0
+                    view: root.view
+                    controller: root.controller
+                    mutedText: root.mutedText
+                }
+
+                ColumnLayout {
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    Layout.bottomMargin: 26
+                    Layout.fillWidth: true
+                    visible: root.selectedCategory === 1
+                    spacing: 18
+
+                    SettingsBackends {
+                        id: backends
+                        Layout.fillWidth: true
+                        view: root.view
+                        controller: root.controller
+                        mutedText: root.mutedText
+                        separatorColor: root.separatorColor
+                        chooseFolder: root.chooseFolder
+                    }
+
+                    SettingsTasks {
+                        view: root.view
+                        controller: root.controller
+                        mutedText: root.mutedText
+                        separatorColor: root.separatorColor
+                        typeLabel: backends.typeLabel
+                    }
+
+                    SettingsPermissions {
+                        view: root.view
+                        controller: root.controller
+                        mutedText: root.mutedText
+                        separatorColor: root.separatorColor
+                        typeLabel: backends.typeLabel
+                    }
+                }
+
+                Label {
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    Layout.fillWidth: true
+                    visible: root.selectedCategory > 1
                     text: qsTr("Controls for this category will be available in a later milestone.")
                     color: root.mutedText
                     wrapMode: Text.WordWrap

@@ -13,6 +13,7 @@ MainWindow {
     browseController: browse
     openPanel: panel
     viewerController: viewer
+    settingsController: settingsController
     readonly property string browseAccounts: JSON.stringify(JSON.parse(browse.view).accounts)
     onBrowseAccountsChanged: viewer.setLibrary(browseLibrary, browseAccounts)
     readonly property string browseLibrary: controller.browseLibrary
@@ -44,6 +45,10 @@ MainWindow {
 
     ViewerController {
         id: viewer
+    }
+
+    SettingsController {
+        id: settingsController
     }
 
     MainMenu {

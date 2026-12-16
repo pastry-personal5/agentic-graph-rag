@@ -14,6 +14,7 @@ ScaffoldWindow {
     required property var openPanel
     property var browseController: null
     property var viewerController: null
+    property var settingsController: null
     /// Covers the workspace while open, and keeps its page while closed.
     property bool browserOpen: false
     property bool browserLoaded: false
@@ -189,6 +190,17 @@ ScaffoldWindow {
         pickerOpen = true
         try {
             return openPanel.choose(backup, prompt, qsTr("Choose"))
+        } finally {
+            pickerOpen = false
+        }
+    }
+
+    function chooseFolder(): string {
+        if (pickerOpen || shuttingDown)
+            return "[]"
+        pickerOpen = true
+        try {
+            return openPanel.chooseFolder(qsTr("Choose the Codex profile folder."), qsTr("Choose"))
         } finally {
             pickerOpen = false
         }
@@ -456,6 +468,8 @@ ScaffoldWindow {
     SettingsWindow {
         id: settings
         transientParent: root
+        controller: root.settingsController
+        chooseFolder: () => root.chooseFolder()
         onClosing: Qt.callLater(root.restoreMainFocus)
     }
 

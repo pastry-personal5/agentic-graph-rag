@@ -1,0 +1,725 @@
+//! Settings: AI backends, task assignments, permissions, and the call limit.
+//! Valid edits save at once. Invalid edits and new rows stay as drafts until
+//! they pass, and are discarded when Settings closes.
+
+use crate::ai_backends::{self, FileState, Host};
+use agentic_graph_rag_core::ai::{
+    Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, WaitReason,
+    alias_error, call_limit, candidate, listed,
+};
+use alt_ai::Client;
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::QString;
+use serde_json::{Value, json};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    sync::mpsc::{self, Sender},
+};
+
+#[cxx_qt::bridge]
+mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, view, READ = view, NOTIFY = view_changed)]
+        type SettingsController = super::SettingsControllerRust;
+
+        fn view(self: &SettingsController) -> QString;
+
+        /// Loads preferences and checks every backend again.
+        #[qinvokable]
+        fn open(self: Pin<&mut SettingsController>);
+
+        /// Discards drafts.
+        #[qinvokable]
+        fn close(self: Pin<&mut SettingsController>);
+
+        /// Returns the new row's ID.
+        #[qinvokable]
+        #[cxx_name = "addBackend"]
+        fn add_backend(self: Pin<&mut SettingsController>) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "setType"]
+        fn set_type(self: Pin<&mut SettingsController>, id: &QString, kind: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setAlias"]
+        fn set_alias(self: Pin<&mut SettingsController>, id: &QString, alias: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setProfileHome"]
+        fn set_profile_home(self: Pin<&mut SettingsController>, id: &QString, path: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "removeBackend"]
+        fn remove_backend(self: Pin<&mut SettingsController>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "testBackend"]
+        fn test_backend(self: Pin<&mut SettingsController>, id: &QString);
+
+        #[qinvokable]
+        fn assign(self: Pin<&mut SettingsController>, task: &QString, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "applyToAll"]
+        fn apply_to_all(self: Pin<&mut SettingsController>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setModel"]
+        fn set_model(self: Pin<&mut SettingsController>, task: &QString, model: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setEffort"]
+        fn set_effort(self: Pin<&mut SettingsController>, task: &QString, effort: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setReadFiles"]
+        fn set_read_files(self: Pin<&mut SettingsController>, id: &QString, on: bool);
+
+        #[qinvokable]
+        #[cxx_name = "setRunCommands"]
+        fn set_run_commands(self: Pin<&mut SettingsController>, id: &QString, on: bool);
+
+        #[qinvokable]
+        #[cxx_name = "setCallLimit"]
+        fn set_call_limit(self: Pin<&mut SettingsController>, text: &QString);
+
+        #[qsignal]
+        #[cxx_name = "viewChanged"]
+        fn view_changed(self: Pin<&mut SettingsController>);
+    }
+
+    impl cxx_qt::Threading for SettingsController {}
+}
+
+thread_local! {
+    static DIRECTORY: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// Sets the private directory that holds `preferences.json`.
+pub fn connect(directory: PathBuf) {
+    DIRECTORY.with(|slot| slot.replace(Some(directory)));
+}
+
+type Job = Box<dyn FnOnce(Client, Host) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
+
+/// Runs alt-ai calls one at a time off the GUI thread.
+fn start_worker(host: Host) -> Option<Sender<Job>> {
+    let (sender, receiver) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("settings-ai".into())
+        .spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            let client = Client::new();
+            for job in receiver {
+                runtime.block_on(job(client.clone(), host.clone()));
+            }
+        })
+        .ok()?;
+    Some(sender)
+}
+
+struct Draft {
+    backend: Backend,
+    alias_error: Option<&'static str>,
+    home_error: Option<&'static str>,
+}
+
+/// A task and the effort its support check covers.
+type TaskEffort = (Task, Option<Effort>);
+
+/// A model listing, or why it failed.
+type Listing = Result<Vec<ModelDescriptor>, ListError>;
+
+/// Identifies one support question: a task on a backend revision, model, and effort.
+type SupportKey = (String, u64, String, Option<Effort>, Task);
+
+#[derive(Default)]
+pub struct SettingsControllerRust {
+    directory: Option<PathBuf>,
+    host: Option<Host>,
+    sender: Option<Sender<Job>>,
+    preferences: Preferences,
+    file: Option<FileState>,
+    save_failed: bool,
+    drafts: BTreeMap<String, Draft>,
+    /// New rows in the order they were added.
+    added: Vec<String>,
+    call_limit_draft: Option<(String, &'static str)>,
+    /// `None` while listing. Keyed by backend ID and revision.
+    models: HashMap<(String, u64), Option<Listing>>,
+    /// `None` while checking.
+    support: HashMap<SupportKey, Option<Support>>,
+    tests: HashMap<String, &'static str>,
+}
+
+impl ffi::SettingsController {
+    fn view(&self) -> QString {
+        QString::from(self.rust().view().to_string().as_str())
+    }
+
+    fn open(mut self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        if state.directory.is_none() {
+            state.directory = DIRECTORY.with(|slot| slot.borrow().clone());
+            state.host = state.directory.as_deref().and_then(Host::capture);
+            state.sender = state.host.clone().and_then(start_worker);
+        }
+        if let Some(directory) = &state.directory {
+            let (preferences, file) = ai_backends::load(directory);
+            state.preferences = preferences;
+            state.file = Some(file);
+        }
+        state.save_failed = false;
+        state.models.clear();
+        state.support.clear();
+        state.request_checks(&qt);
+        self.view_changed();
+    }
+
+    fn close(mut self: Pin<&mut Self>) {
+        let mut state = self.as_mut().rust_mut();
+        state.drafts.clear();
+        state.added.clear();
+        state.call_limit_draft = None;
+        self.view_changed();
+    }
+
+    fn add_backend(mut self: Pin<&mut Self>) -> QString {
+        let Ok(id) = crate::local_library::new_id() else {
+            return QString::default();
+        };
+        let mut state = self.as_mut().rust_mut();
+        let backend = Backend::new(id.clone(), Kind::Codex);
+        state.added.push(id.clone());
+        state.drafts.insert(
+            id.clone(),
+            Draft {
+                backend,
+                alias_error: None,
+                home_error: None,
+            },
+        );
+        self.view_changed();
+        QString::from(id.as_str())
+    }
+
+    fn set_type(self: Pin<&mut Self>, id: &QString, kind: &QString) {
+        if let Some(kind) = Kind::parse(&kind.to_string()) {
+            self.edit(&id.to_string(), |backend| {
+                if backend.kind != kind {
+                    *backend = backend.with_kind(kind);
+                }
+            });
+        }
+    }
+
+    fn set_alias(self: Pin<&mut Self>, id: &QString, alias: &QString) {
+        let alias = alias.to_string();
+        self.edit(&id.to_string(), |backend| backend.alias = alias);
+    }
+
+    fn set_profile_home(self: Pin<&mut Self>, id: &QString, path: &QString) {
+        let path = path.to_string();
+        self.edit(&id.to_string(), |backend| {
+            if backend.kind.has_home() {
+                backend.profile_home = path;
+            }
+        });
+    }
+
+    /// Validates the row with one change, then saves it or keeps it as a draft.
+    fn edit(mut self: Pin<&mut Self>, id: &str, change: impl FnOnce(&mut Backend)) {
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        let Some(mut backend) = state
+            .drafts
+            .get(id)
+            .map(|draft| draft.backend.clone())
+            .or_else(|| state.preferences.backend(id).cloned())
+        else {
+            return;
+        };
+        change(&mut backend);
+        let alias_error = alias_error(&backend.alias, state.preferences.other_aliases(id))
+            .map(|error| error.code());
+        let home_error = match (&state.host, backend.kind) {
+            (Some(host), kind) if kind.has_home() => host
+                .profile_home(&backend.profile_home)
+                .err()
+                .map(|error| error.code()),
+            _ => None,
+        };
+        if alias_error.is_some() || home_error.is_some() {
+            state.drafts.insert(
+                id.into(),
+                Draft {
+                    backend,
+                    alias_error,
+                    home_error,
+                },
+            );
+        } else {
+            let previous = state.preferences.clone();
+            state.preferences.put_backend(backend);
+            if state.save(previous) {
+                state.tests.remove(id);
+                state.drafts.remove(id);
+                state.added.retain(|added| added != id);
+            }
+            state.request_checks(&qt);
+        }
+        self.view_changed();
+    }
+
+    fn remove_backend(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let mut state = self.as_mut().rust_mut();
+        state.drafts.remove(&id);
+        state.added.retain(|added| *added != id);
+        state.tests.remove(&id);
+        if state.preferences.backend(&id).is_some() {
+            let previous = state.preferences.clone();
+            state.preferences.remove_backend(&id);
+            state.save(previous);
+        }
+        self.view_changed();
+    }
+
+    fn test_backend(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        let Some(backend) = state.preferences.backend(&id).cloned() else {
+            return;
+        };
+        let model = match backend.kind.pinned_model() {
+            Some(model) => Some(model.to_owned()),
+            None => state.test_model(&backend),
+        };
+        let Some(model) = model else {
+            state.tests.insert(id, "choose_model");
+            self.view_changed();
+            return;
+        };
+        if state.tests.get(&id) == Some(&"testing") {
+            return;
+        }
+        state.tests.insert(id.clone(), "testing");
+        state.send(Box::new(move |client, host| {
+            Box::pin(async move {
+                let result = ai_backends::test_backend(&client, &host, &backend, &model).await;
+                let _ = qt.queue(move |mut controller| {
+                    let code = result.err().unwrap_or("ok");
+                    let mut state = controller.as_mut().rust_mut();
+                    if state
+                        .preferences
+                        .backend(&backend.id)
+                        .is_some_and(|row| row.revision == backend.revision)
+                    {
+                        state.tests.insert(backend.id, code);
+                    }
+                    controller.view_changed();
+                });
+            })
+        }));
+        self.view_changed();
+    }
+
+    fn assign(self: Pin<&mut Self>, task: &QString, id: &QString) {
+        let id = id.to_string();
+        self.change_assignments(&task.to_string(), |preferences, task| {
+            if preferences.backend(&id).is_some() {
+                preferences.assign(task, &id);
+            }
+        });
+    }
+
+    fn apply_to_all(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        if state.preferences.backend(&id).is_none() {
+            return;
+        }
+        let previous = state.preferences.clone();
+        state.preferences.assign_all(&id);
+        state.save(previous);
+        state.request_checks(&qt);
+        self.view_changed();
+    }
+
+    fn set_model(self: Pin<&mut Self>, task: &QString, model: &QString) {
+        let model = model.to_string();
+        let listing = self.rust().listing_for(&task.to_string());
+        self.change_assignments(&task.to_string(), |preferences, task| {
+            preferences.set_model(task, &model, listing.as_deref());
+        });
+    }
+
+    fn set_effort(self: Pin<&mut Self>, task: &QString, effort: &QString) {
+        if let Some(effort) = Effort::parse(&effort.to_string()) {
+            self.change_assignments(&task.to_string(), |preferences, task| {
+                preferences.set_effort(task, effort);
+            });
+        }
+    }
+
+    fn change_assignments(
+        mut self: Pin<&mut Self>,
+        task: &str,
+        change: impl FnOnce(&mut Preferences, Task),
+    ) {
+        let Some(task) = Task::parse(task) else {
+            return;
+        };
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        let previous = state.preferences.clone();
+        change(&mut state.preferences, task);
+        if state.preferences != previous {
+            state.save(previous);
+            state.request_checks(&qt);
+        }
+        self.view_changed();
+    }
+
+    fn set_read_files(self: Pin<&mut Self>, id: &QString, on: bool) {
+        self.change_grants(&id.to_string(), |grants| grants.with_read_files(on));
+    }
+
+    fn set_run_commands(self: Pin<&mut Self>, id: &QString, on: bool) {
+        self.change_grants(&id.to_string(), |grants| grants.with_run_commands(on));
+    }
+
+    fn change_grants(
+        mut self: Pin<&mut Self>,
+        id: &str,
+        change: impl FnOnce(agentic_graph_rag_core::ai::Grants) -> agentic_graph_rag_core::ai::Grants,
+    ) {
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        let Some(grants) = state.preferences.backend(id).map(|row| row.grants) else {
+            return;
+        };
+        let previous = state.preferences.clone();
+        state.preferences.set_grants(id, change(grants));
+        state.save(previous);
+        // A type that requires grants is checked only once they are on.
+        state.request_checks(&qt);
+        self.view_changed();
+    }
+
+    fn set_call_limit(mut self: Pin<&mut Self>, text: &QString) {
+        let text = text.to_string();
+        let mut state = self.as_mut().rust_mut();
+        match call_limit(&text) {
+            Ok(limit) => {
+                let previous = state.preferences.clone();
+                state.preferences.call_limit = limit;
+                state.call_limit_draft = None;
+                if !state.save(previous) {
+                    state.call_limit_draft = Some((text, "save"));
+                }
+            }
+            Err(_) => state.call_limit_draft = Some((text, "call_limit")),
+        }
+        self.view_changed();
+    }
+}
+
+impl SettingsControllerRust {
+    /// Saves, or restores `previous` when saving fails.
+    fn save(&mut self, previous: Preferences) -> bool {
+        let saved = match (&self.directory, self.file) {
+            (Some(directory), Some(file)) => {
+                ai_backends::save(directory, &self.preferences, file).is_ok()
+            }
+            _ => false,
+        };
+        if saved {
+            self.file = Some(FileState::Ready);
+        } else {
+            self.preferences = previous;
+        }
+        self.save_failed = !saved;
+        saved
+    }
+
+    fn send(&self, job: Job) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(job);
+        }
+    }
+
+    fn listing(&self, backend: &Backend) -> Option<&Listing> {
+        self.models
+            .get(&(backend.id.clone(), backend.revision))
+            .and_then(Option::as_ref)
+    }
+
+    fn listing_for(&self, task: &str) -> Option<Vec<ModelDescriptor>> {
+        let id = self.preferences.assignment(Task::parse(task)?).backend?;
+        let backend = self.preferences.backend(&id)?;
+        self.listing(backend)?.as_ref().ok().cloned()
+    }
+
+    /// The model **Test Backend** uses for a Codex row: the first one a task
+    /// chose, or else the first one listed.
+    fn test_model(&self, backend: &Backend) -> Option<String> {
+        Task::ALL
+            .into_iter()
+            .map(|task| self.preferences.assignment(task))
+            .filter(|assignment| assignment.backend.as_deref() == Some(&backend.id))
+            .find_map(|assignment| assignment.model)
+            .or_else(|| {
+                self.listing(backend)?
+                    .as_ref()
+                    .ok()?
+                    .first()
+                    .map(|model| model.id.clone())
+            })
+    }
+
+    /// Starts any model listing or support check that the current choices need.
+    fn request_checks(&mut self, qt: &cxx_qt::CxxQtThread<ffi::SettingsController>) {
+        for backend in self.preferences.backends.clone() {
+            let key = (backend.id.clone(), backend.revision);
+            if backend.kind.pinned_model().is_some() || self.models.contains_key(&key) {
+                continue;
+            }
+            self.models.insert(key.clone(), None);
+            let qt = qt.clone();
+            self.send(Box::new(move |client, host| {
+                Box::pin(async move {
+                    let result = ai_backends::list_models(&client, &host, &backend).await;
+                    let _ = qt.queue(move |mut controller| {
+                        controller
+                            .as_mut()
+                            .rust_mut()
+                            .models
+                            .insert(key, Some(result));
+                        controller.as_mut().refresh();
+                    });
+                })
+            }));
+        }
+        let mut questions: BTreeMap<(String, u64, String), Vec<TaskEffort>> = BTreeMap::new();
+        for task in Task::ALL {
+            let Ok(profile) = candidate(&self.preferences, task) else {
+                continue;
+            };
+            let key = (
+                profile.backend.clone(),
+                profile.revision,
+                profile.model.clone(),
+                profile.effort,
+                task,
+            );
+            if !self.support.contains_key(&key) {
+                questions
+                    .entry((profile.backend, profile.revision, profile.model))
+                    .or_default()
+                    .push((task, profile.effort));
+            }
+        }
+        for ((id, revision, model), tasks) in questions {
+            let Some(backend) = self.preferences.backend(&id).cloned() else {
+                continue;
+            };
+            for &(task, effort) in &tasks {
+                self.support
+                    .insert((id.clone(), revision, model.clone(), effort, task), None);
+            }
+            let qt = qt.clone();
+            self.send(Box::new(move |client, host| {
+                Box::pin(async move {
+                    let answers =
+                        ai_backends::support(&client, &host, &backend, &model, &tasks).await;
+                    let _ = qt.queue(move |mut controller| {
+                        let mut state = controller.as_mut().rust_mut();
+                        for (task, effort) in tasks {
+                            let answer = answers.iter().find(|(t, _)| *t == task);
+                            let key = (id.clone(), revision, model.clone(), effort, task);
+                            state
+                                .support
+                                .insert(key, answer.map(|&(_, support)| support));
+                        }
+                        controller.view_changed();
+                    });
+                })
+            }));
+        }
+    }
+
+    fn view(&self) -> Value {
+        let mut rows: Vec<Value> = self
+            .preferences
+            .backends
+            .iter()
+            .map(|backend| self.backend_view(backend))
+            .collect();
+        rows.extend(
+            self.added
+                .iter()
+                .filter_map(|id| self.drafts.get(id))
+                .map(|draft| self.backend_view(&draft.backend)),
+        );
+        let tasks: Vec<Value> = Task::ALL.iter().map(|&task| self.task_view(task)).collect();
+        let (limit_text, limit_error) = match &self.call_limit_draft {
+            Some((text, error)) => (text.clone(), *error),
+            None => (self.preferences.call_limit.to_string(), ""),
+        };
+        json!({
+            "file": match self.file {
+                None => "unavailable",
+                Some(FileState::Ready) if self.save_failed => "save_failed",
+                Some(FileState::Ready) => "",
+                Some(FileState::Unreadable) => "unreadable",
+                Some(FileState::Newer) => "newer",
+            },
+            "types": Kind::ALL.map(|kind| {
+                let spec = kind.spec();
+                json!({
+                    "value": spec.code,
+                    "label": spec.label,
+                    "homeHint": spec.home_hint,
+                    "grants": spec.grants.code(),
+                })
+            }),
+            "callLimit": limit_text,
+            "callLimitError": limit_error,
+            "backends": rows,
+            "tasks": tasks,
+        })
+    }
+
+    fn backend_view(&self, saved: &Backend) -> Value {
+        let draft = self.drafts.get(&saved.id);
+        let backend = draft.map_or(saved, |draft| &draft.backend);
+        let listing = match self.models.get(&(saved.id.clone(), saved.revision)) {
+            _ if saved.kind.pinned_model().is_some() || draft.is_some() => "",
+            Some(None) | None => "listing",
+            Some(Some(Ok(_))) => "",
+            Some(Some(Err(ListError::Unavailable))) => "list_unavailable",
+            Some(Some(Err(ListError::InvalidProfile))) => "list_invalid_profile",
+        };
+        json!({
+            "id": backend.id,
+            "alias": backend.alias,
+            "type": backend.kind.code(),
+            "profileHome": backend.profile_home,
+            "aliasError": draft.and_then(|draft| draft.alias_error).unwrap_or(""),
+            "homeError": draft.and_then(|draft| draft.home_error).unwrap_or(""),
+            "saved": self.preferences.backend(&backend.id).is_some(),
+            "savedAlias": self.preferences.backend(&backend.id).map(|row| row.alias.as_str()),
+            "readFiles": saved.grants.read_files,
+            "runCommands": saved.grants.run_commands,
+            "listing": listing,
+            "test": self.tests.get(&saved.id).copied().unwrap_or(""),
+        })
+    }
+
+    fn task_view(&self, task: Task) -> Value {
+        let assignment = self.preferences.assignment(task);
+        let backend = assignment
+            .backend
+            .as_deref()
+            .and_then(|id| self.preferences.backend(id));
+        let listing = backend
+            .filter(|row| row.kind.pinned_model().is_none())
+            .map(|row| {
+                self.models
+                    .get(&(row.id.clone(), row.revision))
+                    .and_then(Option::as_ref)
+            });
+        let models: &[ModelDescriptor] = match listing {
+            Some(Some(Ok(models))) => models,
+            _ => &[],
+        };
+        let efforts: Vec<&str> = models
+            .iter()
+            .find(|model| Some(&model.id) == assignment.model.as_ref())
+            .map(|model| model.efforts.iter().map(|effort| effort.code()).collect())
+            .unwrap_or_default();
+        let (status, reason) = match self.task_status(task, listing) {
+            Ok(Some(true)) => ("supported", ""),
+            Ok(Some(false)) => ("checking", ""),
+            Ok(None) => ("listing", ""),
+            Err(reason) => ("waiting", reason.code()),
+        };
+        json!({
+            "id": task.id(),
+            "backend": assignment.backend,
+            "type": backend.map(|row| row.kind.code()),
+            "model": assignment.model,
+            "effort": assignment.effort.map(Effort::code),
+            "pinnedModel": backend.and_then(|row| row.kind.pinned_model()),
+            "models": models.iter().map(|model| json!({
+                "id": model.id,
+                "name": model.display_name.as_deref().unwrap_or(&model.id),
+            })).collect::<Vec<_>>(),
+            "efforts": efforts,
+            "status": status,
+            "reason": reason,
+        })
+    }
+
+    /// `Ok(None)` while listing, `Ok(Some(false))` while checking support, and
+    /// `Ok(Some(true))` when supported.
+    fn task_status(
+        &self,
+        task: Task,
+        listing: Option<Option<&Listing>>,
+    ) -> Result<Option<bool>, WaitReason> {
+        let profile = candidate(&self.preferences, task);
+        if profile == Err(WaitReason::VideoFrames) {
+            return Err(WaitReason::VideoFrames);
+        }
+        match listing {
+            Some(None) => return Ok(None),
+            Some(Some(models)) => listed(&self.preferences.assignment(task), models)?,
+            _ => {}
+        }
+        let profile = profile?;
+        let key = (
+            profile.backend,
+            profile.revision,
+            profile.model,
+            profile.effort,
+            task,
+        );
+        match self.support.get(&key).copied().flatten() {
+            None => Ok(Some(false)),
+            Some(Support::Supported) => Ok(Some(true)),
+            Some(Support::Unsupported(reason)) => Err(WaitReason::Unsupported(reason)),
+            Some(Support::Unknown(reason)) => Err(WaitReason::Unknown(reason)),
+        }
+    }
+}
+
+impl ffi::SettingsController {
+    /// Applies a finished listing and starts the checks it allows.
+    fn refresh(mut self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        self.as_mut().rust_mut().request_checks(&qt);
+        self.view_changed();
+    }
+}

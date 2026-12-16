@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod ai_backends;
 mod app_log;
 #[cfg(target_os = "macos")]
 mod browse_controller;
@@ -17,6 +19,8 @@ mod library_update;
 #[cfg(target_os = "macos")]
 mod local_library;
 mod search_controller;
+#[cfg(target_os = "macos")]
+mod settings_controller;
 mod synthetic_photos;
 #[cfg(target_os = "macos")]
 mod takeout_import;
@@ -170,6 +174,7 @@ fn start_workers(
     Option<webengine::BrowserHome>,
 )> {
     // The library works without the browser, which reports its own failure.
+    settings_controller::connect(directory.clone());
     let home = webengine::BrowserHome::open(&directory).ok();
     let viewer = agentic_graph_rag_core::update::ViewerPort::default();
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
