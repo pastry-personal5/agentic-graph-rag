@@ -172,6 +172,35 @@ The gated runner-level races remain stage 6 cases. "Removal commits before Takeo
 
 **Exit evidence.** A foreground source fixture advances through a marked slide with zero details, preview, and stored-download calls for that slide. A race that clears its marker forces fresh verified acquisition. A race that marks an unavailable slide settles it without evidence or a visible endpoint.
 
+## Stage 4 completion
+
+Stage 4 ran on `8a9dc6a` (main, 2026-12-16) on a Mac17,7. Foreground viewer suppression now reads the scoped marker and suppression revision as one acquisition hint before any slide acquisition, and the writer settles a marked slide before any matching, publication or decode outcome.
+
+### Changes
+
+1. Acquisition hint. [update.rs](../../crates/agentic-graph-rag-core/src/update.rs) `UpdateStore::suppression_hint` reads the slide's scoped source key marker together with the suppression revision in one query after the existing account, page and item verification and before reading details, fetching a preview or downloading the stored photo. A marked slide commits as an explicit suppression-only step (`PreparedStep::suppression_only`) carrying no details and `Image::Unavailable`, kept distinct from an ordinary step with missing image data. The hint is an acquisition hint only; the writer rechecks the marker under its lock.
+2. Writer ordering. [updates.rs](../../src/local_library/updates.rs) `UpdateStore::commit` keeps the expensive decode outside the graph lock but defers its failure: under the writer lock it settles a matching receipt first, then checks the running generation, predecessor checkpoint, bound account and start or step, and resolves the current marker before any matching or publication. A marked slide settles as suppressed even when its bytes never decode. A suppression-only step whose marker is gone returns the existing `SuppressionChanged` retry, so the core re-reads the hint and re-acquires the same verified slide under the current revision; a newly eligible photo follows the existing stored-download path. An otherwise eligible slide keeps its original `PhotoDownloadUnavailable` failure, and the revision gate still returns the existing retry for an eligible step prepared against a stale revision.
+3. Acquisition-failure fallback. When item acquisition fails with `ItemUnavailable` or `PhotoDownloadUnavailable`, the core re-verifies the same account, page and item and re-reads the hint: a current marker settles the slide through the suppression-only path, and an absent marker preserves the original failure. Cancellation, account changes, uncertain identity and storage errors keep their existing stop behavior.
+4. Suppression settlement. The marked branch advances step and private resume anchor, clears the visible occurrence, increments suppressed once and retires a stale outgoing successor from the current durable checkpoint occurrence, because removal can clear its occurrence while the viewer is preparing. The next accepted slide starts a separate segment, and `finish` from a suppressed anchor retires no other item's links. The settlement path is unchanged; the fixture now proves the stale-successor retirement that no earlier case exercised, because removal cuts the edges a retired slide carries.
+5. Foreground semantics. Interval, pause, Stop and Resume behavior, lost-response replay through the settled receipt, and the legacy queued-update migration through `recover_updates` are unchanged; the writer's marker rules apply to migrated `AGRUpdateSession` records like any other session.
+
+### Fixture
+
+`disposable_neo4j_update_suppresses_marked_slides` proves the exit evidence on a fresh instance:
+
+- A baseline session records three slides and their order links; removing the middle slide marks its account-scoped viewer key and cuts its edges.
+- The next session advances through the marked slide with zero details, preview and stored-download calls for it — the scripted viewer fails on any such call — settling one suppressed step with no occurrence, record, issue or edge. The removal gap stays open, the next accepted slide starts a separate segment, and a stale live successor of the preceding slide is retired with the observed gap.
+- An Allow reimport landing between the acquisition hint and the writer's marker check forces the suppression-only step to retry: the retried slide is read and downloaded again and commits a fresh record with added 1 and suppressed 0.
+- A removal landing while the stored photo is in flight marks the slide after its hint read; the failed download falls back to the suppression-only path and settles without evidence or a visible endpoint (occurrence None, no record, no issue).
+- A legacy queued update record migrates through `recover_updates` into a foreground session whose marked anchor suppresses once.
+- Writer-level boundaries: a marked slide with undecodable stored bytes settles as suppressed, an eligible slide with the same bytes keeps `PhotoDownloadUnavailable`, and a suppression-only step without a marker returns `SuppressionChanged`.
+
+The focused scenario passed on a fresh instance in 12.23s. The umbrella `disposable_neo4j_updates_the_library` passed in 26.80s with the scenario appended, the five focused `disposable_neo4j_update_*` scenarios passed in 8.07s to 12.48s each, and `disposable_neo4j_recovers_foreground_update_after_restart` passed in 35.14s including its in-test service restart. `cargo fmt`, `cargo clippy -D warnings` and the 60 desktop plus 51 core tests are clean with the change; three new core tests cover the hint-driven suppression-only step, the cleared-marker retry and the marked-unavailable-slide fallback with stub stores. The job-queue, import and removal fixtures stay not applicable: the stage changes neither their contracts nor the paths they cover.
+
+### Deferred with their stage 6 cases
+
+The gated commit-order races remain stage 6 cases: "Viewer commits first", "Removal commits before viewer" and "Allow crosses preparation" run with fault gates at preparation, transaction and reply boundaries in both commit orders. The fixture here proves the deterministic boundaries the plan assigns to this stage.
+
 ## 5. Finish Browse confirmation, refresh and Removed items
 
 1. Bind the confirmation to the active library identity, media ID, and visible revision when it opens. Keep the thumbnail or item description and affected accounts fixed for that confirmation. Revalidate selection, library, and revision at submission and retain the writer's definitive stale check. A stale confirmation requires a fresh deliberate Remove. Keep Cancel as the safe default, explain the effect on local information and older backups, and say that the item stays in Google Photos. Block duplicate submission while pending.
