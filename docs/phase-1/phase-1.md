@@ -110,7 +110,7 @@ Notes: Live playback passed on two test accounts, including stored-file comparis
 
 ### P1-M29 — Refactoring
 
-Status: Planned
+Status: Active
 
 Goal: Establish reusable library write, job and GUI boundaries, and shorten focused verification with independently runnable test suites.
 

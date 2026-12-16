@@ -1,6 +1,6 @@
 # P1-M29 — Refactoring Overview
 
-Status: Planned
+Status: Active
 
 [P1-M10 Update Library](milestone-10-update-library-overview.md#december-16-owner-run) is complete. Use its code and fixtures to establish clear ownership for library writes, job execution, and desktop presentation before [P1-M11 Removal and Reimport](milestone-11-removal-and-reimport-overview.md) resumes. Refactor the associated test suites so a focused change can be verified quickly while preserving coverage of persistence, recovery, and native interactions.
 
@@ -26,3 +26,21 @@ The [architecture plan](milestone-29-refactoring-architecture.md) lists the code
 - [ ] Capture a synthetic baseline and verify that the main window, Settings shell and shared job surfaces can be changed independently. Record the polish passes, their target screens and state coverage. Verify existing layouts and flows after the QML refactor.
 - [ ] Publish the [M11 handoff](milestone-29-refactoring-architecture.md#p1-m11-handoff) with the delivered revision, module paths, runnable selectors, schema 7 regression evidence, and any open acceptance gaps.
 - [ ] Run applicable [required validation](../contribution-guide.md#required-validation), including the independent core build, each disposable Neo4j fixture whose covered area changed, Qt Quick tests, lint, and short live Peekaboo checks. Record commands, results and scoped exemptions. Update the architecture and milestone status with evidence.
+
+## Acceptance evidence so far
+
+### Stage 1 baseline
+
+Implementation started from `63924f8` on a Mac17,7 with rustc 1.98.0. No [deferred owner decision](../product-behavior.md#deferred-owner-decisions) applies to M29.
+
+- The core crate builds alone with `cargo build -p agentic-graph-rag-core`. Its normal dependencies are `serde_json` and `sha2`, with no Qt, CXX or Neo4j crate.
+- `make check` passed with 60 desktop and 48 core tests. `make dev-build` and `qmllint -I target/cxxqt/qml_modules qml/*.qml` passed with no warnings. The video-frame extraction failure recorded during M11 planning did not recur.
+- `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests` passed 58 tests and skipped 17: 16 browser tests without `tests/viewer_server.py` and the P1-M64 account-name case.
+- Warm medians across three runs: the queue resume-priority selector took 36 ms, the job-control presentation selector 255 ms with 7 data rows, the whole core suite 680 ms, and the 60 non-ignored desktop tests 1,970 ms.
+
+Traced ownership at the baseline:
+
+- **Lock order.** The job worker holds queue ownership while a library is open. `Jobs::recover_updates` and a foreground run hold the playback lock. Import batches, update steps, job settlement, removal and session recovery take the library file lock before the library node. Allow reimport touches no assets and locks only the library node. No path takes them out of order.
+- **Revisions.** `imports::advance_revision` bumps the visible revision for Import, Update steps and repair. `removal::advance` bumps the visible and suppression revisions together for Remove and Allow reimport. `removal::revision` reads the suppression revision for Import and Update commits, and `removal::marked` reads scoped markers for both.
+- **Writable open.** `Connection::open_for_import` is called by the job worker, the Browse removal worker and the import fixture.
+- **Queued Update variants.** `Payload::Update` and `Kind::Update` describe foreground sessions in job storage, the job controller, the viewer controller and update history. Only queue dispatch of updates is legacy, through the test-only [dispatcher](../../src/library_update.rs). The variants stay. The core [queue tests](../../crates/agentic-graph-rag-core/src/jobs/tests.rs) already run Import and Update kinds through one scripted queue and serve as reuse evidence.

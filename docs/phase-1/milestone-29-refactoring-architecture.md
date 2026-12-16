@@ -1,6 +1,6 @@
 # P1-M29 — Refactoring Architecture
 
-Status: Planned
+Status: Active
 
 Bring the Import, Update library and Browse paths from completed P1-M10 into line with the [runtime boundaries](../software-architecture.md#runtime-boundaries). Verify each extraction against an existing use case and hand off the shared write and test boundaries to P1-M11 for removal and Allow reimport.
 
@@ -70,6 +70,42 @@ Expose one bounded work summary for shared presentation, with details and report
 | Late replies | Settle against the original attempt. Publication separately checks the current lease, generation and input revisions. A stopped job may reuse an eligible saved result after revalidation, while cancellation or removal discards the result content. |
 
 Trace photo title and graph extraction as contrasting task categories. Check that Import and Update library can both supply Describe inputs, that Analyze can freeze a work set at first run, and that a later Review job can reuse the lifecycle with its own inputs. Record where each addition changes domain code, adapter code and QML. Leave concrete task storage, providers, and new job kinds to the linked feature milestones.
+
+## Extension walkthroughs
+
+These walkthroughs check the boundaries above against later operations. They add no code.
+
+### Successive graph edits
+
+Each future edit follows the shape of the existing Remove command. One adapter operation locks the library node, checks a receipt keyed by command ID and binding before any precondition, then checks its own revision, writes, saves the receipt and bumps the visible revision. Graph-only edits touch no assets and need no file lock, like Allow reimport.
+
+| Case | Identity | Revision checked | Provenance | Transaction |
+|---|---|---|---|---|
+| Two edits to one claim, replay the first | Command ID and a binding over library, slot and expected version | The slot's current version. The replay matches its receipt first and returns the original version. | Each version links to its predecessor and to the owner edit as evidence | One per edit |
+| Edits to two slots, then stale analysis | One command per slot | Each slot's own version. Analysis checks its description ID and slot ownership. | An owner-held slot turns the analysis value into a competing finding | One per edit, one per analyzed item |
+| Review merge, newer edit, conditional undo | The review change record and an undo command ID | Each moved claim must still be the recorded new version | Undo is an owner decision on the slot or entity pair. Claims added after the merge stay. | Bounded batches in reverse commit order, each with a receipt |
+| Capture-time correction or removal during background work | Media ID | Correction bumps the visible revision. Removal bumps both revisions. | Observed Google Photos order and `NEXT` edges stay unchanged | One per command |
+
+Per-slot versions are new. Today's preconditions are library-wide: the visible revision for removal and the suppression revision for Import and Update. A per-slot check fits the same place in the adapter operation, after the lock and receipt lookup. Capture-time correction can reuse `updates::refresh_capture` and `updates::positions`, which already recompute Browse order for Import, Update and removal.
+
+The existing analogues run in the baseline fixtures. Import replays a lost batch reply and rejects a stale claim or cursor. Update replays a lost step reply and rejects a stale generation. Removal replays by receipt and rejects a stale visible revision.
+
+### AI task categories
+
+Photo title generation and graph extraction take different inputs and produce different results. A question shows a third path outside the job queue.
+
+| Concern | Title generation | Graph extraction | Question |
+|---|---|---|---|
+| Settings | P1-M12 resolves the title category to a qualified profile, frozen at job setup | Same, for the extraction category | Profile frozen at submission |
+| Work | A P1-M13 task per item, leased to the running generation, input: verified image digest and source revision | A P1-M13 task per item, input: description ID and bounded nearby evidence, work set frozen at first run | No job and no task, only a request ID |
+| Dispatch | P1-M13 reserves one unit against an attempt ID | Same, plus one unit per search | Attempt under the request ID with no reservation |
+| Publication | A generated-text writer operation checks the lease, media revision and receipt | A per-item writer operation retires earlier AI claims and records analysis state | No graph write |
+
+- **Profile change.** Queued and running work keeps its frozen profile and reports it as unavailable. Nothing substitutes another backend.
+- **Stop.** The lease is invalidated. A late reply settles its attempt. A saved result can be reused after revalidation under the new lease.
+- **Media removal.** Removal invalidates the lease and purges reusable content. A late reply settles the call and recreates nothing. Import and Update already show this fence: both recheck markers and the suppression revision under the library lock.
+
+A new job kind changes code in three places. The core `Payload` and `Kind` enums carry its typed input. [Job storage](../../src/local_library/jobs.rs) decodes and persists its record and checkpoint. Exhaustive matches in the [job controller](../../src/job_controller.rs), the [desktop worker](../../src/job_worker.rs) and the QML job text pick up its presentation. The core [queue](../../crates/agentic-graph-rag-core/src/jobs/queue.rs) owns claims, generations and transitions for every kind, and needs no change.
 
 ## Modular test suites
 
