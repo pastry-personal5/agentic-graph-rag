@@ -9,7 +9,10 @@ use agentic_graph_rag_core::{
     browse::Row,
     import::{Digest, Summary},
     jobs::{Job, UpdateCheckpoint, UpdateReason},
-    update::{self, Details, Image, PreparedStep, Request, Stop, UpdateStore, VerifiedItem},
+    update::{
+        self, Details, Image, PreparedStep, Request, Stop, SuppressionHint, UpdateStore,
+        VerifiedItem,
+    },
     viewer::Kind,
 };
 use serde_json::{Value, json};
@@ -224,8 +227,21 @@ fn require_checkpoint(
 }
 
 impl UpdateStore for Writable {
-    fn suppression_revision(&self) -> Result<u64, Stop> {
-        Ok(Writable::suppression_revision(self)?)
+    fn suppression_hint(&self, item: &VerifiedItem) -> Result<SuppressionHint, Stop> {
+        let key = update::source_key(&item.account_id, &item.item_id);
+        let rows = self.store().select(
+            "MATCH (l:AGRLibrary {key: 'library', id: $library})
+             OPTIONAL MATCH (marker:AGRRemovalMarker {key: $key, account_id: $account})
+             RETURN l.suppression_revision, marker IS NOT NULL",
+            json!({"library": self.library_id, "key": key, "account": item.account_id}),
+        )?;
+        let [row] = rows.as_slice() else {
+            return Err(Failure::WrongLibrary.into());
+        };
+        Ok(SuppressionHint {
+            marked: row[1].as_bool().ok_or(Failure::Protocol)?,
+            revision: row[0].as_u64().ok_or(Failure::WrongLibrary)?,
+        })
     }
     fn require_import(&self, job: &Job, account: &str) -> Result<(), Stop> {
         let rows = self.store().select(
@@ -267,10 +283,10 @@ impl UpdateStore for Writable {
         let source = update::source_key(&item.account_id, &item.item_id);
         let receipt_key = format!("update:{}:{source}", request.claim.job_id);
         let requires_stored_photo = matches!(step.image, Image::StoredPhoto(_));
-        let image = prepare_image(self, step.image)?;
-        if requires_stored_photo && image.is_none() {
-            return Err(UpdateReason::PhotoDownloadUnavailable.into());
-        }
+        // Keep the expensive decode outside the graph lock, but let the receipt
+        // and marker decisions settle first: a marked slide suppresses even
+        // when its bytes never decode.
+        let prepared = prepare_image(self, step.image);
         let _files = self.lock_files()?;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
@@ -287,11 +303,6 @@ impl UpdateStore for Writable {
             return Err(Stop::NotRunning);
         }
         let marked = !removal::marked(&transaction, &item.account_id, &[&source])?.is_empty();
-        if !marked
-            && writes::suppression(&transaction, &self.library_id)? != step.suppression_revision
-        {
-            return Err(Stop::SuppressionChanged);
-        }
         let mut result = UpdateCheckpoint {
             step: request.step,
             anchor: item.item_id.clone(),
@@ -309,6 +320,21 @@ impl UpdateStore for Writable {
             result.suppressed += 1;
             write_receipt(&transaction, request, &receipt_key, &result, None, &[])?;
             return settle_step(self, transaction, request, &receipt_key, item, result);
+        }
+        // The acquisition hint found a marker that is no longer current, so
+        // retry the same verified slide under the current revision instead of
+        // committing it as ordinary work.
+        if step.suppression_only {
+            return Err(Stop::SuppressionChanged);
+        }
+        // An otherwise eligible slide keeps its original acquisition or decode
+        // failure.
+        let image = prepared?;
+        if requires_stored_photo && image.is_none() {
+            return Err(UpdateReason::PhotoDownloadUnavailable.into());
+        }
+        if writes::suppression(&transaction, &self.library_id)? != step.suppression_revision {
+            return Err(Stop::SuppressionChanged);
         }
         let found = matching(
             |statement, parameters| transaction.run(statement, parameters),

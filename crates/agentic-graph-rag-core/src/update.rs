@@ -332,6 +332,20 @@ pub struct PreparedStep<'a> {
     pub details: Option<Details>,
     pub image: Image,
     pub suppression_revision: u64,
+    /// Set when the core prepared the step without acquiring details or image
+    /// bytes because the acquisition hint found a removal marker. Distinct from
+    /// an ordinary step with missing image data: the writer retries the slide
+    /// instead of committing it when the marker is gone.
+    pub suppression_only: bool,
+}
+
+/// The scoped marker and the suppression revision read together before a slide
+/// is acquired. This is an acquisition hint only; the writer rechecks the
+/// marker and the revision under its lock before settling the step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SuppressionHint {
+    pub marked: bool,
+    pub revision: u64,
 }
 
 pub enum Image {
@@ -345,7 +359,10 @@ pub enum Image {
 /// as it commits a step. The step result is also its durable replay receipt.
 pub trait UpdateStore {
     fn require_import(&self, job: &Job, account: &str) -> Result<(), Stop>;
-    fn suppression_revision(&self) -> Result<u64, Stop>;
+    /// The acquisition hint for one verified slide: whether its scoped source
+    /// key carries a removal marker, read together with the suppression
+    /// revision. Read before acquiring details, a preview or the stored photo.
+    fn suppression_hint(&self, item: &VerifiedItem) -> Result<SuppressionHint, Stop>;
     fn needs_image(&self, item: &VerifiedItem, details: Option<&Details>) -> Result<bool, Stop>;
     fn commit(
         &self,
@@ -524,8 +541,8 @@ fn visit(
     playback: Option<&Playback>,
 ) -> Result<UpdateCheckpoint, Stop> {
     loop {
-        let revision = store.suppression_revision()?;
-        match prepare_step(store, viewer, request, item, previous, revision, playback) {
+        let hint = store.suppression_hint(item)?;
+        match prepare_step(store, viewer, request, item, previous, hint, playback) {
             Err(Stop::SuppressionChanged) => request.check()?,
             result => return result,
         }
@@ -538,9 +555,91 @@ fn prepare_step(
     request: &Request<'_>,
     item: &VerifiedItem,
     previous: Option<&UpdateCheckpoint>,
-    suppression_revision: u64,
+    hint: SuppressionHint,
     playback: Option<&Playback>,
 ) -> Result<UpdateCheckpoint, Stop> {
+    request.check()?;
+    if hint.marked {
+        // A marked slide advances without reading details, fetching a preview
+        // or downloading the stored photo.
+        return commit_verified(
+            store,
+            viewer,
+            request,
+            item,
+            PreparedStep {
+                previous,
+                item,
+                details: None,
+                image: Image::Unavailable,
+                suppression_revision: hint.revision,
+                suppression_only: true,
+            },
+        );
+    }
+    let (details, image) = match acquire_item(store, viewer, request, item, playback) {
+        Ok(acquired) => acquired,
+        Err(failure) => {
+            // A removal may commit beside a failed acquisition. Reverify the
+            // same slide and settle only as suppressed while its marker is
+            // current; cancellation, account changes, uncertain identity and
+            // storage errors keep their existing stop behavior.
+            if !matches!(
+                failure,
+                Stop::Viewer(
+                    UpdateReason::ItemUnavailable | UpdateReason::PhotoDownloadUnavailable
+                )
+            ) {
+                return Err(failure);
+            }
+            request.check()?;
+            viewer.verify(request, item)?.require_page(item)?;
+            request.check()?;
+            let current = store.suppression_hint(item)?;
+            if !current.marked {
+                return Err(failure);
+            }
+            return commit_verified(
+                store,
+                viewer,
+                request,
+                item,
+                PreparedStep {
+                    previous,
+                    item,
+                    details: None,
+                    image: Image::Unavailable,
+                    suppression_revision: current.revision,
+                    suppression_only: true,
+                },
+            );
+        }
+    };
+    commit_verified(
+        store,
+        viewer,
+        request,
+        item,
+        PreparedStep {
+            previous,
+            item,
+            details,
+            image,
+            suppression_revision: hint.revision,
+            suppression_only: false,
+        },
+    )
+}
+
+/// Read the slide's details and image without committing anything, so a failed
+/// item acquisition can fall back to the suppression-only step.
+fn acquire_item(
+    store: &impl UpdateStore,
+    viewer: &(impl ViewerSource + ?Sized),
+    request: &Request<'_>,
+    item: &VerifiedItem,
+    playback: Option<&Playback>,
+) -> Result<(Option<Details>, Image), Stop> {
     request.check()?;
     let details = viewer.read(request, item)?;
     request.check()?;
@@ -560,19 +659,20 @@ fn prepare_step(
     } else {
         Image::Retained
     };
+    Ok((details, image))
+}
+
+fn commit_verified(
+    store: &impl UpdateStore,
+    viewer: &(impl ViewerSource + ?Sized),
+    request: &Request<'_>,
+    item: &VerifiedItem,
+    step: PreparedStep<'_>,
+) -> Result<UpdateCheckpoint, Stop> {
     request.check()?;
     viewer.verify(request, item)?.require_page(item)?;
     request.check()?;
-    store.commit(
-        request,
-        PreparedStep {
-            previous,
-            item,
-            details,
-            image,
-            suppression_revision,
-        },
-    )
+    store.commit(request, step)
 }
 
 #[cfg(test)]

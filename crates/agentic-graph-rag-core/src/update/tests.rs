@@ -1,6 +1,9 @@
 use super::*;
 use crate::{import::Account, jobs::Request as JobRequest};
-use std::{cell::RefCell, collections::VecDeque};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet, VecDeque},
+};
 
 fn item(id: &str, route: u64) -> VerifiedItem {
     VerifiedItem {
@@ -20,6 +23,18 @@ fn checkpoint(step: u64, id: &str) -> UpdateCheckpoint {
         added: step,
         matched: 0,
         suppressed: 0,
+        failed: 0,
+    }
+}
+
+fn suppressed(step: u64, id: &str) -> UpdateCheckpoint {
+    UpdateCheckpoint {
+        step,
+        anchor: id.into(),
+        occurrence: None,
+        added: step,
+        matched: 0,
+        suppressed: 1,
         failed: 0,
     }
 }
@@ -44,6 +59,13 @@ struct Viewer {
     moves: RefCell<VecDeque<Next>>,
     cancel_on_verify: bool,
     stored_photo: Option<Vec<u8>>,
+    /// The item whose stored-photo download fails, standing in for a slide
+    /// whose bytes are unavailable.
+    fail_download: Option<String>,
+    /// Item IDs whose details were read and whose stored photo was downloaded,
+    /// proving a marked slide acquires nothing.
+    reads: RefCell<Vec<String>>,
+    downloads: RefCell<Vec<String>>,
 }
 
 impl ViewerSource for Viewer {
@@ -71,7 +93,8 @@ impl ViewerSource for Viewer {
         Ok(item.clone())
     }
 
-    fn read(&self, _: &Request<'_>, _: &VerifiedItem) -> Result<Option<Details>, Stop> {
+    fn read(&self, _: &Request<'_>, item: &VerifiedItem) -> Result<Option<Details>, Stop> {
+        self.reads.borrow_mut().push(item.item_id.clone());
         Ok(Some(Details::default()))
     }
 
@@ -79,7 +102,11 @@ impl ViewerSource for Viewer {
         panic!("a retained image should not be downloaded")
     }
 
-    fn download(&self, _: &Request<'_>, _: &VerifiedItem) -> Result<Vec<u8>, Stop> {
+    fn download(&self, _: &Request<'_>, item: &VerifiedItem) -> Result<Vec<u8>, Stop> {
+        self.downloads.borrow_mut().push(item.item_id.clone());
+        if self.fail_download.as_deref() == Some(item.item_id.as_str()) {
+            return Err(UpdateReason::PhotoDownloadUnavailable.into());
+        }
         self.stored_photo
             .clone()
             .ok_or_else(|| UpdateReason::PhotoDownloadUnavailable.into())
@@ -94,11 +121,32 @@ impl ViewerSource for Viewer {
 struct Store {
     steps: RefCell<Vec<UpdateCheckpoint>>,
     ended: RefCell<Option<UpdateCheckpoint>>,
+    /// Hint reads per item, so a test can script when a scripted removal's
+    /// marker becomes visible to the acquisition hint.
+    reads: RefCell<HashMap<String, usize>>,
+    /// Item IDs the acquisition hint reports as marked from their `from`-th
+    /// read onward, standing in for the scoped markers a committed removal
+    /// creates.
+    marked_from: RefCell<HashMap<String, usize>>,
+    /// Suppression-only commits for these items fail once with
+    /// `SuppressionChanged` and unmark the item, standing in for an Allow
+    /// reimport that clears the marker after the hint read.
+    clear_once: RefCell<HashSet<String>>,
 }
 
 impl UpdateStore for Store {
-    fn suppression_revision(&self) -> Result<u64, Stop> {
-        Ok(0)
+    fn suppression_hint(&self, item: &VerifiedItem) -> Result<SuppressionHint, Stop> {
+        let mut reads = self.reads.borrow_mut();
+        let count = reads.entry(item.item_id.clone()).or_insert(0);
+        *count += 1;
+        Ok(SuppressionHint {
+            marked: self
+                .marked_from
+                .borrow()
+                .get(&item.item_id)
+                .is_some_and(|from| *count >= *from),
+            revision: 0,
+        })
     }
     fn require_import(&self, _: &Job, account: &str) -> Result<(), Stop> {
         assert_eq!(account, "library-account");
@@ -114,16 +162,30 @@ impl UpdateStore for Store {
         request: &Request<'_>,
         step: PreparedStep<'_>,
     ) -> Result<UpdateCheckpoint, Stop> {
-        match step.image {
-            Image::Retained => {}
-            Image::StoredPhoto(bytes) => assert_eq!(bytes, b"fixture stored photo"),
-            _ => panic!("unexpected image input"),
+        if step.suppression_only {
+            assert!(step.details.is_none());
+            assert!(matches!(step.image, Image::Unavailable));
+            if self.clear_once.borrow_mut().remove(&step.item.item_id) {
+                // An Allow reimport cleared the marker after the hint read.
+                self.marked_from.borrow_mut().remove(&step.item.item_id);
+                return Err(Stop::SuppressionChanged);
+            }
+        } else {
+            match step.image {
+                Image::Retained => {}
+                Image::StoredPhoto(bytes) => assert_eq!(bytes, b"fixture stored photo"),
+                _ => panic!("unexpected image input"),
+            }
         }
         assert_eq!(
             step.previous.map_or(0, |saved| saved.step) + 1,
             request.step
         );
-        let saved = checkpoint(request.step, &step.item.item_id);
+        let saved = if step.suppression_only {
+            suppressed(request.step, &step.item.item_id)
+        } else {
+            checkpoint(request.step, &step.item.item_id)
+        };
         self.steps.borrow_mut().push(saved.clone());
         Ok(saved)
     }
@@ -145,6 +207,9 @@ fn resumes_at_the_saved_item_without_committing_it_again() {
         moves: RefCell::new([Next::Item(next.clone()), Next::End(next)].into()),
         cancel_on_verify: false,
         stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
     };
     assert_eq!(
         run_foreground(
@@ -171,6 +236,9 @@ fn account_switch_during_next_leaves_only_the_verified_starting_item() {
         moves: RefCell::new([Next::Item(next)].into()),
         cancel_on_verify: false,
         stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
     };
     assert_eq!(
         run_foreground(
@@ -251,6 +319,9 @@ fn stop_after_final_probe_discards_the_prepared_item() {
         moves: RefCell::default(),
         cancel_on_verify: true,
         stored_photo: None,
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
     };
     assert_eq!(
         run(&store, &viewer, &job(), &Cancel::default(), |_| panic!(
@@ -309,6 +380,9 @@ fn foreground_requires_a_stored_download_even_for_a_photo_with_a_thumbnail() {
         moves: RefCell::new([Next::End(first)].into()),
         cancel_on_verify: false,
         stored_photo: None,
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
     };
     let playback = Playback::default();
     assert_eq!(
@@ -326,6 +400,128 @@ fn foreground_requires_a_stored_download_even_for_a_photo_with_a_thumbnail() {
 }
 
 #[test]
+fn a_marked_slide_suppresses_without_acquiring_details_or_media() {
+    let store = Store::default();
+    store.marked_from.borrow_mut().insert("b".into(), 1);
+    let first = item("a", 1);
+    let second = item("b", 2);
+    let viewer = Viewer {
+        first: first.clone(),
+        moves: RefCell::new([Next::Item(second.clone()), Next::End(second)].into()),
+        cancel_on_verify: false,
+        stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
+    };
+    assert_eq!(
+        run_foreground(
+            &store,
+            &viewer,
+            &job(),
+            &Playback::default(),
+            Duration::ZERO,
+            |_| {}
+        ),
+        Outcome::Finished
+    );
+    // The marked slide committed as a suppression-only step: no details read
+    // and no stored download for it.
+    assert_eq!(*viewer.reads.borrow(), ["a".to_string()]);
+    assert_eq!(*viewer.downloads.borrow(), ["a".to_string()]);
+    assert_eq!(
+        *store.steps.borrow(),
+        [checkpoint(1, "a"), suppressed(2, "b")]
+    );
+}
+
+#[test]
+fn a_cleared_marker_retries_the_same_slide_with_fresh_acquisition() {
+    let store = Store::default();
+    store.marked_from.borrow_mut().insert("b".into(), 1);
+    store.clear_once.borrow_mut().insert("b".into());
+    let first = item("a", 1);
+    let second = item("b", 2);
+    let viewer = Viewer {
+        first: first.clone(),
+        moves: RefCell::new([Next::Item(second.clone()), Next::End(second)].into()),
+        cancel_on_verify: false,
+        stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
+    };
+    assert_eq!(
+        run_foreground(
+            &store,
+            &viewer,
+            &job(),
+            &Playback::default(),
+            Duration::ZERO,
+            |_| {}
+        ),
+        Outcome::Finished
+    );
+    // The first suppression-only attempt was rejected without settling, so
+    // the retry acquired the slide once and committed it as ordinary work.
+    assert_eq!(
+        store.reads.borrow().get("b"),
+        Some(&2),
+        "the hint must have been re-read for the retry"
+    );
+    assert_eq!(*viewer.reads.borrow(), ["a".to_string(), "b".to_string()]);
+    assert_eq!(
+        *viewer.downloads.borrow(),
+        ["a".to_string(), "b".to_string()]
+    );
+    assert_eq!(
+        *store.steps.borrow(),
+        [checkpoint(1, "a"), checkpoint(2, "b")]
+    );
+}
+
+#[test]
+fn a_removal_marking_an_unavailable_slide_settles_it_as_suppressed() {
+    let store = Store::default();
+    store.marked_from.borrow_mut().insert("b".into(), 2);
+    let first = item("a", 1);
+    let second = item("b", 2);
+    let viewer = Viewer {
+        first: first.clone(),
+        moves: RefCell::new([Next::Item(second.clone()), Next::End(second)].into()),
+        cancel_on_verify: false,
+        stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: Some("b".into()),
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
+    };
+    assert_eq!(
+        run_foreground(
+            &store,
+            &viewer,
+            &job(),
+            &Playback::default(),
+            Duration::ZERO,
+            |_| {}
+        ),
+        Outcome::Finished
+    );
+    // The ordinary acquisition of the unavailable slide failed, and the
+    // scripted removal committed beside it: the recheck found the marker and
+    // settled the slide as suppressed without evidence.
+    assert_eq!(store.reads.borrow().get("b"), Some(&2));
+    assert_eq!(*viewer.reads.borrow(), ["a".to_string(), "b".to_string()]);
+    assert_eq!(
+        *viewer.downloads.borrow(),
+        ["a".to_string(), "b".to_string()]
+    );
+    assert_eq!(
+        *store.steps.borrow(),
+        [checkpoint(1, "a"), suppressed(2, "b")]
+    );
+}
+
+#[test]
 fn stopping_during_a_dwell_keeps_the_checkpoint_without_advancing() {
     let store = Store::default();
     let viewer = Viewer {
@@ -333,6 +529,9 @@ fn stopping_during_a_dwell_keeps_the_checkpoint_without_advancing() {
         moves: RefCell::new(VecDeque::new()),
         cancel_on_verify: false,
         stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
     };
     let playback = Playback::default();
     assert_eq!(
