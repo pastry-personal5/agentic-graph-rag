@@ -1,6 +1,6 @@
 # P1-M31 — SQLite Preferences Overview
 
-Status: Planned
+Status: In progress
 
 Store Settings preferences in a new private SQLite database with one schema version and ordered migrations. [P1-M12](milestone-12-settings-and-ai-backends-overview.md) saved preferences as `preferences.json`. The owner chose to start fresh: the app reads no JSON preferences, carries nothing over, and deletes the old file.
 
@@ -30,11 +30,11 @@ Recorded on 2026-12-17.
 ## Completion checklist
 
 - [x] `Cargo.toml` lists `rusqlite` with only the `bundled` feature in the macOS dependency table, the core crate has no SQLite dependency, and `Cargo.lock` is updated.
-- [ ] Desktop tests cover first launch, a round trip of every field, a failed save that rolls back and leaves the earlier preferences, an unreadable database, a database that breaks a core rule, and a newer `user_version` whose file bytes stay unchanged after load and save.
-- [ ] A test shows that loading deletes a leftover `preferences.json` and still starts from defaults, and that a missing file is not an error.
-- [ ] A migration test with a two-step list upgrades a version 1 database to version 2, runs each step once and in order, and keeps the saved rows.
-- [ ] A test shows that the database file is created owner-only (`0600`).
-- [ ] A test shows that a valid save after an unreadable load deletes the bad database and its journal and creates a new one.
-- [ ] No code reads or writes `preferences.json`, and the core has no `from_json`, `to_json`, or `PREFERENCES_VERSION` for preferences.
+- [x] Desktop tests cover first launch, a round trip of every field, a failed save that rolls back and leaves the earlier preferences, an unreadable database, a database that breaks a core rule, and a newer `user_version` whose file bytes stay unchanged after load and save.
+- [x] A test shows that loading deletes a leftover `preferences.json` and still starts from defaults, and that a missing file is not an error.
+- [x] A migration test with a two-step list upgrades a version 1 database to version 2, runs each step once and in order, and keeps the saved rows.
+- [x] A test shows that the database file is created owner-only (`0600`).
+- [x] A test shows that a valid save after an unreadable load deletes the bad database and its journal and creates a new one.
+- [x] No code reads or writes `preferences.json`, and the core has no `from_json`, `to_json`, or `PREFERENCES_VERSION` for preferences.
 - [ ] On the target Mac, run the app with `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` set to a scratch folder that holds a `preferences.json`. Settings opens with defaults, the JSON file is gone, and a change survives a restart.
-- [ ] Run the [required validation](../contribution-guide.md#required-validation) and update the architecture docs that name `preferences.json`.
+- [x] Run the [required validation](../contribution-guide.md#required-validation) and update the architecture docs that name `preferences.json`.

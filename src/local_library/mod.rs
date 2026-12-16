@@ -24,7 +24,7 @@ use agentic_graph_rag_core::library::{Blocked, Decision, Library};
 use native::Transport;
 use neo4j::Store;
 use settings::{Binding, LocalState, Saved, Target};
-pub(crate) use settings::{document, lock_file, private_directory, write_private};
+pub(crate) use settings::{lock_file, private_directory, private_file};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

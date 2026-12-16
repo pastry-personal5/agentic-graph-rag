@@ -1,6 +1,6 @@
 # P1-M31 — SQLite Preferences Architecture
 
-Status: Planned
+Status: In progress
 
 Replace the `preferences.json` store from [P1-M12](milestone-12-settings-and-ai-backends-architecture.md) with a new SQLite database behind the same `ai_backends::load` and `ai_backends::save` functions. Nothing is carried over from the JSON file. The Settings controller, QML, and the core rules keep their behavior. [Overview](milestone-31-sqlite-preferences-overview.md)
 

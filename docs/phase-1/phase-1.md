@@ -150,7 +150,7 @@ Notes: Completed with a **More** menu and a **Settings…** sheet on Ollama - Lo
 
 ### P1-M31 — SQLite Preferences
 
-Status: Planned
+Status: In progress
 
 Goal: Store Settings preferences in a private, schema-versioned SQLite database, replacing `preferences.json` without carrying it over.
 

@@ -2,14 +2,12 @@
 //! run. Settings and job workers share these rules. Nothing here contacts a
 //! provider: the desktop adapter turns alt-ai answers into [`Support`].
 
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
-/// The format of `preferences.json`.
-pub const PREFERENCES_VERSION: u64 = 1;
 pub const DEFAULT_CALL_LIMIT: u32 = 10_000;
 pub const MAX_CALL_LIMIT: u32 = 10_000_000;
 pub const OLLAMA_ENDPOINT: &str = "http://127.0.0.1:8186";
@@ -493,13 +491,6 @@ impl Default for Preferences {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadError {
-    Invalid,
-    /// Written by a newer app. Never overwrite it.
-    Newer,
-}
-
 impl Preferences {
     pub fn backend(&self, id: &str) -> Option<&Backend> {
         self.backends.iter().find(|backend| backend.id == id)
@@ -585,57 +576,9 @@ impl Preferences {
         self.assignments.entry(task).or_default().effort = Some(effort);
     }
 
-    pub fn to_json(&self) -> String {
-        let backends: Vec<Value> = self
-            .backends
-            .iter()
-            .map(|backend| {
-                json!({
-                    "id": backend.id,
-                    "alias": backend.alias,
-                    "type": backend.kind.code(),
-                    "revision": backend.revision,
-                    "profile_home": backend.profile_home,
-                    "endpoint": backend.endpoint,
-                    "think": backend.think,
-                    "read_files": backend.grants.read_files,
-                    "run_commands": backend.grants.run_commands,
-                })
-            })
-            .collect();
-        let assignments: Map<String, Value> = self
-            .assignments
-            .iter()
-            .map(|(task, assignment)| {
-                (
-                    task.id().into(),
-                    json!({
-                        "backend": assignment.backend,
-                        "model": assignment.model,
-                        "effort": assignment.effort.map(Effort::code),
-                    }),
-                )
-            })
-            .collect();
-        json!({
-            "schema": PREFERENCES_VERSION,
-            "call_limit": self.call_limit,
-            "backends": backends,
-            "assignments": assignments,
-        })
-        .to_string()
-    }
-
-    pub fn from_json(value: &Value) -> Result<Self, LoadError> {
-        match value.get("schema").and_then(Value::as_u64) {
-            Some(PREFERENCES_VERSION) => {}
-            Some(version) if version > PREFERENCES_VERSION => return Err(LoadError::Newer),
-            _ => return Err(LoadError::Invalid),
-        }
-        Self::parse(value).ok_or(LoadError::Invalid)
-    }
-
-    fn parse(value: &Value) -> Option<Self> {
+    /// Validates stored preferences, given with their field names. Any broken
+    /// rule rejects the whole set.
+    pub fn from_value(value: &Value) -> Option<Self> {
         let text = |value: &Value, key: &str| value.get(key)?.as_str().map(str::to_owned);
         let flag = |value: &Value, key: &str| value.get(key)?.as_bool();
         let call_limit = u32::try_from(value.get("call_limit")?.as_u64()?)
@@ -654,11 +597,7 @@ impl Preferences {
                 revision: row.get("revision")?.as_u64()?,
                 profile_home: text(row, "profile_home")?,
                 endpoint: text(row, "endpoint")?,
-                // Files from before P1-M30 have no thinking field.
-                think: match row.get("think") {
-                    None => false,
-                    Some(value) => value.as_bool()?,
-                },
+                think: flag(row, "think")?,
                 grants: Grants::default()
                     .with_read_files(flag(row, "read_files")?)
                     .with_run_commands(flag(row, "run_commands")?),
@@ -890,6 +829,7 @@ pub fn listed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn codex(id: &str, alias: &str) -> Backend {
         Backend {
@@ -1315,7 +1255,7 @@ mod tests {
     }
 
     #[test]
-    fn stores_preferences_and_rejects_bad_files() {
+    fn validates_stored_preferences() {
         let mut preferences = Preferences {
             call_limit: 42,
             ..Preferences::default()
@@ -1331,47 +1271,39 @@ mod tests {
         preferences.set_effort(Task::PhotoTitle, Effort::ExtraHigh);
         preferences.assign(Task::Answer, "gone");
 
-        let value: Value = serde_json::from_str(&preferences.to_json()).unwrap();
-        assert_eq!(Preferences::from_json(&value), Ok(preferences.clone()));
-        assert_eq!(value["backends"][1]["endpoint"], OLLAMA_ENDPOINT);
-
-        // A file from before P1-M30 reads as thinking off.
-        let mut older = value.clone();
-        older["backends"][1]
-            .as_object_mut()
-            .unwrap()
-            .remove("think");
-        assert_eq!(Preferences::from_json(&older), Ok(preferences));
+        let value = json!({
+            "call_limit": 42,
+            "backends": [
+                {"id": "a", "alias": "main", "type": Kind::Codex.code(), "revision": 1,
+                 "profile_home": "/Users/owner/.codex", "endpoint": "", "think": false,
+                 "read_files": true, "run_commands": false},
+                {"id": "o", "alias": "local", "type": Kind::Ollama.code(), "revision": 1,
+                 "profile_home": "", "endpoint": OLLAMA_ENDPOINT, "think": false,
+                 "read_files": false, "run_commands": false},
+            ],
+            "assignments": {
+                "photo_title": {"backend": "a", "model": "gpt-5.6-luna", "effort": Effort::ExtraHigh.code()},
+                "answer": {"backend": "gone", "model": null, "effort": null},
+            },
+        });
+        assert_eq!(Preferences::from_value(&value), Some(preferences));
 
         let changed = |edit: &dyn Fn(&mut Value)| {
             let mut value = value.clone();
             edit(&mut value);
-            Preferences::from_json(&value)
+            Preferences::from_value(&value)
         };
-        assert_eq!(changed(&|v| v["schema"] = json!(2)), Err(LoadError::Newer));
-        assert_eq!(
-            changed(&|v| v["schema"] = json!(0)),
-            Err(LoadError::Invalid)
-        );
-        assert_eq!(
-            changed(&|v| v["call_limit"] = json!(0)),
-            Err(LoadError::Invalid)
-        );
-        assert_eq!(
-            changed(&|v| v["backends"][1]["alias"] = json!("MAIN")),
-            Err(LoadError::Invalid)
-        );
-        assert_eq!(
-            changed(&|v| v["backends"][1]["read_files"] = json!(true)),
-            Err(LoadError::Invalid)
-        );
-        assert_eq!(
-            changed(&|v| v["assignments"]["photo_title"]["effort"] = json!("max")),
-            Err(LoadError::Invalid)
-        );
-        assert_eq!(
-            changed(&|v| v["assignments"]["unknown"] = json!({})),
-            Err(LoadError::Invalid)
-        );
+        let rejected: [&dyn Fn(&mut Value); 7] = [
+            &|v| v["call_limit"] = json!(0),
+            &|v| v["backends"][1]["alias"] = json!("MAIN"),
+            &|v| v["backends"][1]["read_files"] = json!(true),
+            &|v| v["backends"][0]["think"] = json!(true),
+            &|v| _ = v["backends"][1].as_object_mut().unwrap().remove("think"),
+            &|v| v["assignments"]["photo_title"]["effort"] = json!("max"),
+            &|v| v["assignments"]["unknown"] = json!({}),
+        ];
+        for edit in rejected {
+            assert_eq!(changed(edit), None);
+        }
     }
 }

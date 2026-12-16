@@ -119,7 +119,7 @@ thread_local! {
     static DIRECTORY: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
-/// Sets the private directory that holds `preferences.json`.
+/// Sets the private directory that holds `preferences.sqlite3`.
 pub fn connect(directory: PathBuf) {
     DIRECTORY.with(|slot| slot.replace(Some(directory)));
 }
