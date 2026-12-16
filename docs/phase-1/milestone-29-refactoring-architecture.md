@@ -1,6 +1,6 @@
 # P1-M29 — Refactoring Architecture
 
-Status: Active
+Status: Done
 
 Bring the Import, Update library and Browse paths from completed P1-M10 into line with the [runtime boundaries](../software-architecture.md#runtime-boundaries). Verify each extraction against an existing use case and hand off the shared write and test boundaries to P1-M11 for removal and Allow reimport.
 
