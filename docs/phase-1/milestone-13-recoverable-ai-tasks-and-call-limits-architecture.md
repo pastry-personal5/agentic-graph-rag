@@ -34,7 +34,7 @@ Recovery runs when the library opens, before **Resume** is offered or any task i
 
 ## Schema version 8
 
-Add task and attempt nodes, a unique constraint on the attempt ID and on the task key (job, item, category), and an index for a job's tasks by state. Run it through the [backed-up upgrade flow](../software-architecture.md#writes-and-recovery). Existing jobs get no tasks or attempts and zero counts, and keep their kind, source binding, checkpoint, state and generation. A job with no saved limit takes the saved default from preferences, or `DEFAULT_CALL_LIMIT` when the file is unreadable, before its first metered task, and persists it.
+Add task and attempt nodes, a unique constraint on the attempt ID and on the task key (job, item, category), and an index for a job's tasks by state. Run it through the [backed-up upgrade flow](../software-architecture.md#writes-and-recovery). Existing jobs get no tasks or attempts and zero counts, and keep their kind, source binding, checkpoint, state and generation. A job with no saved limit takes the saved default from preferences, or `DEFAULT_CALL_LIMIT` when the [preferences store](milestone-31-sqlite-preferences-architecture.md) is unreadable or newer, before its first metered task, and persists it.
 
 ## Setup and controls
 

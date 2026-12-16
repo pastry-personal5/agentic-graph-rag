@@ -56,6 +56,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M11 execution plan](phase-1/milestone-11-removal-and-reimport-execution-plan.md) | Implementation sequence, race fixtures and milestone closeout. |
 | [P1-M12 overview](phase-1/milestone-12-settings-and-ai-backends-overview.md) | Backends, task assignments, permissions and default call limit. |
 | [P1-M12 architecture](phase-1/milestone-12-settings-and-ai-backends-architecture.md) | Private preferences, Codex model discovery and capability checks. |
+| [P1-M31 overview](phase-1/milestone-31-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
+| [P1-M31 architecture](phase-1/milestone-31-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
 | [P1-M13 overview](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) | Job estimates, limits and deterministic recovery checks. |
 | [P1-M13 architecture](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md) | Task leases, attempt settlement and shared controls. |
 | [P1-M14 overview](phase-1/milestone-14-photo-titles-and-descriptions-overview.md) | Photo description scope, JPEG decision and acceptance checks. |

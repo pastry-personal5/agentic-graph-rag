@@ -148,6 +148,16 @@ Plan: [Overview](milestone-30-ollama-local-settings-overview.md) · [Architectur
 
 Notes: Completed with a **More** menu and a **Settings…** sheet on Ollama - Local rows. Hosts are limited to this Mac. The live check covered an unreachable port, Restore Defaults, and thinking on. [Acceptance evidence](milestone-30-ollama-local-settings-overview.md#acceptance-evidence-so-far)
 
+### P1-M31 — SQLite Preferences
+
+Status: Planned
+
+Goal: Store Settings preferences in a private, schema-versioned SQLite database, replacing `preferences.json` without carrying it over.
+
+Plan: [Overview](milestone-31-sqlite-preferences-overview.md) · [Architecture](milestone-31-sqlite-preferences-architecture.md)
+
+Notes: Runs before P1-M13, which reads the saved call limit. An unreadable database is deleted and recreated on the next valid save. [Owner decisions](milestone-31-sqlite-preferences-overview.md#owner-decisions)
+
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
 Status: Planned
