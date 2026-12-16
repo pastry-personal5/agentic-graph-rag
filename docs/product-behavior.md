@@ -32,6 +32,7 @@ Resolve these with the owner before building on them.
 | Which providers to use for text and visual web search | Before planning web research. |
 | Whether to build a signed `.app` bundle, including the Qt WebEngine helper and license notices | Before distributing the app or running it outside Cargo. |
 | Pull request conventions | When the first pull request is opened. |
+| How to make Qwen Code ACP - Local usable. Settings shows its text tasks as supported, but **Test Backend** fails every prompt on the installed Qwen Code 0.30.3, which alt-ai has not qualified, and reports that the backend could not be reached while Ollama answers the same request. Recorded on 2026-12-17. [P1-M12 evidence](phase-1/milestone-12-settings-and-ai-backends-overview.md#type-change-evidence) | Before any milestone sends tasks to Qwen Code ACP. |
 
 ## Intended capabilities
 

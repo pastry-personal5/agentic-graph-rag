@@ -14,7 +14,7 @@ ColumnLayout {
     /// Opens the folder picker and returns a JSON list of paths.
     required property var chooseFolder
 
-    /// The row whose Type selector takes focus, set after Add backend.
+    /// The row whose Type selector takes focus, set after Add Backend.
     property string focusId: ""
 
     /// Backend types and their behavior, from the controller.
@@ -65,7 +65,7 @@ ColumnLayout {
 
     ShellButton {
         objectName: "addBackendButton"
-        text: qsTr("Add backend")
+        text: qsTr("Add Backend")
         icon.source: "qrc:/qt/qml/AgenticGraphRag/qml/icons/add.png"
         onClicked: {
             root.focusId = ""
@@ -192,9 +192,9 @@ ColumnLayout {
                     objectName: "removeBackendButton"
                     implicitWidth: 36
                     icon.source: "qrc:/qt/qml/AgenticGraphRag/qml/icons/remove.png"
-                    Accessible.name: row.name !== "" ? qsTr("Remove backend %1").arg(row.name) : qsTr("Remove backend")
+                    Accessible.name: row.name !== "" ? qsTr("Remove backend %1").arg(row.name) : qsTr("Remove Backend")
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Remove backend")
+                    ToolTip.text: qsTr("Remove Backend")
                     onClicked: root.controller?.removeBackend(row.backend.id)
                 }
 

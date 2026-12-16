@@ -17,5 +17,5 @@ Status: Done
 
 ## QML
 
-- `SettingsBackends.qml` adds a 36-pixel **More** button after **Remove backend** on Ollama - Local rows and an equal spacer on other rows and in the header, so the columns stay aligned. The button opens a `Menu` with **Settings…**.
+- `SettingsBackends.qml` adds a 36-pixel **More** button after **Remove Backend** on Ollama - Local rows and an equal spacer on other rows and in the header, so the columns stay aligned. The button opens a `Menu` with **Settings…**.
 - `OllamaSettingsSheet.qml` is a modal `Dialog` in the style of the existing confirmation sheets. It shows **Host** and **Port** fields, an **Allow thinking** check box, the error under the field it concerns, and **Restore Defaults**, **Cancel**, and **Save**.
