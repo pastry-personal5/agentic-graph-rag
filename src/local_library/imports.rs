@@ -62,6 +62,10 @@ pub struct Prepared {
     pub bytes: u64,
     pub outcome: Outcome,
     pub issues: Vec<Issue>,
+    /// The qualified viewer ID of the attached sidecar. It stays available
+    /// when a known media entry fails decoding, so suppression can resolve
+    /// the entry's alias without depending on the decode outcome.
+    pub viewer_item: Option<String>,
 }
 
 pub enum Outcome {
@@ -329,16 +333,61 @@ impl Writable {
         if session.finished || session.progress.cursor != batch.from {
             return Err(Interruption::StaleCursor.into());
         }
-        let keys: Vec<_> = batch
+        // Exact Takeout keys and the viewer aliases their qualified sidecar
+        // IDs derive resolve against the session account's markers before any
+        // media matching. An exact key that still binds to a surviving record
+        // keeps its ordinary handling even when its alias carries a marker.
+        let aliases: Vec<Option<String>> = batch
             .items
             .iter()
-            .map(|item| item.source_key.as_str())
+            .map(|item| {
+                item.viewer_item
+                    .as_ref()
+                    .map(|item_id| update::source_key(&session.account_id, item_id))
+            })
             .collect();
-        let marked = removal::marked(&transaction, &session.account_id, &keys)?;
+        let mut lookup = Vec::with_capacity(batch.items.len() * 2);
+        for (item, alias) in batch.items.iter().zip(&aliases) {
+            lookup.push(item.source_key.as_str());
+            if let Some(alias) = alias {
+                lookup.push(alias.as_str());
+            }
+        }
+        let marked = removal::marked(&transaction, &session.account_id, &lookup)?;
+        let candidates: Vec<&str> = batch
+            .items
+            .iter()
+            .zip(&aliases)
+            .filter(|(item, alias)| {
+                !marked.contains(item.source_key.as_str())
+                    && alias.as_ref().is_some_and(|alias| marked.contains(alias))
+            })
+            .map(|(item, _)| item.source_key.as_str())
+            .collect();
+        let bound: HashSet<String> = if candidates.is_empty() {
+            HashSet::new()
+        } else {
+            transaction
+                .run(
+                    "UNWIND $keys AS key
+                     MATCH (:AGRSource {key: key})-[:AGR_SOURCE_OF]->(:AGRMedia) RETURN key",
+                    json!({ "keys": candidates }),
+                )?
+                .iter()
+                .filter_map(|row| row[0].as_str().map(str::to_owned))
+                .collect()
+        };
         let items: Vec<_> = batch
             .items
             .iter()
-            .filter(|item| !marked.contains(&item.source_key))
+            .zip(&aliases)
+            .filter(|(item, alias)| {
+                !marked.contains(item.source_key.as_str())
+                    && !alias.as_ref().is_some_and(|alias| {
+                        marked.contains(alias) && !bound.contains(&item.source_key)
+                    })
+            })
+            .map(|(item, _)| item)
             .collect();
         if !items.is_empty()
             && writes::suppression(&transaction, &self.library_id)? != batch.suppression_revision

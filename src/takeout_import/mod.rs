@@ -245,6 +245,14 @@ impl Attempt {
             item,
             ..
         } = self.source.work[position as usize].clone();
+        // The qualified ID survives a failed decode, so the commit can still
+        // resolve the entry's removal alias without a media record.
+        let viewer_item = match &item {
+            Item::Media { sidecar, .. } => sidecar
+                .as_deref()
+                .and_then(|sidecar| sidecar.viewer_item.clone()),
+            Item::Notice(_) | Item::Rejected(_) => None,
+        };
         let (outcome, issues) = match item {
             Item::Notice(issue) => (Outcome::Notice, vec![issue]),
             Item::Rejected(issue) => (Outcome::Rejected, vec![issue]),
@@ -292,6 +300,7 @@ impl Attempt {
             bytes,
             outcome,
             issues,
+            viewer_item,
         })
     }
 
