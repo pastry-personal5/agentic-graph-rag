@@ -126,7 +126,7 @@ Goal: Remove shared items and their private evidence across all holding accounts
 
 Plan: [Overview](milestone-11-removal-and-reimport-overview.md) · [Architecture](milestone-11-removal-and-reimport-architecture.md) · [Execution plan](milestone-11-removal-and-reimport-execution-plan.md)
 
-Notes: Resume after P1-M29 using its library write and test boundaries. Owner-run tests are exempt for P1-M11. [Earlier acceptance evidence](milestone-11-removal-and-reimport-overview.md#acceptance-evidence-so-far)
+Notes: Start from the [P1-M29 handoff](milestone-29-refactoring-overview.md#p1-m11-handoff) and its library write and test boundaries. Owner-run tests are exempt for P1-M11. [Earlier acceptance evidence](milestone-11-removal-and-reimport-overview.md#acceptance-evidence-so-far)
 
 ### P1-M12 — Settings and AI Backends
 

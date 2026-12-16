@@ -14,7 +14,7 @@ Remove a shared item, every account copy and its private evidence from the local
 
 ## Implementation prerequisites
 
-Resume after [P1-M29 Refactoring](milestone-29-refactoring-overview.md). Verify and finish the existing schema 7 removal implementation using the writer, asset recovery and fixture entry points delivered by M29. [P1-M10](milestone-10-update-library-overview.md#december-16-owner-run) qualified live playback and Takeout IDs on test accounts. All owner-run tests are exempt for M11. Use deterministic automated tests for Browse, both ingestion paths, and race cases. The implementer runs the applicable native GUI checks with synthetic or disposable data. [Architecture plan](milestone-11-removal-and-reimport-architecture.md) · [Browse confirmation requirements](../ux-gui.md#search-browse-and-graph)
+[P1-M29 Refactoring](milestone-29-refactoring-overview.md) is done. Verify and finish the existing schema 7 removal implementation from its [handoff](milestone-29-refactoring-overview.md#p1-m11-handoff), which lists the writer, asset recovery and fixture entry points. [P1-M10](milestone-10-update-library-overview.md#december-16-owner-run) qualified live playback and Takeout IDs on test accounts. All owner-run tests are exempt for M11. Use deterministic automated tests for Browse, both ingestion paths, and race cases. The implementer runs the applicable native GUI checks with synthetic or disposable data. [Architecture plan](milestone-11-removal-and-reimport-architecture.md) · [Browse confirmation requirements](../ux-gui.md#search-browse-and-graph)
 
 ## Completion checklist
 

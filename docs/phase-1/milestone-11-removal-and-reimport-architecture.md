@@ -40,14 +40,16 @@ Use the existing `AGRRemoval` group with its immutable unique ID, removal time a
 
 | Area | Change |
 | --- | --- |
-| Core import, update and Browse contracts | Add suppression outcomes and typed removal and Allow reimport commands and receipts. |
-| `src/local_library` | Add removal and marker queries, schema definitions and cleanup. Extend import commits, thumbnail repair, update commits and report queries to use current mappings. |
-| `src/browse_worker.rs`, `src/browse_controller.rs`, `src/browse_images.rs` | Dispatch commands off the Qt thread, page Removed items and invalidate queries and preview replies after commit. |
-| `qml/BrowseDetails.qml` and Browse actions | Add the shared confirmation sheet and Removed items view. Use the current target and action availability from the controller. |
+| Core import, update and Browse contracts | Keep the typed removal and Allow reimport commands and receipts. Check markers before `read` and `download` in `update.rs`, and add an explicit suppression-only step. |
+| `src/takeout_import/mod.rs` | Carry the qualified viewer ID independently of the decode outcome. |
+| `src/local_library/removal.rs`, `writes.rs`, `writable.rs` | Remove and Allow reimport, scoped marker lookup, shared revisions, thumbnail unlink and orphan recovery. |
+| `src/local_library/imports.rs`, `updates.rs`, `sessions.rs` | Apply aliases in `commit_batch`, order receipt and marker checks before image preparation in `UpdateStore::commit`, revalidate repairs, and keep foreground session anchors. |
+| `src/browse_worker.rs`, `src/browse_controller.rs`, `src/browse_images.rs` | Dispatch commands off the Qt thread, page Removed items and invalidate queries and preview replies after commit. Keep a confirmed Allow reimport if the follow-up revision read fails. |
+| `qml/RemoveItemSheet.qml`, `qml/RemovedItems.qml`, `qml/BrowseDetails.qml`, `qml/MainWindow.qml` | Finish the existing confirmation sheet and Removed items view. Use the current target and action availability from the controller. `MainWindow` refreshes reports on `removalCommitted`. |
 
 ## Delivery and handoffs
 
-Resume after [P1-M29](milestone-29-refactoring-architecture.md#implementation-sequence). Map existing removal operations and fixtures to the delivered writer, receipt and asset entry points before changing behavior. Preserve schema 7 data and command bindings.
+Start from the [P1-M29 handoff](milestone-29-refactoring-overview.md#p1-m11-handoff), which maps the writer, receipt, asset and fixture entry points. Map each acceptance case to an existing assertion or a gap before changing behavior. Preserve schema 7 data and command bindings.
 
 1. Verify the existing removal transaction and asset recovery across the M29 handoff. Trace the receipts, reference checks, pending edges and report queries from the write through reopen and Browse refresh.
 2. Close the ingestion gaps in the baseline. Takeout commit currently checks its exact key only. Foreground playback currently reads the slide and requires the stored-photo download before it reaches the writer's marker check. The viewer writer also prepares the image before checking receipts and markers. Add the scoped alias lookup and the verified-slide suppression path, then test both at the normal Import and foreground Update library entry points. [Takeout commit](../../src/local_library/imports.rs) · [Viewer acquisition](../../crates/agentic-graph-rag-core/src/update.rs) · [Viewer writer](../../src/local_library/updates.rs)
