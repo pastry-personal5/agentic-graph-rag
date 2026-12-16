@@ -131,6 +131,37 @@ The end-to-end stale-repair discard after retirement and fresh reimport, and the
 
 **Exit evidence.** The same export and a different export with a marked qualified ID both suppress through the normal Import path. Conflict, decode failure, account isolation, retry, and allow-and-reimport cases have deterministic assertions.
 
+## Stage 3 completion
+
+Stage 3 ran on `31ff76b` (main, 2026-12-16) on a Mac17,7. Takeout suppression now resolves the qualified alias beside the exact key, and the qualified ID survives a failed decode.
+
+### Changes
+
+1. Preparation. [mod.rs](../../src/takeout_import/mod.rs) `Attempt::prepare` records the attached sidecar's qualified viewer ID on `Prepared`, independent of the decode outcome, so a known media entry that fails decoding still exposes its alias. Inventory position, exact key, batch fingerprint and receipt identity are unchanged. Inventory-level notices carry no sidecar and never gain an alias candidate, so they keep ordinary handling, including notices for excluded folders.
+2. Batch classification. [imports.rs](../../src/local_library/imports.rs) `commit_batch` resolves each entry's exact Takeout key and the `update::source_key` alias its qualified ID derives against the session account's current markers before matching any media. One bounded `removal::marked` lookup covers the batch, at most two keys per entry, and a second bounded query in the same transaction reads the current exact bindings only for candidate conflicts. The planned precedence applies in full: an exact marker always suppresses; a marked alias suppresses when the exact key has no surviving binding, including an entry whose media decode failed; a surviving exact binding keeps ordinary matching and the source-integrity checks; a different account's marker, matching bytes and approximate metadata never suppress.
+3. Revision gate. The gate runs after classification and is unchanged: an all-suppressed batch settles against the current markers even when the prepared revision is stale, and a batch with any ordinary entry returns `SuppressionChanged` before any progress, receipt, issue or asset publication. The existing runner loop reprepares the same range under the current revision and honors job stop and cancellation during retry.
+4. Counts and publication. A suppressed entry advances the cursor and the suppressed count exactly once through the settled receipt and keeps the added, reused, failed and item-issue counts unchanged. The thumbnail publication loop and `write_items` run only over retained entries, so no evidence or thumbnail publishes for a suppressed entry.
+
+### Fixture
+
+`disposable_neo4j_import_suppresses_removed_aliases` carries the qualified ID through sidecar URLs and proves the exit evidence on a fresh instance:
+
+- The removal marks the exact Takeout key and the derived viewer alias, both scoped to the account. The same export re-imports suppressed through its exact key with zero usable, one suppressed, no failed, no issue beyond the session notice, and the account keeps its existing eligibility.
+- A different export bearing the same qualified ID suppresses through its alias although its exact keys are new.
+- A marked entry whose media fails decoding suppresses without a failure or an issue.
+- A fully suppressed first import contributes zero usable items and leaves its account not imported.
+- The revision gate at the writer level: a mixed batch prepared before a removal commits returns `SuppressionChanged` and writes no cursor, receipt, issue, record or thumbnail; a fully marked batch settles against the stale revision without publishing its prepared images; and the retry at the current revision suppresses the marked entry once, attaches the ordinary entry's thumbnail to its record and keeps its ordinary outcome.
+- Allow reimport clears the group and the same export imports a fresh record. A second removal marks the reimported keys in a later group, and replaying the first Allow command leaves that group and its markers intact.
+- Another account importing the same export is not suppressed by the account-scoped markers.
+- An Allow reimport that lands after preparation clears the marker the batch would suppress with, so the stale batch retries as ordinary work at the current revision.
+- A conflicting alias marker — the alias marked while the exact key binds to a surviving record — keeps the binding and reuses both records with zero created, two reused and zero suppressed.
+
+The focused scenario passed on a fresh instance in 17.51s. The umbrella `disposable_neo4j_imports_and_recovers` passed in 23.83s and the focused `disposable_neo4j_update_reconciles_qualified_ids` passed in 14.07s, confirming qualified reimports without markers are unchanged. `cargo fmt`, `cargo clippy -D warnings` and the 60 desktop plus 48 core tests are clean with the change. The job-queue fixture stays not applicable: the stage changes neither the runner nor the job progress contract.
+
+### Deferred with their stage 6 cases
+
+The gated runner-level races remain stage 6 cases. "Removal commits before Takeout" runs the same stale-batch interleaving through the normal Import runner with fault gates and post-settlement row queries; the writer-level interleavings proven here use the low-level fixture entry the plan allows. "Takeout commits first" stays with the Browse confirmation work, and stale repair discard after retirement and fresh reimport stays with "Replies, repair and files".
+
 ## 4. Finish foreground viewer suppression
 
 1. After existing account, page and item verification, read the current scoped marker and suppression revision together before reading details, fetching a preview, or downloading a stored photo. Treat this as an acquisition hint. Pass an explicit suppression-only step to the writer for a marked slide. Keep it distinct from an ordinary step with missing image data.
