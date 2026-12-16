@@ -130,7 +130,7 @@ Notes: Completed with the stage 6 fixture runs. Removal, suppression, recovery a
 
 ### P1-M12 — Settings and AI Backends
 
-Status: Planned
+Status: Active
 
 Goal: Save backend choices per AI task, backend permissions, and the default job call limit in Settings.
 
