@@ -26,7 +26,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 |-----|----------------|
 | [Phase 1](phase-1/phase-1.md) | Milestones, status and exit criteria. |
 | [Phase 1 changelog](phase-1/changelog.md) | Phase history and links to decisions. |
-| [Owner test checklist](phase-1/owner-test-checklist.md) | Copy-and-paste setup and short checks for live slideshow and removal. |
+| [Owner test checklist](phase-1/owner-test-checklist.md) | Live slideshow setup and checks, plus an optional removal walkthrough. |
 | [P1-M1 overview](phase-1/milestone-01-research-overview.md) | Research questions, scope and completion evidence. |
 | [P1-M1 research approach](phase-1/milestone-01-research-architecture.md) | How to trace a photo from source to graph and GUI. |
 | [P1-M2 overview](phase-1/milestone-02-software-overview.md) | Architecture scope, decisions, delivery order and acceptance evidence. |
@@ -53,6 +53,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M29 architecture](phase-1/milestone-29-refactoring-architecture.md) | Library writes, job and GUI boundaries, graph and AI handoffs, and modular test suites. |
 | [P1-M11 overview](phase-1/milestone-11-removal-and-reimport-overview.md) | Local removal, suppression, Allow reimport and acceptance checks. |
 | [P1-M11 architecture](phase-1/milestone-11-removal-and-reimport-architecture.md) | Atomic removal, asset cleanup and source marker checks. |
+| [P1-M11 execution plan](phase-1/milestone-11-removal-and-reimport-execution-plan.md) | Implementation sequence, race fixtures and milestone closeout. |
 | [P1-M12 overview](phase-1/milestone-12-settings-and-ai-backends-overview.md) | Task profiles, credentials, permissions and default call limit. |
 | [P1-M12 architecture](phase-1/milestone-12-settings-and-ai-backends-architecture.md) | Private preferences, Keychain and capability checks. |
 | [P1-M13 overview](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) | Job estimates, limits and deterministic recovery checks. |
