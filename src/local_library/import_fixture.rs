@@ -524,7 +524,7 @@ fn verify_update_migration(fixture: &FixtureLibrary) {
         fixture.query("MATCH (r:AGRReceipt {job_id: 'prior-update'}) RETURN properties(r)");
     assert_eq!(before.len(), 1);
     for _ in 0..2 {
-        jobs.recover_updates().unwrap();
+        jobs.recover_updates(None).unwrap();
         assert_eq!(
             jobs.history(Kind::Update, None, 10).unwrap().as_slice(),
             std::slice::from_ref(&saved)

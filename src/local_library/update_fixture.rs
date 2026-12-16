@@ -1,6 +1,9 @@
 use super::*;
 use crate::{
-    local_library::{FAULT, Jobs, import_fixture::FixtureLibrary},
+    local_library::{
+        FAULT, Jobs,
+        import_fixture::{FixtureLibrary, fixture_target},
+    },
     takeout_import::{ImportRunner, fixtures},
 };
 use agentic_graph_rag_core::{
@@ -78,7 +81,7 @@ fn disposable_neo4j_measures_update_steps() {
          CREATE (b:AGRSource {key: 'pending-b-' + toString(i), account_id: 'scale', kind: 'viewer'})
          CREATE (a)-[:AGR_NEXT_PENDING {job_id: 'synthetic', step: i, seen_ms: 1}]->(b)",
     );
-    jobs.recover_updates().unwrap();
+    jobs.recover_updates(None).unwrap();
     let playback_owner = library.lock_playback().unwrap();
     let (job, _) = jobs
         .begin_update(
@@ -661,6 +664,18 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
         "qualified-conflict.jpg",
         fixtures::jpeg(902),
     );
+    for (name, id) in [
+        ("qualified.jpg", "fixture-qualified-id"),
+        ("qualified-alias.jpg", "fixture-qualified-alias"),
+    ] {
+        let path = format!("{}/{name}.supplemental-metadata.json", fixtures::ENGLISH);
+        let (_, bytes) = files.iter_mut().find(|(entry, _)| entry == &path).unwrap();
+        *bytes = fixtures::sidecar(
+            name,
+            1_777_863_600,
+            &format!(r#","url":"https://photos.google.com/photo/{id}""#),
+        );
+    }
     fixtures::write_folder(&export.0, &files);
     let cancel = Cancel::default();
     let import = |id: &str| {
@@ -681,6 +696,21 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
         );
     };
     import("qualified-initial");
+    assert_eq!(
+        fixture.query(
+            "MATCH (s:AGRSource {kind: 'takeout', account_id: 'a'})
+             WHERE s.viewer_item STARTS WITH 'fixture-qualified-'
+             RETURN s.viewer_item ORDER BY s.viewer_item"
+        ),
+        [
+            [json!("fixture-qualified-alias")],
+            [json!("fixture-qualified-id")]
+        ]
+    );
+    fixture.query(
+        "MATCH (s:AGRSource {kind: 'takeout', title: 'qualified.jpg'})
+         REMOVE s.viewer_item, s.title, s.match_utc, s.match_local",
+    );
 
     let owner = library.lock_playback().unwrap();
     let update = |id: &str, item_id: &str, details| {
@@ -732,20 +762,19 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
     };
     let first = update("qualified-viewer", "fixture-qualified-id", Some(fallback));
     assert_eq!(first.added, 1);
-    // Model IDs already qualified by a prior export. The fixture never derives an ID from a live URL.
-    fixture.query(
-        "MATCH (s:AGRSource {kind: 'takeout', title: 'qualified.jpg'})
-         SET s.viewer_item = 'fixture-qualified-id' REMOVE s.title, s.match_utc, s.match_local",
-    );
     let bindings = || {
         fixture.query(
             "MATCH (s:AGRSource {viewer_item: 'fixture-qualified-id'})-[:AGR_SOURCE_OF]->(m)
          RETURN s.kind, m.id, m.digest ORDER BY s.kind, m.id",
         )
     };
-    let before = bindings();
-    assert_eq!(before.len(), 2);
-    assert_ne!(before[0][1], before[1][1]);
+    let before = fixture.query(
+        "MATCH (s:AGRSource {kind: 'takeout', account_id: 'a'})-[:AGR_SOURCE_OF]->(m)
+         WHERE s.path ENDS WITH '/qualified.jpg'
+         RETURN s.kind, m.id, m.digest",
+    );
+    assert_eq!(before.len(), 1);
+    assert_ne!(before[0][1], bindings()[0][1]);
     drop(owner);
     let counts = || {
         fixture.query("MATCH (m:AGRMedia) RETURN count(m), sum(COUNT { (m)<-[:AGR_SOURCE_OF]-(:AGRSource {kind: 'takeout'}) })")
@@ -771,10 +800,6 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
                 m.viewer_local IS NOT NULL"
     ), [[json!("qualified.jpg"), json!(true), json!("2026-05-04T12:07:00"), json!(true)]]);
 
-    fixture.query(
-        "MATCH (s:AGRSource {kind: 'takeout', title: 'qualified-alias.jpg'})
-         SET s.viewer_item = 'fixture-qualified-alias'",
-    );
     fixture.query(
         "MATCH (account:AGRAccount {key: 'second@example.invalid'}), (s:AGRSource {kind: 'takeout'})
          WHERE s.account_id = account.id
@@ -1166,11 +1191,11 @@ fn saves_a_stored_photo_through_the_foreground_port(
     let legacy_receipts = receipts();
     assert_eq!(legacy_receipts.len(), 1);
     let owner = library.lock_playback().unwrap();
-    assert_eq!(jobs.recover_updates(), Err(Failure::Busy));
+    assert_eq!(jobs.recover_updates(None), Err(Failure::Busy));
     assert_eq!(jobs.job(legacy_id).unwrap(), Some(legacy.clone()));
     drop(owner);
 
-    jobs.recover_updates().unwrap();
+    jobs.recover_updates(None).unwrap();
     let stopped = jobs.job(legacy_id).unwrap().unwrap();
     assert_eq!(stopped.state, State::Stopped);
     assert_eq!(
@@ -1188,7 +1213,7 @@ fn saves_a_stored_photo_through_the_foreground_port(
         ),
         [[json!(false), json!(15)]]
     );
-    jobs.recover_updates().unwrap();
+    jobs.recover_updates(None).unwrap();
     assert_eq!(jobs.job(legacy_id).unwrap(), Some(stopped));
     assert_eq!(jobs.job("update").unwrap(), Some(finished));
     assert_eq!(receipts(), legacy_receipts);
@@ -1224,7 +1249,15 @@ fn saves_a_stored_photo_through_the_foreground_port(
     let large_digest = Digest::of(&large);
     let port = ViewerPort::default();
     let viewer = port.attach();
-    let run_session = |job: &Job, reject_photo: bool| {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Attempt {
+        InvalidPhoto,
+        StorageFailure,
+        LibraryFailure,
+        Finish,
+    }
+    let run_session = |job: &Job, attempt: Attempt| {
+        let reject_photo = attempt == Attempt::InvalidPhoto;
         let playback = Playback::default();
         let timeout = Duration::from_secs(5);
         let (committing, at_commit) = mpsc::channel();
@@ -1242,6 +1275,8 @@ fn saves_a_stored_photo_through_the_foreground_port(
                             released.recv_timeout(timeout).unwrap();
                         })));
                     });
+                } else if attempt == Attempt::LibraryFailure {
+                    FAULT.set(Some(Fault::BeforeCommit));
                 }
                 let result = update::run_foreground(
                     library.as_ref(),
@@ -1255,7 +1290,7 @@ fn saves_a_stored_photo_through_the_foreground_port(
                 result
             });
             let mut downloaded_start = false;
-            let mut rejected_download = false;
+            let mut stop_after_download = false;
             loop {
                 let call = viewer.recv_timeout(timeout).unwrap();
                 let reply = match &call.operation {
@@ -1284,7 +1319,7 @@ fn saves_a_stored_photo_through_the_foreground_port(
                             playback.resume();
                             continue;
                         }
-                        if rejected_download {
+                        if stop_after_download {
                             assert_eq!(expected, &retained);
                             call.finish(Ok(Reply::Item(retained.clone())));
                             break;
@@ -1301,11 +1336,13 @@ fn saves_a_stored_photo_through_the_foreground_port(
                         Reply::Download(bytes.clone())
                     }
                     Operation::Download(expected) if expected == &retained => {
-                        rejected_download = reject_photo;
+                        stop_after_download = attempt != Attempt::Finish;
                         Reply::Download(if reject_photo {
                             b"not a stored photo".to_vec()
-                        } else {
+                        } else if attempt == Attempt::Finish {
                             large.clone()
+                        } else {
+                            bytes.clone()
                         })
                     }
                     Operation::Next(expected) if expected == &item => {
@@ -1329,7 +1366,10 @@ fn saves_a_stored_photo_through_the_foreground_port(
         })
     };
     let reason = UpdateReason::PhotoDownloadUnavailable;
-    assert_eq!(run_session(&job, true), Outcome::UpdateInterrupted(reason));
+    assert_eq!(
+        run_session(&job, Attempt::InvalidPhoto),
+        Outcome::UpdateInterrupted(reason)
+    );
     jobs.interrupt_update(&job, agentic_graph_rag_core::jobs::Reason::Update(reason))
         .unwrap();
     let stopped = jobs.job(&job.id).unwrap().unwrap();
@@ -1346,11 +1386,53 @@ fn saves_a_stored_photo_through_the_foreground_port(
         ),
         [[json!(0)]],
     );
-    let (resumed, resumed_interval) = jobs.begin_update(request, Some(&job.id), 15).unwrap();
-    assert_eq!(resumed_interval, 24);
-    assert_eq!(resumed.checkpoint.as_deref(), Some(checkpoint.as_ref()));
-    job = resumed;
-    assert_eq!(run_session(&job, false), Outcome::Finished);
+    let resume = || {
+        let (resumed, interval) = jobs
+            .begin_update(request.clone(), Some(&request.id), 15)
+            .unwrap();
+        assert_eq!(interval, 24);
+        assert_eq!(resumed.checkpoint.as_deref(), Some(checkpoint.as_ref()));
+        resumed
+    };
+    for (attempt, outcome, reason) in [
+        (
+            Attempt::StorageFailure,
+            Outcome::Storage,
+            agentic_graph_rag_core::jobs::Reason::Storage,
+        ),
+        (
+            Attempt::LibraryFailure,
+            Outcome::LibraryLost,
+            agentic_graph_rag_core::jobs::Reason::LibraryUnavailable,
+        ),
+    ] {
+        job = resume();
+        let staging = library.browse_assets().join("staging");
+        let moved = library.browse_assets().join("staging-held-by-fixture");
+        if attempt == Attempt::StorageFailure {
+            std::fs::rename(&staging, &moved).unwrap();
+        }
+        let observed = run_session(&job, attempt);
+        if attempt == Attempt::StorageFailure {
+            std::fs::rename(&moved, &staging).unwrap();
+        }
+        assert_eq!(observed, outcome);
+        assert!(viewer.try_recv().is_none());
+        jobs.interrupt_update(&job, reason).unwrap();
+        let stopped = jobs.job(&job.id).unwrap().unwrap();
+        assert_eq!(stopped.state, State::Stopped);
+        assert_eq!(stopped.reason, Some(reason));
+        assert_eq!(stopped.checkpoint.as_deref(), Some(checkpoint.as_ref()));
+        assert_eq!(
+            fixture.query(
+                "MATCH (:AGRSource {account_id: 'a', viewer_item: 'foreground-photo'})-[link:AGR_NEXT|AGR_NEXT_PENDING]->()
+                 RETURN count(link)"
+            ),
+            [[json!(0)]],
+        );
+    }
+    job = resume();
+    assert_eq!(run_session(&job, Attempt::Finish), Outcome::Finished);
     drop(owner);
     let saved = jobs.job(&job.id).unwrap().unwrap();
     assert_eq!(saved.state, State::Done);
@@ -1466,6 +1548,25 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
     };
     let refused = |event: &Update| matches!(event, Update::Refused("busy"));
     let jobs = Jobs(library.clone());
+    fixture.query(
+        "CREATE (:AGRAccount {id: 'worker-incomplete', key: 'incomplete@example.invalid',
+         address: 'incomplete@example.invalid', imported: false})",
+    );
+    send(Command::StartUpdate {
+        request: JobRequest {
+            id: "worker-no-import".into(),
+            account: Account::new("incomplete@example.invalid").unwrap(),
+            payload: Payload::Update {
+                account_id: "worker-incomplete".into(),
+                start_item: "never-read".into(),
+            },
+        },
+        resume: None,
+        seconds: 1,
+    });
+    wait_for(&|event| matches!(event, Update::Refused("import_incomplete")));
+    assert!(jobs.job("worker-no-import").unwrap().is_none());
+    assert!(viewer.try_recv().is_none());
     let busy = library.lock_files().unwrap();
     try_start(false);
     wait_for(&refused);
@@ -1522,7 +1623,7 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
     assert_eq!(running.state, State::Running);
     let competing = Arc::new(fixture.open("app").unwrap());
     assert!(matches!(competing.lock_playback(), Err(Failure::Busy)));
-    assert_eq!(Jobs(competing).recover_updates(), Err(Failure::Busy));
+    assert_eq!(Jobs(competing).recover_updates(None), Err(Failure::Busy));
     assert_eq!(
         fixture.query("MATCH (j:AGRJob {id: 'worker-update'}) RETURN count(j)"),
         [[json!(0)]]
@@ -1702,6 +1803,195 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
     assert!(job.checkpoint.is_none());
 }
 
+#[test]
+#[ignore = "requires a fresh disposable Neo4j service that the test may restart"]
+fn disposable_neo4j_recovers_foreground_update_after_restart() {
+    use crate::job_worker::{Command, JobWorker, Ready, Update};
+    use agentic_graph_rag_core::{
+        jobs::Reason,
+        update::{Next, Operation, Reply, ViewerPort},
+    };
+    use std::{
+        sync::{Mutex, mpsc},
+        time::{Duration, Instant},
+    };
+
+    let fixture = FixtureLibrary::new();
+    let target = fixture_target(&fixture.root.join("app"));
+    assert_eq!(target.conf, fixture.root.join("conf"));
+    assert_eq!(target.pid_file, fixture.root.join("run/neo4j.pid"));
+    fixture.initialize();
+    fixture.query(
+        "CREATE (:AGRAccount {id: 'restart', key: 'restart@example.invalid',
+                              address: 'restart@example.invalid', imported: true})",
+    );
+    let library = fixture.open("app").unwrap();
+    let ready = Ready {
+        library_id: library.library_id.clone(),
+        upgrade_required: false,
+    };
+    let control_service = |action| {
+        let result = std::process::Command::new("neo4j")
+            .arg(action)
+            .env("NEO4J_CONF", fixture.root.join("conf"))
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "disposable Neo4j did not {action}");
+    };
+    let port = ViewerPort::default();
+    let viewer = port.attach();
+    let worker =
+        JobWorker::start(Arc::new(Mutex::new(fixture.connection("app"))), None, port).unwrap();
+    let (updates, observed) = mpsc::channel();
+    let send = |command| worker.commands().send(command).unwrap();
+    send(Command::Attach(Box::new(move |update| {
+        let _ = updates.send(update);
+    })));
+    let wait_for = |condition: &dyn Fn(&Update) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let event = observed
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
+            if condition(&event) {
+                break event;
+            }
+        }
+    };
+    let wait_ready = || wait_for(&|event| matches!(event, Update::State { state: "ready", .. }));
+    send(Command::Library(Some(ready.clone())));
+    wait_ready();
+
+    let item = VerifiedItem {
+        account_id: "restart".into(),
+        item_id: "restart-photo".into(),
+        kind: Some(Kind::Photo),
+        document: 1,
+        route: 1,
+    };
+    let request = JobRequest {
+        id: "restart-update".into(),
+        account: Account::new("restart@example.invalid").unwrap(),
+        payload: Payload::Update {
+            account_id: item.account_id.clone(),
+            start_item: item.item_id.clone(),
+        },
+    };
+    let start = |resume: Option<String>| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            send(Command::StartUpdate {
+                request: request.clone(),
+                resume: resume.clone(),
+                seconds: 1,
+            });
+            match wait_for(&|event| {
+                matches!(event, Update::Started(job) if job.id == request.id)
+                    || matches!(event, Update::Refused(_))
+            }) {
+                Update::Started(_) => break,
+                Update::Refused("busy") if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Update::Refused(code) => panic!("restart fixture Start or Resume refused: {code}"),
+                _ => unreachable!(),
+            }
+        }
+    };
+    let call = |phase| {
+        viewer
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|| {
+                let status = fixture.open("app").ok().and_then(|library| {
+                    let job = Jobs(Arc::new(library)).job(&request.id).ok()??;
+                    Some((
+                        job.state,
+                        job.reason,
+                        job.checkpoint.map(|saved| saved.step),
+                    ))
+                });
+                panic!("restart fixture did not receive {phase}; saved state: {status:?}");
+            })
+    };
+    let anchor = || {
+        let current = call("anchor verification");
+        assert!(
+            matches!(&current.operation, Operation::Current { account, item: id }
+                         if account == &item.account_id && id == &item.item_id)
+        );
+        current.finish(Ok(Reply::Item(item.clone())));
+    };
+    let verify = || {
+        let verification = call("slide verification");
+        assert!(
+            matches!(&verification.operation, Operation::Verify(expected) if expected == &item)
+        );
+        verification.finish(Ok(Reply::Item(item.clone())));
+    };
+    start(None);
+    anchor();
+    verify();
+    let read = call("slide read");
+    assert!(matches!(&read.operation, Operation::Read(expected) if expected == &item));
+    read.finish(Ok(Reply::Details(Some(Details::default()))));
+    let download = call("stored photo request");
+    assert!(matches!(&download.operation, Operation::Download(expected) if expected == &item));
+    download.finish(Ok(Reply::Download(fixtures::jpeg(982))));
+    verify();
+    let abandoned = call("pre-advance verification");
+    assert!(matches!(&abandoned.operation, Operation::Verify(expected) if expected == &item));
+    let before = Jobs(Arc::new(library)).job(&request.id).unwrap().unwrap();
+    assert_eq!(before.checkpoint.as_ref().unwrap().step, 1);
+
+    control_service("stop");
+    send(Command::Library(None));
+    wait_for(&|event| {
+        matches!(
+            event,
+            Update::State {
+                state: "unavailable",
+                ..
+            }
+        )
+    });
+    wait_for(&|event| matches!(event, Update::Playback { state: "", .. }));
+    assert!(!abandoned.is_current());
+
+    control_service("start");
+    send(Command::Library(Some(ready)));
+    wait_ready();
+    let jobs = Jobs(Arc::new(fixture.open("app").unwrap()));
+    let stopped = jobs.job(&request.id).unwrap().unwrap();
+    assert_eq!(stopped.state, State::Stopped);
+    assert_eq!(stopped.reason, Some(Reason::LibraryUnavailable));
+    assert_eq!(stopped.checkpoint, before.checkpoint);
+    assert_eq!(stopped.generation, before.generation + 1);
+    abandoned.finish(Ok(Reply::Item(item.clone())));
+    assert!(viewer.try_recv().is_none());
+
+    start(Some(request.id.clone()));
+    anchor();
+    verify();
+    let next = call("advance after resume");
+    assert!(matches!(&next.operation, Operation::Next(expected) if expected == &item));
+    next.finish(Ok(Reply::Next(Next::End(item.clone()))));
+    verify();
+    wait_for(&|event| {
+        matches!(event, Update::Notice { notice: agentic_graph_rag_core::jobs::Notice::Changed(job), .. }
+            if job.id == request.id && job.state == State::Done)
+    });
+    assert_eq!(
+        jobs.job(&request.id).unwrap().unwrap().checkpoint,
+        before.checkpoint
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (r:AGRReceipt) WHERE r.key STARTS WITH 'update:restart-update:' RETURN count(r)"
+        ),
+        [[json!(1)]],
+    );
+}
+
 fn drive_update_through_queue(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     use crate::library_update::Runner;
     use agentic_graph_rag_core::{
@@ -1826,6 +2116,15 @@ fn browse_viewer_order(fixture: &FixtureLibrary, library: &Arc<Writable>) {
         MATCH (a:AGRSource {key: 'v' + toString(i)}), (b:AGRSource {key: 'v' + toString(i+1)})
         CREATE (a)-[:AGR_NEXT]->(b)",
     );
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'm0'})
+         CREATE (:AGRAccount {id: 'timeline-other', key: 'timeline-other@example.invalid',
+                  address: 'timeline-other@example.invalid', imported: true})
+         CREATE (:AGRCopy {key: 'm0:timeline-other', media_id: 'm0', account_id: 'timeline-other',
+                  viewer_count: 1})-[:AGR_COPY_OF]->(m)
+         CREATE (:AGRSource {key: 'other-occurrence', kind: 'viewer', account_id: 'timeline-other',
+                  viewer_unverified: true})-[:AGR_SOURCE_OF]->(m)",
+    );
     let browse = fixture.browse(41);
     let account = "timeline";
     let keys = |rows: &[agentic_graph_rag_core::browse::Row]| {
@@ -1863,6 +2162,43 @@ fn browse_viewer_order(fixture: &FixtureLibrary, library: &Arc<Writable>) {
         .unwrap();
     assert_eq!(first_duplicate.position.id, "v:v0");
     assert_eq!(first_duplicate.media_id(), second_duplicate.media_id());
+    let other = "timeline-other";
+    assert!(matches!(
+        browse.viewer_page(other, page.earlier.as_ref()),
+        Err(Failure::Protocol)
+    ));
+    assert!(
+        browse
+            .viewer_anchor(other, Some(&second_duplicate.position.id), None)
+            .unwrap()
+            .is_none()
+    );
+    let other_anchor = browse
+        .viewer_anchor(
+            other,
+            Some(&second_duplicate.position.id),
+            Some(second_duplicate.media_id()),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(other_anchor.position.id, "v:other-occurrence");
+    assert_eq!(other_anchor.media_id(), first_duplicate.media_id());
+
+    let count = |selection: &Selection| browse.viewer_count(account, selection).unwrap();
+    let mut selection = Selection::single(&first_duplicate.position.id);
+    assert_eq!(count(&selection), 1);
+    selection.toggle(&second_duplicate.position);
+    assert_eq!(count(&selection), 2);
+    selection.toggle(&first_duplicate.position);
+    assert_eq!(count(&selection), 1);
+    assert_eq!(browse.viewer_count(other, &selection).unwrap(), 0);
+
+    // A range across the gap counts occurrence keys in displayed order.
+    let across_gap = Selection {
+        base: SelectionBase::Explicit,
+        overrides: all[62..67].iter().map(|key| (key.clone(), true)).collect(),
+    };
+    assert_eq!(count(&across_gap), 5);
     let around = browse.viewer_around(account, second_duplicate).unwrap();
     assert!(keys(&around.rows).contains(&"v:isolated".into()));
     let selection = Selection {
@@ -1894,18 +2230,11 @@ fn browse_viewer_order(fixture: &FixtureLibrary, library: &Arc<Writable>) {
 fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     let directory = fixtures::TempDirectory::new();
     let prefix = fixtures::ENGLISH;
+    let sidecar = format!("{prefix}/image.webp.supplemental-metadata.json");
+    let photo = include_bytes!("../../tests/fixtures/pixel.webp").to_vec();
     fixtures::write_folder(
         &directory.0,
-        &vec![
-            (
-                format!("{prefix}/image.webp"),
-                include_bytes!("../../tests/fixtures/pixel.webp").to_vec(),
-            ),
-            (
-                format!("{prefix}/image.webp.supplemental-metadata.json"),
-                fixtures::sidecar("image.webp", 60, ""),
-            ),
-        ],
+        &vec![(format!("{prefix}/image.webp"), photo.clone())],
     );
     let jobs = Jobs(library.clone());
     let import = |name: &str, owner: &str| {
@@ -1933,6 +2262,10 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
     import("original-from-second-account", "second@example.invalid");
     let original = fixture.query("MATCH (m:AGRMedia) WHERE m.digest IS NOT NULL RETURN m.id");
     assert_ne!(old, original);
+    fixtures::write_folder(
+        &directory.0,
+        &vec![(sidecar, fixtures::sidecar("image.webp", 60, ""))],
+    );
     import("takeout-after-update", "fixture@example.invalid");
     assert_eq!(lookup(), original);
     assert_eq!(
@@ -1951,15 +2284,72 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
         fixture.query("MATCH (m:AGRMedia) RETURN count(m)"),
         [[json!(2)]]
     );
+    let capture_values = || {
+        fixture.query(
+            "MATCH (:AGRSource {viewer_item: 'item-a'})-[:AGR_SOURCE_OF]->(m)<-[:AGR_COPY_OF]-(c)
+             RETURN c.capture_ms, c.capture_unknown ORDER BY c.account_id",
+        )
+    };
+    assert_eq!(capture_values(), vec![vec![json!(60_000), Value::Null]; 2]);
+    let session = "shared-capture-correction";
+    {
+        let _owner = library.lock_playback().unwrap();
+        let (job, _) = jobs
+            .begin_update(
+                JobRequest {
+                    id: session.into(),
+                    account: Account::new("fixture@example.invalid").unwrap(),
+                    payload: Payload::Update {
+                        account_id: "a".into(),
+                        start_item: "item-a".into(),
+                    },
+                },
+                None,
+                15,
+            )
+            .unwrap();
+        let saved = library
+            .commit(
+                &Request {
+                    claim: &job.claim(),
+                    step: 1,
+                    cancel: &Cancel::default(),
+                },
+                PreparedStep {
+                    suppression_revision: 0,
+                    previous: None,
+                    item: &VerifiedItem {
+                        account_id: "a".into(),
+                        item_id: "item-a".into(),
+                        kind: Some(Kind::Photo),
+                        document: 1,
+                        route: 1,
+                    },
+                    details: Some(Details {
+                        filename: Some("image.webp".into()),
+                        dimensions: Some((1, 1)),
+                        instant_ms: Some(180_000),
+                        ..Details::default()
+                    }),
+                    image: Image::StoredPhoto(photo),
+                },
+            )
+            .unwrap();
+        assert_eq!((saved.added, saved.matched), (0, 1));
+        Jobs(library.clone())
+            .interrupt_update(&job, agentic_graph_rag_core::jobs::Reason::Owner)
+            .unwrap();
+    }
+    assert_eq!(capture_values(), vec![vec![json!(180_000), Value::Null]; 2]);
     let confirmed = library
-        .update_copies("update", false, None, 48)
+        .update_copies(session, false, None, 48)
         .unwrap()
         .unwrap();
     assert_eq!(confirmed.total, 1);
     assert_eq!(confirmed.rows[0].row.accounts.len(), 2);
     assert_eq!(
         library
-            .update_copies("update", true, None, 48)
+            .update_copies(session, true, None, 48)
             .unwrap()
             .unwrap()
             .total,
@@ -1970,7 +2360,7 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
          CREATE (:AGRSource {key: 'likely-copy-source', account_id: account.id, match_utc: source.match_utc})-[:AGR_SOURCE_OF]->(candidate)
          CREATE (:AGRCopy {key: candidate.id + ':' + account.id, account_id: account.id, media_id: candidate.id, viewer_count: 0})-[:AGR_COPY_OF]->(candidate)");
     let likely = library
-        .update_copies("update", true, None, 48)
+        .update_copies(session, true, None, 48)
         .unwrap()
         .unwrap();
     assert_eq!(likely.total, 1);
@@ -1978,7 +2368,7 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
     fixture.query("MATCH (m:AGRMedia {id: 'likely-copy'}) SET m.digest = 'different'");
     assert_eq!(
         library
-            .update_copies("update", true, None, 48)
+            .update_copies(session, true, None, 48)
             .unwrap()
             .unwrap()
             .total,

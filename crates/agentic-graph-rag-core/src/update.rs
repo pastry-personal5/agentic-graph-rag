@@ -31,6 +31,18 @@ struct PlaybackState {
     downloading: bool,
     resumed: Option<Instant>,
     acquisition: Option<Cancel>,
+    #[cfg(test)]
+    clock: Option<Instant>,
+}
+
+impl PlaybackState {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.clock {
+            return now;
+        }
+        Instant::now()
+    }
 }
 
 impl Playback {
@@ -61,7 +73,7 @@ impl Playback {
         if state.paused {
             state.paused = false;
             state.parked = false;
-            state.resumed = Some(Instant::now());
+            state.resumed = Some(state.now());
             self.state.1.notify_all();
         }
     }
@@ -101,7 +113,8 @@ impl Playback {
                     .unwrap_or_else(PoisonError::into_inner)
             } else {
                 let start = state.resumed.map_or(settled, |resume| resume.max(settled));
-                let remaining = interval.saturating_sub(start.elapsed());
+                let remaining =
+                    interval.saturating_sub(state.now().saturating_duration_since(start));
                 if remaining.is_zero() {
                     return Ok(());
                 }
@@ -434,7 +447,8 @@ fn traverse(
     if item.item_id != anchor {
         return Err(UpdateReason::ItemUnavailable.into());
     }
-    let mut settled = Instant::now();
+    let now = || playback.map_or_else(Instant::now, |(playback, _)| playback.state().now());
+    let mut settled = now();
     let mut checkpoint = match checkpoint {
         Some(saved) => saved,
         None => {
@@ -472,7 +486,7 @@ fn traverse(
                 if !valid_item(&next.item_id) {
                     return Err(UpdateReason::ItemUnavailable.into());
                 }
-                settled = Instant::now();
+                settled = now();
                 checkpoint =
                     acquire_step(store, viewer, &request, &next, Some(&checkpoint), playback)?;
                 report(&checkpoint);

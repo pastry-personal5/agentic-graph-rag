@@ -212,7 +212,7 @@ pub struct Jobs(pub Arc<Writable>);
 
 impl Jobs {
     /// Migrate legacy update records in place so their references keep the same ID.
-    pub fn recover_updates(&self) -> Result<(), Failure> {
+    pub fn recover_updates(&self, pending: Option<&(Claim, Reason)>) -> Result<(), Failure> {
         let _owner = self.0.lock_playback()?;
         let _files = self.0.lock_files()?;
         let store = self.0.store();
@@ -226,9 +226,17 @@ impl Jobs {
         )?;
         transaction.run(
             "MATCH (j:AGRUpdateSession) WHERE j.state IN ['running', 'queued']
-             SET j.state = 'stopped', j.reason = 'app_closed', j.settled_ms = $now,
+             SET j.state = 'stopped',
+                 j.reason = CASE WHEN j.id = $job AND j.generation = $generation
+                                 THEN $reason ELSE 'app_closed' END,
+                 j.settled_ms = $now,
                  j.generation = j.generation + 1",
-            json!({"now": now_ms()}),
+            json!({
+                "now": now_ms(),
+                "job": pending.map(|(claim, _)| &claim.job_id),
+                "generation": pending.map(|(claim, _)| claim.generation),
+                "reason": pending.map(|(_, reason)| reason.code()),
+            }),
         )?;
         transaction.commit()
     }
@@ -256,7 +264,7 @@ impl Jobs {
             )?
             .is_empty()
         {
-            return Err(Failure::Unavailable);
+            return Err(Failure::ImportIncomplete);
         }
         let (mut job, seconds) = match resume {
             Some(id) => {

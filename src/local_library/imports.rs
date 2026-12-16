@@ -727,6 +727,13 @@ fn write_items(
                     return Err(Interruption::SourceChanged.into());
                 }
                 let title = sidecar.as_ref().map(|sidecar| sidecar.title.as_str());
+                let viewer_item = recorded
+                    .and_then(|source| source.viewer_item.as_deref())
+                    .or_else(|| {
+                        sidecar
+                            .as_ref()
+                            .and_then(|sidecar| sidecar.viewer_item.as_deref())
+                    });
                 let matching = title.map_or_else(update::MatchKeys::default, |title| {
                     update::match_keys(
                         title,
@@ -746,7 +753,7 @@ fn write_items(
                 let utc = matching.utc.map(|key| key.to_string());
                 let local = matching.local.map(|key| key.to_string());
                 if has_viewer_items {
-                    let mut viewers = match recorded.and_then(|source| source.viewer_item.as_deref()) {
+                    let mut viewers = match viewer_item {
                         Some(viewer_item) => transaction.run(
                             "MATCH (:AGRSource {kind: 'viewer', account_id: $account, viewer_item: $item})
                                -[:AGR_SOURCE_OF]->(m:AGRMedia)
@@ -799,7 +806,10 @@ fn write_items(
                 }
                 let id = if let Some(source) = recorded {
                     if title.is_some() {
-                        backfill.push(json!({"key": item.source_key, "title": title, "utc": utc, "local": local}));
+                        backfill.push(json!({
+                            "key": item.source_key, "title": title, "utc": utc, "local": local,
+                            "viewer_item": viewer_item,
+                        }));
                     }
                     counts.reused += 1;
                     source.media_id.clone()
@@ -831,6 +841,7 @@ fn write_items(
                             "digest": digest.to_string(),
                             "kind": "takeout",
                             "title": title,
+                            "viewer_item": viewer_item,
                             "match_utc": utc,
                             "match_local": local,
                             "sidecar_locator": sidecar.as_ref().map(|sidecar| &sidecar.locator),
@@ -964,8 +975,10 @@ fn write_items(
             "UNWIND $rows AS row MATCH (s:AGRSource {key: row.key})
              WHERE s.title IS NULL OR (s.match_utc IS NULL AND row.utc IS NOT NULL)
                OR (s.match_local IS NULL AND row.local IS NOT NULL)
+               OR (s.viewer_item IS NULL AND row.viewer_item IS NOT NULL)
              SET s.title = coalesce(s.title, row.title), s.match_utc = coalesce(s.match_utc, row.utc),
-                 s.match_local = coalesce(s.match_local, row.local) RETURN count(s)",
+                 s.match_local = coalesce(s.match_local, row.local),
+                 s.viewer_item = coalesce(s.viewer_item, row.viewer_item) RETURN count(s)",
             json!({"rows": backfill}),
         )?;
         changed |= rows[0][0] != 0;

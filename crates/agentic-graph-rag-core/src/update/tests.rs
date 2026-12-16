@@ -188,6 +188,62 @@ fn account_switch_during_next_leaves_only_the_verified_starting_item() {
 }
 
 #[test]
+fn interrupted_next_preserves_the_checkpoint_and_its_reason() {
+    let source = item("a", 1);
+    let mut job = job();
+    let saved = checkpoint(1, "a");
+    job.checkpoint = Some(Box::new(saved.clone()));
+    let timeout = Duration::from_secs(3);
+    let interrupted =
+        |reason: UpdateReason| (Err(reason.into()), Outcome::UpdateInterrupted(reason));
+    for (next, expected) in [
+        interrupted(UpdateReason::SignedOut),
+        interrupted(UpdateReason::AccountUnclear),
+        interrupted(UpdateReason::ViewerUnavailable),
+        interrupted(UpdateReason::ViewerMoved),
+        (
+            Ok(Reply::Next(Next::Item(item("a", 2)))),
+            Outcome::UpdateInterrupted(UpdateReason::RepeatedItem),
+        ),
+        (
+            Ok(Reply::Next(Next::Item(item("invalid item", 2)))),
+            Outcome::UpdateInterrupted(UpdateReason::ItemUnavailable),
+        ),
+    ] {
+        let port = ViewerPort::default();
+        let viewer = port.attach();
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| {
+                let store = Store::default();
+                let outcome = run_foreground(
+                    &store,
+                    &port,
+                    &job,
+                    &Playback::default(),
+                    Duration::ZERO,
+                    |_| panic!("an interrupted advance published a checkpoint"),
+                );
+                assert!(store.steps.into_inner().is_empty());
+                assert!(store.ended.into_inner().is_none());
+                outcome
+            });
+            let current = viewer.recv_timeout(timeout).unwrap();
+            assert!(matches!(&current.operation, Operation::Current { item, .. } if item == "a"));
+            current.finish(Ok(Reply::Item(source.clone())));
+            let verify = viewer.recv_timeout(timeout).unwrap();
+            assert!(matches!(&verify.operation, Operation::Verify(found) if found == &source));
+            verify.finish(Ok(Reply::Item(source.clone())));
+            let advance = viewer.recv_timeout(timeout).unwrap();
+            assert!(matches!(&advance.operation, Operation::Next(found) if found == &source));
+            advance.finish(next);
+            assert_eq!(run.join().unwrap(), expected);
+            assert!(viewer.try_recv().is_none());
+        });
+        assert_eq!(job.checkpoint.as_deref(), Some(&saved));
+    }
+}
+
+#[test]
 fn stop_after_final_probe_discards_the_prepared_item() {
     let store = Store::default();
     let viewer = Viewer {
@@ -294,6 +350,102 @@ fn stopping_during_a_dwell_keeps_the_checkpoint_without_advancing() {
 }
 
 #[test]
+fn custom_dwell_waits_for_each_slide_and_its_commit() {
+    use std::sync::mpsc;
+
+    struct StopOnDrop<'a>(&'a Playback);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.stop();
+        }
+    }
+
+    let playback = Playback::default();
+    playback.state().clock = Some(Instant::now());
+    let tick = |seconds| {
+        let mut state = playback.state();
+        state.clock = state.clock.map(|now| now + Duration::from_secs(seconds));
+        playback.state.1.notify_all();
+    };
+    let port = ViewerPort::default();
+    let viewer = port.attach();
+    let (reported, receipts) = mpsc::channel();
+    let timeout = Duration::from_secs(3);
+    let quiet = Duration::from_millis(50);
+    let first = item("a", 1);
+    let second = item("b", 2);
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            run_foreground(
+                &Store::default(),
+                &port,
+                &job(),
+                &playback,
+                Duration::from_secs(7),
+                |saved| reported.send(saved.clone()).unwrap(),
+            )
+        });
+        let _stop = StopOnDrop(&playback);
+        let receive = || {
+            viewer
+                .recv_timeout(timeout)
+                .expect("expected viewer request")
+        };
+        let verify = |item: &VerifiedItem| {
+            let call = receive();
+            assert!(matches!(&call.operation, Operation::Verify(found) if found == item));
+            call.finish(Ok(Reply::Item(item.clone())));
+        };
+        let read = |item: &VerifiedItem| {
+            verify(item);
+            let call = receive();
+            assert!(matches!(&call.operation, Operation::Read(found) if found == item));
+            call
+        };
+        let save = |reading: Call, item: &VerifiedItem| {
+            reading.finish(Ok(Reply::Details(Some(Details::default()))));
+            let call = receive();
+            assert!(matches!(&call.operation, Operation::Download(found) if found == item));
+            call.finish(Ok(Reply::Download(b"fixture stored photo".to_vec())));
+            verify(item);
+        };
+        let next = |item: &VerifiedItem| {
+            verify(item);
+            let call = receive();
+            assert!(matches!(&call.operation, Operation::Next(found) if found == item));
+            call
+        };
+
+        let current = receive();
+        assert!(matches!(&current.operation, Operation::Current { item, .. } if item == "a"));
+        current.finish(Ok(Reply::Item(first.clone())));
+        let reading = read(&first);
+        tick(14);
+        assert!(viewer.recv_timeout(quiet).is_none());
+        assert!(receipts.try_recv().is_err());
+        save(reading, &first);
+        let advance = next(&first);
+        assert_eq!(receipts.recv_timeout(timeout).unwrap(), checkpoint(1, "a"));
+        advance.finish(Ok(Reply::Next(Next::Item(second.clone()))));
+
+        save(read(&second), &second);
+        assert_eq!(receipts.recv_timeout(timeout).unwrap(), checkpoint(2, "b"));
+        tick(6);
+        assert!(viewer.recv_timeout(quiet).is_none());
+        tick(1);
+        let advance = next(&second);
+        playback.stop();
+        advance.finish(Ok(Reply::Next(Next::Item(item("c", 3)))));
+        assert_eq!(
+            worker.join().unwrap(),
+            Outcome::Interrupted(Interruption::NotRunning)
+        );
+        assert!(viewer.try_recv().is_none());
+        assert!(receipts.try_recv().is_err());
+    });
+}
+
+#[test]
 fn pause_wakes_an_active_dwell_even_with_a_long_interval() {
     use std::sync::mpsc;
 
@@ -381,7 +533,12 @@ fn pause_preserves_a_verified_in_flight_transition_until_resume() {
 }
 
 #[test]
-fn pause_retries_a_read_and_stop_discards_the_in_flight_download() {
+fn pause_and_stop_cancel_in_flight_reads_and_downloads() {
+    cancel_acquisition(false);
+    cancel_acquisition(true);
+}
+
+fn cancel_acquisition(pause_during_download: bool) {
     let job = job();
     let source = item("a", 1);
     let playback = Playback::default();
@@ -399,14 +556,25 @@ fn pause_retries_a_read_and_stop_discards_the_in_flight_download() {
         let current = viewer.recv_timeout(timeout).unwrap();
         assert!(matches!(&current.operation, Operation::Current { item, .. } if item == "a"));
         current.finish(Ok(Reply::Item(source.clone())));
-        let verify = viewer.recv_timeout(timeout).unwrap();
-        assert!(matches!(&verify.operation, Operation::Verify(item) if item == &source));
-        verify.finish(Ok(Reply::Item(source.clone())));
-        let reading = viewer.recv_timeout(timeout).unwrap();
-        assert!(matches!(&reading.operation, Operation::Read(item) if item == &source));
+        let acquire = |download: bool| {
+            let verify = viewer.recv_timeout(timeout).unwrap();
+            assert!(matches!(&verify.operation, Operation::Verify(item) if item == &source));
+            verify.finish(Ok(Reply::Item(source.clone())));
+            let read = viewer.recv_timeout(timeout).unwrap();
+            assert!(matches!(&read.operation, Operation::Read(item) if item == &source));
+            let details = Reply::Details(Some(Details::default()));
+            if !download {
+                return (read, details);
+            }
+            read.finish(Ok(details));
+            let transfer = viewer.recv_timeout(timeout).unwrap();
+            assert!(matches!(&transfer.operation, Operation::Download(item) if item == &source));
+            (transfer, Reply::Download(b"fixture stored photo".to_vec()))
+        };
+        let (paused, late_reply) = acquire(pause_during_download);
         playback.pause();
-        assert!(!reading.is_current());
-        reading.finish(Ok(Reply::Details(Some(Details::default()))));
+        assert!(!paused.is_current());
+        paused.finish(Ok(late_reply));
         let deadline = Instant::now() + timeout;
         while playback.status() == "pausing" && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
@@ -417,17 +585,10 @@ fn pause_retries_a_read_and_stop_discards_the_in_flight_download() {
         assert_eq!(status, "paused");
         assert!(early_request.is_none());
 
-        let verify = viewer.recv_timeout(timeout).unwrap();
-        assert!(matches!(&verify.operation, Operation::Verify(item) if item == &source));
-        verify.finish(Ok(Reply::Item(source.clone())));
-        let retry = viewer.recv_timeout(timeout).unwrap();
-        assert!(matches!(&retry.operation, Operation::Read(item) if item == &source));
-        retry.finish(Ok(Reply::Details(Some(Details::default()))));
-        let download = viewer.recv_timeout(timeout).unwrap();
-        assert!(matches!(&download.operation, Operation::Download(item) if item == &source));
+        let (stopped, late_reply) = acquire(!pause_during_download);
         playback.stop();
-        assert!(!download.is_current());
-        download.finish(Ok(Reply::Download(b"fixture stored photo".to_vec())));
+        assert!(!stopped.is_current());
+        stopped.finish(Ok(late_reply));
         assert_eq!(
             worker.join().unwrap(),
             (Outcome::Interrupted(Interruption::NotRunning), vec![])

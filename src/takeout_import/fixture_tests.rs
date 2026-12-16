@@ -360,18 +360,19 @@ fn browse_committed_batches(fixture: &FixtureLibrary, library: &Writable, root: 
     let scope = Some(account_id.as_str());
     let browse = fixture.browse(1);
     let previous = browse.revision().unwrap();
-    let includes_account = || {
+    let imported_status = || {
         browse
             .accounts()
             .unwrap()
             .iter()
-            .any(|item| item.address == owner)
+            .find(|item| item.id == account_id)
+            .map(|item| item.imported)
     };
-    assert!(!includes_account());
+    assert_eq!(imported_status(), None);
 
     let first = attempt.run_batch(library, 0, "one", 1).unwrap();
     assert_eq!(first.cursor, 1);
-    assert!(includes_account());
+    assert_eq!(imported_status(), Some(false));
     let page = browse.page(scope, None).unwrap();
     assert_eq!(page.rows.len(), 1);
     let id = page.rows[0].position.id.clone();
@@ -407,7 +408,15 @@ fn browse_committed_batches(fixture: &FixtureLibrary, library: &Writable, root: 
     );
     assert!(thumbnail_bytes(browse.root(), dated.row.thumbnail.as_ref().unwrap()).is_some());
 
-    run(library, &mut attempt, 1);
+    let last = attempt.run_batch(library, 2, "three", 1).unwrap();
+    assert_eq!(last.cursor, attempt.session.total);
+    let before_finish = browse.revision().unwrap();
+    assert_eq!(imported_status(), Some(false));
+    attempt.finish(library, last.cursor, "finish").unwrap();
+    // The browser can poll the new revision and eligibility without loading Browse.
+    assert_eq!(browse.revision(), Ok(before_finish + 1));
+    assert_eq!(imported_status(), Some(true));
+
     let page = browse.page(scope, None).unwrap();
     assert_eq!(page.rows.len(), 2);
     let video = page.rows.iter().find(|row| row.kind == "video").unwrap();

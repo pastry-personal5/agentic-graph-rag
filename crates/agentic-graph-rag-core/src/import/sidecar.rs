@@ -5,6 +5,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sidecar {
     pub title: String,
+    pub viewer_item: Option<String>,
     pub observation: Observation,
     pub trashed: bool,
     pub locked: bool,
@@ -66,6 +67,12 @@ pub fn parse_sidecar(bytes: &[u8]) -> Result<Sidecar, Problem> {
     let flag = |name| value.get(name).and_then(Value::as_bool).unwrap_or(false);
     Ok(Sidecar {
         title: title.into(),
+        viewer_item: value
+            .get("url")
+            .and_then(Value::as_str)
+            .and_then(|url| url.strip_prefix("https://photos.google.com/photo/"))
+            .filter(|id| crate::viewer::valid_item(id))
+            .map(str::to_owned),
         observation,
         trashed: flag("trashed"),
         locked: flag("inLockedFolder"),
@@ -294,13 +301,14 @@ mod tests {
         let parsed = parse_sidecar(
             r#"{"title":"a.jpg","description":"","trashed":true,
             "photoTakenTime":{"timestamp":"-5","formatted":"오전"},
-            "creationTime":{"timestamp":"99"},
+            "creationTime":{"timestamp":"99"},"url":"https://photos.google.com/photo/fixture-ID_1",
             "geoData":{"latitude":0.0,"longitude":0.0,"altitude":0.0,"latitudeSpan":0.0,"longitudeSpan":0.0},
             "geoDataExif":{"latitude":0.0,"longitude":12.5,"altitude":3.0,"latitudeSpan":0.0,"longitudeSpan":0.0}}"#
                 .as_bytes(),
         )
         .unwrap();
         assert_eq!(parsed.observation.instant_ms, Some(-5000));
+        assert_eq!(parsed.viewer_item.as_deref(), Some("fixture-ID_1"));
         assert_eq!(parsed.observation.caption, None);
         assert_eq!(parsed.observation.place, None);
         assert_eq!(
@@ -317,6 +325,28 @@ mod tests {
         assert_eq!(invalid.observation.caption.as_deref(), Some("kept"));
         assert_eq!(invalid.observation.instant_ms, None);
         assert_eq!(invalid.observation.place, None);
+        assert_eq!(invalid.viewer_item, None);
+
+        for url in [
+            "http://photos.google.com/photo/fixture",
+            "https://photos.google.com.example.invalid/photo/fixture",
+            "https://photos.google.com/u/1/photo/fixture",
+            "https://photos.google.com/share/fixture",
+            "https://photos.google.com/photo/fixture?key=anything",
+            "https://photos.google.com/photo/fixture/extra",
+        ] {
+            let sidecar = serde_json::json!({
+                "title": "a.jpg",
+                "photoTakenTime": {"timestamp": "0"},
+                "url": url,
+            });
+            assert_eq!(
+                parse_sidecar(sidecar.to_string().as_bytes())
+                    .unwrap()
+                    .viewer_item,
+                None
+            );
+        }
 
         assert_eq!(parse_sidecar(b"{"), Err(Problem::Malformed));
         assert_eq!(

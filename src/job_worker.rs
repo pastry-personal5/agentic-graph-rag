@@ -10,13 +10,13 @@ use agentic_graph_rag_core::{
     browse::{Duplicates, Position},
     import::Interruption,
     jobs::{
-        Actions, Job, JobQueue, JobStore, Kind, Notice, Outcome, Reason, Request, Selection,
+        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Outcome, Reason, Request, Selection,
         StoreError, View,
     },
     update::{self, Playback, ViewerPort},
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
     io,
     path::PathBuf,
@@ -194,6 +194,8 @@ struct OpenQueue {
     library: Arc<Writable>,
     /// The last library check failed, so no new job starts.
     suspended: AtomicBool,
+    /// The queue runner has finished its initial recovery of staged assets.
+    assets_ready: AtomicBool,
     _owner: File,
 }
 
@@ -205,16 +207,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct ForegroundRun {
     id: String,
+    library_id: String,
     generation: u64,
     epoch: u64,
     playback: Playback,
     seconds: u32,
     closing: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
+    library_lost: Arc<AtomicBool>,
+    thread: JoinHandle<Option<(Claim, Reason)>>,
 }
 
 struct Service {
     foreground: Option<ForegroundRun>,
+    pending_update_stops: HashMap<String, (Claim, Reason)>,
     playback_status: (&'static str, u32),
     commands: Sender<Command>,
     connection: Arc<Mutex<Connection>>,
@@ -296,7 +301,7 @@ impl Service {
                         run.epoch == epoch && run.id == id && run.generation == generation
                     }) && let Some(run) = self.foreground.take()
                     {
-                        let _ = run.thread.join();
+                        self.join_foreground(run);
                     }
                     self.publish_update(epoch, &id);
                 }
@@ -312,10 +317,13 @@ impl Service {
         self.retire();
     }
 
-    fn publish_update(&self, epoch: u64, id: &str) {
+    fn publish_update(&mut self, epoch: u64, id: &str) {
         let Some(open) = self.current().filter(|open| open.epoch == epoch) else {
             return;
         };
+        if self.settle_update_stop(&open.library).is_err() {
+            return;
+        }
         if let Ok(Some(job)) = open.queue.store().job(id) {
             self.send(Update::Notice {
                 epoch,
@@ -369,13 +377,34 @@ impl Service {
         lock(&self.open).clone()
     }
 
+    fn join_foreground(&mut self, run: ForegroundRun) {
+        if let Ok(Some(stop)) = run.thread.join() {
+            self.pending_update_stops.insert(run.library_id, stop);
+        }
+    }
+
+    fn settle_update_stop(&mut self, library: &Arc<Writable>) -> Result<(), Failure> {
+        if let Some(stop) = self.pending_update_stops.get(&library.library_id) {
+            Jobs(library.clone()).recover_updates(Some(stop))?;
+            self.pending_update_stops.remove(&library.library_id);
+        }
+        Ok(())
+    }
+
+    fn stop_update_for_library_loss(&self) {
+        if let Some(run) = &self.foreground {
+            run.library_lost.store(true, Ordering::Relaxed);
+            run.playback.stop();
+        }
+    }
+
     /// End the running job without recording anything, and let the runner
     /// release the library.
     fn retire(&mut self) {
         if let Some(run) = self.foreground.take() {
             run.closing.store(true, Ordering::Relaxed);
             run.playback.stop();
-            let _ = run.thread.join();
+            self.join_foreground(run);
         }
         if let Some(open) = lock(&self.open).take() {
             open.queue.close();
@@ -386,6 +415,7 @@ impl Service {
     fn library(&mut self, ready: Option<Ready>) {
         let Some(ready) = ready else {
             self.ready = None;
+            self.stop_update_for_library_loss();
             if let Some(open) = self.current() {
                 open.suspended.store(true, Ordering::Relaxed);
             }
@@ -398,7 +428,9 @@ impl Service {
         self.ready = Some(ready);
         if let Some(open) = same {
             // A restarted service leaves this opening bound to its old process.
-            if open.suspended.load(Ordering::Relaxed) && open.queue.publish().is_err() {
+            if self.settle_update_stop(&open.library).is_err()
+                || open.suspended.load(Ordering::Relaxed) && open.queue.publish().is_err()
+            {
                 drop(open);
                 self.retire();
                 return self.reopen();
@@ -415,6 +447,7 @@ impl Service {
 
     fn idle(&mut self, epoch: u64, lost: bool) {
         if lost && self.current().is_some_and(|open| open.epoch == epoch) {
+            self.stop_update_for_library_loss();
             self.retire();
             // The next successful check opens the library again.
             self.set_state("unavailable");
@@ -459,7 +492,8 @@ impl Service {
         self.set_state("checking");
         let (sink, log) = (self.sink.clone(), self.log.clone());
         let jobs = Jobs(library.clone());
-        jobs.recover_updates()?;
+        jobs.recover_updates(self.pending_update_stops.get(library_id))?;
+        self.pending_update_stops.remove(library_id);
         let queue = JobQueue::open(
             jobs,
             ImportRunner(library.clone()),
@@ -479,6 +513,7 @@ impl Service {
             queue,
             library,
             suspended: AtomicBool::new(false),
+            assets_ready: AtomicBool::new(false),
             _owner: owner,
         }))
     }
@@ -523,13 +558,17 @@ impl Service {
             return Err(Failure::Unavailable);
         }
         if let Some(run) = self.foreground.take() {
-            let _ = run.thread.join();
+            self.join_foreground(run);
         }
         let open = self
             .current()
             .filter(|open| !open.suspended.load(Ordering::Relaxed))
             .ok_or(Failure::Unavailable)?;
+        if !open.assets_ready.load(Ordering::Acquire) {
+            return Err(Failure::Busy);
+        }
         let library = open.library.clone();
+        self.settle_update_stop(&library)?;
         let owner = library.lock_playback()?;
         let jobs = Jobs(library.clone());
         let (job, seconds) = jobs.begin_update(request, resume, seconds)?;
@@ -538,6 +577,8 @@ impl Service {
         let viewer = self.viewer.clone();
         let closing = Arc::new(AtomicBool::new(false));
         let retired = closing.clone();
+        let library_lost = Arc::new(AtomicBool::new(false));
+        let disconnected = library_lost.clone();
         let commands = self.commands.clone();
         let epoch = open.epoch;
         let running = job.clone();
@@ -558,40 +599,48 @@ impl Service {
             );
             let reason = match outcome {
                 Outcome::Finished => None,
-                _ if viewer.app_closing() || retired.load(Ordering::Relaxed) => {
-                    Some(Reason::AppClosed)
-                }
+                _ if viewer.app_closing() => Some(Reason::AppClosed),
+                _ if disconnected.load(Ordering::Relaxed) => Some(Reason::LibraryUnavailable),
+                _ if retired.load(Ordering::Relaxed) => Some(Reason::AppClosed),
                 Outcome::Interrupted(_) if runner.stopped() => Some(Reason::Owner),
                 Outcome::Interrupted(_) => Some(Reason::Internal),
                 Outcome::UpdateInterrupted(reason) => Some(Reason::Update(reason)),
                 Outcome::Storage => Some(Reason::Storage),
                 Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
             };
-            if let Some(reason) = reason {
+            let unsettled = reason.and_then(|reason| {
                 // Keep playback ownership until Stop settles. On quit, the next open
                 // recovers the session if another writer still owns the lock.
-                while matches!(jobs.interrupt_update(&running, reason), Err(Failure::Busy))
-                    && !retired.load(Ordering::Relaxed)
-                    && !viewer.app_closing()
-                {
-                    thread::sleep(Duration::from_millis(25));
+                loop {
+                    match jobs.interrupt_update(&running, reason) {
+                        Ok(()) => return None,
+                        Err(Failure::Busy)
+                            if !retired.load(Ordering::Relaxed) && !viewer.app_closing() =>
+                        {
+                            thread::sleep(Duration::from_millis(25));
+                        }
+                        Err(_) => return Some((running.claim(), reason)),
+                    }
                 }
-            }
+            });
             drop(owner);
             let _ = commands.send(Command::UpdateEnded {
                 epoch,
                 id: running.id,
                 generation: running.generation,
             });
+            unsettled
         });
         let id = job.id.clone();
         self.foreground = Some(ForegroundRun {
             id: id.clone(),
+            library_id: open.library.library_id.clone(),
             generation: job.generation,
             epoch,
             playback,
             seconds,
             closing,
+            library_lost,
             thread,
         });
         self.send(Update::Started(job));
@@ -766,6 +815,7 @@ fn run_jobs(open: &Shared<Arc<OpenQueue>>, wake: &Receiver<()>, commands: &Sende
         // holds so many thumbnails that the wait is noticeable.
         let ready = recovered.contains(id)
             || (current.library.recover().is_ok() && recovered.insert(id.clone()));
+        current.assets_ready.store(ready, Ordering::Release);
         let mut lost = !ready
             || (!current.suspended.load(Ordering::Relaxed) && current.queue.publish().is_err());
         while !lost && !current.suspended.load(Ordering::Relaxed) {
@@ -801,6 +851,7 @@ impl JobWorker {
         let open = Shared::default();
         let service = Service {
             foreground: None,
+            pending_update_stops: HashMap::new(),
             playback_status: ("", 0),
             commands: commands.clone(),
             connection,

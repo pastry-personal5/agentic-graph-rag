@@ -34,6 +34,7 @@ pub enum Failure {
     Credentials,
     Database,
     Endpoint,
+    ImportIncomplete,
     /// Another process runs this library's jobs.
     InUse,
     Occupied,
@@ -73,6 +74,7 @@ impl Failure {
             Self::Credentials => "credentials",
             Self::Database => "database",
             Self::Endpoint => "endpoint",
+            Self::ImportIncomplete => "import_incomplete",
             Self::InUse => "in_use",
             Self::Occupied => "occupied",
             Self::PasswordMissing => "password",

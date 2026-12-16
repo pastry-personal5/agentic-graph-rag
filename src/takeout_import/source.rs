@@ -173,6 +173,7 @@ pub struct AttachedSidecar {
     pub locator: String,
     pub digest: Digest,
     pub title: String,
+    pub viewer_item: Option<String>,
     pub observation: Observation,
 }
 
@@ -1008,6 +1009,7 @@ impl<'a> Builder<'a> {
             Content::Sidecar(_, sidecar) => {
                 size_of::<Sidecar>()
                     + sidecar.title.len()
+                    + sidecar.viewer_item.as_ref().map_or(0, String::len)
                     + sidecar.observation.caption.as_ref().map_or(0, String::len)
             }
             _ => 0,
@@ -1537,6 +1539,7 @@ fn order(entries: Vec<Entry>, version: u64) -> Vec<Work> {
                                 locator: source.locator.clone(),
                                 digest: *digest,
                                 title: sidecar.title.clone(),
+                                viewer_item: sidecar.viewer_item.clone(),
                                 observation: sidecar.observation.clone(),
                             })
                         }),

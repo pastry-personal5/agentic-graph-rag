@@ -54,6 +54,7 @@ impl From<Failure> for Stop {
         match failure {
             Failure::Storage => Self::Storage,
             Failure::Busy => UpdateReason::LibraryBusy.into(),
+            Failure::ImportIncomplete => UpdateReason::ImportIncomplete.into(),
             _ => Self::LibraryLost,
         }
     }
