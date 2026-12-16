@@ -75,7 +75,7 @@ Each stage 6 case maps to the assertions that already exist and the gaps stage 2
 | Conflicts and limits | The removal fixture covers the conflicting qualified viewer ID and marker ownership. Qt Quick covers two removal groups sharing a timestamp with stable targeting. | The same qualified viewer ID in two accounts, alias-free observations following ordinary matching, and removal groups at the same time across a page boundary with no missing or repeated group. |
 | Replies, repair and files | The removal fixture injects a lost reply and a stop after commit and reclaims orphans on reopen. The import interruptions scenario covers receipt replay, staging cleanup, orphan and write-temp reclamation, and recovery behind an open commit. The update fixtures inject faults before commit and around a lost reply. | Stale repair output discarded after retirement, including after fresh reimport of that source, and repair revalidation against a marker that appeared after preparation. |
 | Schema compatibility | `disposable_neo4j_recovers_planned_initialization` covers fresh initialization and the three interruption points. `disposable_neo4j_upgrades_a_previous_library` with `6-populated` exercises interrupted publication through a verified dump, and the fixture seeds a viewer source and a queued update with its anchor. Foreground recovery runs across a service restart. | Reopening schema 7 with groups, markers, receipts and counters and continuing suppression, legacy absent counters reading as zero, and queued update migration preserving the private resume anchor without reviving a local occurrence in the same run. |
-| Desktop completion | Qt Quick covers removal binding and Allow reimport with same-timestamp groups, shared-account lists, report refresh outside Browse, removal completing while Import is open, and focus restoration. | Selection, library and revision changing individually while the confirmation is open, stale pages, details, previews and reports delivered after removal, and a refresh failure after Allow reimport settling durably. The worker's `Browse::revision` re-read after Allow is the known code gap. |
+| Desktop completion | Qt Quick covers removal binding and Allow reimport with same-timestamp groups, shared-account lists, report refresh outside Browse, removal completing while Import is open, and focus restoration. Stage 5 added the library-epoch binding, the stale and duplicate submission probes, Removed items paging, and the unit test for the settled Allow revision; the worker's `Browse::revision` re-read gap is fixed. | Selection, library and revision changing individually while the confirmation is open, stale pages, details, previews and reports delivered after removal, and a refresh failure after Allow reimport settling durably, on a gated fixture. |
 
 ## 2. Verify atomic removal and asset recovery
 
@@ -209,6 +209,39 @@ The gated commit-order races remain stage 6 cases: "Viewer commits first", "Remo
 4. Use the project-local QML implementation, review, and Qt Quick test skills when changing or reviewing QML or authoring its tests. Follow the project Peekaboo workflow for native verification. Apply the existing Browse design and macOS confirmation and focus conventions. [Required skills](../../AGENTS.md#required-skill-usage) · [Browse GUI requirements](../ux-gui.md#search-browse-and-graph) · [Native verification](../contribution-guide.md#gui-verification-with-peekaboo)
 
 **Exit evidence.** Qt Quick tests exercise the actual sheet with synthetic controller data, including the account list, wording, Cancel focus and restoration, Remove, and Allow reimport when two entries share a timestamp. Controller and shell tests cover stale snapshots, paging, report refresh and current-destination focus. The implementer records applicable native checks separately.
+
+## Stage 5 completion
+
+Stage 5 finished the Browse confirmation, refresh and Removed items on `aad33f8`.
+
+### Changes
+
+- The confirmation now binds the active library identity. The Browse view exposes a library epoch that advances with every bind, and the sheet captures it with the media ID, visible revision, description, accounts and thumbnail when Remove opens it. Submission revalidates the whole captured snapshot — library epoch, revision and open details — and a stale confirmation produces the stale notice and a refresh instead of a write, so it requires a fresh deliberate Remove. The writer's definitive library and revision checks are unchanged, Cancel remains the focused safe default, and the pending-command guard blocks duplicate submissions.
+- The worker no longer lets a failed `Browse::revision` re-read replace a settled Allow reimport with an error. A settled Remove still replies with its bound revision plus one without reading. A settled Allow keeps its outcome: the follow-up read supplies the advanced revision when it succeeds, and the best-effort revision captured before the write supplies it when the read fails. The decision is a unit-tested `settled_revision` helper, and the worker's library identity check still reconciles the next read against the active library. This closes the gap the stage 1 trace and the stage 6 case map recorded.
+- Removed items now explain that Allow reimport makes the group eligible for a future import or update and that an observation without a known source key can return. The explanation and the Show more action carry object names for the tests.
+- Eviction of both orders, stale-response rejection, report refresh and current-destination focus were already wired through the erasure settlement and the shell; the tests below pin them and the native run below confirms the committed removal end to end.
+
+### Validation
+
+- `make check` passes: 61 desktop tests (24 ignored fixture tests) and 51 core tests. The extended `verify_queued_delivery` covers a confirmation captured before the latest library bind going stale, a duplicate submission while pending not enqueueing, a removed item not being confirmable again, and Removed items paging with an append. A new unit test covers `settled_revision` across all outcome shapes.
+- `make dev-build` and `qmllint -I target/cxxqt/qml_modules qml/*.qml` pass with no warnings.
+- `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests` with the loopback viewer fixture server running passed 85 tests with the 1 documented P1-M64 skip. The Browse tests assert the captured library epoch survives view changes while the sheet is open, Removed items staying reachable with an empty timeline, the new wording, and the Show more command. The shell test keeps the Import destination and refreshes reports when a removal completion with a selected-item restore flag arrives with Import open.
+- The Qt QML review skill reported no lint or deep-analysis findings on the changed QML.
+
+### Native verification
+
+Peekaboo ran against the rebuilt app and a fresh disposable Neo4j library provisioned per the contribution guide (`AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS`, loopback ports 27474/27687, synthetic password, private root):
+
+- The first run initialized schema 7 through the setup dialog. A seeded library of three shared items across two accounts appeared in Capture order with both accounts listed, and item details loaded.
+- Opening **Remove from library…** showed the title, the frozen capture-time description, both affected accounts and the full wording — local information for all listed accounts, the item staying in Google Photos, older backups possibly containing it — with **Cancel** focused as the safe default and the rest of the window inert.
+- **Cancel** closed the sheet, restored focus to the Remove button and left all three items in place.
+- A confirmed **Remove** committed durably: the selected media, its copies and its sources were erased; one removal group carrying both accounts and its receipt were created; and both library revisions advanced 0→1. The surviving items kept their copies and sources.
+- Blocked: the macOS GUI session locked mid-walkthrough, so window capture and content inspection stopped. The post-removal Browse row eviction rendering, the Removed items view (wording, Allow reimport) and timeline focus restoration after removal remain unchecked natively; their behavior is covered by the automated tests above. The run also showed hand-seeded records need the import-guaranteed `summary` property and account-scoped source keys that the details reader and marker derivation require; supplying the summary mid-run cleared the details error. The confirmed removal ran with sources lacking `account_id`, so it created no suppression markers — a fixture-shape note for stage 6, not a product defect.
+
+### Remaining gaps
+
+- The native post-removal UI checks above, once an unlocked GUI session is available.
+- The stage 6 fixture cases: in-flight removal completion, cross-library confirmation and the durable Allow settlement race.
 
 ## 6. Run focused fixtures and close the milestone
 
