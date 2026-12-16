@@ -292,7 +292,7 @@ impl RemovalAction {
         let writable = connection
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .open_for_import()?;
+            .open_writable()?;
         if writable.library_id != library {
             return Err(Failure::WrongLibrary);
         }

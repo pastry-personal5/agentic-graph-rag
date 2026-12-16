@@ -2375,3 +2375,33 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
         0
     );
 }
+
+/// A fresh library holding the account the umbrella run creates first.
+fn seeded() -> (FixtureLibrary, Arc<Writable>) {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let library = Arc::new(fixture.open("app").unwrap());
+    fixture.query("CREATE (:AGRAccount {id: 'a', key: 'fixture@example.invalid', address: 'fixture@example.invalid', imported: true})");
+    (fixture, library)
+}
+
+/// One scenario of `disposable_neo4j_updates_the_library` on its own fresh instance.
+/// Scenarios that build on earlier steps run only in the full test.
+macro_rules! focused_update {
+    ($($name:ident => $scenario:ident),* $(,)?) => {$(
+        #[test]
+        #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+        fn $name() {
+            let (fixture, library) = seeded();
+            $scenario(&fixture, &library);
+        }
+    )*};
+}
+
+focused_update! {
+    disposable_neo4j_update_browses_viewer_order => browse_viewer_order,
+    disposable_neo4j_update_recovers_when_worker_closes => recovers_when_desktop_worker_closes,
+    disposable_neo4j_update_places_viewer_metadata => places_viewer_metadata_on_the_capture_timeline,
+    disposable_neo4j_update_reconciles_qualified_ids => reconciles_a_qualified_id_during_reimport,
+    disposable_neo4j_update_preserves_interrupted_order => preserves_verified_order_on_interrupted_playback,
+}

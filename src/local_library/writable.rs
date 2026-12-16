@@ -35,8 +35,8 @@ pub struct Writable {
 }
 
 impl Connection {
-    /// Open the bound library for imports after every P1-M4 check passes.
-    pub fn open_for_import(&self) -> Result<Writable, Failure> {
+    /// Open the bound library for writing after every P1-M4 check passes.
+    pub fn open_writable(&self) -> Result<Writable, Failure> {
         let (writable, library) = self.attach(true)?;
         if library.upgrade_required || writable.upgrade_intent()?.is_some() {
             return Err(Failure::UpgradeRequired);

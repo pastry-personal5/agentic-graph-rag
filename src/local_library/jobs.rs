@@ -118,7 +118,7 @@ fn jobs(rows: &[Vec<Value>]) -> Result<Vec<Job>, Failure> {
     rows.iter().map(|row| job(row)).collect()
 }
 
-fn load(transaction: &Transaction<'_>, id: &str) -> Result<Option<Job>, Failure> {
+pub(super) fn load(transaction: &Transaction<'_>, id: &str) -> Result<Option<Job>, Failure> {
     let rows = transaction.run(
         &format!("MATCH (j:AGRJob|AGRUpdateSession {{id: $id}}) {}", *FIELDS),
         json!({ "id": id }),
@@ -145,7 +145,7 @@ fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
         .map(|_| ())
 }
 
-fn properties(job: &Job) -> Value {
+pub(super) fn properties(job: &Job) -> Value {
     let (folder, paths, account, start) = match &job.payload {
         Payload::Import(Selection::Folder(path)) => {
             (Some(true), Some(std::slice::from_ref(path)), None, None)
@@ -211,136 +211,9 @@ pub(super) fn finish(
 pub struct Jobs(pub Arc<Writable>);
 
 impl Jobs {
-    /// Migrate legacy update records in place so their references keep the same ID.
-    pub fn recover_updates(&self, pending: Option<&(Claim, Reason)>) -> Result<(), Failure> {
-        let _owner = self.0.lock_playback()?;
-        let _files = self.0.lock_files()?;
-        let store = self.0.store();
-        store.prepare_update_sessions()?;
-        let transaction = store.lock(&self.0.library_id)?;
-        transaction.run(
-            "MATCH (j:AGRJob {kind: 'update'})
-             SET j:AGRUpdateSession, j.interval_seconds = coalesce(j.interval_seconds, $seconds)
-             REMOVE j:AGRJob",
-            json!({"seconds": agentic_graph_rag_core::update::DEFAULT_INTERVAL_SECONDS}),
-        )?;
-        transaction.run(
-            "MATCH (j:AGRUpdateSession) WHERE j.state IN ['running', 'queued']
-             SET j.state = 'stopped',
-                 j.reason = CASE WHEN j.id = $job AND j.generation = $generation
-                                 THEN $reason ELSE 'app_closed' END,
-                 j.settled_ms = $now,
-                 j.generation = j.generation + 1",
-            json!({
-                "now": now_ms(),
-                "job": pending.map(|(claim, _)| &claim.job_id),
-                "generation": pending.map(|(claim, _)| claim.generation),
-                "reason": pending.map(|(_, reason)| reason.code()),
-            }),
-        )?;
-        transaction.commit()
-    }
-
-    pub fn begin_update(
-        &self,
-        request: Request,
-        resume: Option<&str>,
-        seconds: u32,
-    ) -> Result<(Job, u32), Failure> {
-        let Payload::Update {
-            account_id,
-            start_item,
-        } = &request.payload
-        else {
-            return Err(Failure::Protocol);
-        };
-        let _files = self.0.lock_files()?;
-        let store = self.0.store();
-        let transaction = store.lock(&self.0.library_id)?;
-        if transaction
-            .run(
-                "MATCH (a:AGRAccount {id: $id, key: $key, imported: true}) RETURN a.id",
-                json!({"id": account_id, "key": request.account.key}),
-            )?
-            .is_empty()
-        {
-            return Err(Failure::ImportIncomplete);
-        }
-        let (mut job, seconds) = match resume {
-            Some(id) => {
-                let mut saved = load(&transaction, id)?.ok_or(Failure::Protocol)?;
-                let Payload::Update {
-                    account_id: saved_account,
-                    start_item: saved_start,
-                } = &saved.payload
-                else {
-                    return Err(Failure::Protocol);
-                };
-                let anchor = saved
-                    .checkpoint
-                    .as_ref()
-                    .map_or(saved_start, |step| &step.anchor);
-                if saved.state != State::Stopped
-                    || saved_account != account_id
-                    || anchor != start_item
-                {
-                    return Err(Failure::Protocol);
-                }
-                let rows = transaction.run(
-                    "MATCH (j:AGRUpdateSession {id: $id}) RETURN j.interval_seconds",
-                    json!({"id": id}),
-                )?;
-                let [row] = rows.as_slice() else {
-                    return Err(Failure::Protocol);
-                };
-                let seconds = row[0]
-                    .as_u64()
-                    .and_then(|seconds| u32::try_from(seconds).ok())
-                    .filter(|seconds| *seconds > 0)
-                    .unwrap_or(agentic_graph_rag_core::update::DEFAULT_INTERVAL_SECONDS);
-                saved
-                    .apply(saved.generation, &Event::Resume, None, now_ms())
-                    .map_err(|_| Failure::Protocol)?;
-                (saved, seconds)
-            }
-            None => {
-                if seconds == 0 || load(&transaction, &request.id)?.is_some() {
-                    return Err(Failure::Protocol);
-                }
-                (Job::new(request, None, now_ms()), seconds)
-            }
-        };
-        job.apply(job.generation, &Event::Claim, None, now_ms())
-            .map_err(|_| Failure::Protocol)?;
-        transaction.run(
-            "MERGE (j:AGRUpdateSession {id: $id})
-             SET j += $properties, j.interval_seconds = $seconds",
-            json!({"id": job.id, "properties": properties(&job), "seconds": seconds}),
-        )?;
-        let expected_generation = job.generation;
-        let job = self.commit(transaction, None, job)?;
-        if job.state != State::Running || job.generation != expected_generation {
-            return Err(Failure::Protocol);
-        }
-        Ok((job, seconds))
-    }
-
-    pub fn interrupt_update(&self, job: &Job, reason: Reason) -> Result<(), Failure> {
-        let _files = self.0.lock_files()?;
-        let store = self.0.store();
-        let transaction = store.lock(&self.0.library_id)?;
-        transaction.run(
-            "MATCH (j:AGRUpdateSession {id: $id, state: 'running', generation: $generation})
-             SET j.state = 'stopped', j.reason = $reason, j.generation = j.generation + 1,
-                 j.settled_ms = $now",
-            json!({"id": job.id, "generation": job.generation, "reason": reason.code(), "now": now_ms()}),
-        )?;
-        transaction.commit()
-    }
-
     /// Commit, then settle a lost reply by reading the job again. Another
     /// command can follow ours before that read, so return what it finds.
-    fn commit(
+    pub(super) fn commit(
         &self,
         transaction: Transaction<'_>,
         before: Option<&Job>,

@@ -3,8 +3,9 @@
 
 use super::{
     Failure, Fault, interrupt, jobs, native, neo4j::Transaction, removal, writable::Writable,
+    writes,
 };
-use crate::takeout_import::{THUMBNAIL_RECIPE, media::Media, source::AttachedSidecar};
+use crate::takeout_import::{media::Media, source::AttachedSidecar};
 use agentic_graph_rag_core::{
     import::{
         Account, Counts, Digest, INVENTORY_VERSION, Interruption, Issue, Observation, Place,
@@ -340,7 +341,7 @@ impl Writable {
             .filter(|item| !marked.contains(&item.source_key))
             .collect();
         if !items.is_empty()
-            && removal::revision(&transaction, &self.library_id)? != batch.suppression_revision
+            && writes::suppression(&transaction, &self.library_id)? != batch.suppression_revision
         {
             return Err(ImportError::SuppressionChanged);
         }
@@ -375,7 +376,7 @@ impl Writable {
             }),
         )?;
         if changed {
-            advance_revision(&transaction)?;
+            writes::advance_visible(&transaction)?;
         }
         command.write(&transaction, result)?;
         command.commit(self, transaction, result)
@@ -416,7 +417,7 @@ impl Writable {
             json!({ "id": session.id, "usable": session.progress.totals.usable() > 0 }),
         )?;
         if !account.is_empty() {
-            advance_revision(&transaction)?;
+            writes::advance_visible(&transaction)?;
         }
         command.write(&transaction, session.progress)?;
         command.commit(self, transaction, session.progress)
@@ -483,7 +484,7 @@ impl Writable {
                  SET i.media_id = id, i.code = $code, i.resolved = false",
                 json!({ "ids": ids, "code": Issue::ThumbnailMissing.code() }),
             )?;
-            advance_revision(&transaction)?;
+            writes::advance_visible(&transaction)?;
             transaction.commit()?;
         }
         Ok(broken.len() as u64)
@@ -534,16 +535,18 @@ impl Writable {
             return Ok(false);
         };
         if !removal::marked(&transaction, &session.account_id, &[key])?.is_empty()
-            || removal::revision(&transaction, &self.library_id)? != revision
+            || writes::suppression(&transaction, &self.library_id)? != revision
         {
             return Ok(false);
         }
         self.publish_thumbnail(&digest, &thumbnail.jpeg)?;
         attach_thumbnails(
             &transaction,
-            &[json!({ "id": media_id, "properties": thumbnail_properties(media, &digest) })],
+            &[
+                json!({ "id": media_id, "properties": writes::thumbnail_properties(media, &digest) }),
+            ],
         )?;
-        advance_revision(&transaction)?;
+        writes::advance_visible(&transaction)?;
         transaction.commit()?;
         Ok(true)
     }
@@ -577,15 +580,6 @@ impl Batch<'_> {
     }
 }
 
-pub(super) fn advance_revision(transaction: &Transaction<'_>) -> Result<(), Failure> {
-    transaction
-        .run(
-            "MATCH (l:AGRLibrary {key: 'library'}) SET l.revision = l.revision + 1",
-            json!({}),
-        )
-        .map(|_| ())
-}
-
 fn attach_thumbnails(transaction: &Transaction<'_>, rows: &[Value]) -> Result<(), Failure> {
     transaction
         .run(
@@ -595,16 +589,6 @@ fn attach_thumbnails(transaction: &Transaction<'_>, rows: &[Value]) -> Result<()
             json!({ "rows": rows }),
         )
         .map(|_| ())
-}
-
-pub(super) fn thumbnail_properties(media: &Media, digest: &str) -> Value {
-    let thumbnail = media.thumbnail.as_ref();
-    json!({
-        "thumbnail": digest,
-        "thumbnail_bytes": thumbnail.map(|thumbnail| thumbnail.jpeg.len()),
-        "thumbnail_recipe": THUMBNAIL_RECIPE,
-        "thumbnail_frame_ms": thumbnail.and_then(|thumbnail| thumbnail.frame_ms),
-    })
 }
 
 fn put_place(properties: &mut Map<String, Value>, prefix: &str, place: Option<Place>) {
@@ -857,7 +841,7 @@ fn write_items(
                 };
                 if let Some(digest) = thumbnail {
                     thumbnails.push(
-                        json!({ "id": id, "properties": thumbnail_properties(media, digest) }),
+                        json!({ "id": id, "properties": writes::thumbnail_properties(media, digest) }),
                     );
                 }
                 media_id = Some(id);

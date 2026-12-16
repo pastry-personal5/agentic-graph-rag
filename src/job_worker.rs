@@ -482,7 +482,7 @@ impl Service {
     }
 
     fn open_queue(&mut self, library_id: &str) -> Result<Arc<OpenQueue>, Failure> {
-        let library = Arc::new(lock(&self.connection).open_for_import()?);
+        let library = Arc::new(lock(&self.connection).open_writable()?);
         if library.library_id != library_id {
             return Err(Failure::WrongLibrary);
         }

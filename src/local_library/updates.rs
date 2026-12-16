@@ -1,8 +1,8 @@
 //! Atomic viewer step commits in the shared library.
 
 use super::{
-    Failure, Fault, ImportError, Writable, imports, interrupt, jobs, native, neo4j::Transaction,
-    removal,
+    Failure, Fault, ImportError, Writable, interrupt, jobs, native, neo4j::Transaction, removal,
+    writes,
 };
 use crate::takeout_import::media::{self, Media};
 use agentic_graph_rag_core::{
@@ -288,7 +288,7 @@ impl UpdateStore for Writable {
         }
         let marked = !removal::marked(&transaction, &item.account_id, &[&source])?.is_empty();
         if !marked
-            && removal::revision(&transaction, &self.library_id)? != step.suppression_revision
+            && writes::suppression(&transaction, &self.library_id)? != step.suppression_revision
         {
             return Err(Stop::SuppressionChanged);
         }
@@ -304,7 +304,7 @@ impl UpdateStore for Writable {
         if marked {
             if let Some(previous) = previous {
                 retire_outgoing(&transaction, &previous, jobs::now_ms())?;
-                imports::advance_revision(&transaction)?;
+                writes::advance_visible(&transaction)?;
             }
             result.suppressed += 1;
             write_receipt(&transaction, request, &receipt_key, &result, None, &[])?;
@@ -401,7 +401,7 @@ impl UpdateStore for Writable {
             Some(&id),
             &issues,
         )?;
-        imports::advance_revision(&transaction)?;
+        writes::advance_visible(&transaction)?;
         settle_step(self, transaction, request, &receipt_key, item, result)
     }
 
@@ -413,7 +413,7 @@ impl UpdateStore for Writable {
         let occurrence = require_checkpoint(&transaction, request, Some(checkpoint))?;
         if let Some(occurrence) = occurrence {
             retire_outgoing(&transaction, &occurrence, jobs::now_ms())?;
-            imports::advance_revision(&transaction)?;
+            writes::advance_visible(&transaction)?;
         }
         jobs::finish(&transaction, request.claim).map_err(|failure| match failure {
             ImportError::Interrupted(_) => Stop::NotRunning,
@@ -513,7 +513,7 @@ fn write_occurrence(
         "altitude": place.and_then(|p| p.altitude)});
     let mut thumbnail = image.map_or_else(
         || json!({}),
-        |image| imports::thumbnail_properties(&image.media, &image.thumbnail.to_string()),
+        |image| writes::thumbnail_properties(&image.media, &image.thumbnail.to_string()),
     );
     if let Some(image) = image {
         thumbnail["rendition_digest"] = json!(image.rendition.to_string());
