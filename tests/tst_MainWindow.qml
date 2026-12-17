@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtTest
 
@@ -188,6 +189,52 @@ Item {
             keyClick(Qt.Key_Right);
             tryCompare(bottom, "selectedTab", 0);
             tryCompare(bottom, "expandedHeight", desired);
+        }
+
+        function test_bottomTabsFillTheStrip() {
+            const bottom = control("bottomPane");
+            for (const name of ["show_activity", "show_jobs", "show_problems"]) {
+                const tab = control(name);
+                const label = tab.contentItem;
+                tryCompare(tab, "height", bottom.stripHeight - 1);
+                // Below the strip's 1-pixel top line, which the hover box must not cover.
+                compare(tab.mapToItem(bottom, 0, 0).y, 1);
+                compare(label.mapToItem(bottom, 0, label.height / 2).y, 1 + tab.height / 2);
+            }
+        }
+
+        function test_layoutRestoresInTheNextSession() {
+            const location = StandardPaths.writableLocation(StandardPaths.TempLocation) + "/agr-layout-" + Date.now() + ".ini";
+            const saver = Qt.createComponent(Qt.resolvedUrl("../qml/LayoutSettings.qml"));
+            verify(saver.status === Component.Ready, saver.errorString());
+            let layout = saver.createObject(null, {shell, location});
+            shell.destinationList = fixtureList;
+            control("workspace").resizeList(400);
+            mouseClick(control("show_problems"));
+            tryCompare(shell, "bottomExpanded", true);
+            shell.bottomHeight = 300;
+            // macOS limits the window to the screen, so use the widest it allows up to 1600.
+            shell.width = 1600;
+            tryVerify(() => shell.width > 1500, 5000, "the screen leaves room above the 1500-pixel minimum");
+            const width = shell.width;
+            layout.geometry.when = false;
+            // A position on a screen that is gone; moving the window would let macOS clamp it.
+            layout.saved.geometry = Qt.rect(100000, 100, width, shell.height);
+            layout.sync();
+            layout.destroy();
+            cleanup();
+
+            init();
+            layout = saver.createObject(null, {shell, location});
+            compare(shell.bottomExpanded, true);
+            compare(shell.bottomTab, 2);
+            compare(shell.bottomHeight, 300);
+            shell.destinationList = fixtureList;
+            tryCompare(control("workspace"), "listWidth", 400);
+            tryCompare(shell, "width", width);
+            verify(shell.x < 100000, "an off-screen position is ignored");
+            layout.destroy();
+            saver.destroy();
         }
 
         function test_passiveRecoveryAndRetryHistory() {

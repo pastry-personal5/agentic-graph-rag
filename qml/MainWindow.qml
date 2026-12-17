@@ -44,7 +44,10 @@ ScaffoldWindow {
         ? (importActive ? openedImport.job : updateActive ? openedUpdate.job : null) : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
-    readonly property bool bottomExpanded: bottom.expanded
+    property alias bottomExpanded: bottom.expanded
+    property alias bottomHeight: bottom.requestedHeight
+    property alias bottomTab: bottom.selectedTab
+    property alias listWidths: workspace.widths
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || pickerOpen

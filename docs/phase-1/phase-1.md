@@ -168,6 +168,16 @@ Plan: [Overview](milestone-32-ai-connectors-and-settings-polish-overview.md) · 
 
 Notes: Completed on alt-ai v5.1.0 (`251ea0d`). An oMLX row listed its model, answered **Test Backend** with the key from the config file, and showed both photo tasks as supported. Without a key, the test reported the backend is not signed in. A live fix keeps the settings worker's runtime running, so idle HTTP connections no longer fail every second test. Runs before P1-M13. [Acceptance evidence](milestone-32-ai-connectors-and-settings-polish-overview.md#acceptance-evidence) · [Owner decisions](milestone-32-ai-connectors-and-settings-polish-overview.md#owner-decisions)
 
+### P1-M33 — GUI Polish
+
+Status: In progress
+
+Goal: Fix small main window issues the owner reports, starting with centered bottom pane tab titles and a layout restored across sessions.
+
+Plan: [Overview](milestone-33-gui-polish-overview.md) · [Architecture](milestone-33-gui-polish-architecture.md)
+
+Notes: Stays open for more owner requests. Runs before P1-M13. [Owner decisions](milestone-33-gui-polish-overview.md#owner-decisions)
+
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
 Status: Planned

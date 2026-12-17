@@ -23,6 +23,7 @@ The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/
 - Choose a destination in the sidebar or the **Navigate** menu. The destinations show when their workflows are pending.
 - Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. **General** and **AI backends** have controls; the other categories arrive in later milestones.
 - Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library and job changes for the session. **Jobs** lists running, queued and stopped jobs. **Problems** lists what needs your attention.
+- The next session opens with the window size and position, the list pane widths, and the bottom pane height, state and tab you left. The window returns to its default position when its screen is gone. The app saves the layout in `layout.ini` in `~/Library/Application Support/Agentic Graph RAG`. To reset it, quit the app and delete that file.
 
 ### Upgrade the library
 

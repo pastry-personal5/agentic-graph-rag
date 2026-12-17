@@ -13,13 +13,15 @@ Item {
     readonly property real listMinimum: 220
     readonly property real listMaximum: Math.max(listMinimum, width - 520 - divider.implicitWidth)
     readonly property real listWidth: Math.min(listMaximum, requestedWidths[destination] ?? 340)
-    property var requestedWidths: ({})
+    // JSON, so the saved layout can store it as a plain string.
+    property string widths: "{}"
+    readonly property var requestedWidths: JSON.parse(widths)
     readonly property alias listItem: listLoader.item
     readonly property alias contentItem: contentLoader.item
 
     function resizeList(requestedWidth: real): void {
         const width = Math.max(listMinimum, Math.min(listMaximum, requestedWidth))
-        requestedWidths = Object.assign({}, requestedWidths, {[destination]: width})
+        widths = JSON.stringify(Object.assign({}, requestedWidths, {[destination]: width}))
     }
 
     RowLayout {

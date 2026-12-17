@@ -9,7 +9,7 @@ use agentic_graph_rag_core::ai::{
 };
 use alt_ai::Client;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QUrl};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
@@ -25,15 +25,22 @@ mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qurl.h");
+        type QUrl = cxx_qt_lib::QUrl;
     }
 
     extern "RustQt" {
         #[qobject]
         #[qml_element]
         #[qproperty(QString, view, READ = view, NOTIFY = view_changed)]
+        #[qproperty(QUrl, layout_location, cxx_name = "layoutLocation", READ = layout_location, CONSTANT)]
         type SettingsController = super::SettingsControllerRust;
 
         fn view(self: &SettingsController) -> QString;
+
+        /// The main window layout file in the private settings folder, or
+        /// empty when no folder is set.
+        fn layout_location(self: &SettingsController) -> QUrl;
 
         /// Loads preferences and checks every backend again.
         #[qinvokable]
@@ -200,6 +207,15 @@ pub struct SettingsControllerRust {
 impl ffi::SettingsController {
     fn view(&self) -> QString {
         QString::from(self.rust().view().to_string().as_str())
+    }
+
+    fn layout_location(&self) -> QUrl {
+        DIRECTORY.with(|slot| match &*slot.borrow() {
+            Some((directory, _)) => QUrl::from_local_file(&QString::from(
+                directory.join("layout.ini").to_string_lossy().as_ref(),
+            )),
+            None => QUrl::default(),
+        })
     }
 
     fn open(mut self: Pin<&mut Self>) {

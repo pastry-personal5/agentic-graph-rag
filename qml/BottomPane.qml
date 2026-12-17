@@ -128,6 +128,10 @@ Pane {
                 objectName: "bottomTabs"
                 Layout.fillHeight: true
                 implicitHeight: root.stripHeight
+                // Tabs are sized to contentHeight; the implicit 19 would center them off the strip.
+                // The top padding keeps the hover box below the strip's top line.
+                topPadding: 1
+                contentHeight: root.stripHeight - 1
                 spacing: 5
                 currentIndex: root.selectedTab
                 background: Item {}
@@ -142,7 +146,6 @@ Pane {
 
                         objectName: modelData.show
                         width: implicitWidth
-                        height: root.stripHeight - 1
                         implicitWidth: implicitContentWidth + 24
                         text: index === 2 && root.problemCount > 0
                             ? qsTr("%1 (%L2)").arg(modelData.label).arg(root.problemCount) : modelData.label

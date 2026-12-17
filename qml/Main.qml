@@ -55,6 +55,11 @@ MainWindow {
         shell: root
     }
 
+    LayoutSettings {
+        shell: root
+        location: settingsController.layoutLocation
+    }
+
     Timer {
         interval: 15000
         repeat: true

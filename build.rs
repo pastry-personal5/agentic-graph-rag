@@ -17,6 +17,7 @@ fn main() {
         "qml/SettingsBackends.qml",
         "qml/OllamaSettingsSheet.qml",
         "qml/OmlxSettingsSheet.qml",
+        "qml/LayoutSettings.qml",
         "qml/SettingsTasks.qml",
         "qml/SettingsPermissions.qml",
         "qml/Workspace.qml",
