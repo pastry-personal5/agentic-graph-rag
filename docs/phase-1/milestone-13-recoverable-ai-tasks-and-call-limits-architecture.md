@@ -1,6 +1,6 @@
 # P1-M13 — Recoverable AI Tasks and Call Limits Architecture
 
-Status: In progress
+Status: Done
 
 Add tasks, leases and durable call accounting to the shared queue. Keep attempt settlement independent of result publication, so a provider can reply after its job has stopped. Owner decisions are in the [overview](milestone-13-recoverable-ai-tasks-and-call-limits-overview.md#owner-decisions).
 

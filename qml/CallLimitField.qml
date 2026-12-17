@@ -18,6 +18,7 @@ ColumnLayout {
     /// Names the job in accessible names, when this belongs to one.
     property string owner: ""
     property alias text: field.text
+    readonly property real fieldHeight: field.height
     readonly property bool valid: /^[0-9]{1,8}$/.test(text) && Number(text) >= Math.max(1, spent)
         && Number(text) <= 10000000
     readonly property bool belowEstimate: valid && estimate > 0 && Number(text) < estimate

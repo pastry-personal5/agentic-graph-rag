@@ -43,6 +43,8 @@ ColumnLayout {
             id: save
             objectName: "saveLimitButton"
             Layout.alignment: Qt.AlignTop
+            // Center it on the field row, above the field's messages.
+            Layout.topMargin: Math.max(0, (field.fieldHeight - implicitHeight) / 2)
             text: qsTr("Save limit")
             Accessible.name: field.label(text)
             enabled: root.available && field.valid && Number(field.text) !== root.calls.limit

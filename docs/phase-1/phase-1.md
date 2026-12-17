@@ -180,11 +180,13 @@ Notes: Stays open for more owner requests. Runs before P1-M13. [Owner decisions]
 
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
-Status: In progress
+Status: Done
 
 Goal: Use deterministic providers to verify per-job estimates and limit overrides, call accounting through stop and resume, and safe handling of late results.
 
 Plan: [Overview](milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) · [Architecture](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md)
+
+Notes: Completed with schema version 8, one attempt path for metered calls and per-job call limits in setup and job controls. No production task runs yet: P1-M14 freezes profiles, creates tasks and calls the dispatcher. Started while P1-M31 and P1-M33 still waited for owner live checks. [Acceptance evidence](milestone-13-recoverable-ai-tasks-and-call-limits-overview.md#acceptance-evidence)
 
 ### P1-M14 — Photo Titles and Descriptions
 
