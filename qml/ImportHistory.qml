@@ -13,9 +13,12 @@ Pane {
     required property string openId
     property bool update: false
     property bool analysis: false
+    property bool deletionAvailable: false
+    readonly property bool confirmationOpen: deleteDialog.visible
     readonly property string historyTitle: analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import history")
     signal commandRequested(string command, var job)
     signal moreRequested()
+    signal deleteRequested(string id)
 
     readonly property var shown: history.rows.map(row => jobs.find(job => job.id === row.id) ?? row)
 
@@ -96,30 +99,61 @@ Pane {
                     root.commandRequested("view_progress", job)
                 }
 
-                contentItem: ColumnLayout {
-                    spacing: 2
+                contentItem: RowLayout {
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
 
-                    Label {
-                        Layout.fillWidth: true
-                        text: row.text
-                        textFormat: Text.PlainText
-                        elide: Text.ElideMiddle
-                        font.weight: row.highlighted ? Font.DemiBold : Font.Normal
+                        Label {
+                            Layout.fillWidth: true
+                            text: row.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideMiddle
+                            font.weight: row.highlighted ? Font.DemiBold : Font.Normal
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: words.status(row.job)
+                            elide: Text.ElideRight
+                            color: row.palette.placeholderText
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: row.job.started ? qsTr("Started %1").arg(words.when(row.job.started))
+                                : qsTr("Added %1").arg(words.when(row.job.created))
+                            elide: Text.ElideRight
+                            color: row.palette.placeholderText
+                            font.pixelSize: 12
+                        }
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        text: words.status(row.job)
-                        elide: Text.ElideRight
-                        color: row.palette.placeholderText
-                        font.pixelSize: 12
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: row.job.started ? qsTr("Started %1").arg(words.when(row.job.started))
-                            : qsTr("Added %1").arg(words.when(row.job.created))
-                        elide: Text.ElideRight
-                        color: row.palette.placeholderText
-                        font.pixelSize: 12
+
+                    ShellButton {
+                        id: trashButton
+                        objectName: "deleteImportHistoryButton"
+                        visible: !root.analysis && !root.update
+                        enabled: root.deletionAvailable
+                        quiet: true
+                        leftPadding: 8
+                        rightPadding: 8
+                        Layout.preferredWidth: 36
+                        Accessible.name: qsTr("Delete import history entry for %1").arg(row.text)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: qsTr("Delete history entry…")
+
+                        contentItem: Image {
+                            source: "icons/trash.png"
+                            sourceSize: Qt.size(48, 48)
+                            fillMode: Image.PreserveAspectFit
+                            Accessible.ignored: true
+                        }
+
+                        onClicked: {
+                            deleteDialog.target = row.job
+                            deleteDialog.invoker = trashButton
+                            deleteDialog.open()
+                        }
                     }
                 }
 
@@ -145,6 +179,19 @@ Pane {
                 text: root.analysis ? qsTr("No analyses yet.") : root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
                 color: root.palette.placeholderText
             }
+        }
+    }
+
+    ImportHistoryDeleteDialog {
+        id: deleteDialog
+
+        property Item invoker
+
+        enabled: root.deletionAvailable
+        onRejected: Qt.callLater(() => invoker?.forceActiveFocus())
+        onDeleteConfirmed: id => {
+            root.deleteRequested(id)
+            Qt.callLater(() => list.forceActiveFocus())
         }
     }
 }

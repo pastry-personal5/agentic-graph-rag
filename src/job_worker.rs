@@ -83,6 +83,7 @@ pub enum Command {
     },
     View(String),
     History(Kind, Option<(u64, String)>),
+    DeleteImportHistory(String),
     Issues {
         id: String,
         request: u64,
@@ -137,6 +138,11 @@ pub enum Update {
     Notice {
         epoch: u64,
         notice: Notice,
+        hidden_from_history: bool,
+    },
+    ImportHistoryDeleted {
+        epoch: u64,
+        id: String,
     },
     History {
         epoch: u64,
@@ -208,6 +214,7 @@ struct OpenQueue {
     epoch: u64,
     queue: JobQueue<Jobs, ImportRunner>,
     library: Arc<Writable>,
+    hidden_imports: Arc<Mutex<HashSet<String>>>,
     /// The last library check failed, so no new job starts.
     suspended: AtomicBool,
     /// The queue runner has finished its initial recovery of staged assets.
@@ -345,6 +352,7 @@ impl Service {
             self.send(Update::Notice {
                 epoch,
                 notice: Notice::Changed(Box::new(job)),
+                hidden_from_history: false,
             });
         }
         let _ = open.queue.publish();
@@ -512,6 +520,8 @@ impl Service {
         self.set_state("checking");
         let (sink, log) = (self.sink.clone(), self.log.clone());
         let jobs = Jobs(library.clone());
+        let hidden_imports = Arc::new(Mutex::new(jobs.hidden_import_ids()?));
+        let hidden_for_notices = hidden_imports.clone();
         jobs.recover_updates(self.pending_update_stops.get(library_id))?;
         self.pending_update_stops.remove(library_id);
         let queue = JobQueue::open(
@@ -522,8 +532,15 @@ impl Service {
                 if let (Notice::Changed(job), Some(log)) = (&notice, &log) {
                     log.record(Level::Info, "jobs", job.state.code());
                 }
+                let hidden = lock(&hidden_for_notices);
+                let hidden_from_history =
+                    matches!(&notice, Notice::Changed(job) if hidden.contains(&job.id));
                 if let Some(sink) = &*lock(&sink) {
-                    sink(Update::Notice { epoch, notice });
+                    sink(Update::Notice {
+                        epoch,
+                        notice,
+                        hidden_from_history,
+                    });
                 }
             }),
         )
@@ -532,6 +549,7 @@ impl Service {
             epoch,
             queue,
             library,
+            hidden_imports,
             suspended: AtomicBool::new(false),
             assets_ready: AtomicBool::new(false),
             _owner: owner,
@@ -684,7 +702,10 @@ impl Service {
         let Some(open) = self.current() else {
             if matches!(
                 command,
-                Command::Start(_) | Command::StartAnalysis { .. } | Command::Act { .. }
+                Command::Start(_)
+                    | Command::StartAnalysis { .. }
+                    | Command::Act { .. }
+                    | Command::DeleteImportHistory(_)
             ) {
                 self.send(Update::Refused("unavailable"));
             }
@@ -765,6 +786,12 @@ impl Service {
                     })
                 })
             }
+            Command::DeleteImportHistory(id) => queue.store().hide_import(&id).map(|()| {
+                // Send deletion in the same order as runner notices.
+                let mut hidden = lock(&open.hidden_imports);
+                hidden.insert(id.clone());
+                self.send(Update::ImportHistoryDeleted { epoch, id });
+            }),
             Command::Issues {
                 id,
                 request,

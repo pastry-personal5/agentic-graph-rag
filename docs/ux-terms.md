@@ -22,7 +22,7 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Search destination | Search | `searchDestination` | `search_destination` | Find photos or ask a question about the library. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
 | Graph destination | Graph | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
-| Import destination | Import | `importDestination` | `import_destination` | Import an account's initial library from Google Takeout. |
+| Import destination | Import history | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
 | Library update destination | Update library | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
 | Review destination | Review | `reviewDestination` | `review_destination` | Check and automatically fix the triples for a set of photos and videos. |

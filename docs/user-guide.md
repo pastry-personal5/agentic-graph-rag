@@ -65,10 +65,12 @@ In **Settings → AI backends**, select **Add Backend**, choose its **Type**, an
 
 ## Import and update Google Photos
 
-1. In **Import**, enter the Google account and select **Choose Export…** to pick its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library. Keep the export in place until its import is done.
+1. In **Import history**, select **New import**, enter the Google account, and select **Choose Export…** to pick its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library. Keep the export in place until its import is done.
 2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo where you want to start. In the browser bar, confirm the account and starting photo, set **Slideshow interval** in seconds, and select **Start slideshow** when available. The field defaults to 15 seconds. For each photo, the app downloads the file at the quality Google Photos has stored and advances after the selected interval, the library save, and the current photo’s description work are complete. Photos backed up with Storage saver can have reduced quality. If a download fails, the slideshow stops and you can resume to retry. Use **Pause slideshow**, **Resume slideshow**, or **Stop slideshow** in the browser bar.
 
 Reimporting the same Takeout export can fill in source titles and matching fields that older imports did not save. This can improve matching during later updates while keeping the existing library records for unchanged originals.
+
+To delete an entry from **Import history**, click its trash icon and select **Delete**. Imported photos and videos stay in the library. Unfinished imports remain available in **Jobs**.
 
 In **Settings → AI backends → Task assignments**, choose a backend and model for **Generate photo title** and **Generate photo description**. For photo tasks on **Ollama native chat - Local**, use a loopback IP such as `127.0.0.1`. Import and Update library save the title and description together using the original Takeout image or verified Google Photos download. If a job stops before it gets both outputs, keep the export available or reopen the saved slide to resume.
 

@@ -15,7 +15,7 @@ Main window
 │   │   ├── Search
 │   │   ├── Browse
 │   │   ├── Graph
-│   │   ├── Import
+│   │   ├── Import history
 │   │   ├── Update library
 │   │   ├── Analyze
 │   │   ├── Review
@@ -41,7 +41,7 @@ The **Settings** button opens a separate window described in the [Settings infor
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
 | Browse | Timeline | Details for the selected photo or video. |
 | Graph | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
-| Import | Import history | Import setup or progress for the selected import. |
+| Import history | Import history | Import setup or progress for the selected import. |
 | Update library | Update history | Update setup or progress for the selected update. |
 | Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
 | Review | Review history | Review setup, or progress and changes for the selected review. |

@@ -31,7 +31,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Ask a question | `ask_a_question` | Main window | None | Open the Ask mode in Search. |
 | Open Browse | `open_browse` | Main window | None | Open the library timeline. |
 | Open Graph | `open_graph` | Main window | None | Open the graph destination. |
-| Open Import | `open_import` | Main window | None | Open the Takeout import destination. |
+| Open Import history | `open_import` | Main window | None | Open the Takeout import destination. |
 | Open Update library | `open_update_library` | Main window | None | Open the library update destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
 | Open Review | `open_review` | Main window | None | Open the graph review destination. |
@@ -48,7 +48,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
 | Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
 | Allow reimport | `allow_reimport` | Removed items | None | Make the selected removed item eligible for a future import or update. |
-| New import | `new_import` | Import | None | Open the setup for a Takeout import. |
+| New import | `new_import` | Import history | None | Open the setup for a Takeout import. |
 | Start import | `start_import` | Import setup | None | Start importing the selected Takeout export for its source account. |
 | New update | `new_update` | Update library | None | Open the setup for a library update. |
 | Start slideshow | `start_update` | Google Photos browser | None | Start app-controlled playback and save the open starting photo first. |

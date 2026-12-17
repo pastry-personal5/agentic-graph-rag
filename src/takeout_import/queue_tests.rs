@@ -78,6 +78,40 @@ fn troubles(queue: &Queue) -> Vec<Trouble> {
 
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_deletes_import_history_entries() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let library = Arc::new(fixture.open("app").unwrap());
+    let inputs = TempDirectory::new();
+    let folder = export(&inputs.0, "history", 1..2);
+    let first = request("history-first", "first@example.invalid", &folder);
+    let second = request("history-second", "second@example.invalid", &folder);
+    let queue = open(&library, true);
+    let store = queue.store();
+    let queued = queue.start(&first).unwrap();
+    queue.start(&second).unwrap();
+    assert_eq!(queue.history(Kind::Import, None, 10).unwrap().len(), 2);
+    store.hide_import(&first.id).unwrap();
+    store.hide_import(&first.id).unwrap();
+    assert_eq!(store.job(&first.id), Ok(Some(queued)));
+    assert!(queue.run_next().unwrap());
+    assert_eq!(job(&queue, &first.id).state, State::Done);
+    assert_eq!(job(&queue, &first.id).progress.unwrap().totals.created, 1);
+    assert!(queue.run_next().unwrap());
+    drop(queue);
+
+    let queue = open(&library, true);
+    let history = queue.history(Kind::Import, None, 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].id, second.id);
+    assert_eq!(
+        queue.store().hidden_import_ids().unwrap(),
+        [first.id].into()
+    );
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
 fn disposable_neo4j_runs_the_job_queue() {
     let fixture = FixtureLibrary::new();
     fixture.initialize();

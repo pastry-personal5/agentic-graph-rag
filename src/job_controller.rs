@@ -141,6 +141,9 @@ mod ffi {
         #[cxx_name = "moreHistory"]
         fn more_history(self: Pin<&mut JobController>);
         #[qinvokable]
+        #[cxx_name = "deleteImportHistory"]
+        fn delete_import_history(self: &JobController, id: &QString);
+        #[qinvokable]
         #[cxx_name = "moreIssues"]
         fn more_issues(self: Pin<&mut JobController>, failed: bool);
 
@@ -159,6 +162,9 @@ mod ffi {
         #[qsignal]
         #[cxx_name = "historyChanged"]
         fn history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "importHistoryDeleted"]
+        fn import_history_deleted(self: Pin<&mut JobController>, id: QString);
         #[qsignal]
         #[cxx_name = "openedChanged"]
         fn opened_changed(self: Pin<&mut JobController>);
@@ -1028,6 +1034,10 @@ impl ffi::JobController {
         }
     }
 
+    fn delete_import_history(&self, id: &QString) {
+        self.send(Command::DeleteImportHistory(id.to_string()));
+    }
+
     fn more_issues(self: Pin<&mut Self>, failed: bool) {
         let issues = if failed { &self.failed } else { &self.notices };
         if let Some(last) = issues.rows.last() {
@@ -1078,7 +1088,22 @@ impl ffi::JobController {
                 library_id,
                 state,
             } => self.set_state(epoch, library_id, state),
-            Update::Notice { epoch, notice } if epoch == current => self.notice(notice),
+            Update::Notice {
+                epoch,
+                notice,
+                hidden_from_history,
+            } if epoch == current => self.notice(notice, hidden_from_history),
+            Update::ImportHistoryDeleted { epoch, id } if epoch == current => {
+                self.as_mut().rust_mut().history.retain(|row| row.id != id);
+                if self.history.is_empty() && self.more_history {
+                    self.send(Command::History(Kind::Import, None));
+                }
+                if id == self.open_id {
+                    self.as_mut().open(&QString::default());
+                }
+                self.as_mut().history_changed();
+                self.import_history_deleted(QString::from(id.as_str()));
+            }
             Update::History {
                 epoch,
                 kind,
@@ -1326,12 +1351,12 @@ impl ffi::JobController {
         }
     }
 
-    fn notice(mut self: Pin<&mut Self>, notice: Notice) {
+    fn notice(mut self: Pin<&mut Self>, notice: Notice, hidden_from_history: bool) {
         match notice {
             Notice::Changed(job) => {
                 let job = *job;
                 let kind = job.payload.kind();
-                {
+                if !hidden_from_history {
                     let mut state = self.as_mut().rust_mut();
                     let rows = match kind {
                         Kind::Import => &mut state.history,
@@ -1347,11 +1372,11 @@ impl ffi::JobController {
                     } else if newest {
                         rows.insert(0, job.clone());
                     }
-                }
-                match kind {
-                    Kind::Import => self.as_mut().history_changed(),
-                    Kind::Update => self.as_mut().update_history_changed(),
-                    Kind::Analyze => self.as_mut().analysis_history_changed(),
+                    match kind {
+                        Kind::Import => self.as_mut().history_changed(),
+                        Kind::Update => self.as_mut().update_history_changed(),
+                        Kind::Analyze => self.as_mut().analysis_history_changed(),
+                    }
                 }
                 if kind == Kind::Analyze && job.state == State::Done {
                     if !self.update_open_id.is_empty() {
@@ -1541,6 +1566,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     let changed = |epoch, job: Job| Update::Notice {
         epoch,
         notice: Notice::Changed(Box::new(job)),
+        hidden_from_history: false,
     };
     let ids = |controller: Pin<&mut ffi::JobController>| {
         parse(controller.history())["rows"]

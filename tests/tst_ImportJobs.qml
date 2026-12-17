@@ -459,6 +459,43 @@ Item {
             compare(list.activeFocus, true);
         }
 
+        function test_deleteImportHistoryRequiresConfirmation() {
+            const done = jobs.row("finished", "done", {})
+            const running = jobs.row("ongoing", "running", {})
+            jobs.history = JSON.stringify({rows: [done, running], more: false})
+            jobs.publish([running])
+            shell.runJob("view_progress", done)
+            compare(control("open_import").text, "Import history")
+            const list = control("importHistoryList")
+            tryCompare(list, "count", 2)
+            const trash = within(control("history-finished"), "deleteImportHistoryButton")
+            const before = lastCall()
+
+            click(trash)
+            const sheet = findChild(shell, "deleteImportHistoryDialog")
+            verify(!!sheet, "Object exists")
+            tryCompare(sheet, "opened", true)
+            const keep = within(sheet.footer, "keepImportHistoryEntry")
+            click(keep)
+            tryCompare(sheet, "visible", false)
+            compare(lastCall(), before)
+            compare(list.count, 2)
+
+            click(trash)
+            tryCompare(sheet, "opened", true)
+            const confirm = within(sheet.footer, "confirmDeleteImportHistory")
+            click(confirm)
+            tryCompare(sheet, "visible", false)
+            compare(lastCall(), "deleteImportHistory finished")
+
+            jobs.history = JSON.stringify({rows: [running], more: false})
+            jobs.open("")
+            jobs.importHistoryDeleted(done.id)
+            tryCompare(list, "count", 1)
+            compare(shell.importJobId, "")
+            tryVerify(() => list.itemAtIndex(0)?.rowId === running.id)
+        }
+
         function test_issuesSeparateFailuresFromNotices() {
             const job = jobs.row("job", "done", {progress: {cursor: 3, total: 3, added: 1, reused: 0, skipped: 2, failed: 120}});
             jobs.history = JSON.stringify({rows: [job], more: false});

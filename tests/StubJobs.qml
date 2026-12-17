@@ -20,6 +20,7 @@ QtObject {
     signal started(string id)
     signal startedUpdate(string id)
     signal startedAnalysis(string id)
+    signal importHistoryDeleted(string id)
     signal refused(string code)
 
     readonly property var none: ({stop: false, resume: false, cancel: false, choose: false})
@@ -53,6 +54,7 @@ QtObject {
     function resume(id: string, generation: int): void { call("resume", id, generation) }
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }
     function moreHistory(): void { call("moreHistory") }
+    function deleteImportHistory(id: string): void { call("deleteImportHistory", id) }
     function estimateAnalysis(account: string): void { call("estimateAnalysis", account) }
     function startAnalysis(account: string, all: bool, limit: string): void { call("startAnalysis", account, all, limit) }
     function moreAnalysisHistory(): void { call("moreAnalysisHistory") }

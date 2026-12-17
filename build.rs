@@ -36,6 +36,7 @@ fn main() {
         "qml/LibraryUpgrade.qml",
         "qml/ImportDuplicates.qml",
         "qml/ImportHistory.qml",
+        "qml/ImportHistoryDeleteDialog.qml",
         "qml/AnalyzeProgress.qml",
         "qml/AnalyzeSetup.qml",
         "qml/ImportProgress.qml",
@@ -63,7 +64,7 @@ fn main() {
     .qrc_resources(
         [
             "search", "browse", "graph", "import", "update", "analyze", "review", "settings",
-            "photos", "general", "backends", "web", "keyboard", "add", "folder", "remove",
+            "photos", "general", "backends", "web", "keyboard", "add", "folder", "remove", "trash",
         ]
         .into_iter()
         .flat_map(|icon| {

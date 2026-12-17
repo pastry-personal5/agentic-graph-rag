@@ -33,8 +33,16 @@ Out of scope: restoring full screen or a zoomed window, the Settings window's la
 - [x] On the target Mac, Retina Peekaboo crops show the tab titles centered between the strip's top edge and the selection line.
 - [ ] On the target Mac, with a scratch settings folder, change all four parts of the layout, quit, and relaunch. The layout returns, `layout.ini` is in the scratch folder, and nothing new appears in `~/Library/Preferences`.
 - [x] Run the [required validation](../contribution-guide.md#required-validation) and update the GUI and user guide docs.
+- [x] In **Import history**, verify the renamed sidebar entry, the bitmap trash button, and the confirmation dialog on macOS. Cancel keeps the entry and Delete removes it from the list.
+- [x] Verify against disposable Neo4j that deletion persists across queue reopen and an unfinished import can still complete.
 
 ## Acceptance evidence
+
+### Import history deletion
+
+The import history check used a disposable library with synthetic imports. Peekaboo showed the renamed destination and trash icon. Cancel kept the row, and Delete removed it. The focused Neo4j test kept the job available to the queue, let it import media, and confirmed the entry stayed hidden after reopening. The offscreen Qt Quick suite passed with 95 tests and 17 skips. The required Rust checks and QML lint passed.
+
+### Bottom pane and saved layout
 
 Recorded on 2026-12-17.
 

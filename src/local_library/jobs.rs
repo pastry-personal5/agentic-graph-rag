@@ -11,6 +11,7 @@ use agentic_graph_rag_core::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     sync::{Arc, LazyLock},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -302,6 +303,48 @@ pub(super) fn finish(
 pub struct Jobs(pub Arc<Writable>);
 
 impl Jobs {
+    pub fn hidden_import_ids(&self) -> Result<HashSet<String>, Failure> {
+        self.0
+            .store()
+            .select(
+                "MATCH (j:AGRJob {import_history_hidden: true}) RETURN j.id",
+                json!({}),
+            )?
+            .iter()
+            .map(|row| {
+                row.first()
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or(Failure::Protocol)
+            })
+            .collect()
+    }
+
+    pub fn hide_import(&self, id: &str) -> Result<(), StoreError> {
+        let store = self.0.store();
+        let transaction = store.lock(&self.0.library_id)?;
+        let rows = transaction.run(
+            "MATCH (j:AGRJob {id: $id})
+             WHERE coalesce(j.kind, 'import') = 'import'
+             SET j.import_history_hidden = true RETURN j.id",
+            json!({"id": id}),
+        )?;
+        if rows.is_empty() {
+            return Err(StoreError::Rejected);
+        }
+        if transaction.commit().is_err() {
+            // The commit may have succeeded before the reply was lost.
+            let rows = store.lock(&self.0.library_id)?.run(
+                "MATCH (j:AGRJob {id: $id, import_history_hidden: true}) RETURN j.id",
+                json!({"id": id}),
+            )?;
+            if rows.is_empty() {
+                return Err(StoreError::Unavailable);
+            }
+        }
+        Ok(())
+    }
+
     /// Commit, then settle a lost reply by reading the job again. Another
     /// command can follow ours before that read, so return what it finds.
     pub(super) fn commit(
@@ -492,7 +535,8 @@ impl JobStore for Jobs {
         let (created, id) = after.unwrap_or((i64::MAX as u64, ""));
         let mut jobs = self.read(
             "MATCH (j:AGRJob|AGRUpdateSession {kind: $kind})
-             WHERE j.created_ms < $created OR (j.created_ms = $created AND j.id < $id)
+             WHERE NOT coalesce(j.import_history_hidden, false)
+                 AND (j.created_ms < $created OR (j.created_ms = $created AND j.id < $id))
              WITH j ORDER BY j.created_ms DESC, j.id DESC LIMIT $limit",
             json!({ "kind": kind.code(), "created": created, "id": id, "limit": limit }),
         )?;

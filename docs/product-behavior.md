@@ -41,7 +41,7 @@ Resolve these with the owner before building on them.
 
 ## Intended capabilities
 
-- Build one library from multiple Google accounts. Use **Import** to add each account's initial library from a Google Takeout export and **Update library** to apply incremental changes from its signed-in Google Photos browser. [Import and timeline order](#import-and-timeline-order)
+- Build one library from multiple Google accounts. Use **Import history** to add each account's initial library from a Google Takeout export and **Update library** to apply incremental changes from its signed-in Google Photos browser. [Import and timeline order](#import-and-timeline-order)
 - Write a title and description for each photo or video, identify visual similarities and themes, and capture available dates, times and locations.
 - Use **Analyze** to build a connected graph from those descriptions when the owner chooses. [AI processing](#ai-processing)
 - Use **Review** to check and automatically fix the triples for a chosen set of photos and videos. [Review](#review)
@@ -58,7 +58,7 @@ AI processing has three steps that the owner starts separately.
 
 | Step | Started from | AI output |
 |------|--------------|-----------|
-| Describe | **Import** or **Update library** | A title and a description for each photo or video. |
+| Describe | **New import** or **Update library** | A title and a description for each photo or video. |
 | Analyze | **Analyze** | Subject–predicate–object triples that connect items, places, events, activities and things. |
 | Review | **Review** | Fixes to those triples, each with a reason. [Review](#review) |
 
@@ -168,7 +168,7 @@ Store the full text of AI-generated titles, descriptions and any scripts generat
 
 ## Import and timeline order
 
-In **Import**, the owner enters the Google account and uses the system picker to select one Takeout export as ZIP or TGZ archive parts or an extracted folder. Record the source account on every imported photo or video. Show the account in item details and in the history of each job. The source account identifies the library the item came from. Shared media may have a different original owner. [Import controls](ux-gui.md#importing-and-updating-the-library)
+In **New import**, the owner enters the Google account and uses the system picker to select one Takeout export as ZIP or TGZ archive parts or an extracted folder. Record the source account on every imported photo or video. Show the account in item details and in the history of each job. The source account identifies the library the item came from. Shared media may have a different original owner. [Import controls](ux-gui.md#importing-and-updating-the-library)
 
 Keep one media record for byte-identical files, even across accounts or when their dates or captions disagree. Record every account that holds the item and keep each account's source values. Also reuse an item that **Update library** added first when exactly one [matches the imported file](phase-1/milestone-10-update-library-architecture.md#match-viewer-items). Keep other ambiguous matches separate and report them. Retain source provenance and thumbnails for photos and videos. Leave Trash and Locked Folder items out of the import and report each skipped folder. [Takeout ingestion](phase-1/milestone-06-takeout-ingestion-overview.md)
 

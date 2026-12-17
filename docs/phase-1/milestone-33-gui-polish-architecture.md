@@ -15,4 +15,10 @@ A `TabBar` lays out its tabs in its `contentHeight`, which by default is the tab
 - An empty `geometry` or a zero `bottomHeight` means nothing was saved yet, so the window keeps its defaults. The position is restored only when the top center of the saved window lies on a screen in `Qt.application.screens`. The window's minimum size still applies.
 - `MainWindow` exposes `bottomHeight`, `bottomExpanded`, `bottomTab`, and `listWidths` as aliases. `Workspace` keeps its widths per destination as a JSON string, `widths`, because `Settings` stores plain values.
 - The bottom pane already clamps its height to the space above the workspace, so a smaller window shows a shorter pane without changing the saved height.
+
+## Import history
+
+- Rename the sidebar destination and its menu action to **Import history**. Give each entry a trailing bitmap trash button and confirm against the entry's account and timestamp.
+- Set an optional visibility flag on the import job under the library write lock. History paging and change notifications honor the flag. The job, the queue, and committed library data retain their existing lifecycle.
+- If the deleted entry is open, return its content pane to the new import form.
 - `Main.qml` creates `LayoutSettings` with `location: settingsController.layoutLocation`. `Settings` with an empty location would write to the default macOS preferences, so tests create it only with a temporary file.

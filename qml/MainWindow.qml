@@ -59,6 +59,7 @@ ScaffoldWindow {
     property alias bottomTab: bottom.selectedTab
     property alias listWidths: workspace.widths
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
+        || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
@@ -76,7 +77,7 @@ ScaffoldWindow {
         {id: "open_search", label: qsTr("Search"), menu: qsTr("Open Search"), icon: "search", description: qsTr("Photo search will be available here.")},
         {id: "open_browse", label: qsTr("Browse"), menu: qsTr("Open Browse"), icon: "browse", description: ""},
         {id: "open_graph", label: qsTr("Graph"), menu: qsTr("Open Graph"), icon: "graph", description: qsTr("Graph exploration will be available here.")},
-        {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: ""},
+        {id: "open_import", label: qsTr("Import history"), menu: qsTr("Open Import history"), icon: "import", description: ""},
         {id: "open_update_library", label: qsTr("Update library"), menu: qsTr("Open Update library"), icon: "update", description: qsTr("Library updates will be available here.")},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
         {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")}
@@ -324,6 +325,10 @@ ScaffoldWindow {
             if (root.importActive && root.openedImport.id === "")
                 root.showImport(id)
         }
+        function onImportHistoryDeleted(id: string): void {
+            if (root.importJobId === id)
+                root.importJobId = ""
+        }
         function onStartedAnalysis(id: string): void {
             if (root.analysisActive)
                 root.showAnalysis(id)
@@ -427,8 +432,10 @@ ScaffoldWindow {
             history: root.importHistory
             jobs: root.activeJobs.jobs
             openId: root.openedImport.id
+            deletionAvailable: root.jobsAvailable
             onCommandRequested: (command, job) => root.runJob(command, job)
             onMoreRequested: root.jobController.moreHistory()
+            onDeleteRequested: id => root.jobController.deleteImportHistory(id)
         }
     }
 
