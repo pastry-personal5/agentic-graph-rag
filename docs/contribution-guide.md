@@ -63,9 +63,9 @@ make dev-build
 qmllint -I target/cxxqt/qml_modules qml/*.qml
 ```
 
-The Google Photos browser tests need local pages, and skip without them. Run `python3 tests/viewer_server.py` in another terminal before `qmltestrunner`. It uses Python 3 and `openssl`, listens on loopback ports 18731 to 18733, and removes its temporary browser profile when stopped with Control-C. After changing the browser, its page rules or `src/viewer-probe.js`, run the suite with the server so that no browser test is skipped.
+The Google Photos browser tests need local pages, and skip without them. Run the suite through the server with `python3 tests/viewer_server.py qmltestrunner -input tests`. The server runs the command, stops when it ends and exits with its status. Agents must use this form, never a server started with `&` or as a background task, because a server left running keeps the shell output open and the run never looks finished. You can also run `python3 tests/viewer_server.py` alone in another terminal before `qmltestrunner`. It uses Python 3 and `openssl`, listens on loopback ports 18731 to 18733, and removes its temporary browser profile when stopped with Control-C. After changing the browser, its page rules or `src/viewer-probe.js`, run the suite with the server so that no browser test is skipped.
 
-On a managed shell without access to the macOS display, run the automated suite with `QT_QPA_PLATFORM=offscreen qmltestrunner -input tests`. Use the live app for native window and menu checks. See [skill usage](../AGENTS.md#required-skill-usage) for test authoring and runner troubleshooting.
+On a managed shell without access to the macOS display, run the automated suite with `QT_QPA_PLATFORM=offscreen python3 tests/viewer_server.py qmltestrunner -input tests`. Use the live app for native window and menu checks. See [skill usage](../AGENTS.md#required-skill-usage) for test authoring and runner troubleshooting.
 
 ## Test data
 

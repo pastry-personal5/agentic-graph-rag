@@ -1,4 +1,7 @@
-"""Loopback pages for tst_GooglePhotosBrowser.qml. Stop it with Control-C."""
+"""Loopback pages for tst_GooglePhotosBrowser.qml. Stop it with Control-C.
+
+With arguments, runs them as a command while serving, then exits with its status:
+`python3 tests/viewer_server.py qmltestrunner -input tests`."""
 
 import http.server
 import json
@@ -7,6 +10,7 @@ import pathlib
 import signal
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -64,6 +68,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+signal.signal(signal.SIGTERM, signal.default_int_handler)  # `kill` cleans up like Control-C
 with tempfile.TemporaryDirectory(prefix="agr-viewer-") as root:
     key, certificate = pathlib.Path(root, "key.pem"), pathlib.Path(root, "certificate.pem")
     subprocess.run(
@@ -77,6 +82,17 @@ with tempfile.TemporaryDirectory(prefix="agr-viewer-") as root:
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     print("Serving browser fixtures", flush=True)
+    if len(sys.argv) > 1:
+        # Its own group, so leftover page processes can't hold the caller's output open.
+        child = subprocess.Popen(sys.argv[1:], start_new_session=True)
+        try:
+            status = child.wait()
+        finally:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        sys.exit(status)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
