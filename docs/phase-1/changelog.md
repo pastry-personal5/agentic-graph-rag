@@ -6,6 +6,7 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-17 — Reopened P1-M14. On a live oMLX import of five 4032×3024 photos, every title and description task failed before sending a request. Full-resolution PNG inputs are 11.9–17.3 MB, but the request buffer holds about 3 MB. JPEG at quality 0.8 would also exceed it for two of the five.
 - 2026-12-17 — Completed P1-M15. The owner chose local oMLX for the live PNG and label tests, which passed on disposable libraries. The native Analyze walkthrough verified setup, history, progress, Problems and both **Go to Analyze** handoffs. Analyze uses frozen photo sets, versioned claims and evidence, and shared queue controls. The schema 9 upgrade and live extraction through local Ollama also passed. [P1-M15 evidence](milestone-15-analyze-overview.md#acceptance-evidence)
 
 - 2026-12-17 — Upgraded to alt-ai v5.2.0. Codex and Claude Code retain qualified capabilities on later versions within the same major version. The local Ollama connector now qualifies PNG for both supported Qwen digests. The synthetic HEIC import passed through the PNG route on Ollama 0.40.3 with the earlier `0ce5ff81…` digest. [Release notes](https://github.com/pastry-personal5/alt-ai/blob/v5.2.0/docs/releases/v5.2.0.md)
