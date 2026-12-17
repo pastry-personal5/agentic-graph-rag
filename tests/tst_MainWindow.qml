@@ -168,9 +168,8 @@ Item {
 
             // macOS limits the window to the screen, so use the tallest height it allows up to 1100.
             shell.height = 1100;
-            wait(100);
+            tryVerify(() => shell.height > 900, 5000, "the screen leaves room above the 900-pixel minimum");
             const tall = shell.height;
-            verify(tall > 900, "the screen leaves room above the 900-pixel minimum");
             for (let i = 0; i < 20; ++i)
                 keyClick(Qt.Key_Up);
             tryCompare(bottom, "expandedHeight", bottom.maximumHeight);
