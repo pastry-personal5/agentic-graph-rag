@@ -281,7 +281,7 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
         .collect::<Vec<_>>();
     let signature = Digest::of(
         json!([
-            analysis::PROMPT_VERSION,
+            analysis::PROMPT.version,
             analysis::SCHEMA_VERSION,
             profile,
             content
@@ -486,7 +486,7 @@ pub(super) fn publish(
     args["provider_version"] = answer["provider_version"].clone();
     args["profile_digest"] = json!(Digest::of(input.profile.as_bytes()).to_string());
     args["now"] = json!(jobs::now_ms());
-    args["prompt_version"] = json!(analysis::PROMPT_VERSION);
+    args["prompt_version"] = json!(analysis::PROMPT.version);
     args["schema_version"] = json!(analysis::SCHEMA_VERSION);
     tx.run(
         "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})

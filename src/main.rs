@@ -22,6 +22,8 @@ mod library_update;
 mod local_library;
 #[cfg(target_os = "macos")]
 mod photo_text;
+#[cfg(target_os = "macos")]
+mod prompts;
 mod search_controller;
 #[cfg(target_os = "macos")]
 mod settings_controller;

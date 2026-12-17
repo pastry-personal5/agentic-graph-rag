@@ -31,7 +31,6 @@ use std::{
 const FILE: &str = "preferences.sqlite3";
 /// The P1-M12 store. Nothing reads it; `load` deletes it.
 const OLD_FILE: &str = "preferences.json";
-const TEST_PROMPT: &str = "Reply with the single word OK.";
 
 /// One script per schema version: version n is `MIGRATIONS[n - 1]`. Never edit
 /// a released script; add one.
@@ -725,7 +724,7 @@ pub async fn test_backend(
     backend: &Backend,
     model: &str,
 ) -> Result<(), &'static str> {
-    let mut request = Request::text(TEST_PROMPT);
+    let mut request = Request::text(crate::prompts::BACKEND_TEST.template.as_str());
     // Ollama counts thinking against the limit, so a thinking reply needs room.
     request.options = options(backend, None, if backend.think { 1024 } else { 16 });
     let operation = client

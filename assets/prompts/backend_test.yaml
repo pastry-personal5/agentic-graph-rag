@@ -1,0 +1,4 @@
+# Settings connection test for an AI backend (src/ai_backends.rs).
+version: 1
+variables: []
+template: Reply with the single word OK.

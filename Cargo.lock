@@ -20,6 +20,7 @@ dependencies = [
  "cxx-qt-lib",
  "flate2",
  "rusqlite",
+ "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
