@@ -166,8 +166,11 @@ Item {
             dragDivider(divider, 0, -48);
             tryCompare(bottom, "expandedHeight", initial + 72);
 
+            // macOS limits the window to the screen, so use the tallest height it allows up to 1100.
             shell.height = 1100;
-            tryCompare(shell, "height", 1100);
+            wait(100);
+            const tall = shell.height;
+            verify(tall > 900, "the screen leaves room above the 900-pixel minimum");
             for (let i = 0; i < 20; ++i)
                 keyClick(Qt.Key_Up);
             tryCompare(bottom, "expandedHeight", bottom.maximumHeight);
@@ -175,7 +178,7 @@ Item {
             shell.height = 900;
             tryCompare(bottom, "expandedHeight", bottom.maximumHeight);
             compare(bottom.requestedHeight, desired);
-            shell.height = 1100;
+            shell.height = tall;
             tryCompare(bottom, "expandedHeight", desired);
 
             shell.run("collapse_bottom_pane", null);
