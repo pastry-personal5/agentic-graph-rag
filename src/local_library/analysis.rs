@@ -7,7 +7,7 @@ use agentic_graph_rag_core::{
     import::{Digest, quicktime_capture},
     jobs::{
         AnalysisProgress, Claim, Event, Job, JobStore, Kind, Payload, StoreError,
-        tasks::{AiTask, Attempt, Lease, Settlement, TaskState, fence},
+        tasks::{ATTEMPTS, AiTask, Attempt, Lease, Settlement, TaskState, fence},
     },
 };
 use serde_json::{Value, json};
@@ -197,6 +197,8 @@ pub(crate) struct Input {
     pub fields: Vec<Evidence>,
     pub signature: String,
     pub profile: String,
+    /// The rejected reply and its problems, kept out of `signature`.
+    pub feedback: Option<String>,
 }
 
 fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> {
@@ -209,6 +211,7 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
          OPTIONAL MATCH (t:AGRGeneratedText {id: m.current_title_id})
          OPTIONAL MATCH (o:AGRObservation {key: d.source_key + ':embedded'})-[:AGR_OBSERVED_IN]->(s:AGRSource)
          WHERE s.digest = d.source_digest AND (s)-[:AGR_SOURCE_OF]->(m)
+         OPTIONAL MATCH (task:AGRTask {key: $key})
          RETURN d.id, substring(d.text, 0, 4000), t.id, substring(t.text, 0, 160),
                 d.original_capture_date, o.key, o.local_time, j.analysis_profile,
                 COLLECT {
@@ -225,7 +228,7 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                             WITH c, value ORDER BY c.id LIMIT 2
                             RETURN [c.id, value.text]
                         }]
-                }",
+                }, task.analysis_feedback",
         params(lease),
     )?;
     let Some(row) = rows.first() else {
@@ -294,6 +297,7 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
         fields,
         signature,
         profile,
+        feedback: row[9].as_str().map(str::to_owned),
     }))
 }
 
@@ -315,11 +319,26 @@ pub(super) fn skip(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
     retire_task(tx, lease, "done")
 }
 
+/// Send the task again with the rejected reply and why, so the model can repair it.
+/// The work stays pending, and the attempt bound still ends the repairs. The
+/// attempt keeps its inputs, so a purge can find feedback that quotes them.
+fn request_repair(tx: &Transaction<'_>, lease: &Lease, feedback: &str) -> Result<(), Failure> {
+    let mut args = params(lease);
+    args["feedback"] = json!(feedback);
+    tx.run(
+        "MATCH (t:AGRTask {key: $key})
+         SET t.state = 'ready', t.analysis_feedback = $feedback REMOVE t.lease, t.wait
+         WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result",
+        args,
+    )?;
+    Ok(())
+}
+
 fn retire_task(tx: &Transaction<'_>, lease: &Lease, state: &str) -> Result<(), Failure> {
     let mut args = params(lease);
     args["state"] = json!(state);
     tx.run(
-        "MATCH (t:AGRTask {key: $key}) SET t.state = $state REMOVE t.lease, t.wait
+        "MATCH (t:AGRTask {key: $key}) SET t.state = $state REMOVE t.lease, t.wait, t.analysis_feedback
          WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result, a.analysis_inputs",
         args,
     )?;
@@ -428,15 +447,37 @@ pub(super) fn publish(
         record_receipt(tx, &args)?;
         return Ok(true);
     }
-    let Some(findings) = answer["reply"]
-        .as_str()
-        .and_then(|reply| analysis::validated(reply, &input.fields))
-    else {
+    let reply = answer["reply"].as_str().unwrap_or_default();
+    let Some(checked) = analysis::validated(reply, &input.fields) else {
         fail(tx, lease)?;
         record_receipt(tx, &args)?;
         return Ok(true);
     };
-    let mut findings: Vec<_> = findings
+    if !checked.mismatches.is_empty() {
+        // `reserve` counted this attempt, so the task's count includes it.
+        let rows = tx.run(
+            "MATCH (t:AGRTask {key: $key}) RETURN t.attempts",
+            args.clone(),
+        )?;
+        let attempts = rows
+            .first()
+            .and_then(|row| row[0].as_u64())
+            .ok_or(Failure::Protocol)?;
+        if attempts < u64::from(ATTEMPTS) {
+            let feedback = json!({"reply": reply, "problems": checked.mismatches}).to_string();
+            request_repair(tx, lease, &feedback)?;
+            record_receipt(tx, &args)?;
+            return Ok(true);
+        }
+        // Out of repairs: keep the facts that passed, unless none did.
+        if checked.findings.is_empty() {
+            fail(tx, lease)?;
+            record_receipt(tx, &args)?;
+            return Ok(true);
+        }
+    }
+    let mut findings: Vec<_> = checked
+        .findings
         .into_iter()
         .enumerate()
         .map(|(i, mut claim)| {
@@ -608,6 +649,11 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
         "MATCH (a:AGRAttempt) WHERE $media IN a.analysis_inputs AND a.result IS NOT NULL
          OPTIONAL MATCH (t:AGRTask {key: a.task})
          SET t.analysis_obsolete = true REMOVE a.result, a.analysis_inputs",
+        args.clone(),
+    )?;
+    tx.run(
+        "MATCH (a:AGRAttempt) WHERE $media IN a.analysis_inputs
+         OPTIONAL MATCH (t:AGRTask {key: a.task}) REMOVE t.analysis_feedback, a.analysis_inputs",
         args.clone(),
     )?;
     tx.run(

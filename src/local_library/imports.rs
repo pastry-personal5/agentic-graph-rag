@@ -1150,7 +1150,7 @@ fn merge_viewer_media(
         "UNWIND $changes AS row MATCH (t:AGRTask {item: row.from}) WHERE t.state <> 'done'
          SET t.state = 'failed', t.lease = null, t.wait = null",
         "UNWIND $changes AS row MATCH (t:AGRTask {item: row.from})
-         REMOVE t.photo_stage, t.photo_source
+         REMOVE t.photo_stage, t.photo_source, t.analysis_feedback
          WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result",
         "UNWIND $changes AS row MATCH (m:AGRMedia {id: row.from}) DETACH DELETE m",
     ] {

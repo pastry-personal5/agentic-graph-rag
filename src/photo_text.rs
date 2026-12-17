@@ -207,7 +207,7 @@ impl Service {
                 };
                 Ok(Preparation::Send(Call::Analysis {
                     profile,
-                    prompt: crate::analysis::prompt(&input.fields),
+                    prompt: crate::analysis::prompt(&input.fields, input.feedback.as_deref()),
                     signature: input.signature,
                     provider_version: resolved
                         .get()

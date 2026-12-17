@@ -88,6 +88,7 @@ Run only the tests [related to the milestone](#test-scope-by-milestone).
 | `disposable_neo4j_checks_omlx_webp_input` | Live HEIC-to-WebP requests and saved text through the local oMLX backend |
 | `disposable_neo4j_describes_original_takeout_with_omlx` | Live label recognition through the local oMLX backend, using readable and blurred labels |
 | `disposable_neo4j_analyzes_photos` | Analyze eligibility, durable work, call accounting, and claim publication or invalidation |
+| `disposable_neo4j_repairs_mismatched_claims` | Analyze claim validation, repair feedback, or the attempt bound |
 | `disposable_neo4j_analyzes_with_ollama` | Live extraction through Ollama from seeded text and a synthetic HEIC import |
 | `disposable_neo4j_upgrades_a_previous_library` | The schema, library upgrade or backup checks |
 | `disposable_neo4j_browses_capture_time` | Capture order, account filters, read isolation, or the Browse indexes |

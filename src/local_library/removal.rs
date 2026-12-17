@@ -161,7 +161,8 @@ impl RemovalStore for Writable {
             // Fence the item's tasks. A later reply settles its attempt only.
             "MATCH (t:AGRTask {item: $media}) WHERE t.state <> 'done'
              SET t.state = 'failed', t.lease = null, t.wait = null",
-            "MATCH (t:AGRTask {item: $media}) REMOVE t.photo_source, t.photo_stage, t.photo_revision, t.photo_position
+            "MATCH (t:AGRTask {item: $media})
+             REMOVE t.photo_source, t.photo_stage, t.photo_revision, t.photo_position, t.analysis_feedback
              WITH t MATCH (a:AGRAttempt {task: t.key}) SET a.revision = '' REMOVE a.result",
         ] {
             transaction.run(

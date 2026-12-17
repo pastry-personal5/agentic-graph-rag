@@ -1890,6 +1890,87 @@ fn disposable_neo4j_analyzes_photos() {
     check_analysis_reanalysis(&fixture, &library, mock);
 }
 
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_repairs_mismatched_claims() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // Whether the model fixes its claims when it sees the feedback.
+    static REPAIRS: AtomicBool = AtomicBool::new(true);
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    seed_analysis(&fixture);
+    let mock = |call: &Call| {
+        let Call::Analysis {
+            prompt, signature, ..
+        } = call
+        else {
+            panic!("expected analysis")
+        };
+        let date = json!({"predicate": "captured_on", "type": "date", "value": "2026-05-04",
+            "evidence": [{"input": 1, "quote": "2026-05-04"}]});
+        let kayak = |value| {
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [{"input": 0, "quote": "a red kayak"}]})
+        };
+        let repair = prompt.contains("Your previous reply was rejected");
+        if repair {
+            assert!(prompt.contains("the value is not in quote"));
+            assert!(prompt.contains("kayaks"));
+        }
+        let reply = if !prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"") {
+            json!({"claims": []})
+        } else if repair && REPAIRS.load(Ordering::SeqCst) {
+            json!({"claims": [kayak("red kayak"), date]})
+        } else {
+            json!({"claims": [kayak("kayaks"), date]})
+        };
+        Reply::Answer(
+            json!({"signature": signature, "reply": reply.to_string(), "model": "fixture-model"})
+                .to_string(),
+        )
+    };
+    let library = configured_analysis(&fixture, Some(mock));
+    let queue = open(&library, true);
+    let values = |job: &str| {
+        fixture.query(&format!(
+            "MATCH (:AGRMedia {{id: 'first'}})<-[:AGR_CLAIM_OF]-(c:AGRClaim {{job_id: '{job}'}})
+                   -[:AGR_CLAIM_VALUE]->(v)
+             RETURN v.text ORDER BY v.text"
+        ))
+    };
+    let run = |id: &str, all| {
+        let request = queue
+            .store()
+            .analysis_request(None, all, id.into(), 10)
+            .unwrap();
+        queue.start(&request).unwrap();
+        queue.run_next().unwrap();
+        let done = job(&queue, id);
+        let p = done.analysis.unwrap();
+        (done.state, done.calls.used, p.succeeded)
+    };
+
+    // One repair call fixes the mismatch, and both facts are kept.
+    assert_eq!(run("repaired", false), (State::Done, 3, 2));
+    assert_eq!(
+        values("repaired"),
+        [[json!("2026-05-04")], [json!("red kayak")]]
+    );
+
+    // When repairs never help, the last attempt keeps the facts that passed.
+    REPAIRS.store(false, Ordering::SeqCst);
+    assert_eq!(run("kept", true), (State::Done, 4, 2));
+    assert_eq!(values("kept"), [[json!("2026-05-04")]]);
+    assert_eq!(
+        fixture.query("MATCH (t:AGRTask) WHERE t.analysis_feedback IS NOT NULL RETURN count(t)"),
+        [[json!(0)]]
+    );
+    assert_eq!(
+        fixture.query("MATCH (i:AGRIssue {code: 'analysis_failed'}) RETURN count(i)"),
+        [[json!(0)]]
+    );
+}
+
 fn check_analysis_reanalysis(
     fixture: &FixtureLibrary,
     library: &Arc<Writable>,
@@ -1972,7 +2053,7 @@ fn check_analysis_reanalysis(
     .unwrap();
     let Reply::Answer(reply) = mock(&Call::Analysis {
         profile,
-        prompt: crate::analysis::prompt(&input.fields),
+        prompt: crate::analysis::prompt(&input.fields, None),
         signature: input.signature,
         provider_version: None,
     }) else {

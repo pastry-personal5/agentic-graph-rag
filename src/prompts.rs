@@ -79,6 +79,7 @@ mod tests {
             }
         }
         assert!(PHOTO_TEXT.sections.contains_key("capture_date"));
+        assert!(GRAPH_CLAIMS.sections.contains_key("repair"));
     }
 
     #[test]
