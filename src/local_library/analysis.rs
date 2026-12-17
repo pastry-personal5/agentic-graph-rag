@@ -522,10 +522,14 @@ pub(super) fn publish(
         .map(|(i, mut claim)| {
             claim["id"] = json!(format!("{producing_attempt}:{i}"));
             claim["value_key"] = if claim["shared"] == true {
-                let value = json!([
+                let mut value = json!([
                     claim["kind"],
                     claim["value"].as_str().unwrap_or_default().to_lowercase()
                 ]);
+                if !claim["identity_context"].is_null() {
+                    // A provisional person value is scoped to its corroborating photos.
+                    value = json!([value, claim["identity_context"], claim["identity_media"]]);
+                }
                 json!(Digest::of(value.to_string().as_bytes()).to_string())
             } else {
                 claim["id"].clone()
@@ -579,7 +583,8 @@ pub(super) fn publish(
         "MATCH (m:AGRMedia {id: $item})
          UNWIND $findings AS f
          MERGE (value:AGRClaimValue {key: f.value_key})
-         ON CREATE SET value.kind = f.kind, value.text = f.value, value.shared = f.shared
+         ON CREATE SET value.kind = f.kind, value.text = f.value, value.shared = f.shared,
+                       value.identity_context = f.identity_context
          CREATE (c:AGRClaim {id: f.id, media_id: $item, description: $description,
                  predicate: f.predicate, slot: f.slot, provisional: f.provisional, source_revision: $revision,
                  origin: 'ai', effective: true, job_id: $job, created_ms: $now, attempt: $attempt, backend: $backend, model: $model,

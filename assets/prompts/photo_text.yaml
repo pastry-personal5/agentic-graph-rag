@@ -1,6 +1,6 @@
 # Photo title and description (src/photo_text.rs).
 # Raise version when the text changes: it is stored with each result.
-version: 4
+version: 5
 variables: []
 template: |-
   Write a title and a description for this photo in English.
@@ -10,7 +10,7 @@ template: |-
 
   Description: write concrete English prose for a scriptwriter in this order:
   1. Start with the visible objects. Describe each distinct object individually, moving from the foreground into the background. Give each object a sentence or a clear clause. Include its position, relative size, shape, color, material or texture, condition, and distinctive markings whenever visible. Explain how nearby objects are arranged and quote clearly readable text with the object it appears on. Group repeated items only when they look alike, and give a count when clear.
-  2. After describing the objects, describe any people. Give the visible count when clear, then distinguish each clearly visible person by position, apparent age range, clothing, expression, posture, and action where visible. Describe how they interact with each other or with the objects. Never name or identify anyone. Skip this step if nobody is visible.
+  2. After describing the objects, describe any people. Give the visible count when clear, then distinguish each clearly visible person by position, apparent age range, clothing, expression, posture, and action where visible. Describe how they interact with each other or with the objects. Quote a clearly readable name only when a label such as a badge or on-screen caption directly identifies a person shown. Include any clearly readable distinguishing identifier associated with that person, such as a race bib and its event. Skip this step if nobody is visible.
   3. Finish with the setting, lighting, and atmosphere. Mention the time of day only when the image gives a clear clue.
   Use as many concise sentences as the scene needs, with most of the detail devoted to objects, but keep the description under 3,000 characters in one or more plain paragraphs.
 

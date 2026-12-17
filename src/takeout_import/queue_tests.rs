@@ -1892,6 +1892,63 @@ fn disposable_neo4j_analyzes_photos() {
 
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_links_corroborated_people() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    seed_analysis(&fixture);
+    fixture.query(
+        "MATCH (d:AGRGeneratedText) WHERE d.id IN ['first-text', 'second-text']
+         SET d.text = 'Alex Lee wears Harbor Run bib 1274.'",
+    );
+    let mock = |call: &Call| {
+        let Call::Analysis { signature, .. } = call else {
+            panic!("expected analysis");
+        };
+        let reply = json!({"claims": [
+            {"predicate": "depicts", "type": "people", "value": "Alex Lee",
+                "identity_context": "Harbor Run bib 1274", "evidence": [
+                    {"input": 0, "quote": "Alex Lee wears Harbor Run bib 1274"},
+                    {"input": 2, "quote": "Alex Lee wears Harbor Run bib 1274"}]},
+            {"predicate": "depicts", "type": "people", "value": "people",
+                "evidence": [{"input": 0, "quote": "Alex Lee", "value_prefix": ""}]},
+        ]});
+        Reply::Answer(
+            json!({"signature": signature, "reply": reply.to_string(), "model": "fixture-model"})
+                .to_string(),
+        )
+    };
+    let library = configured_analysis(&fixture, Some(mock));
+    let queue = open(&library, true);
+    let request = queue
+        .store()
+        .analysis_request(None, false, "people-analysis".into(), 10)
+        .unwrap();
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let finished = job(&queue, &request.id);
+    assert_eq!(finished.analysis.unwrap().succeeded, 2);
+    assert_eq!(finished.calls.used, 2);
+    assert_eq!(
+        fixture.query(
+            "MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})
+                   -[:AGR_CLAIM_VALUE]->(v:AGRClaimValue {kind: 'people', shared: true})
+             WHERE c.provisional
+             MATCH (c)-[:AGR_CITES]->(source:AGRMedia)
+             RETURN v.text, v.identity_context, count(DISTINCT v), count(DISTINCT m),
+                    count(DISTINCT source)",
+        ),
+        [[
+            json!("Alex Lee"),
+            json!("Harbor Run bib 1274"),
+            json!(1),
+            json!(2),
+            json!(2)
+        ]],
+    );
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
 fn disposable_neo4j_repairs_mismatched_claims() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static REPAIR_MODE: AtomicUsize = AtomicUsize::new(0);

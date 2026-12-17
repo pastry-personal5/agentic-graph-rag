@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub(crate) use crate::prompts::GRAPH_CLAIMS as PROMPT;
-pub(crate) const SCHEMA_VERSION: u64 = 2;
+pub(crate) const SCHEMA_VERSION: u64 = 3;
 pub(crate) const MAX_REPLY_BYTES: usize = 48 * 1024;
 const MAX_CLAIMS: usize = 24;
 const MAX_EVIDENCE: usize = 3;
@@ -67,6 +67,7 @@ pub(crate) fn schema() -> Value {
                 "predicate": {"type": "string"}, "type": {"type": "string"},
                 "subject": {"type": "string"},
                 "value": {"type": "string"},
+                "identity_context": {"type": "string"},
                 "evidence": {"type": "array", "items": {
                     "type": "object", "additionalProperties": false, "required": ["input", "quote"],
                     "properties": {"input": {"type": "integer"}, "quote": {"type": "string"},
@@ -154,7 +155,7 @@ fn finding(
     keys(
         claim,
         &["predicate", "type", "value", "evidence"],
-        &["subject"],
+        &["subject", "identity_context"],
     )?;
     let predicate = claim["predicate"].as_str()?;
     let kind = claim["type"].as_str()?;
@@ -164,10 +165,21 @@ fn finding(
         || value.trim() != value
         || value.len() > 120
         || value.chars().any(char::is_control)
-        || (kind == "people" && value != "people")
     {
         return None;
     }
+    let generic_people = kind == "people" && value == "people";
+    let identity_context = if kind == "people" && !generic_people {
+        claim["identity_context"].as_str().filter(|context| {
+            !context.is_empty()
+                && context.trim() == *context
+                && context.len() <= 120
+                && !context.chars().any(char::is_control)
+                && context.to_lowercase() != value.to_lowercase()
+        })
+    } else {
+        None
+    };
     let subject = match (predicate, claim.get("subject")) {
         ("took_place_at", Some(subject)) => Some(subject.as_str()?),
         ("took_place_at", None) | (_, Some(_)) => return None,
@@ -181,6 +193,7 @@ fn finding(
     let mut primary_support = Vec::new();
     let mut cites_primary = false;
     let mut corroborated = false;
+    let mut identity_media = Vec::new();
     let mut mismatch = None;
     for cite in cites {
         keys(cite, &["input", "quote"], &["start", "value_prefix"])?;
@@ -193,10 +206,14 @@ fn finding(
         if input.field == "candidate" || (kind == "date") != (input.field == "capture_date") {
             return None;
         }
-        let value_prefix = match cite.get("value_prefix") {
-            Some(_) if matches!(kind, "date" | "people") => return None,
-            Some(prefix) => Some(prefix.as_str()?),
-            None => None,
+        // Dates and generic people use the entire quote as their value span.
+        let value_prefix = if kind == "date" || generic_people {
+            None
+        } else {
+            match cite.get("value_prefix") {
+                Some(prefix) => Some(prefix.as_str()?),
+                None => None,
+            }
         };
         cites_primary |= input.media == primary;
         let start = if let Some(start) = cite.get("start") {
@@ -228,8 +245,7 @@ fn finding(
                 continue;
             }
             vec![(0, quote.len())]
-        } else if kind == "people" {
-            // The value is always the generic "people"; any exact passage may support it.
+        } else if generic_people {
             vec![(0, quote.len())]
         } else if let Some(prefix) = value_prefix {
             // The supplied text selects one literal occurrence without a script-specific
@@ -287,6 +303,19 @@ fn finding(
             });
             continue;
         }
+        if let Some(context) = identity_context {
+            // Each quote must contain the identifying detail separately from the claimed value.
+            if !quote.match_indices(context).any(|(from, _)| {
+                let to = from + context.len();
+                spans.iter().all(|&(start, end)| to <= start || from >= end)
+            }) {
+                mismatch.get_or_insert_with(|| {
+                    format!("cite a passage in input {number} with the identifying value and a separate identity_context")
+                });
+                continue;
+            }
+            identity_media.push(input.media.as_str());
+        }
         if input.media == primary {
             primary_support.extend(
                 spans
@@ -303,26 +332,41 @@ fn finding(
         }
     }
     if !cites_primary {
+        if kind == "people" && !generic_people {
+            return Some(Err(
+                "a person identity needs a primary photo citation".into()
+            ));
+        }
         return None;
     }
     if let Some(problem) = mismatch {
         return Some(Err(problem));
     }
+    if kind == "people" && !generic_people && (identity_context.is_none() || !corroborated) {
+        return Some(Err(
+            "use generic people or cite the identifying value and a distinguishing identity_context in the primary photo and a nearby photo".into(),
+        ));
+    }
     primary_support.sort_unstable();
     primary_support.dedup();
     evidence.sort_by_key(Value::to_string);
-    let shared = corroborated && matches!(kind, "activity" | "thing" | "theme");
+    identity_media.sort_unstable();
+    identity_media.dedup();
+    let shared = identity_context.is_some()
+        || (corroborated && matches!(kind, "activity" | "thing" | "theme"));
     let slot = if kind == "date" {
         json!([predicate, kind])
     } else {
         json!([predicate, kind, subject, primary_support])
     };
-    let identity = json!([slot, value.to_lowercase()]).to_string();
+    let identity =
+        json!([slot, value.to_lowercase(), identity_context, identity_media]).to_string();
     Some(Ok((
         identity,
         json!({"predicate": predicate, "kind": kind, "value": value,
         "subject": subject, "slot": Digest::of(slot.to_string().as_bytes()).to_string(),
-        "shared": shared, "provisional": matches!(kind, "event" | "place"), "evidence": evidence}),
+            "shared": shared, "provisional": identity_context.is_some() || matches!(kind, "event" | "place"),
+            "identity_context": identity_context, "identity_media": identity_media, "evidence": evidence}),
     )))
 }
 
@@ -443,14 +487,9 @@ mod tests {
         let moved = validated(&json!({"claims": [claim(1)]}).to_string(), &input).unwrap();
         assert!(moved.findings.is_empty());
         assert_eq!(moved.mismatches.len(), 1);
-        for invalid in [
-            json!({"claims": [{"predicate": "depicts", "type": "thing", "value": "kayak",
-                "evidence": [{"input": 0, "quote": "kayak"}]}]}),
-            json!({"claims": [{"predicate": "depicts", "type": "people", "value": "a name",
-                "evidence": [{"input": 0, "quote": "kayak", "start": 10}]}]}),
-        ] {
-            assert!(validated(&invalid.to_string(), &input).is_none());
-        }
+        let ambiguous = json!({"claims": [{"predicate": "depicts", "type": "thing",
+            "value": "kayak", "evidence": [{"input": 0, "quote": "kayak"}]}]});
+        assert!(validated(&ambiguous.to_string(), &input).is_none());
         assert!(validated("{\"claims\":[", &input).is_none());
         assert_eq!(
             validated("{\"claims\":[]}", &input),
@@ -509,6 +548,74 @@ mod tests {
         assert!(checked.mismatches[0].contains("not in quote"));
         assert!(checked.mismatches[1].contains("not copied word for word"));
         assert!(checked.mismatches[3].starts_with("took_place_at \"Lake Blue\""));
+    }
+
+    #[test]
+    fn ignores_extra_value_prefixes_on_people_and_capture_dates() {
+        let mut date = field("2026-12-18");
+        date.field = "capture_date";
+        let fields = [field("Two pedestrians pass a billboard."), date];
+        let reply = json!({"claims": [
+            {"predicate": "depicts", "type": "people", "value": "people",
+                "evidence": [{"input": 0, "quote": "Two pedestrians", "value_prefix": "Two "}]},
+            {"predicate": "captured_on", "type": "date", "value": "2026-12-18",
+                "evidence": [{"input": 1, "quote": "2026-12-18", "value_prefix": ""}]},
+            {"predicate": "depicts", "type": "thing", "value": "billboard",
+                "evidence": [{"input": 0, "quote": "a billboard"}]},
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        assert!(checked.mismatches.is_empty());
+        assert_eq!(checked.findings.len(), 3);
+        assert_eq!(checked.findings[0]["evidence"][0]["end"], 15);
+        assert_eq!(checked.findings[1]["evidence"][0]["end"], 10);
+
+        let mut wrong_date = reply;
+        wrong_date["claims"][1]["value"] = json!("2026-12-17");
+        let checked = validated(&wrong_date.to_string(), &fields).unwrap();
+        assert_eq!(checked.mismatches.len(), 1);
+        assert_eq!(checked.findings.len(), 2);
+    }
+
+    #[test]
+    fn corroborates_person_identity_across_photos() {
+        let first = field("Alex Lee wears Harbor Run bib 1274 by the finish line.");
+        let mut second = field("The runner with Harbor Run bib 1274 is labeled Alex Lee.");
+        second.media = "nearby-photo".into();
+        second.field = "nearby_description";
+        let claim = |cites| {
+            json!({"claims": [
+                {"predicate": "depicts", "type": "people", "value": "Alex Lee",
+                    "identity_context": "Harbor Run bib 1274", "evidence": cites},
+                {"predicate": "depicts", "type": "people", "value": "people",
+                    "evidence": [{"input": 0, "quote": "Alex Lee"}]},
+            ]})
+            .to_string()
+        };
+        let first_cite = json!({"input": 0, "quote": "Alex Lee wears Harbor Run bib 1274"});
+        let both = claim(json!([
+            first_cite,
+            {"input": 1, "quote": "Harbor Run bib 1274 is labeled Alex Lee"},
+        ]));
+        let fields = [first, second];
+        let checked = validated(&both, &fields).unwrap();
+        assert!(checked.mismatches.is_empty());
+        assert_eq!(checked.findings[0]["shared"], true);
+        assert_eq!(checked.findings[0]["provisional"], true);
+        assert_eq!(
+            checked.findings[0]["identity_media"],
+            json!(["fixture", "nearby-photo"])
+        );
+        assert_eq!(checked.findings[1]["shared"], false);
+
+        for cites in [
+            json!([first_cite]),
+            json!([first_cite, {"input": 1, "quote": "Alex Lee"}]),
+        ] {
+            let checked = validated(&claim(cites), &fields).unwrap();
+            assert_eq!(checked.mismatches.len(), 1);
+            assert_eq!(checked.findings.len(), 1);
+            assert_eq!(checked.findings[0]["value"], "people");
+        }
     }
 
     #[test]

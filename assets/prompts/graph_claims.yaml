@@ -1,6 +1,6 @@
 # Text-only graph extraction for Analyze (src/analysis.rs).
 # Raise version when the rendered prompt changes: it is part of each claim's signature.
-version: 7
+version: 8
 variables: [max_claims, max_evidence, pairs, data]
 template: >-
   Extract up to {max_claims} photo claims as one JSON object with only a claims key.
@@ -15,8 +15,18 @@ template: >-
   In Korean, use the noun without its grammatical particle and quote it with the particle.
   A synonym, translation, or romanization can guide interpretation but may only
   be a value if it is written in every passage cited for that claim.
-  For people use the generic value people, citing a passage that mentions them.
-  Do not infer names, identities, relationships, or demographics for people.
+  For an unnamed person or group, use the generic value people and cite a passage
+  that describes them. Infer that the same person appears in multiple photos only
+  when the primary photo and at least one nearby photo each explicitly associate
+  the depicted person with the same written name or distinctive identifier and
+  the same separate distinguishing detail. Use the literal name or identifier as
+  the value and put the separate detail in identity_context.
+  Each citation must quote both. A name alone, similar appearance, a generic role,
+  or nearby capture time is insufficient. For example, two descriptions might
+  each identify the person as "Alex Lee" with race bib "Harbor Run bib 1274".
+  Ignore incidental names on signs or objects unless the text identifies the person depicted.
+  When identity is uncertain, use generic people. Include supported descriptions
+  of clothing, apparent age range, posture, actions, or interactions in the evidence.
   Cite capture_date exactly for captured_on. Ignore dates in other fields.
   Use up to {max_evidence} supporting passages per claim. Prefer a short quote that
   occurs exactly once in its numbered input. If it repeats, extend the quote with
@@ -24,8 +34,8 @@ template: >-
   When a complete term appears next to other letters without a space, add value_prefix,
   the exact text in the quote before the term. Use an empty string if the term starts
   the quote. For example, use value "เรือ" with quote "เห็นเรือในแม่น้ำ" and
-  value_prefix "เห็น". Include only complete terms. Omit value_prefix for people
-  and captured_on.
+  value_prefix "เห็น". Include only complete terms. Omit value_prefix for generic
+  people and captured_on.
   Cite other photos only if independently relevant. If a nearby photo uses a
   different word or language, keep the claim supported by the primary photo alone.
   Use candidate concepts as hints only. Never cite a candidate as evidence.
@@ -51,6 +61,7 @@ sections:
       For a complete term touching other letters, copy the quote and provide its
       exact value_prefix. Keep attached particles in source quotes. For captured_on
       use the entire capture_date field.
+      If a person's identity lacks corroboration, use generic people.
       If you rename an event, update its place claim's subject to the same value.
       Drop unsupported claims and return the full corrected JSON object.
       Reply: {reply}. Problems: {problems}.
