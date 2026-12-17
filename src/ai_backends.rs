@@ -2,6 +2,7 @@
 //! here, so the core crate never depends on alt-ai.
 
 use crate::{
+    app_log::AppLog,
     local_library::{private_directory, private_file},
     takeout_import::media::{OMLX_PHOTO_REQUEST_BYTES, PhotoFormat},
 };
@@ -24,9 +25,12 @@ use std::{
     io::ErrorKind,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
     time::Duration,
 };
+
+mod trace;
+pub(crate) use trace::CallTrace;
 
 const FILE: &str = "preferences.sqlite3";
 /// The P1-M12 store. Nothing reads it; `load` deletes it.
@@ -294,6 +298,7 @@ pub struct Host {
     pub workspace: PathBuf,
     /// `global_config.yaml`, which may hold the shared oMLX API key.
     pub config: PathBuf,
+    log: Weak<AppLog>,
 }
 
 const OMLX_CREDENTIAL: &str = "omlx";
@@ -323,7 +328,7 @@ impl CredentialResolver for Keys {
 }
 
 impl Host {
-    pub fn capture(directory: &Path, config: PathBuf) -> Option<Self> {
+    pub fn capture(directory: &Path, config: PathBuf, log: Weak<AppLog>) -> Option<Self> {
         let workspace = directory.join("ai-workspace");
         private_directory(directory).ok()?;
         private_directory(&workspace).ok()?;
@@ -339,6 +344,7 @@ impl Host {
             user: std::env::var_os("USER")?,
             workspace,
             config,
+            log,
         })
     }
 
@@ -437,13 +443,14 @@ pub async fn list_models(
     if backend.kind.has_home() && host.profile_home(&backend.profile_home).is_err() {
         return Err(ListError::InvalidProfile);
     }
-    let models = client
-        .list_models(&host.profile(backend, PLACEHOLDER_MODEL))
-        .await
-        .map_err(|error| match error {
-            alt_ai::Error::InvalidProfile => ListError::InvalidProfile,
-            _ => ListError::Unavailable,
-        })?;
+    let profile = host.profile(backend, PLACEHOLDER_MODEL);
+    let trace = CallTrace::start(host, backend, "list_models", String::new);
+    let result = client.list_models(&profile).await;
+    trace.finish_result(&result, |models| format!("model_count={}", models.len()));
+    let models = result.map_err(|error| match error {
+        alt_ai::Error::InvalidProfile => ListError::InvalidProfile,
+        _ => ListError::Unavailable,
+    })?;
     Ok(models.into_iter().map(descriptor).collect())
 }
 
@@ -623,11 +630,19 @@ pub(crate) async fn support_evidence(
             &mut standard
         };
         if slot.is_none() {
-            *slot = Some(
-                client
-                    .capabilities(&host.task_profile(backend, model, task), None)
-                    .await,
-            );
+            let profile = host.task_profile(backend, model, task);
+            let trace = CallTrace::start(host, backend, "capabilities", || {
+                format!("local_ollama={}", uses_local_ollama(backend, task))
+            });
+            let result = client.capabilities(&profile, None).await;
+            trace.finish_result(&result, |report| {
+                let check = &report.check;
+                format!(
+                    "configuration={:?} transport={:?} authentication={:?} model_readiness={:?}",
+                    check.configuration, check.transport, check.authentication, check.model
+                )
+            });
+            *slot = Some(result);
         }
         let report = match slot.as_ref().expect("capability report was requested") {
             Ok(report) => report,
@@ -727,15 +742,18 @@ pub async fn test_backend(
     let mut request = Request::text(crate::prompts::BACKEND_TEST.template.as_str());
     // Ollama counts thinking against the limit, so a thinking reply needs room.
     request.options = options(backend, None, if backend.think { 1024 } else { 16 });
-    let operation = client
-        .run(host.profile(backend, model), request)
-        .await
-        .map_err(|error| match error {
+    let profile = host.profile(backend, model);
+    let trace = CallTrace::inference(host, backend, "test_backend", &request);
+    let operation = client.run(profile, request).await.map_err(|error| {
+        trace.rejected(&error);
+        match error {
             alt_ai::Error::InvalidProfile => "invalid_profile",
             alt_ai::Error::InvalidRequest => "invalid_request",
             _ => "unavailable",
-        })?;
+        }
+    })?;
     let outcome = operation.result().await;
+    trace.outcome(&outcome);
     match outcome.status {
         FinalStatus::Completed if !outcome.text.trim().is_empty() => Ok(()),
         FinalStatus::Completed => Err("empty"),
@@ -788,6 +806,7 @@ mod tests {
             host: Host {
                 search_path: vec![bin],
                 home: root.clone(),
+                log: Weak::new(),
                 user: "owner".into(),
                 workspace,
                 config: root.join("global_config.yaml"),
@@ -1292,7 +1311,11 @@ done
 
     #[test]
     fn lists_codex_models_from_the_profile_home() {
-        let fixture = fixture();
+        let mut fixture = fixture();
+        let logs = fixture.root.join("logs");
+        let logger =
+            Arc::new(AppLog::start_with_level(logs.clone(), crate::app_log::Level::Trace).unwrap());
+        fixture.host.log = Arc::downgrade(&logger);
         let client = fixture.host.client();
         let row = codex_row(&fixture);
         assert_eq!(
@@ -1335,6 +1358,29 @@ done
             Err(ListError::Unavailable),
             "failed listing"
         );
+        drop(logger);
+        let log: String = fs::read_dir(logs)
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect();
+        let lines: Vec<_> = log.lines().collect();
+        assert_eq!(lines.len(), 6);
+        for ([request, response], status) in lines.as_chunks::<2>().0.iter().zip([
+            "status=error",
+            "status=ok model_count=2",
+            "status=error",
+        ]) {
+            assert!(request.contains("level=Trace component=ai_backend event=request"));
+            assert!(request.contains("operation=list_models backend=codex"));
+            let call_id = request
+                .split_whitespace()
+                .find(|field| field.starts_with("call_id="))
+                .unwrap();
+            assert!(response.contains(&format!("event=response {call_id} elapsed_ms=")));
+            assert!(response.contains(status));
+        }
+        assert!(!log.contains("gpt-5.6-luna"));
+        assert!(!log.contains("codex home"));
     }
 
     #[test]

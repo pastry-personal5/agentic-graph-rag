@@ -20,6 +20,7 @@ const LOG_LEVEL_ENV: &str = "AGENTIC_GRAPH_RAG_LOG_LEVEL";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Level {
+    Trace,
     Debug,
     Info,
     Warn,
@@ -29,6 +30,7 @@ pub enum Level {
 fn log_level(value: Option<&str>) -> Level {
     let normalized = value.unwrap_or_default().trim().to_ascii_lowercase();
     match normalized.as_str() {
+        "trace" => Level::Trace,
         "debug" => Level::Debug,
         "warn" => Level::Warn,
         "error" => Level::Error,
@@ -40,6 +42,7 @@ struct Event {
     level: Level,
     component: &'static str,
     code: &'static str,
+    details: String,
 }
 
 /// Owns the background writer. Dropping the last owner drains accepted events.
@@ -56,7 +59,7 @@ impl AppLog {
         Self::start_with_level(directory, log_level(setting.as_deref()))
     }
 
-    fn start_with_level(directory: PathBuf, minimum_level: Level) -> io::Result<Self> {
+    pub(crate) fn start_with_level(directory: PathBuf, minimum_level: Level) -> io::Result<Self> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -84,7 +87,28 @@ impl AppLog {
     /// Queues static diagnostic codes without doing file I/O on the caller's thread.
     /// Returns false for filtered events, invalid codes, a full queue, or a stopped worker.
     pub fn record(&self, level: Level, component: &'static str, code: &'static str) -> bool {
-        if level < self.minimum_level {
+        self.enqueue(level, component, code, String::new())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn trace_enabled(&self) -> bool {
+        self.minimum_level == Level::Trace
+    }
+
+    /// Queues an AI event with fields assembled from local codes and counters.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn record_ai_trace(&self, code: &'static str, details: String) -> bool {
+        self.enqueue(Level::Trace, "ai_backend", code, details)
+    }
+
+    fn enqueue(
+        &self,
+        level: Level,
+        component: &'static str,
+        code: &'static str,
+        details: String,
+    ) -> bool {
+        if level < self.minimum_level || details.contains(['\r', '\n']) {
             return false;
         }
         self.sender.as_ref().is_some_and(|sender| {
@@ -95,6 +119,7 @@ impl AppLog {
                         level,
                         component,
                         code,
+                        details,
                     })
                     .is_ok()
         })
@@ -130,10 +155,15 @@ fn write_events(mut files: LogFiles, receiver: Receiver<Event>) {
         match receiver.recv_timeout(wait) {
             Ok(event) => {
                 let timestamp = unix_millis();
-                let line = format!(
-                    "unix_ms={timestamp} level={:?} component={} event={}\n",
+                let mut line = format!(
+                    "unix_ms={timestamp} level={:?} component={} event={}",
                     event.level, event.component, event.code
                 );
+                if !event.details.is_empty() {
+                    line.push(' ');
+                    line.push_str(&event.details);
+                }
+                line.push('\n');
                 if let Err(error) = files.write(timestamp, line.as_bytes()) {
                     report_error(&mut reported_error, error);
                 }

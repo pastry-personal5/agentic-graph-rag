@@ -141,12 +141,14 @@ fn parses_log_levels_and_filters_below_the_minimum() {
     assert_eq!(log_level(None), Level::Info);
     assert_eq!(log_level(Some("unknown")), Level::Info);
     assert_eq!(log_level(Some("info")), Level::Info);
+    assert_eq!(log_level(Some(" TRACE ")), Level::Trace);
     assert_eq!(log_level(Some(" DEBUG ")), Level::Debug);
     assert_eq!(log_level(Some("warn")), Level::Warn);
     assert_eq!(log_level(Some("error")), Level::Error);
 
     let directory = TestDirectory::new();
     let logger = AppLog::start_with_level(directory.0.clone(), Level::Warn).unwrap();
+    assert!(!logger.record(Level::Trace, "app", "trace_event"));
     assert!(!logger.record(Level::Debug, "app", "debug_event"));
     assert!(!logger.record(Level::Info, "app", "info_event"));
     assert!(logger.record(Level::Warn, "app", "warn_event"));

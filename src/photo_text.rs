@@ -2,7 +2,8 @@
 //! One request returns both texts.
 
 use crate::{
-    ai_backends::{self, Host, TaskSupport},
+    ai_backends::{self, CallTrace, Host, TaskSupport},
+    app_log::AppLog,
     local_library::{Failure, Jobs, Writable},
     takeout_import::media::{self, PhotoFormat},
 };
@@ -21,7 +22,11 @@ use agentic_graph_rag_core::{
 };
 use alt_ai::{Client, Diagnostic, Error, FinalStatus, OutputMode, Part, Request};
 use serde_json::{Value, json};
-use std::{io, path::PathBuf, sync::Arc};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, Weak},
+};
 use tokio::runtime::Runtime;
 
 use crate::prompts::PHOTO_TEXT as PROMPT;
@@ -40,8 +45,12 @@ pub(crate) struct Service {
 }
 
 impl Service {
-    pub(crate) fn new(directory: PathBuf, config: PathBuf) -> io::Result<Arc<Self>> {
-        let host = Host::capture(&directory, config);
+    pub(crate) fn new(
+        directory: PathBuf,
+        config: PathBuf,
+        log: Weak<AppLog>,
+    ) -> io::Result<Arc<Self>> {
+        let host = Host::capture(&directory, config, log);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -63,7 +72,7 @@ impl Service {
         config: PathBuf,
         fixture: fn(&Call) -> Reply,
     ) -> Arc<Self> {
-        let mut service = Self::new(directory, config).unwrap();
+        let mut service = Self::new(directory, config, Weak::new()).unwrap();
         Arc::get_mut(&mut service).unwrap().fixture = Some(fixture);
         service
     }
@@ -518,17 +527,18 @@ impl Service {
     ) -> Reply {
         self.runtime.block_on(async {
             let backend = backend(profile);
-            let operation = match self
-                .client
-                .run(
-                    host.task_profile(&backend, &profile.model, profile.task),
-                    request,
-                )
-                .await
-            {
+            let connector_profile = host.task_profile(&backend, &profile.model, profile.task);
+            let trace = CallTrace::inference(host, &backend, profile.task.id(), &request);
+            let operation = match self.client.run(connector_profile, request).await {
                 Ok(operation) => operation,
-                Err(Error::QueueFull) => return Reply::Unsent,
-                Err(_) => return Reply::UnsentPermanent,
+                Err(error) => {
+                    trace.rejected(&error);
+                    return if error == Error::QueueFull {
+                        Reply::Unsent
+                    } else {
+                        Reply::UnsentPermanent
+                    };
+                }
             };
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
             let answer = loop {
@@ -546,6 +556,7 @@ impl Service {
                     Err(_) => {}
                 }
             };
+            trace.outcome(&answer);
             match answer.status {
                 FinalStatus::Completed => {}
                 FinalStatus::Rejected

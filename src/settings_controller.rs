@@ -3,7 +3,10 @@
 //! Valid edits save at once. Invalid edits and new rows stay as drafts until
 //! they pass, and are discarded when Settings closes.
 
-use crate::ai_backends::{self, FileState, Host};
+use crate::{
+    ai_backends::{self, FileState, Host},
+    app_log::AppLog,
+};
 use agentic_graph_rag_core::ai::{
     Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, Throttle,
     WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint,
@@ -19,7 +22,10 @@ use std::{
     future::Future,
     path::PathBuf,
     pin::Pin,
-    sync::mpsc::{self, Sender},
+    sync::{
+        Weak,
+        mpsc::{self, Sender},
+    },
 };
 
 #[cxx_qt::bridge]
@@ -140,16 +146,29 @@ mod ffi {
     impl cxx_qt::Threading for SettingsController {}
 }
 
+#[derive(Clone)]
+struct SettingsPaths {
+    directory: PathBuf,
+    config: PathBuf,
+    log: Weak<AppLog>,
+}
+
 thread_local! {
-    static DIRECTORY: RefCell<Option<(PathBuf, PathBuf)>> = const { RefCell::new(None) };
+    static PATHS: RefCell<Option<SettingsPaths>> = const { RefCell::new(None) };
     /// The preferences Settings last loaded or saved, so job setup reads no file.
     static SAVED: RefCell<Option<Preferences>> = const { RefCell::new(None) };
 }
 
 /// Sets the private directory that holds `preferences.sqlite3`, and the
 /// config file that may hold the oMLX key.
-pub fn connect(directory: PathBuf, config: PathBuf) {
-    DIRECTORY.with(|slot| slot.replace(Some((directory, config))));
+pub fn connect(directory: PathBuf, config: PathBuf, log: Weak<AppLog>) {
+    PATHS.with(|slot| {
+        slot.replace(Some(SettingsPaths {
+            directory,
+            config,
+            log,
+        }))
+    });
 }
 
 /// The saved default call limit for new jobs and the calls a new job needs,
@@ -159,12 +178,8 @@ pub fn call_setup() -> (u32, Option<u64>) {
         saved
             .borrow_mut()
             .get_or_insert_with(|| {
-                DIRECTORY
-                    .with(|slot| {
-                        slot.borrow()
-                            .as_ref()
-                            .map(|(directory, _)| directory.clone())
-                    })
+                PATHS
+                    .with(|slot| slot.borrow().as_ref().map(|paths| paths.directory.clone()))
                     .map(|directory| crate::ai_backends::load(&directory).0)
                     .unwrap_or_default()
             })
@@ -246,9 +261,13 @@ impl ffi::SettingsController {
     }
 
     fn layout_location(&self) -> QUrl {
-        DIRECTORY.with(|slot| match &*slot.borrow() {
-            Some((directory, _)) => QUrl::from_local_file(&QString::from(
-                directory.join("layout.ini").to_string_lossy().as_ref(),
+        PATHS.with(|slot| match &*slot.borrow() {
+            Some(paths) => QUrl::from_local_file(&QString::from(
+                paths
+                    .directory
+                    .join("layout.ini")
+                    .to_string_lossy()
+                    .as_ref(),
             )),
             None => QUrl::default(),
         })
@@ -257,12 +276,11 @@ impl ffi::SettingsController {
     fn open(mut self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         let mut state = self.as_mut().rust_mut();
-        if state.directory.is_none() {
-            let paths = DIRECTORY.with(|slot| slot.borrow().clone());
-            state.host = paths
-                .clone()
-                .and_then(|(directory, config)| Host::capture(&directory, config));
-            state.directory = paths.map(|(directory, _)| directory);
+        if state.directory.is_none()
+            && let Some(paths) = PATHS.with(|slot| slot.borrow().clone())
+        {
+            state.host = Host::capture(&paths.directory, paths.config, paths.log);
+            state.directory = Some(paths.directory);
             state.sender = state.host.clone().and_then(start_worker);
         }
         if let Some(directory) = &state.directory {

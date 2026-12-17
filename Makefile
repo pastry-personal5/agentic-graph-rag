@@ -2,14 +2,16 @@
 
 CARGO ?= cargo
 
-.PHONY: help run dev-run-mac rel-run-mac dev-build rel-build fmt fmt-check lint test check clean
+.PHONY: help run run-trace dev-run-mac dev-run-trace-mac rel-run-mac dev-build rel-build fmt fmt-check lint test check clean
 
 help:
 	@printf '%-16s %s\n' \
 		'Usage:' 'make <target>' \
 		'help' 'Show this help' \
 		'run' 'Alias for dev-run-mac' \
+		'run-trace' 'Alias for dev-run-trace-mac' \
 		'dev-run-mac' 'Build and run the macOS app in debug mode' \
+		'dev-run-trace-mac' 'Build and run the macOS app with TRACE diagnostics' \
 		'rel-run-mac' 'Build and run the macOS app in release mode' \
 		'dev-build' 'Build in debug mode' \
 		'rel-build' 'Build in release mode' \
@@ -20,13 +22,18 @@ help:
 		'check' 'Check formatting, run Clippy, and run tests' \
 		'clean' 'Remove Cargo build artifacts'
 	@printf '\n%s\n%s\n' \
-		'AGENTIC_GRAPH_RAG_LOG_LEVEL accepts debug, info, warn, or error.' \
+		'AGENTIC_GRAPH_RAG_LOG_LEVEL accepts trace, debug, info, warn, or error.' \
 		'Defaults to debug for dev-run-mac and info for rel-run-mac.'
 
 run: dev-run-mac
 
+run-trace: dev-run-trace-mac
+
 dev-run-mac:
 	@AGENTIC_GRAPH_RAG_LOG_LEVEL="$${AGENTIC_GRAPH_RAG_LOG_LEVEL-debug}" $(CARGO) run --quiet
+
+dev-run-trace-mac:
+	@AGENTIC_GRAPH_RAG_LOG_LEVEL=trace $(CARGO) run --quiet
 
 rel-run-mac:
 	@AGENTIC_GRAPH_RAG_LOG_LEVEL="$${AGENTIC_GRAPH_RAG_LOG_LEVEL-info}" $(CARGO) run --quiet --release

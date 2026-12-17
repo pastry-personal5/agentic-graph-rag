@@ -15,18 +15,20 @@ The root run and build targets use the [two-crate Cargo workspace](phase-1/miles
 - The macOS app opens a separately installed local Neo4j service. See [library setup](user-guide.md#open-your-library). Run `cargo run --quiet -- --search-preview` to use the synthetic search preview without Neo4j.
 
 ```sh
-make              # show available targets
-make dev-build    # build in debug mode
-make rel-build    # build in release mode
-make run          # alias for dev-run-mac
-make dev-run-mac  # build and run the macOS app in debug mode
-make rel-run-mac  # build and run the macOS app in release mode
-make clean        # remove Cargo build artifacts
+make                    # show available targets
+make dev-build          # build in debug mode
+make rel-build          # build in release mode
+make run                # alias for dev-run-mac
+make dev-run-mac        # build and run the macOS app in debug mode
+make run-trace          # alias for dev-run-trace-mac
+make dev-run-trace-mac  # build and run the macOS app with TRACE diagnostics
+make rel-run-mac        # build and run the macOS app in release mode
+make clean              # remove Cargo build artifacts
 ```
 
 See the [user guide](user-guide.md#diagnostics) for log paths and retention.
 
-Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` to `debug`, `info`, `warn`, or `error` to set the minimum application log level. The debug run target defaults to `debug`, and the release run target defaults to `info`.
+Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` to `trace`, `debug`, `info`, `warn`, or `error` to set the minimum application log level. The debug run target defaults to `debug`, and the release run target defaults to `info`. The TRACE run target sets the level to `trace`.
 
 ```sh
 AGENTIC_GRAPH_RAG_LOG_LEVEL=warn make dev-run-mac

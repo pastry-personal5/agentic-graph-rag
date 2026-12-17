@@ -130,4 +130,6 @@ The planned automatic follow-up options will queue a separate Analyze job after 
 
 ## Diagnostics
 
-App diagnostics are planned to be stored in `~/Library/Logs/Agentic Graph RAG/` with seven-day retention. Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` before launch to change the minimum log level. [Application diagnostics](phase-1/milestone-03-scaffolding-architecture.md#application-diagnostics)
+App diagnostics are stored in `~/Library/Logs/Agentic Graph RAG/` with seven-day retention. Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` before launch to change the minimum log level. From the repository root, `make run-trace` enables TRACE. [Application diagnostics](phase-1/milestone-03-scaffolding-architecture.md#application-diagnostics)
+
+Find `component=ai_backend` and match `call_id` to follow a request through its response. Inference traces show input sizes, elapsed time, outcome, and diagnostic codes. Model listing and capability checks report result counts and readiness stages. Logs exclude prompts, model output, image data, profile paths, and credentials.

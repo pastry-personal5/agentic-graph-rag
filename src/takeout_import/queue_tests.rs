@@ -1145,8 +1145,12 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             prefs.join("global_config.yaml"),
             provider,
         ),
-        None => crate::photo_text::Service::new(prefs.clone(), prefs.join("global_config.yaml"))
-            .unwrap(),
+        None => crate::photo_text::Service::new(
+            prefs.clone(),
+            prefs.join("global_config.yaml"),
+            Default::default(),
+        )
+        .unwrap(),
     });
     let library = Arc::new(library);
     let queue = open(&library, true);
@@ -1715,7 +1719,7 @@ fn configured_analysis(
     let mut library = fixture.open("app").unwrap();
     library.photos = Some(match mock {
         Some(mock) => crate::photo_text::Service::with_fixture(directory, config, mock),
-        None => crate::photo_text::Service::new(directory, config).unwrap(),
+        None => crate::photo_text::Service::new(directory, config, Default::default()).unwrap(),
     });
     Arc::new(library)
 }

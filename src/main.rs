@@ -180,11 +180,12 @@ fn start_workers(
     Option<webengine::BrowserHome>,
 )> {
     // The library works without the browser, which reports its own failure.
-    settings_controller::connect(directory.clone(), config.clone());
+    let ai_log = log.as_ref().map(Arc::downgrade).unwrap_or_default();
+    settings_controller::connect(directory.clone(), config.clone(), ai_log.clone());
     let home = webengine::BrowserHome::open(&directory).ok();
     let viewer = agentic_graph_rag_core::update::ViewerPort::default();
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
-    let photos = photo_text::Service::new(directory.clone(), config.clone())?;
+    let photos = photo_text::Service::new(directory.clone(), config.clone(), ai_log)?;
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
         directory, config,
     )));

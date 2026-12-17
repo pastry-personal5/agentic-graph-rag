@@ -26,7 +26,7 @@ The background writer rotates on a UTC day change or when the next entry would e
 
 On macOS, the writer also checks that the current account owns the log directory and that its ACL grants no additional access.
 
-Read `AGENTIC_GRAPH_RAG_LOG_LEVEL` once at startup as the minimum severity. Accept `debug`, `info`, `warn`, and `error` case-insensitively. An unset or invalid value uses `info`. The Make run targets supply different defaults for debug and release while honoring an explicit setting. [Run commands](../contribution-guide.md#setup-and-development)
+Read `AGENTIC_GRAPH_RAG_LOG_LEVEL` once at startup as the minimum severity. Accept `trace`, `debug`, `info`, `warn`, and `error` case-insensitively. An unset or invalid value uses `info`. The regular Make run targets supply different defaults for debug and release while honoring an explicit setting. `dev-run-trace-mac` and its alias `run-trace` set `trace`. [Run commands](../contribution-guide.md#setup-and-development)
 
 Use static component and event codes for diagnostic records. Keep private data out of the log according to the [trust boundaries](../software-architecture.md#trust-boundaries). The writer uses a bounded queue so logging does not stall the GUI thread.
 
