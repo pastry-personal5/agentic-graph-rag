@@ -7,9 +7,10 @@ use agentic_graph_rag_core::ai::{
     Task, Unknown, Unsupported, profile_home,
 };
 use alt_ai::{
-    ClaudeConfig, CliConfig, Client, CodexConfig, CodexOptions, ConnectorConfig, FinalStatus,
-    MessageShape, ModelReasoning, OllamaConfig, OllamaOptions, OperationShape, PartShape,
-    ProviderOptions, ReasoningEffort, Request, RequestShape, Role,
+    ClaudeConfig, CliConfig, Client, CodexConfig, CodexOptions, ConnectorConfig, CredentialError,
+    CredentialRef, CredentialResolver, FinalStatus, MessageShape, ModelReasoning, OllamaConfig,
+    OllamaOptions, OmlxConfig, OmlxOptions, OperationShape, PartShape, ProviderOptions,
+    ReasoningEffort, Request, RequestShape, Role, Secret,
 };
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
 use serde_json::{Map, json};
@@ -20,6 +21,7 @@ use std::{
     io::ErrorKind,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -30,7 +32,8 @@ const TEST_PROMPT: &str = "Reply with the single word OK.";
 
 /// One script per schema version: version n is `MIGRATIONS[n - 1]`. Never edit
 /// a released script; add one.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     call_limit INTEGER NOT NULL
@@ -53,7 +56,13 @@ CREATE TABLE assignments (
     model TEXT,
     effort TEXT
 ) STRICT;
-"];
+",
+    "
+UPDATE assignments SET backend = NULL, model = NULL
+    WHERE backend IN (SELECT id FROM backends WHERE type = 'qwen_acp');
+DELETE FROM backends WHERE type = 'qwen_acp';
+",
+];
 
 /// What the app found in `preferences.sqlite3`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,10 +279,38 @@ pub struct Host {
     pub user: OsString,
     /// An empty app-owned folder used as every CLI's working directory.
     pub workspace: PathBuf,
+    /// `global_config.yaml`, which may hold the shared oMLX API key.
+    pub config: PathBuf,
+}
+
+const OMLX_CREDENTIAL: &str = "omlx";
+
+/// The shared oMLX key: a non-blank `OMLX_API_KEY`, else the config file's.
+fn omlx_key(environment: Option<String>, config: &Path) -> Option<String> {
+    environment
+        .filter(|key| !key.trim().is_empty())
+        .or_else(|| crate::local_library::omlx_api_key(config))
+}
+
+/// Reads the shared oMLX key each time alt-ai sends a request.
+struct Keys(PathBuf);
+
+impl CredentialResolver for Keys {
+    fn resolve<'a>(
+        &'a self,
+        credential: &'a CredentialRef,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Secret, CredentialError>> + Send + 'a>,
+    > {
+        let key = (credential.0 == OMLX_CREDENTIAL)
+            .then(|| omlx_key(std::env::var("OMLX_API_KEY").ok(), &self.0))
+            .flatten();
+        Box::pin(async move { key.map(Secret::new).ok_or(CredentialError) })
+    }
 }
 
 impl Host {
-    pub fn capture(directory: &Path) -> Option<Self> {
+    pub fn capture(directory: &Path, config: PathBuf) -> Option<Self> {
         let workspace = directory.join("ai-workspace");
         private_directory(directory).ok()?;
         private_directory(&workspace).ok()?;
@@ -288,7 +325,13 @@ impl Host {
             home: std::env::home_dir()?,
             user: std::env::var_os("USER")?,
             workspace,
+            config,
         })
+    }
+
+    /// The app's one alt-ai client, with the oMLX key resolver.
+    pub fn client(&self) -> Client {
+        Client::with_credentials(Arc::new(Keys(self.config.clone())))
     }
 
     /// Checks a typed or picked profile home, including the filesystem.
@@ -319,8 +362,7 @@ impl Host {
     }
 
     /// The alt-ai profile for a backend row: the one place that says how
-    /// alt-ai reaches each type. Qwen Code decides its own tool use; the other
-    /// types run with tools off.
+    /// alt-ai reaches each type. Every type runs with tools off.
     pub fn profile(&self, backend: &Backend, model: &str) -> alt_ai::Profile {
         let config = match backend.kind {
             Kind::Codex => ConnectorConfig::Codex(CodexConfig {
@@ -332,13 +374,16 @@ impl Host {
                 "claude",
                 BTreeMap::from([("USER".into(), self.user.clone())]),
             ))),
-            Kind::QwenAcp => ConnectorConfig::Qwen(self.cli(
-                "qwen",
-                BTreeMap::from([("QWEN_HOME".into(), self.home_path(backend).into())]),
-            )),
             Kind::Ollama => ConnectorConfig::Ollama(OllamaConfig {
                 endpoint: backend.endpoint.clone(),
                 credential: None,
+            }),
+            // alt-ai fails a request whose credential doesn't resolve, so a
+            // missing key sends no credential at all.
+            Kind::Omlx => ConnectorConfig::Omlx(OmlxConfig {
+                endpoint: backend.endpoint.clone(),
+                credential: omlx_key(std::env::var("OMLX_API_KEY").ok(), &self.config)
+                    .map(|_| CredentialRef(OMLX_CREDENTIAL.into())),
             }),
         };
         alt_ai::Profile {
@@ -417,12 +462,17 @@ fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> 
             options.reasoning_effort = effort.map(effort_to);
             ProviderOptions::Codex(options)
         }
-        Kind::ClaudeCode | Kind::QwenAcp => ProviderOptions::Default,
+        Kind::ClaudeCode => ProviderOptions::Default,
         Kind::Ollama => {
             let mut options = OllamaOptions::default();
             options.think = Some(backend.think);
             options.prediction_limit = Some(prediction_limit);
             ProviderOptions::Ollama(options)
+        }
+        Kind::Omlx => {
+            let mut options = OmlxOptions::default();
+            options.enable_thinking = Some(backend.think);
+            ProviderOptions::Omlx(options)
         }
     }
 }
@@ -577,6 +627,7 @@ mod tests {
                 home: root.clone(),
                 user: "owner".into(),
                 workspace,
+                config: root.join("global_config.yaml"),
             },
             root,
             _directory: directory,
@@ -624,7 +675,7 @@ done
     }
 
     #[test]
-    fn ollama_requests_carry_the_rows_thinking() {
+    fn local_requests_carry_the_rows_thinking() {
         for think in [false, true] {
             let row = Backend {
                 think,
@@ -634,7 +685,36 @@ done
                 panic!("not Ollama options");
             };
             assert_eq!(sent.think, Some(think));
+            let row = row.with_kind(Kind::Omlx);
+            let row = Backend { think, ..row };
+            let ProviderOptions::Omlx(sent) = options(&row, None, 16) else {
+                panic!("not oMLX options");
+            };
+            assert_eq!(sent.enable_thinking, Some(think));
         }
+    }
+
+    #[test]
+    fn omlx_rows_use_their_endpoint_and_the_shared_key() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = fixture();
+        let config = &fixture.host.config;
+        let row = Backend {
+            endpoint: "http://127.0.0.2:9000".into(),
+            ..Backend::new("m".into(), Kind::Omlx)
+        };
+        let ConnectorConfig::Omlx(sent) = fixture.host.profile(&row, "model").config else {
+            panic!("not an oMLX profile");
+        };
+        assert_eq!(sent.endpoint, "http://127.0.0.2:9000");
+
+        assert_eq!(omlx_key(None, config), None);
+        assert_eq!(omlx_key(Some("env".into()), config).as_deref(), Some("env"));
+        fs::write(config, "config: {ai_backend: {omlx: {api_key: 'file'}}}").unwrap();
+        fs::set_permissions(config, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(omlx_key(Some("env".into()), config).as_deref(), Some("env"));
+        assert_eq!(omlx_key(Some(" ".into()), config).as_deref(), Some("file"));
+        assert_eq!(omlx_key(None, config).as_deref(), Some("file"));
     }
 
     fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -816,6 +896,33 @@ done
     }
 
     #[test]
+    fn removes_qwen_rows_once_and_keeps_the_rest() {
+        let fixture = fixture();
+        let path = fixture.root.join(FILE);
+        let mut preferences = full_preferences(&fixture);
+        preferences.assign(Task::BuildTriples, "o");
+        preferences.set_model(Task::BuildTriples, "llama", None);
+        write(&path, &preferences, &MIGRATIONS[..1]).unwrap();
+        sql(
+            &path,
+            "INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
+             INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');",
+        );
+        let mut expected = preferences.clone();
+        expected.assignments.insert(
+            Task::ReviewTriples,
+            agentic_graph_rag_core::ai::Assignment {
+                backend: None,
+                model: None,
+                effort: Some(Effort::High),
+            },
+        );
+        assert_eq!(read(&path, MIGRATIONS), Ok(expected));
+        let connection = Connection::open(&path).unwrap();
+        assert_eq!(version(&connection), Ok(2));
+    }
+
+    #[test]
     fn checks_profile_homes_on_disk() {
         let fixture = fixture();
         let host = &fixture.host;
@@ -878,7 +985,7 @@ done
     #[test]
     fn lists_codex_models_from_the_profile_home() {
         let fixture = fixture();
-        let client = Client::new();
+        let client = fixture.host.client();
         let row = codex_row(&fixture);
         assert_eq!(
             block_on(list_models(&client, &fixture.host, &row)),
@@ -930,7 +1037,7 @@ done
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         let started = std::time::Instant::now();
         let listed = block_on(list_models(
-            &Client::new(),
+            &fixture.host.client(),
             &fixture.host,
             &codex_row(&fixture),
         ));
@@ -942,7 +1049,7 @@ done
     #[test]
     fn answers_task_support_for_qualified_and_other_codex_versions() {
         let fixture = fixture();
-        let client = Client::new();
+        let client = fixture.host.client();
         let row = codex_row(&fixture);
         let tasks = [
             (Task::PhotoTitle, Some(Effort::Low)),
@@ -987,31 +1094,25 @@ done
     }
 
     #[test]
-    fn builds_tools_off_profiles_except_for_qwen() {
-        use alt_ai::Access::{Off, ProviderDecides};
+    fn builds_tools_off_profiles() {
+        use alt_ai::Access::Off;
         let fixture = fixture();
         fake_codex(&fixture, "0.178.0");
-        for name in ["claude", "qwen"] {
-            let path = fixture.host.search_path[0].join(name);
-            fs::write(&path, "#!/bin/sh\n").unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        let path = fixture.host.search_path[0].join("claude");
+        fs::write(&path, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         let mut granted = codex_row(&fixture);
         granted.grants = Grants::default().with_run_commands(true);
-        let mut qwen = granted.with_kind(Kind::QwenAcp);
-        qwen.profile_home = granted.profile_home.clone();
-        let rows = [
-            (granted.clone(), Off),
-            (granted.with_kind(Kind::ClaudeCode), Off),
-            (granted.with_kind(Kind::Ollama), Off),
-            // The reason Qwen rows need both grants before they run.
-            (qwen, ProviderDecides),
-        ];
-        for (row, expected) in rows {
+        for row in [
+            granted.clone(),
+            granted.with_kind(Kind::ClaudeCode),
+            granted.with_kind(Kind::Ollama),
+            granted.with_kind(Kind::Omlx),
+        ] {
             let access = fixture.host.profile(&row, "model").access().unwrap();
             assert_eq!(
                 (access.files.access, access.commands.access),
-                (expected, expected),
+                (Off, Off),
                 "{:?}",
                 row.kind
             );

@@ -21,7 +21,7 @@ Extend the shared queue with recoverable AI tasks and a durable per-job call all
 
 Recorded on 2026-12-17 in [AI processing](../product-behavior.md#ai-processing).
 
-- Only calls to Codex and Claude Code backends are metered. Qwen Code ACP - Local and Ollama - Local calls consume no units.
+- Only calls to Codex and Claude Code backends are metered. Ollama native chat - Local and oMLX Chat Completions - Local calls consume no units.
 - An attempt whose outcome is still unknown when the library reopens counts as used and returns no result. Its task may retry with a new reservation.
 - Import and Update library setups show **Call limit** in this milestone. With no enabled task the estimate reads that no calls are needed.
 
@@ -32,7 +32,7 @@ Use the [architecture plan](milestone-13-recoverable-ai-tasks-and-call-limits-ar
 ## Completion checklist
 
 - [ ] Setup shows the default limit, a zero estimate in production, and known and unknown estimates with the test task. A limit below the estimate warns without blocking. A job-only override and **Use default** work. Changing the Settings default affects only new jobs.
-- [ ] A Codex or Claude Code attempt consumes one unit. A Qwen Code ACP - Local or Ollama - Local attempt, local work and reuse consume zero. A synthetic search consumes one even when free. Concurrent reservations stay within the allowance. At capacity the job finishes unmetered work and stops with the call limit reason.
+- [ ] A Codex or Claude Code attempt consumes one unit. An Ollama native chat - Local or oMLX Chat Completions - Local attempt, local work and reuse consume zero. A synthetic search consumes one even when free. Concurrent reservations stay within the allowance. At capacity the job finishes unmetered work and stops with the call limit reason.
 - [ ] Stop, cancel, restart, duplicate replies, proven unsent attempts and uncertain or late outcomes settle each attempt exactly once. Obsolete results cannot pass the publication fence. A resumed job reuses an eligible late result without another reservation. Retries stop at the retry bound and leave a Problem.
 - [ ] Crash injection before reservation, after marking dispatching, after the reply and after commit recovers to the states in the [recovery table](milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md#crash-recovery). An uncertain attempt found on reopen is counted as used.
 - [ ] Dispatch resolves the task again with a fresh support report. A task that cannot resolve waits with its P1-M12 wait reason, and a job with only waiting tasks stops with that reason.

@@ -11,6 +11,7 @@ use std::{
 pub const DEFAULT_CALL_LIMIT: u32 = 10_000;
 pub const MAX_CALL_LIMIT: u32 = 10_000_000;
 pub const OLLAMA_ENDPOINT: &str = "http://127.0.0.1:8186";
+pub const OMLX_ENDPOINT: &str = "http://127.0.0.1:8196";
 const ALIAS_LIMIT: usize = 32;
 
 /// Tasks whose workflow milestone has enabled dispatch.
@@ -22,10 +23,10 @@ pub const ENABLED_TASKS: &[Task] = &[];
 pub enum Kind {
     Codex,
     ClaudeCode,
-    /// Qwen Code over ACP, with the model its profile home routes to Ollama.
-    QwenAcp,
     /// Native Ollama chat at a loopback endpoint the owner can change.
     Ollama,
+    /// oMLX Chat Completions at a loopback IP address the owner can change.
+    Omlx,
 }
 
 /// How a backend type treats **Read files** and **Run commands**.
@@ -35,9 +36,6 @@ pub enum GrantPolicy {
     None,
     /// Both start off. A task runs only with the access it needs.
     Optional,
-    /// The app can't limit the type's own tools, so every task waits until
-    /// the owner turns on both.
-    Required,
 }
 
 impl GrantPolicy {
@@ -45,7 +43,6 @@ impl GrantPolicy {
         match self {
             GrantPolicy::None => "none",
             GrantPolicy::Optional => "optional",
-            GrantPolicy::Required => "required",
         }
     }
 }
@@ -68,13 +65,13 @@ pub struct KindSpec {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Codex, Kind::ClaudeCode, Kind::QwenAcp, Kind::Ollama];
+    pub const ALL: [Kind; 4] = [Kind::Codex, Kind::ClaudeCode, Kind::Ollama, Kind::Omlx];
 
     pub fn spec(self) -> &'static KindSpec {
         match self {
             Kind::Codex => &KindSpec {
                 code: "codex",
-                label: "Codex - Remote",
+                label: "Codex App Server - Remote",
                 home_hint: Some("~/.codex"),
                 endpoint: None,
                 pinned_model: None,
@@ -83,29 +80,30 @@ impl Kind {
             },
             Kind::ClaudeCode => &KindSpec {
                 code: "claude_code",
-                label: "Claude Code - Remote",
+                label: "Claude Code print mode - Remote",
                 home_hint: None,
                 endpoint: None,
                 pinned_model: Some("claude-sonnet-4-6"),
                 grants: GrantPolicy::Optional,
                 schema: true,
             },
-            Kind::QwenAcp => &KindSpec {
-                code: "qwen_acp",
-                label: "Qwen Code ACP - Local",
-                home_hint: Some("~/.qwen"),
-                endpoint: None,
-                pinned_model: Some("qwen3.6:35b-a3b"),
-                grants: GrantPolicy::Required,
-                schema: false,
-            },
             Kind::Ollama => &KindSpec {
                 code: "ollama",
-                label: "Ollama - Local",
+                label: "Ollama native chat - Local",
                 home_hint: None,
                 endpoint: Some(OLLAMA_ENDPOINT),
                 pinned_model: None,
                 grants: GrantPolicy::None,
+                schema: false,
+            },
+            Kind::Omlx => &KindSpec {
+                code: "omlx",
+                label: "oMLX Chat Completions - Local",
+                home_hint: None,
+                endpoint: Some(OMLX_ENDPOINT),
+                pinned_model: None,
+                grants: GrantPolicy::None,
+                // alt-ai v5.1.0 refuses schema requests on oMLX.
                 schema: false,
             },
         }
@@ -131,13 +129,9 @@ impl Kind {
         self.spec().home_hint.is_some()
     }
 
-    /// Access every task needs on this type, whatever the task.
-    pub fn requires(self) -> Grants {
-        let all = self.spec().grants == GrantPolicy::Required;
-        Grants {
-            read_files: all,
-            run_commands: all,
-        }
+    /// Whether rows have a host, a port, and **Allow thinking**.
+    pub fn has_endpoint(self) -> bool {
+        self.spec().endpoint.is_some()
     }
 }
 
@@ -176,11 +170,12 @@ pub struct Backend {
     /// Increases when the type or profile home changes, so providers and
     /// resolved profiles from before the change are not reused.
     pub revision: u64,
-    /// Codex and Qwen Code ACP only. The text the owner entered, validated by [`profile_home`].
+    /// Codex only. The text the owner entered, validated by [`profile_home`].
     pub profile_home: String,
-    /// Ollama - Local only. Built by [`ollama_endpoint`] when the owner edits it.
+    /// Ollama and oMLX only. Built by [`ollama_endpoint`] or [`omlx_endpoint`]
+    /// when the owner edits it.
     pub endpoint: String,
-    /// Ollama - Local only. Whether the model may think before it answers.
+    /// Ollama and oMLX only. Whether the model may think before it answers.
     pub think: bool,
     pub grants: Grants,
 }
@@ -256,6 +251,8 @@ pub enum EndpointError {
     HostEmpty,
     /// The connection is plain HTTP, so only this Mac is allowed.
     HostNotLocal,
+    /// oMLX needs a literal loopback IP address, not a name such as `localhost`.
+    HostNotIp,
     PortInvalid,
 }
 
@@ -264,6 +261,7 @@ impl EndpointError {
         match self {
             EndpointError::HostEmpty => "host_empty",
             EndpointError::HostNotLocal => "host_not_local",
+            EndpointError::HostNotIp => "host_not_ip",
             EndpointError::PortInvalid => "port_invalid",
         }
     }
@@ -295,7 +293,16 @@ pub fn ollama_endpoint(host: &str, port: &str) -> Result<String, EndpointError> 
     })
 }
 
-/// The host and port of an endpoint [`ollama_endpoint`] built.
+/// Builds an oMLX endpoint. alt-ai accepts only a literal loopback IP address.
+pub fn omlx_endpoint(host: &str, port: &str) -> Result<String, EndpointError> {
+    let endpoint = ollama_endpoint(host, port)?;
+    if endpoint_parts(&endpoint).0 == "localhost" {
+        return Err(EndpointError::HostNotIp);
+    }
+    Ok(endpoint)
+}
+
+/// The host and port of an endpoint [`ollama_endpoint`] or [`omlx_endpoint`] built.
 pub fn endpoint_parts(endpoint: &str) -> (String, String) {
     let address = endpoint.strip_prefix("http://").unwrap_or(endpoint);
     let (host, port) = address.rsplit_once(':').unwrap_or((address, ""));
@@ -607,7 +614,7 @@ impl Preferences {
                 && preferences.backend(&backend.id).is_none()
                 && (kind.has_grants() || backend.grants == Grants::default())
                 && (kind.spec().endpoint.is_none() || !backend.endpoint.is_empty())
-                && (kind == Kind::Ollama || !backend.think);
+                && (kind.has_endpoint() || !backend.think);
             if !valid {
                 return None;
             }
@@ -757,12 +764,7 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
         Some(model) => model.to_owned(),
         None => assignment.model.ok_or(WaitReason::ChooseModel)?,
     };
-    let needs = task.needs();
-    let required = backend.kind.requires();
-    if !backend.grants.covers(Grants {
-        read_files: needs.read_files || required.read_files,
-        run_commands: needs.run_commands || required.run_commands,
-    }) {
+    if !backend.grants.covers(task.needs()) {
         return Err(WaitReason::NeedsGrants);
     }
     Ok(Profile {
@@ -918,13 +920,45 @@ mod tests {
                 Backend::new("x".into(), kind).endpoint.is_empty(),
                 spec.endpoint.is_none()
             );
-            // A type that can't be granted access can't require it.
-            assert!(kind.has_grants() || kind.requires() == Grants::default());
         }
         assert_eq!(
-            Kind::QwenAcp.requires(),
-            Grants::default().with_run_commands(true)
+            Kind::ALL.map(|kind| kind.spec().label),
+            [
+                "Codex App Server - Remote",
+                "Claude Code print mode - Remote",
+                "Ollama native chat - Local",
+                "oMLX Chat Completions - Local",
+            ]
         );
+        assert_eq!(Kind::parse("qwen_acp"), None);
+        let omlx = Backend::new("m".into(), Kind::Omlx);
+        assert_eq!(
+            (omlx.endpoint.as_str(), omlx.think, omlx.grants),
+            ("http://127.0.0.1:8196", false, Grants::default())
+        );
+        assert!(!Kind::Omlx.has_grants() && Kind::Omlx.pinned_model().is_none());
+    }
+
+    #[test]
+    fn accepts_only_loopback_ip_addresses_for_omlx() {
+        for (host, port, endpoint) in [
+            ("127.0.0.1", "8196", "http://127.0.0.1:8196"),
+            (" 127.0.0.2 ", "1", "http://127.0.0.2:1"),
+            ("[::1]", "65535", "http://[::1]:65535"),
+        ] {
+            assert_eq!(omlx_endpoint(host, port).as_deref(), Ok(endpoint));
+        }
+        for (host, port, error) in [
+            ("localhost", "8196", EndpointError::HostNotIp),
+            ("LocalHost", "8196", EndpointError::HostNotIp),
+            ("", "8196", EndpointError::HostEmpty),
+            ("192.168.1.5", "8196", EndpointError::HostNotLocal),
+            ("example.com", "8196", EndpointError::HostNotLocal),
+            ("127.0.0.1", "0", EndpointError::PortInvalid),
+            ("127.0.0.1", "65536", EndpointError::PortInvalid),
+        ] {
+            assert_eq!(omlx_endpoint(host, port), Err(error), "{host}:{port}");
+        }
     }
 
     #[test]
@@ -1233,25 +1267,6 @@ mod tests {
             resolve(&preferences, Task::BuildTriples, Support::Supported, &all),
             Err(WaitReason::ChooseModel)
         );
-
-        // Qwen Code decides its own tool use, so it waits for both grants.
-        preferences.put_backend(Backend {
-            alias: "qwen".into(),
-            profile_home: "/Users/owner/.qwen".into(),
-            ..Backend::new("q".into(), Kind::QwenAcp)
-        });
-        preferences.assign(Task::Answer, "q");
-        preferences.set_grants("q", Grants::default().with_read_files(true));
-        assert_eq!(
-            resolve(&preferences, Task::Answer, Support::Supported, &all),
-            Err(WaitReason::NeedsGrants)
-        );
-        preferences.set_grants("q", Grants::default().with_run_commands(true));
-        let qwen = resolve(&preferences, Task::Answer, Support::Supported, &all).unwrap();
-        assert_eq!(
-            (qwen.kind, qwen.model.as_str(), qwen.effort),
-            (Kind::QwenAcp, "qwen3.6:35b-a3b", None)
-        );
     }
 
     #[test]
@@ -1305,5 +1320,10 @@ mod tests {
         for edit in rejected {
             assert_eq!(changed(edit), None);
         }
+        let omlx = changed(&|v| {
+            v["backends"][1]["type"] = json!(Kind::Omlx.code());
+            v["backends"][1]["think"] = json!(true);
+        });
+        assert!(omlx.is_some_and(|loaded| loaded.backends[1].think));
     }
 }

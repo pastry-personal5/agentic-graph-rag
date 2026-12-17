@@ -33,12 +33,12 @@ Put **Add Backend** above the table with a bitmap plus icon and a visible label.
 
 | Column | Content |
 |--------|---------|
-| **Type** | A selector for **Codex - Remote**, **Claude Code - Remote**, **Qwen Code ACP - Local**, or **Ollama - Local**. The types and their behavior come from the core type table. |
+| **Type** | A 300-pixel selector for **Codex App Server - Remote**, **Claude Code print mode - Remote**, **Ollama native chat - Local**, or **oMLX Chat Completions - Local**, in that order. Its column header has the same width. The types and their behavior come from the core type table. |
 | **Alias** | An editable name of 1 to 32 ASCII letters, digits, underscores (`_`), or hyphens (`-`), unique among backends regardless of letter case. Show an inline message for invalid input. |
-| **Profile Home** | For Codex and Qwen Code ACP, show an editable folder path, with `~/.codex` or `~/.qwen` as the placeholder, with a bitmap folder button on its right. **Choose Folder…** opens the native macOS folder picker. Choosing a folder fills the field. Canceling preserves its contents. Leave the cell empty for the other types. |
+| **Profile Home** | For Codex, show an editable folder path, with `~/.codex` as the placeholder, with a bitmap folder button on its right. **Choose Folder…** opens the native macOS folder picker. Choosing a folder fills the field. Canceling preserves its contents. Leave the cell empty for the other types. |
 | **Test Backend** | A text button on saved rows. It sends one short prompt to the backend and shows below the row whether it answered or why it failed. |
 | **Remove** | A bitmap minus button with the tooltip **Remove Backend**. Include the alias in the button's accessible name when available. |
-| **More** | On saved Ollama - Local rows, a ⋯ button with the tooltip **More**. Its menu has **Settings…**, which opens a sheet with **Host**, **Port**, and **Allow thinking**, and **Restore Defaults**, **Cancel**, and **Save** buttons. The host must be on this Mac. An invalid entry shows its message under the field and keeps the sheet open. Leave the cell empty for the other types. [P1-M30 plan](phase-1/milestone-30-ollama-local-settings-overview.md) |
+| **More** | On saved Ollama and oMLX rows, a ⋯ button with the tooltip **More**. Its menu has **Settings…**, which opens that type's own sheet with **Host**, **Port**, and **Allow thinking**, and **Restore Defaults**, **Cancel**, and **Save** buttons. The host must be on this Mac. oMLX needs an IP address such as `127.0.0.1`, not `localhost`. The defaults are port `8186` for Ollama and `8196` for oMLX, with thinking off. An invalid entry shows its message under the field and keeps the sheet open. Leave the cell empty for the other types. [P1-M30 plan](phase-1/milestone-30-ollama-local-settings-overview.md) · [P1-M32 plan](phase-1/milestone-32-ai-connectors-and-settings-polish-overview.md) |
 
 Move focus to the new row's **Type** selector after adding it. When the folder picker closes, return focus to **Choose Folder…**. Let the profile path column take the remaining width and keep the full path accessible in the text field. [P1-M12 plan](phase-1/milestone-12-settings-and-ai-backends-overview.md)
 
@@ -50,7 +50,7 @@ Use a single card containing a full-width table with one row per AI task categor
 |--------|---------|
 | **Task** | A read-only task name. Show assignment errors in the same row. |
 | **AI Backend** | A selector for saved backend items, labeled by alias and type. Show **Choose backend** for an unassigned task. |
-| **Model** | For Codex and Ollama - Local, a selector populated from the models the selected backend lists. If the list is unavailable, keep the saved model and show why. For Claude Code and Qwen Code ACP, show the model their profile pins. |
+| **Model** | For Codex, Ollama, and oMLX, a selector populated from the models the selected backend lists. If the list is unavailable, keep the saved model and show why. For Claude Code, show the model its profile pins. |
 | **Reasoning Effort** | For Codex, a selector with the efforts supported by the selected model. Show a dash when the model has no effort setting or the backend's model is pinned. |
 
 Choosing a different backend clears that row's model and effort selections. Changing a Codex model keeps the selected effort if the new model supports it. Otherwise prompt for an effort when the model offers one. Keep unavailable saved choices visible with a reason and let the owner replace them in the row. Include the task name and column label in each selector's accessible name.
@@ -71,7 +71,7 @@ Show the planned task catalog in workflow order. Each workflow enables dispatch 
 
 ### Backend permissions
 
-Use a single card with one row per Codex, Claude Code, or Qwen Code ACP backend, in backend table order. Omit Ollama - Local backends because they cannot read files or run commands. When a Qwen Code ACP row is present, add a warning that Qwen Code decides its own file, command, and network use, that the app can't limit it, and that its tasks run only after both permissions are on. Put this explanation below the card heading:
+Use a single card with one row per Codex or Claude Code backend, in backend table order. Omit Ollama and oMLX backends because they cannot read files or run commands. Put this explanation below the card heading:
 
 > **Read files** lets the backend read any file your macOS account can open, including files outside the library. **Run commands** lets it run programs as your account, which can change or delete files and use the network.
 

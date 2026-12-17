@@ -235,14 +235,27 @@ pub fn configured(path: &Path) -> Result<(Target, Password), Failure> {
     parse_config(&bytes)
 }
 
-fn parse_config(bytes: &[u8]) -> Result<(Target, Password), Failure> {
+/// The shared oMLX key from `config.ai_backend.omlx.api_key`. A missing,
+/// unreadable, shared, or invalid file gives `None`, and nothing is logged.
+pub fn omlx_api_key(path: &Path) -> Option<String> {
+    let file = parse_yaml(&private_bytes(path).ok()??).ok()?;
+    match file.pointer("/config/ai_backend/omlx/api_key")? {
+        Value::String(key) if !key.trim().is_empty() => Some(key.clone()),
+        _ => None,
+    }
+}
+
+fn parse_yaml(bytes: &[u8]) -> Result<Value, Failure> {
     let options = serde_saphyr::options! {
         with_snippet: false,
         reject_unsupported_tags: true,
     };
     // A parser error can quote the file, so it is dropped here.
-    let mut file: Value =
-        serde_saphyr::from_slice_with_options(bytes, options).map_err(|_| Failure::Settings)?;
+    serde_saphyr::from_slice_with_options(bytes, options).map_err(|_| Failure::Settings)
+}
+
+fn parse_config(bytes: &[u8]) -> Result<(Target, Password), Failure> {
+    let mut file = parse_yaml(bytes)?;
     let Some(section) = file
         .pointer_mut("/config/backend/neo4j")
         .and_then(Value::as_object_mut)
@@ -604,6 +617,52 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(missing, Some(Failure::PasswordMissing));
         assert_eq!(results, [Some(Failure::Settings), None]);
+    }
+
+    #[test]
+    fn reads_the_omlx_key_from_an_owner_only_config_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("agentic-{}.yaml", native::new_id().unwrap()));
+        let missing = omlx_api_key(&path);
+        let read = |text: &str, mode| {
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            (omlx_api_key(&path), configured(&path).is_ok())
+        };
+        let neo4j = "config: {backend: {neo4j: {password: p}}";
+        let results = [
+            read(
+                &format!("{neo4j}, ai_backend: {{omlx: {{api_key: 'k 1'}}}}}}"),
+                0o600,
+            ),
+            read(
+                &format!("{neo4j}, ai_backend: {{omlx: {{api_key: 'k 1'}}}}}}"),
+                0o644,
+            ),
+            read(&format!("{neo4j}}}"), 0o600),
+            read(
+                &format!("{neo4j}, ai_backend: {{omlx: {{api_key: ' '}}}}}}"),
+                0o600,
+            ),
+            read(
+                &format!("{neo4j}, ai_backend: {{omlx: {{api_key: 1234}}}}}}"),
+                0o600,
+            ),
+            read("config: {ai_backend: {omlx: {api_key: [", 0o600),
+        ];
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(missing, None);
+        assert_eq!(
+            results,
+            [
+                (Some("k 1".into()), true),
+                (None, false),
+                (None, true),
+                (None, true),
+                (None, true),
+                (None, false),
+            ]
+        );
     }
 
     #[test]

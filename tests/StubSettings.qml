@@ -18,11 +18,12 @@ QtObject {
             }))
         // Mirrors Kind::spec in the core crate.
         const types = [
-            {value: "codex", label: "Codex - Remote", homeHint: "~/.codex", grants: "optional"},
-            {value: "claude_code", label: "Claude Code - Remote", homeHint: null, grants: "optional"},
-            {value: "qwen_acp", label: "Qwen Code ACP - Local", homeHint: "~/.qwen", grants: "required"},
-            {value: "ollama", label: "Ollama - Local", homeHint: null, grants: "none",
-                defaultHost: "127.0.0.1", defaultPort: "8186"}
+            {value: "codex", label: "Codex App Server - Remote", homeHint: "~/.codex", grants: "optional"},
+            {value: "claude_code", label: "Claude Code print mode - Remote", homeHint: null, grants: "optional"},
+            {value: "ollama", label: "Ollama native chat - Local", homeHint: null, grants: "none",
+                defaultHost: "127.0.0.1", defaultPort: "8186"},
+            {value: "omlx", label: "oMLX Chat Completions - Local", homeHint: null, grants: "none",
+                defaultHost: "127.0.0.1", defaultPort: "8196"}
         ]
         return {file: "", callLimit: "10000", callLimitError: "", types: types, backends: [], tasks: tasks}
     }
@@ -53,7 +54,7 @@ QtObject {
     function point(row: var, backend: var): void {
         row.backend = backend.id
         row.type = backend.type
-        row.pinnedModel = {claude_code: "claude-sonnet-4-6", qwen_acp: "qwen3.6:35b-a3b"}[backend.type] ?? null
+        row.pinnedModel = {claude_code: "claude-sonnet-4-6"}[backend.type] ?? null
         row.model = row.effort = null
     }
 
@@ -75,8 +76,8 @@ QtObject {
             const row = find(next, id)
             row.type = type
             row.profileHome = ""
-            row.host = type === "ollama" ? "127.0.0.1" : ""
-            row.port = type === "ollama" ? "8186" : ""
+            row.host = type === "ollama" || type === "omlx" ? "127.0.0.1" : ""
+            row.port = {ollama: "8186", omlx: "8196"}[type] ?? ""
             row.think = false
             row.readFiles = row.runCommands = false
         })
@@ -109,6 +110,18 @@ QtObject {
         call("setOllama", [id, host, port, think])
         const error = host === "" ? "host_empty"
             : host !== "127.0.0.1" && host !== "localhost" ? "host_not_local"
+            : !/^[0-9]+$/.test(port) || Number(port) < 1 || Number(port) > 65535 ? "port_invalid" : ""
+        if (error === "")
+            update(next => Object.assign(find(next, id), {host: host, port: port, think: think}))
+        return error
+    }
+
+    /// Accepts only 127.0.0.1, a simpler rule than the core's.
+    function setOmlx(id: string, host: string, port: string, think: bool): string {
+        call("setOmlx", [id, host, port, think])
+        const error = host === "" ? "host_empty"
+            : host === "localhost" ? "host_not_ip"
+            : host !== "127.0.0.1" ? "host_not_local"
             : !/^[0-9]+$/.test(port) || Number(port) < 1 || Number(port) > 65535 ? "port_invalid" : ""
         if (error === "")
             update(next => Object.assign(find(next, id), {host: host, port: port, think: think}))

@@ -18,10 +18,6 @@ Pane {
     }
 
     readonly property var rows: view.backends.filter(backend => backend.saved && grants(backend.type) !== "none")
-    /// Types whose own tools the app can't limit.
-    readonly property var unlimited: rows.filter(backend => grants(backend.type) === "required")
-        .map(backend => typeLabel(backend.type))
-        .filter((label, index, labels) => labels.indexOf(label) === index)
 
     Layout.fillWidth: true
     padding: 16
@@ -48,15 +44,6 @@ Pane {
             Layout.fillWidth: true
             text: qsTr("Read files lets the backend read any file your macOS account can open, including files outside the library. Run commands lets it run programs as your account, which can change or delete files and use the network.")
             color: root.mutedText
-            wrapMode: Text.WordWrap
-        }
-
-        Label {
-            objectName: "unlimitedToolsWarning"
-            Layout.fillWidth: true
-            visible: root.unlimited.length > 0
-            text: qsTr("%1 decides on its own whether to read files, run commands, or use the network, and the app can't limit it. Its tasks run only after you turn on both permissions for it.").arg(root.unlimited.join(", "))
-            color: "#ffb86b"
             wrapMode: Text.WordWrap
         }
 

@@ -4,13 +4,13 @@ import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 
-/// Edits where one Ollama - Local backend connects and whether it may think.
+/// Edits where one Ollama native chat - Local backend connects and whether it may think.
 Dialog {
     id: root
 
     required property var controller
     required property color mutedText
-    /// The type entry for Ollama - Local, with its default host and port.
+    /// The type entry for Ollama native chat - Local, with its default host and port.
     required property var defaults
 
     property string backendId: ""
@@ -18,7 +18,7 @@ Dialog {
 
     function show(backend: var): void {
         backendId = backend.id
-        title = qsTr("Settings for %1").arg(backend.savedAlias || backend.alias || qsTr("Ollama - Local"))
+        title = qsTr("Settings for %1").arg(backend.savedAlias || backend.alias || qsTr("Ollama native chat - Local"))
         hostField.text = backend.host ?? ""
         portField.text = backend.port ?? ""
         thinkBox.checked = backend.think === true

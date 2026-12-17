@@ -22,3 +22,10 @@ config:
       # tls:
       #   certificate: /absolute/path/to/public.crt
       #   private_key: /absolute/path/to/private.key
+
+  # Optional. Used from P1-M32 for oMLX Chat Completions - Local backends.
+  # ai_backend:
+  #   omlx:
+  #     # One key for every oMLX backend. OMLX_API_KEY overrides it when set.
+  #     # Leave it out if your oMLX server doesn't require a key.
+  #     api_key: "your-omlx-api-key"

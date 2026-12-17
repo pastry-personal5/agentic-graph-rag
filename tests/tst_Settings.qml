@@ -8,6 +8,7 @@ Item {
     height: 450
 
     StubSettings { id: stub }
+    TextMetrics { id: metrics }
 
     TestCase {
         id: test
@@ -113,7 +114,24 @@ Item {
             compare(count("aliasField"), 0)
         }
 
-        function test_showsProfileHomeForCodexAndQwen() {
+        function test_showsTheFourTypesInAWideSelector() {
+            addSavedBackend("main", "codex")
+            compare(named("typeHeader").width, 300)
+            const box = named("typeBox")
+            compare(box.width, 300)
+            const labels = []
+            for (let index = 0; index < box.count; ++index)
+                labels.push(box.textAt(index))
+            compare(labels, ["Codex App Server - Remote", "Claude Code print mode - Remote",
+                "Ollama native chat - Local", "oMLX Chat Completions - Local"])
+            metrics.font = box.font
+            for (const label of labels) {
+                metrics.text = label
+                verify(metrics.advanceWidth + box.leftPadding + box.rightPadding <= box.width, label + " fits")
+            }
+        }
+
+        function test_showsProfileHomeForCodexOnly() {
             const id = addSavedBackend("main", "codex")
             verify(named("profileHomeField").visible)
             const button = named("chooseFolderButton")
@@ -140,10 +158,10 @@ Item {
             compare(count("profileHomeField"), 0)
             compare(count("chooseFolderButton"), 0)
 
-            stub.setType(id, "qwen_acp")
-            compare(named("profileHomeField").placeholderText, "~/.qwen")
+            stub.setType(id, "codex")
+            compare(named("profileHomeField").placeholderText, "~/.codex")
             verify(named("chooseFolderButton").visible)
-            stub.setType(id, "ollama")
+            stub.setType(id, "omlx")
             compare(count("profileHomeField"), 0)
         }
 
@@ -170,15 +188,17 @@ Item {
             return found
         }
 
-        function openOllamaSettings() {
-            const button = named("moreButton")
+        function openSheet(field, index) {
+            const button = named("moreButton", index ?? 0)
             mouseClick(button)
             const menu = button.data.find(entry => entry.objectName === "moreMenu")
             tryCompare(menu, "opened", true)
             compare(menu.itemAt(0).text, "Settings…")
             menu.itemAt(0).click()
-            tryVerify(() => shown("ollamaHostField") !== null)
+            tryVerify(() => shown(field) !== null)
         }
+
+        function openOllamaSettings() { openSheet("ollamaHostField") }
 
         function test_editsOllamaSettingsFromTheMoreMenu() {
             addSavedBackend("main", "codex")
@@ -231,6 +251,53 @@ Item {
             compare(stub.state.backends[1].port, "11434")
         }
 
+        function test_editsOmlxSettingsFromTheMoreMenu() {
+            addSavedBackend("main", "codex")
+            addSavedBackend("local", "ollama")
+            const id = addSavedBackend("mlx", "omlx")
+            compare(count("moreButton"), 2)
+
+            openSheet("omlxHostField", 1)
+            compare(inOverlay("omlxSheetTitle").text, "Settings for mlx")
+            const hostField = inOverlay("omlxHostField")
+            const portField = inOverlay("omlxPortField")
+            const thinkBox = inOverlay("omlxThinkBox")
+            compare(hostField.text, "127.0.0.1")
+            compare(portField.text, "8196")
+            compare(thinkBox.checked, false)
+            compare(shown("ollamaHostField"), null)
+
+            hostField.text = "localhost"
+            mouseClick(inOverlay("saveOmlxSettings"))
+            compare(lastCall().name, "setOmlx")
+            compare(lastCall().args, [id, "localhost", "8196", false])
+            compare(inOverlay("omlxHostError").text,
+                "Enter an IP address such as 127.0.0.1, not a name such as localhost.")
+
+            hostField.text = "127.0.0.1"
+            portField.text = "65536"
+            mouseClick(inOverlay("saveOmlxSettings"))
+            compare(inOverlay("omlxPortError").text, "Enter a port from 1 to 65535.")
+
+            portField.text = "9000"
+            mouseClick(thinkBox)
+            mouseClick(inOverlay("saveOmlxSettings"))
+            compare(lastCall().args, [id, "127.0.0.1", "9000", true])
+            tryVerify(() => shown("omlxHostField") === null)
+            compare(stub.state.backends[2].port, "9000")
+
+            openSheet("omlxHostField", 1)
+            mouseClick(inOverlay("restoreOmlxDefaults"))
+            compare(inOverlay("omlxHostField").text, "127.0.0.1")
+            compare(inOverlay("omlxPortField").text, "8196")
+            compare(inOverlay("omlxThinkBox").checked, false)
+            const calls = stub.calls.length
+            mouseClick(inOverlay("cancelOmlxSettings"))
+            tryVerify(() => shown("omlxHostField") === null)
+            compare(stub.calls.length, calls, "Cancel saves nothing")
+            compare(stub.state.backends[2].port, "9000")
+        }
+
         function test_assignsTasksAndAppliesOneBackendToAll() {
             const codex = addSavedBackend("main", "codex")
             const claude = addSavedBackend("claude", "claude_code")
@@ -257,17 +324,11 @@ Item {
             compare(count("taskModelBox"), 0)
         }
 
-        function test_warnsWhenATypeDecidesItsOwnTools() {
+        function test_localTypesHaveNoPermissions() {
             addSavedBackend("local", "ollama")
+            addSavedBackend("mlx", "omlx")
             compare(count("readFilesBox"), 0)
             compare(count("unlimitedToolsWarning"), 0)
-            const id = addSavedBackend("qwen", "qwen_acp")
-            compare(count("readFilesBox"), 1)
-            verify(named("unlimitedToolsWarning").visible)
-            verify(named("unlimitedToolsWarning").text.startsWith("Qwen Code ACP - Local decides"))
-            stub.assign("answer", id)
-            compare(count("taskModelBox"), 0)
-            tryCompare(named("pinnedModel", 6), "text", "qwen3.6:35b-a3b")
         }
 
         function test_couplesPermissions() {

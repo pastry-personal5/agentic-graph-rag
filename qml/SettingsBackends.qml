@@ -78,7 +78,7 @@ ColumnLayout {
         visible: rows.count > 0
         spacing: 10
 
-        Label { text: qsTr("Type"); color: root.mutedText; Layout.preferredWidth: 150 }
+        Label { objectName: "typeHeader"; text: qsTr("Type"); color: root.mutedText; Layout.preferredWidth: 300 }
         Label { text: qsTr("Alias"); color: root.mutedText; Layout.preferredWidth: 180 }
         Label { text: qsTr("Profile Home"); color: root.mutedText; Layout.fillWidth: true }
         Item { Layout.preferredWidth: 36 + 10 + 36 }
@@ -89,6 +89,13 @@ ColumnLayout {
         controller: root.controller
         mutedText: root.mutedText
         defaults: root.typeInfo("ollama")
+    }
+
+    OmlxSettingsSheet {
+        id: omlxSheet
+        controller: root.controller
+        mutedText: root.mutedText
+        defaults: root.typeInfo("omlx")
     }
 
     Repeater {
@@ -121,7 +128,7 @@ ColumnLayout {
                 ComboBox {
                     id: typeBox
                     objectName: "typeBox"
-                    Layout.preferredWidth: 150
+                    Layout.preferredWidth: 300
                     model: root.types
                     textRole: "label"
                     valueRole: "value"
@@ -201,7 +208,7 @@ ColumnLayout {
                 ShellButton {
                     id: moreButton
                     objectName: "moreButton"
-                    visible: row.backend.type === "ollama"
+                    visible: row.backend.type === "ollama" || row.backend.type === "omlx"
                     implicitWidth: 36
                     text: "⋯"
                     enabled: row.backend.saved === true
@@ -216,9 +223,14 @@ ColumnLayout {
                         objectName: "moreMenu"
 
                         MenuItem {
-                            objectName: "ollamaSettingsItem"
+                            objectName: "backendSettingsItem"
                             text: qsTr("Settings…")
-                            onTriggered: ollamaSheet.show(row.backend)
+                            onTriggered: {
+                                if (row.backend.type === "omlx")
+                                    omlxSheet.show(row.backend)
+                                else
+                                    ollamaSheet.show(row.backend)
+                            }
                         }
                     }
                 }

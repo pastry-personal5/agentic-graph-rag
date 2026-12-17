@@ -5,7 +5,7 @@
 use crate::ai_backends::{self, FileState, Host};
 use agentic_graph_rag_core::ai::{
     Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, WaitReason,
-    alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint,
+    alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint, omlx_endpoint,
 };
 use alt_ai::Client;
 use cxx_qt::{CxxQtType, Threading};
@@ -60,11 +60,22 @@ mod ffi {
         #[cxx_name = "setProfileHome"]
         fn set_profile_home(self: Pin<&mut SettingsController>, id: &QString, path: &QString);
 
-        /// Saves an Ollama - Local row's connection. Returns an error code,
-        /// or an empty string when it saved.
+        /// Saves an Ollama native chat - Local row's connection. Returns an
+        /// error code, or an empty string when it saved.
         #[qinvokable]
         #[cxx_name = "setOllama"]
         fn set_ollama(
+            self: Pin<&mut SettingsController>,
+            id: &QString,
+            host: &QString,
+            port: &QString,
+            think: bool,
+        ) -> QString;
+
+        /// Saves an oMLX Chat Completions - Local row's connection, like `setOllama`.
+        #[qinvokable]
+        #[cxx_name = "setOmlx"]
+        fn set_omlx(
             self: Pin<&mut SettingsController>,
             id: &QString,
             host: &QString,
@@ -116,12 +127,13 @@ mod ffi {
 }
 
 thread_local! {
-    static DIRECTORY: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static DIRECTORY: RefCell<Option<(PathBuf, PathBuf)>> = const { RefCell::new(None) };
 }
 
-/// Sets the private directory that holds `preferences.sqlite3`.
-pub fn connect(directory: PathBuf) {
-    DIRECTORY.with(|slot| slot.replace(Some(directory)));
+/// Sets the private directory that holds `preferences.sqlite3`, and the
+/// config file that may hold the oMLX key.
+pub fn connect(directory: PathBuf, config: PathBuf) {
+    DIRECTORY.with(|slot| slot.replace(Some((directory, config))));
 }
 
 type Job = Box<dyn FnOnce(Client, Host) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
@@ -132,13 +144,17 @@ fn start_worker(host: Host) -> Option<Sender<Job>> {
     std::thread::Builder::new()
         .name("settings-ai".into())
         .spawn(move || {
-            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            // One worker thread keeps polling pooled HTTP connections between
+            // jobs, so a connection that Ollama or oMLX closed while idle is
+            // dropped instead of failing the next request.
+            let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
                 .enable_all()
                 .build()
             else {
                 return;
             };
-            let client = Client::new();
+            let client = host.client();
             for job in receiver {
                 runtime.block_on(job(client.clone(), host.clone()));
             }
@@ -190,8 +206,11 @@ impl ffi::SettingsController {
         let qt = self.qt_thread();
         let mut state = self.as_mut().rust_mut();
         if state.directory.is_none() {
-            state.directory = DIRECTORY.with(|slot| slot.borrow().clone());
-            state.host = state.directory.as_deref().and_then(Host::capture);
+            let paths = DIRECTORY.with(|slot| slot.borrow().clone());
+            state.host = paths
+                .clone()
+                .and_then(|(directory, config)| Host::capture(&directory, config));
+            state.directory = paths.map(|(directory, _)| directory);
             state.sender = state.host.clone().and_then(start_worker);
         }
         if let Some(directory) = &state.directory {
@@ -264,10 +283,40 @@ impl ffi::SettingsController {
         port: &QString,
         think: bool,
     ) -> QString {
-        match ollama_endpoint(&host.to_string(), &port.to_string()) {
+        self.set_endpoint(
+            Kind::Ollama,
+            ollama_endpoint(&host.to_string(), &port.to_string()),
+            id,
+            think,
+        )
+    }
+
+    fn set_omlx(
+        self: Pin<&mut Self>,
+        id: &QString,
+        host: &QString,
+        port: &QString,
+        think: bool,
+    ) -> QString {
+        self.set_endpoint(
+            Kind::Omlx,
+            omlx_endpoint(&host.to_string(), &port.to_string()),
+            id,
+            think,
+        )
+    }
+
+    fn set_endpoint(
+        self: Pin<&mut Self>,
+        kind: Kind,
+        endpoint: Result<String, agentic_graph_rag_core::ai::EndpointError>,
+        id: &QString,
+        think: bool,
+    ) -> QString {
+        match endpoint {
             Ok(endpoint) => {
                 self.edit(&id.to_string(), |backend| {
-                    if backend.kind == Kind::Ollama {
+                    if backend.kind == kind {
                         backend.endpoint = endpoint;
                         backend.think = think;
                     }

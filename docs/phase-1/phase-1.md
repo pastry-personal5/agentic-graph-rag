@@ -158,6 +158,16 @@ Plan: [Overview](milestone-31-sqlite-preferences-overview.md) · [Architecture](
 
 Notes: Runs before P1-M13, which reads the saved call limit. An unreadable database is deleted and recreated on the next valid save. [Owner decisions](milestone-31-sqlite-preferences-overview.md#owner-decisions)
 
+### P1-M32 — AI Connectors and Settings Polish
+
+Status: Done
+
+Goal: Move to alt-ai v5.1.0 and its connector names, add oMLX, drop Qwen Code, and widen the Type selector in Settings.
+
+Plan: [Overview](milestone-32-ai-connectors-and-settings-polish-overview.md) · [Architecture](milestone-32-ai-connectors-and-settings-polish-architecture.md)
+
+Notes: Completed on alt-ai v5.1.0 (`251ea0d`). An oMLX row listed its model, answered **Test Backend** with the key from the config file, and showed both photo tasks as supported. Without a key, the test reported the backend is not signed in. A live fix keeps the settings worker's runtime running, so idle HTTP connections no longer fail every second test. Runs before P1-M13. [Acceptance evidence](milestone-32-ai-connectors-and-settings-polish-overview.md#acceptance-evidence) · [Owner decisions](milestone-32-ai-connectors-and-settings-polish-overview.md#owner-decisions)
+
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
 Status: Planned
