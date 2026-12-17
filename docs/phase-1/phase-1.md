@@ -180,7 +180,7 @@ Notes: Stays open for more owner requests. Runs before P1-M13. [Owner decisions]
 
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 
-Status: Planned
+Status: In progress
 
 Goal: Use deterministic providers to verify per-job estimates and limit overrides, call accounting through stop and resume, and safe handling of late results.
 
