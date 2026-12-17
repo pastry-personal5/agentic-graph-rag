@@ -1085,6 +1085,18 @@ fn merge_viewer_media(
          SET i.media_id = row.keep, i.code = old.code, i.resolved = keep.thumbnail IS NOT NULL DELETE old",
         "UNWIND $changes AS row MATCH (m:AGRMedia {id: row.keep})<-[:AGR_COPY_OF]-(c:AGRCopy)
          SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",
+        // Unfinished tasks move to the kept item unless it has the same task. The
+        // attempt count carries over so the retry budget still holds.
+        "UNWIND $changes AS row MATCH (old:AGRTask {item: row.from})
+         WHERE old.state IN ['ready', 'leased', 'waiting']
+         MERGE (t:AGRTask {key: old.job_id + '|' + row.keep + '|' + old.category})
+         ON CREATE SET t.job_id = old.job_id, t.item = row.keep, t.category = old.category,
+             t.state = 'ready', t.attempts = old.attempts",
+        // Then fence the merged item's tasks as removal does. A later reply settles its attempt only.
+        "UNWIND $changes AS row MATCH (t:AGRTask {item: row.from}) WHERE t.state <> 'done'
+         SET t.state = 'failed', t.lease = null, t.wait = null",
+        "UNWIND $changes AS row MATCH (t:AGRTask {item: row.from})
+         MATCH (a:AGRAttempt {task: t.key}) SET a.result = null",
         "UNWIND $changes AS row MATCH (m:AGRMedia {id: row.from}) DETACH DELETE m",
     ] {
         transaction.run(statement, json!({"changes": changes}))?;

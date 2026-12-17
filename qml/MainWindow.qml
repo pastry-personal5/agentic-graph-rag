@@ -32,7 +32,11 @@ ScaffoldWindow {
     readonly property var openedUpdate: JSON.parse(jobController.openedUpdate ?? '{"id":"","job":null}')
     readonly property var importIssues: JSON.parse(jobController.issues)
     readonly property var importDuplicates: JSON.parse(jobController.duplicates)
-    readonly property var importSelection: JSON.parse(jobController.setup)
+    readonly property var importSelection: {
+        // Depend on Settings' view too, so a saved default limit reaches the next job's setup.
+        void settingsController?.view
+        return JSON.parse(jobController.setup)
+    }
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
     readonly property bool updateActive: destinations[selectedDestination].id === "open_update_library"

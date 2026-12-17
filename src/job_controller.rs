@@ -726,6 +726,9 @@ impl ffi::JobController {
             "error": self.selection_error.map(Interruption::code),
             "folder": matches!(selection, Some(Selection::Folder(_))),
             "names": selection.map(names).unwrap_or_default(),
+            "pendingLimit": self.pending.as_ref()
+                .filter(|request| selection.is_some() && request.payload.export() == selection)
+                .map(|request| request.limit),
         }))
     }
 
@@ -796,10 +799,10 @@ impl ffi::JobController {
         else {
             return;
         };
+        // A retry keeps the unconfirmed request, limit included: Setup locks the
+        // limit while it is pending, since the first start may already be saved.
         let repeated = self.pending.clone().filter(|request| {
-            request.account == account
-                && request.payload.export() == Some(&selection)
-                && request.limit == limit
+            request.account == account && request.payload.export() == Some(&selection)
         });
         let request = match repeated {
             Some(request) => request,
@@ -814,6 +817,7 @@ impl ffi::JobController {
             },
         };
         self.as_mut().rust_mut().pending = Some(request.clone());
+        self.as_mut().setup_changed();
         self.send(Command::Start(request));
     }
 
@@ -1409,21 +1413,25 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let limit = QString::from("25");
         controller.as_mut().start(&owner, &QString::from("0"));
         controller.as_mut().start(&owner, &limit);
-        controller.start(&owner, &limit);
+        assert_eq!(parse(controller.setup())["pendingLimit"], json!(25));
+        controller.as_mut().start(&owner, &limit);
+        // The first start may be saved, so a new limit keeps the same job and limit.
+        controller.start(&owner, &QString::from("500"));
     });
     // Repeating an unconfirmed start names the same job.
     let mut started = vec![];
-    for _ in 0..2 {
+    for _ in 0..3 {
         let Command::Start(request) = receive() else {
             panic!("expected a start");
         };
         assert_eq!(request.limit, 25);
         started.push(request.id);
     }
-    assert_eq!(started[0], started[1]);
+    assert!(started.iter().all(|id| *id == started[0]));
     deliver(Update::Started(job(&started[0], 5)));
     with_controller(&mut |controller| {
         assert_eq!(parse(controller.setup())["names"], json!([]));
+        assert_eq!(parse(controller.setup())["pendingLimit"], Value::Null);
     });
 
     // Rows hold names, never the paths behind them.

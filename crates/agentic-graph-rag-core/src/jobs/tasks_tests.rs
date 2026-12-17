@@ -220,6 +220,10 @@ impl TaskStore for Memory {
         if !fence(&inner.job, lease, current.as_deref(), &attempt) {
             if current.as_deref() != Some(attempt.revision.as_str()) {
                 inner.attempts.get_mut(attempt_id).unwrap().result = None;
+                let task = inner.tasks.get_mut(&lease.task.key()).unwrap();
+                if task.state == TaskState::Leased(lease.generation) {
+                    task.state = TaskState::Ready;
+                }
             }
             return Ok(false);
         }
@@ -543,6 +547,8 @@ fn an_obsolete_result_cannot_pass_the_fence() {
             false => *store.lock().items.get_mut("a").unwrap() = "a-v2".into(),
         };
         assert!(!store.publish(&lease, &attempt.id).unwrap());
+        // The run leases it again with the new revision.
+        assert_eq!(store.states(), [TaskState::Ready]);
         let inner = store.lock();
         assert_eq!(inner.attempts[&attempt.id].settled, Some(Settlement::Used));
         assert_eq!(inner.attempts[&attempt.id].result, None);

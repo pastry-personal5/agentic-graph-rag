@@ -2975,8 +2975,69 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
         &directory.0,
         &vec![(sidecar, fixtures::sidecar("image.webp", 60, ""))],
     );
+    // Tasks of the viewer-only item: one moves, one duplicates the kept item's, one is done.
+    let (old_id, keep_id) = (
+        old[0][0].as_str().unwrap(),
+        original[0][0].as_str().unwrap(),
+    );
+    fixture.query(&format!(
+        "CREATE (:AGRTask {{key: 'merge|{old_id}|caption', job_id: 'merge', item: '{old_id}',
+             category: 'caption', state: 'leased', lease: 1, attempts: 2}})
+         CREATE (:AGRAttempt {{id: 'merge|{old_id}|caption#2', task: 'merge|{old_id}|caption', result: 'x'}})
+         CREATE (:AGRTask {{key: 'merge|{old_id}|labels', job_id: 'merge', item: '{old_id}',
+             category: 'labels', state: 'waiting', wait: 'call_limit', attempts: 0}})
+         CREATE (:AGRTask {{key: 'merge|{keep_id}|labels', job_id: 'merge', item: '{keep_id}',
+             category: 'labels', state: 'ready', attempts: 1}})
+         CREATE (:AGRTask {{key: 'merge|{old_id}|faces', job_id: 'merge', item: '{old_id}',
+             category: 'faces', state: 'done', attempts: 1}})"
+    ));
     import("takeout-after-update", "fixture@example.invalid");
     assert_eq!(lookup(), original);
+    assert_eq!(
+        fixture.query(&format!(
+            "MATCH (t:AGRTask {{job_id: 'merge'}}) OPTIONAL MATCH (a:AGRAttempt {{task: t.key}})
+             WITH t.item = '{keep_id}' AS kept, t, a
+             RETURN kept, t.category, t.state, t.attempts, a.result ORDER BY kept, t.category"
+        )),
+        [
+            [
+                json!(false),
+                json!("caption"),
+                json!("failed"),
+                json!(2),
+                Value::Null
+            ],
+            [
+                json!(false),
+                json!("faces"),
+                json!("done"),
+                json!(1),
+                Value::Null
+            ],
+            [
+                json!(false),
+                json!("labels"),
+                json!("failed"),
+                json!(0),
+                Value::Null
+            ],
+            [
+                json!(true),
+                json!("caption"),
+                json!("ready"),
+                json!(2),
+                Value::Null
+            ],
+            [
+                json!(true),
+                json!("labels"),
+                json!("ready"),
+                json!(1),
+                Value::Null
+            ],
+        ]
+    );
+    fixture.query("MATCH (n:AGRTask|AGRAttempt) WHERE n.job_id = 'merge' OR n.id STARTS WITH 'merge|' DETACH DELETE n");
     assert_eq!(
         fixture.query(
             "MATCH (:AGRSource {viewer_item: 'item-a'})-[:AGR_NEXT]->(b) RETURN b.viewer_item"

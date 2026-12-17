@@ -204,11 +204,18 @@ QtObject {
 
     function problem(row: var): string {
         switch (row.kind) {
-        case "entries":
-            if (row.job.kind === "update")
-                return outcome(row.job)
-            return row.job.progress.failed === 1 ? qsTr("1 file could not be imported.")
-                : qsTr("%L1 files could not be imported.").arg(row.job.progress.failed)
+        case "entries": {
+            const files = row.job.progress?.failed ?? 0
+            const tasks = row.job.calls?.failed ?? 0
+            const parts = [row.job.kind === "update" ? outcome(row.job)
+                : files === 0 ? ""
+                : files === 1 ? qsTr("1 file could not be imported.")
+                : qsTr("%L1 files could not be imported.").arg(files)]
+            if (tasks > 0)
+                parts.push(tasks === 1 ? qsTr("1 AI task could not be completed.")
+                    : qsTr("%L1 AI tasks could not be completed.").arg(tasks))
+            return parts.filter(part => part !== "").join(" ")
+        }
         case "thumbnails":
             return row.count === 1
                 ? qsTr("1 thumbnail is missing. Import an export that contains this item to restore it.")

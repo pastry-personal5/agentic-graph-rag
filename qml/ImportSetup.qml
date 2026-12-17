@@ -138,7 +138,14 @@ ScrollView {
                 Layout.fillWidth: true
                 defaultLimit: root.setup.callLimit ?? 10000
                 estimate: root.setup.estimate ?? -1
+                locked: root.setup.pendingLimit != null
                 onAccepted: root.start()
+
+                // An unconfirmed start keeps its limit, so show that one.
+                Binding on text {
+                    when: limit.locked
+                    value: String(root.setup.pendingLimit)
+                }
             }
 
             RowLayout {

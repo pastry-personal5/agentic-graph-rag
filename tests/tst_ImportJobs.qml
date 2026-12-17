@@ -200,6 +200,15 @@ Item {
             click(useDefault);
             compare(limit.text, "10000");
             tryCompare(useDefault, "visible", false);
+            // An unconfirmed start keeps its limit until it is confirmed.
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: 25}));
+            tryCompare(limit, "text", "25");
+            verify(limit.readOnly);
+            verify(control("callLimitLocked").visible);
+            compare(useDefault.visible, false);
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: null}));
+            tryCompare(limit, "readOnly", false);
+            compare(control("callLimitLocked").visible, false);
         }
 
         function test_aStoppedJobAtItsLimitTakesAHigherLimit() {

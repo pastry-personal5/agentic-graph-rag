@@ -282,15 +282,20 @@ impl TaskStore for Jobs {
             let job = load_job(transaction, &lease.task.job_id)?;
             let attempt = load_attempt(transaction, attempt_id)?;
             let rows = transaction.run(
-                "MATCH (m:AGRMedia {id: $item}) RETURN m.digest",
+                // Viewer-only media have no digest, and `lease` reads that as ''.
+                "MATCH (m:AGRMedia {id: $item}) RETURN coalesce(m.digest, '')",
                 json!({"item": lease.task.item}),
             )?;
             let current = rows.first().and_then(|row| row[0].as_str());
             if !(fence(&job, lease, current, &attempt) && holds(transaction, lease)?) {
                 if current != Some(attempt.revision.as_str()) {
+                    // A changed item goes back to ready, so the run leases it
+                    // again with its new revision instead of leaving it leased.
                     transaction.run(
-                        "MATCH (a:AGRAttempt {id: $id}) SET a.result = null",
-                        json!({"id": attempt_id}),
+                        "MATCH (a:AGRAttempt {id: $id}) SET a.result = null
+                         WITH a OPTIONAL MATCH (t:AGRTask {key: $key, state: 'leased', lease: $generation})
+                         SET t.state = 'ready', t.lease = null",
+                        json!({"id": attempt_id, "key": lease.task.key(), "generation": lease.generation}),
                     )?;
                 }
                 return Ok(false);

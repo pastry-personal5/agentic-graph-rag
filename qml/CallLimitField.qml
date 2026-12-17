@@ -15,6 +15,8 @@ ColumnLayout {
     /// Calls already used and reserved. A lower limit is refused.
     property real spent: 0
     property bool showEstimate: true
+    /// The limit can't change, as while an unconfirmed start keeps it.
+    property bool locked: false
     /// Names the job in accessible names, when this belongs to one.
     property string owner: ""
     property alias text: field.text
@@ -44,12 +46,13 @@ ColumnLayout {
             Layout.preferredWidth: 140
             text: String(root.defaultLimit)
             inputMethodHints: Qt.ImhDigitsOnly
+            readOnly: root.locked
             Accessible.name: root.label(title.text)
             onAccepted: root.accepted()
         }
         ShellButton {
             objectName: "useDefaultLimitButton"
-            visible: field.text !== String(root.defaultLimit)
+            visible: !root.locked && field.text !== String(root.defaultLimit)
             text: qsTr("Use default")
             Accessible.name: root.label(text)
             onClicked: field.text = String(root.defaultLimit)
@@ -66,6 +69,16 @@ ColumnLayout {
         text: root.estimate === 0 ? qsTr("No AI calls are needed. No AI task runs in this job yet.")
             : root.estimate < 0 ? qsTr("The calls needed can’t be estimated until the items are known.")
             : qsTr("At least %L1 calls").arg(root.estimate)
+    }
+
+    Label {
+        objectName: "callLimitLocked"
+        visible: root.locked
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        color: root.palette.placeholderText
+        text: qsTr("The limit can’t change until this start is confirmed.")
     }
 
     Label {
