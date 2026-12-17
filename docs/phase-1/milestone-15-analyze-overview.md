@@ -1,6 +1,6 @@
 # P1-M15 — Analyze
 
-Status: Done
+Status: Active
 
 Let the owner analyze waiting or all described photos for one or all accounts. Publish connected triples with evidence and replace an item's earlier AI findings only after a successful analysis.
 
@@ -10,10 +10,10 @@ Plan: [Architecture](milestone-15-analyze-architecture.md)
 
 - Deliver **New analysis**, the account and item choices, estimated items and calls, and **Start analysis**. Default to **Waiting items** across all accounts. Use the shared queue, controls, history, and Problems. Completed Import and Update library results offer **Go to Analyze** when their results include items waiting for analysis. It opens setup, and the owner starts the job. [Analyze GUI](../ux-gui.md#analyzing-the-library)
 - Read saved titles and descriptions, allowed metadata, and bounded local evidence. Describe people generically. Publish claims and evidence for later graph inspection and correction. Video frame evidence, Graph exploration, owner correction controls, web research, Review, and automatic follow-up are scheduled separately. [Owner decisions](../product-behavior.md#deferred-owner-decisions) · [Phase 1 milestones](phase-1.md#milestones)
-- Use PNG in the shared photo description input path used by Import and Update library, including qualified **Ollama native chat - Local** and **oMLX Chat Completions - Local** profiles. Decode originals locally so formats such as HEIC reach the assigned backend as lossless PNG input. Run the live PNG and label tests through oMLX. [Photo input fallback](milestone-15-analyze-architecture.md#photo-input-fallback)
+- Use the shared backend-aware photo preparation in Import and Update library. Analyze reads the resulting saved descriptions and source evidence. [Photo input fallback](milestone-15-analyze-architecture.md#photo-input-fallback)
 - Build on P1-M14's completed description and P1-M13's recoverable dispatch. Use seeded versioned descriptions and controlled replies for repeatable storage, race, and metering checks. Use **Ollama native chat - Local** for the live extraction path, first with a synthetic description and then with descriptions saved by P1-M14 from synthetic photos. Qualify the text extraction request independently of JPEG input. [P1-M14 evidence](milestone-14-photo-titles-and-descriptions-overview.md#acceptance-evidence) · [Ollama validation](milestone-15-analyze-architecture.md#ollama-validation)
 
-## Completion checklist
+## Original completion checklist
 
 - [x] Verify account filters, canonical photo deduplication across accounts, **Waiting items**, **All items**, and the empty-state reasons. Change eligibility between estimate and claim. Verify the set and revisions freeze at first run, survive stop and reopen, and exclude later additions. Verify a queued job with no remaining matches finishes with a frozen total of zero and no attempts.
 - [x] Publish empty, single, and multiple valid findings. Verify typed claims, exact evidence spans including multibyte text, distinct occurrences, supported shared links, and provisional associations. Reject malformed or truncated replies, fabricated evidence and unsupported identities with one item-level Problem and no partial publication.
@@ -24,6 +24,12 @@ Plan: [Architecture](milestone-15-analyze-architecture.md)
 - [x] On disposable Neo4j, verify the backed-up upgrade from populated schema 9, the mixed queue, Stop and Resume, restart, unavailable-profile recovery, and call accounting. Use controlled metered attempts for reservation, exhaustion, and limit increases. Verify a live Ollama job completes with zero metered units.
 - [x] Verify PNG input and the readable and blurred label assertions through the app’s live oMLX connector on disposable Neo4j.
 - [x] On the target Mac, verify setup, history, frozen progress, Problems, focus after state changes, and navigation from completed Import and Update library results. Run applicable [Rust and disposable Neo4j validation](../contribution-guide.md#required-validation), [Qt Quick tests](../contribution-guide.md#qt-quick-validation), and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo). Record evidence and applicable P1-M64 deferrals.
+
+## Reopened acceptance
+
+- [x] Verify Analyze publishes from a description produced using the revised preparation, and can still analyze descriptions saved before the change.
+
+On fresh disposable Neo4j instances, the original-source fixture published a date claim supported by the description generated from the WebP request. The controlled Analyze fixture passed with earlier descriptions and matching embedded observations. The live Ollama fixture analyzed both seeded text and the pair generated from the synthetic HEIC, with zero metered calls.
 
 ## Acceptance evidence
 

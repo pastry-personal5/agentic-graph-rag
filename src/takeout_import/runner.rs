@@ -77,7 +77,7 @@ fn import(
                 report(Phase::Describing, progress(&attempt));
             }
             let source = std::sync::Mutex::new(&mut attempt);
-            let next = service.run(library, &claim, &cancel, |lease, profile| {
+            let next = service.run(library, &claim, &cancel, |lease, profile, formats| {
                 let Some(position) = jobs.photo_position(lease)? else {
                     return Ok(Preparation::Fail);
                 };
@@ -87,7 +87,7 @@ fn import(
                     &lease.revision,
                 );
                 Ok(match original {
-                    Ok(file) => crate::photo_text::prepare(file.path(), profile),
+                    Ok(file) => crate::photo_text::prepare(file.path(), profile, formats),
                     Err(ImportError::Interrupted(reason)) => {
                         Preparation::Stop(Outcome::Interrupted(reason))
                     }

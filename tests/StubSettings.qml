@@ -11,7 +11,7 @@ QtObject {
     property int nextId: 1
 
     function fresh(): var {
-        const tasks = ["photo_title", "photo_description", "video_title", "video_description",
+        const tasks = ["photo_description", "video_description",
             "build_triples", "review_triples", "answer"].map(id => ({
                 id: id, backend: null, type: null, model: null, effort: null, pinnedModel: null,
                 models: [], efforts: [], status: "waiting", reason: "choose_backend"
@@ -25,7 +25,7 @@ QtObject {
             {value: "omlx", label: "oMLX Chat Completions - Local", homeHint: null, grants: "none",
                 defaultHost: "127.0.0.1", defaultPort: "8196"}
         ]
-        return {file: "", callLimit: "10000", callLimitError: "", types: types, backends: [], tasks: tasks}
+        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", types: types, backends: [], tasks: tasks}
     }
 
     function reset(): void {
@@ -178,6 +178,14 @@ QtObject {
         update(next => {
             next.callLimit = text
             next.callLimitError = /^[0-9]+$/.test(text) && Number(text) >= 1 && Number(text) <= 10000000 ? "" : "call_limit"
+        })
+    }
+
+    function setThrottle(text: string): void {
+        call("setThrottle", [text])
+        update(next => {
+            next.throttle = text
+            next.throttleError = text === "auto" || /^[0-9]+$/.test(text) && Number(text) <= 3600 ? "" : "throttle"
         })
     }
 }

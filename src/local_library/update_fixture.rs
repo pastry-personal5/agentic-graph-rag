@@ -2994,15 +2994,15 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
     fixture.query(&format!(
         "MATCH (keep:AGRMedia {{id: '{keep_id}'}})
          UNWIND ['merge-photo-free', 'merge-photo-duplicate', 'merge-photo-settled'] AS job
-         CREATE (old:AGRTask {{key: job + '|{old_id}|photo_title', job_id: job, item: '{old_id}',
-             category: 'photo_title', attempts: 2, photo_revision: keep.digest}})
+         CREATE (old:AGRTask {{key: job + '|{old_id}|photo_description', job_id: job, item: '{old_id}',
+             category: 'photo_description', attempts: 2, photo_revision: keep.digest}})
          SET old.state = CASE job WHEN 'merge-photo-settled' THEN 'leased' ELSE 'done' END,
              old.photo_stage = CASE job WHEN 'merge-photo-settled' THEN null ELSE job + '#2' END
          CREATE (:AGRAttempt {{id: job + '#2', task: old.key, job_id: job,
-             revision: keep.digest, settled: 'used', result: 'staged title'}})
+             revision: keep.digest, settled: 'used', result: 'staged description'}})
          FOREACH (_ IN CASE job WHEN 'merge-photo-duplicate' THEN [1] ELSE [] END |
-             CREATE (:AGRTask {{key: job + '|{keep_id}|photo_title', job_id: job, item: '{keep_id}',
-                 category: 'photo_title', state: 'ready', attempts: 1, photo_revision: keep.digest}}))"
+             CREATE (:AGRTask {{key: job + '|{keep_id}|photo_description', job_id: job, item: '{keep_id}',
+                 category: 'photo_description', state: 'ready', attempts: 1, photo_revision: keep.digest}}))"
     ));
     import("takeout-after-update", "fixture@example.invalid");
     assert_eq!(lookup(), original);
@@ -3067,13 +3067,13 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
                 json!("merge-photo-free"),
                 json!("ready"),
                 json!(2),
-                json!("staged title")
+                json!("staged description")
             ],
             [
                 json!("merge-photo-settled"),
                 json!("ready"),
                 json!(2),
-                json!("staged title")
+                json!("staged description")
             ],
         ]
     );

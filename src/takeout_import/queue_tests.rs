@@ -577,7 +577,7 @@ impl Clock for NoWait {
 
 fn codex(_: Task) -> Result<Profile, WaitReason> {
     Ok(Profile {
-        task: Task::PhotoTitle,
+        task: Task::BuildTriples,
         backend: "codex".into(),
         revision: 1,
         kind: ai::Kind::Codex,
@@ -616,12 +616,13 @@ fn ai_tasks(fixture: &FixtureLibrary, library: &Arc<Writable>) {
         clock: &NoWait,
         profile: &codex,
         default_limit: 5,
+        throttle: agentic_graph_rag_core::ai::Throttle::Off,
         cancel: &cancel,
     };
 
     // At capacity the third task waits and the job stops at its limit.
     let claim = start("ai-limit", 2);
-    jobs.plan(&claim, Task::PhotoTitle, &items[..3]).unwrap();
+    jobs.plan(&claim, Task::BuildTriples, &items[..3]).unwrap();
     assert_eq!(dispatcher.run(&claim), Some(jobs::Outcome::CallLimit));
     assert_eq!((calls("ai-limit").used, calls("ai-limit").reserved), (2, 0));
     let stopped = jobs
@@ -651,7 +652,7 @@ fn ai_tasks(fixture: &FixtureLibrary, library: &Arc<Writable>) {
 
     // Leave one task at each crash point.
     let claim = start("ai-crash", 10);
-    jobs.plan(&claim, Task::PhotoTitle, &items).unwrap();
+    jobs.plan(&claim, Task::BuildTriples, &items).unwrap();
     let leases = jobs.lease(&claim, 4).unwrap();
     assert_eq!(leases.len(), 4);
     // 0: before the reservation. 1: dispatching. 2: replied, never stored.
@@ -709,7 +710,7 @@ fn ai_tasks(fixture: &FixtureLibrary, library: &Arc<Writable>) {
 
     // A reply after Cancel keeps only its settlement.
     let claim = start("ai-cancel", 10);
-    jobs.plan(&claim, Task::PhotoTitle, &items[..1]).unwrap();
+    jobs.plan(&claim, Task::BuildTriples, &items[..1]).unwrap();
     let lease = jobs.lease(&claim, 1).unwrap().remove(0);
     let attempt = jobs.reserve(&lease, true, 5).unwrap().unwrap();
     jobs.apply("ai-cancel", claim.generation, &Event::Cancel)
@@ -744,17 +745,7 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     jobs.fixture_plan_photos(&claim, photos).unwrap();
     assert_eq!(
         fixture.query("MATCH (t:AGRTask {job_id: 'pair-job'}) RETURN count(t)"),
-        [[json!(2)]]
-    );
-
-    let one = jobs.lease(&claim, 1).unwrap().remove(0);
-    let answer_one = jobs.reserve(&one, true, 5).unwrap().unwrap();
-    jobs.settle(&answer_one.id, Some(r#"{"text":"A cup","language":"en"}"#))
-        .unwrap();
-    assert!(jobs.publish(&one, &answer_one.id).unwrap());
-    assert_eq!(
-        fixture.query("MATCH (g:AGRGeneratedText) RETURN count(g)"),
-        [[json!(0)]]
+        [[json!(1)]]
     );
 
     let interrupted = jobs.lease(&claim, 1).unwrap().remove(0);
@@ -771,11 +762,10 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     let leases = jobs.lease(&resumed, 10).unwrap();
     assert_eq!(leases.len(), 1);
     let other = &leases[0];
-    assert_ne!(other.task.category, one.task.category);
     let answer_other = jobs.reserve(other, true, 5).unwrap().unwrap();
     jobs.settle(
         &answer_other.id,
-        Some(r#"{"text":"Tea in a cup","language":"en"}"#),
+        Some(r#"{"title":"A cup","description":"Tea in a cup","language":"en"}"#),
     )
     .unwrap();
     FAULT.set(Some(Fault::CommitReplyLost));
@@ -786,12 +776,25 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     assert!(jobs.publish(other, &answer_other.id).unwrap());
     assert_eq!(
         fixture.query(
-            "MATCH (g:AGRGeneratedText)-[:AGR_TEXT_OF]->(:AGRMedia {id:'pair-item'})
-        RETURN g.source_digest, g.language ORDER BY g.id"
+            "MATCH (g:AGRGeneratedText)-[:AGR_TEXT_OF]->(m:AGRMedia {id:'pair-item'})
+        RETURN g.kind, g.text, g.source_digest, g.language,
+            g.id IN [m.current_title_id, m.current_description_id] ORDER BY g.kind"
         ),
         [
-            [json!("pair-digest"), json!("en")],
-            [json!("pair-digest"), json!("en")]
+            [
+                json!("photo_description"),
+                json!("Tea in a cup"),
+                json!("pair-digest"),
+                json!("en"),
+                json!(true)
+            ],
+            [
+                json!("photo_title"),
+                json!("A cup"),
+                json!("pair-digest"),
+                json!("en"),
+                json!(true)
+            ]
         ]
     );
     jobs.apply(&resumed.job_id, resumed.generation, &Event::Finish)
@@ -803,7 +806,7 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
             finished.calls.described,
             finished.calls.waiting_analysis
         ),
-        (2, 1, 1)
+        (1, 1, 1)
     );
 
     jobs.add(&request(
@@ -821,14 +824,8 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     )
     .unwrap();
     let leases = jobs.lease(&replacement, 2).unwrap();
-    let first = jobs.reserve(&leases[0], true, 5).unwrap().unwrap();
-    let later = jobs.reserve(&leases[1], true, 5).unwrap().unwrap();
-    jobs.settle(
-        &first.id,
-        Some(r#"{"text":"Discard this staged replacement","language":"en"}"#),
-    )
-    .unwrap();
-    assert!(jobs.publish(&leases[0], &first.id).unwrap());
+    assert_eq!(leases.len(), 1);
+    let later = jobs.reserve(&leases[0], true, 5).unwrap().unwrap();
     jobs.apply(&replacement.job_id, replacement.generation, &Event::Cancel)
         .unwrap();
     assert_eq!(
@@ -848,7 +845,7 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
             "MATCH (a:AGRAttempt {job_id: 'pair-replacement'})
             RETURN count(a.result), count(a)"
         ),
-        [[json!(0), json!(2)]],
+        [[json!(0), json!(1)]],
     );
 
     // Another verified observation can restore the original bytes while a
@@ -869,11 +866,11 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     )
     .unwrap();
     let leases = jobs.lease(&stale, 2).unwrap();
+    assert_eq!(leases.len(), 1);
     let dispatched = jobs.reserve(&leases[0], true, 5).unwrap().unwrap();
     let observation = library.fixture_claim("pair-original-observed");
     jobs.fixture_plan_photos(&observation, photos).unwrap();
     assert!(jobs.lease(&observation, 2).unwrap().is_empty());
-    assert_eq!(jobs.reserve(&leases[1], true, 5), Err(StoreError::Rejected));
     assert_eq!(
         jobs.settle(&dispatched.id, Some("Superseded result"))
             .unwrap()
@@ -896,6 +893,44 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
         (analyzed.calls.described, analyzed.calls.waiting_analysis),
         (1, 0)
     );
+
+    // A library from before the combined request: a staged description waits
+    // for its separate title task. App start removes the title task and sends
+    // the photo again.
+    fixture.query(
+        "CREATE (:AGRTask {key: 'legacy|pair-item|photo_title', job_id: 'legacy', item: 'pair-item',
+            category: 'photo_title', state: 'ready', attempts: 1, photo_revision: 'pair-digest'}),
+         (:AGRAttempt {id: 'legacy|pair-item|photo_title#1', task: 'legacy|pair-item|photo_title',
+            job_id: 'legacy', settled: 'used', result: 'title'}),
+         (:AGRTask {key: 'legacy|pair-item|photo_description', job_id: 'legacy', item: 'pair-item',
+            category: 'photo_description', state: 'done', attempts: 1, photo_revision: 'pair-digest',
+            photo_stage: 'legacy|pair-item|photo_description#1'}),
+         (:AGRAttempt {id: 'legacy|pair-item|photo_description#1',
+            task: 'legacy|pair-item|photo_description', job_id: 'legacy', settled: 'used',
+            result: 'description'}),
+         (:AGRAttempt {id: 'legacy|pair-item|photo_description#0',
+            task: 'legacy|pair-item|photo_description', job_id: 'legacy', settled: 'used',
+            result: '{\"text\":\"description only\"}'})",
+    );
+    for _ in 0..2 {
+        jobs.recover(true).unwrap();
+        assert_eq!(
+            fixture.query(
+                "MATCH (t:AGRTask {job_id: 'legacy'}) RETURN t.category, t.state, t.photo_stage"
+            ),
+            [[json!("photo_description"), json!("ready"), json!(null)]]
+        );
+        assert_eq!(
+            fixture.query(
+                "MATCH (a:AGRAttempt {job_id: 'legacy'}) RETURN a.id, a.settled, a.result ORDER BY a.id"
+            ),
+            [
+                [json!("legacy|pair-item|photo_description#0"), json!("used"), json!(null)],
+                [json!("legacy|pair-item|photo_description#1"), json!("used"), json!(null)],
+                [json!("legacy|pair-item|photo_title#1"), json!("used"), json!(null)],
+            ]
+        );
+    }
 }
 
 #[test]
@@ -905,8 +940,8 @@ fn disposable_neo4j_describes_original_takeout_with_ollama() {
 }
 
 #[test]
-#[ignore = "requires disposable Neo4j and a PNG-qualified loopback Ollama"]
-fn disposable_neo4j_checks_ollama_png_input() {
+#[ignore = "requires disposable Neo4j and a qualified loopback Ollama"]
+fn disposable_neo4j_checks_ollama_photo_input() {
     original_source_jobs(None, false, ai::Kind::Ollama);
 }
 
@@ -918,52 +953,77 @@ fn disposable_neo4j_describes_original_takeout_with_omlx() {
 
 #[test]
 #[ignore = "requires a disposable Neo4j library and qualified oMLX Local image inference"]
-fn disposable_neo4j_checks_omlx_png_input() {
+fn disposable_neo4j_checks_omlx_webp_input() {
     original_source_jobs(None, false, ai::Kind::Omlx);
 }
 
 #[test]
 #[ignore = "requires a disposable Neo4j library"]
 fn disposable_neo4j_describes_original_sources() {
-    let provider = |call: &Call| {
-        let Call::Photo {
-            profile,
-            bytes,
-            dimensions,
-            metadata,
-            ..
-        } = call
-        else {
-            panic!("expected original photo");
-        };
-        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
-        match profile.kind {
-            ai::Kind::Ollama => {}
-            ai::Kind::Codex => {
-                assert_eq!(profile.model, profile.task.id());
-                assert_eq!(profile.effort, Some(ai::Effort::Low));
+    let provider =
+        |call: &Call| {
+            if let Call::Analysis {
+                prompt, signature, ..
+            } = call
+            {
+                assert!(prompt.contains("A bottle labeled 茶 (cha)."));
+                assert!(prompt.contains("2026-05-04"));
+                assert!(!prompt.contains("synthetic private caption"));
+                let reply = json!({"claims": [{
+                    "predicate": "captured_on", "type": "date", "value": "2026-05-04",
+                    "evidence": [{"input": 2, "quote": "2026-05-04"}]
+                }]});
+                return Reply::Answer(json!({
+                "signature": signature, "reply": reply.to_string(), "model": "fixture-analysis"
+            }).to_string());
             }
-            _ => panic!("unexpected photo backend"),
-        }
-        let text = if profile.task == Task::PhotoTitle {
-            "Tea"
-        } else {
-            "A bottle labeled 茶 (cha)."
+            let Call::Photo {
+                profile,
+                bytes,
+                media_type,
+                dimensions,
+                metadata,
+                ..
+            } = call
+            else {
+                panic!("expected original photo");
+            };
+            if metadata.format.as_deref() == Some("public.heic") {
+                assert_eq!(*media_type, "image/webp");
+                assert_eq!(&bytes[8..12], b"WEBP");
+            }
+            match profile.kind {
+                ai::Kind::Ollama => {}
+                ai::Kind::Codex => {
+                    assert_eq!(profile.model, profile.task.id());
+                    assert_eq!(profile.effort, Some(ai::Effort::Low));
+                }
+                _ => panic!("unexpected photo backend"),
+            }
+            if *dimensions == [1, 1] {
+                return Reply::Failed { retry: false };
+            }
+            // Each photo's first call fails once and its retry succeeds, so a
+            // limit of one call stops between them, as the title call once did.
+            static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            if CALLS
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                .is_multiple_of(2)
+            {
+                return Reply::Failed { retry: true };
+            }
+            Reply::Answer(
+                json!({
+                    "title": "Tea", "description": "A bottle labeled 茶 (cha).",
+                    "language": "en", "mime": media_type,
+                    "width": dimensions[0], "height": dimensions[1],
+                    "original_format": metadata.format,
+                    "original_capture_date": metadata.capture_date,
+                    "original_capture_local_time": metadata.capture_local_time,
+                })
+                .to_string(),
+            )
         };
-        if *dimensions == [1, 1] {
-            return Reply::Failed { retry: false };
-        }
-        Reply::Answer(
-            json!({
-                "text": text, "language": "en", "mime": "image/png",
-                "width": dimensions[0], "height": dimensions[1],
-                "original_format": metadata.format,
-                "original_capture_date": metadata.capture_date,
-                "original_capture_local_time": metadata.capture_local_time,
-            })
-            .to_string(),
-        )
-    };
     original_source_jobs(Some(provider), false, ai::Kind::Ollama);
 }
 
@@ -1019,13 +1079,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
         .flatten();
     backend.endpoint = unqualified.as_ref().unwrap_or(&qualified_endpoint).clone();
     preferences.put_backend(backend.clone());
-    let mut title_backend = backend.clone();
-    title_backend.id = "synthetic-local-title".into();
-    title_backend.alias = format!("fixture-{}-title", kind.code());
-    title_backend.think = false;
     if live {
-        preferences.put_backend(title_backend.clone());
-        preferences.assign(Task::PhotoTitle, &title_backend.id);
         preferences.assign(Task::PhotoDescription, &backend.id);
         let model_variable = match kind {
             ai::Kind::Omlx => "AGR_FIXTURE_OMLX_MODEL",
@@ -1036,17 +1090,17 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             _ => "qwen3.6:35b-a3b",
         };
         let model = std::env::var(model_variable).unwrap_or_else(|_| default_model.to_owned());
-        preferences.set_model(Task::PhotoTitle, &model, None);
         preferences.set_model(Task::PhotoDescription, &model, None);
     } else {
         let mut codex = ai::Backend::new("fixture-codex".into(), ai::Kind::Codex);
         codex.alias = "fixture-codex".into();
         preferences.put_backend(codex);
-        for task in [Task::PhotoTitle, Task::PhotoDescription] {
-            preferences.assign(task, "fixture-codex");
-            preferences.set_model(task, task.id(), None);
-            preferences.set_effort(task, ai::Effort::Low);
-        }
+        preferences.assign(Task::BuildTriples, "fixture-codex");
+        preferences.set_model(Task::BuildTriples, "fixture-analysis", None);
+        let task = Task::PhotoDescription;
+        preferences.assign(task, "fixture-codex");
+        preferences.set_model(task, task.id(), None);
+        preferences.set_effort(task, ai::Effort::Low);
     }
     crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready).unwrap();
     assert_eq!(crate::ai_backends::load(&prefs).0, preferences);
@@ -1079,10 +1133,8 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             fixture.query("MATCH (a:AGRAttempt) RETURN count(a)"),
             [[json!(0)]]
         );
-        backend.endpoint = qualified_endpoint.clone();
-        title_backend.endpoint = qualified_endpoint;
+        backend.endpoint = qualified_endpoint;
         preferences.put_backend(backend);
-        preferences.put_backend(title_backend);
         crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready)
             .unwrap();
         queue.resume(&job.id, waiting.generation).unwrap();
@@ -1094,13 +1146,11 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             (State::Stopped, Some(Reason::CallLimit))
         );
         assert_eq!((stopped.calls.used, stopped.calls.described), (1, 0));
-        // Changing the saved assignments must leave the waiting category on
+        // Changing the saved assignment must leave the waiting category on
         // the model and effort frozen when the import started.
         let mut changed = preferences.clone();
-        for task in [Task::PhotoTitle, Task::PhotoDescription] {
-            changed.set_model(task, "changed-in-settings", None);
-            changed.set_effort(task, ai::Effort::High);
-        }
+        changed.set_model(Task::PhotoDescription, "changed-in-settings", None);
+        changed.set_effort(Task::PhotoDescription, ai::Effort::High);
         crate::ai_backends::save(&prefs, &changed, crate::ai_backends::FileState::Ready).unwrap();
         queue.limit(&job.id, stopped.generation, 2).unwrap();
         queue.resume(&job.id, stopped.generation).unwrap();
@@ -1129,12 +1179,21 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             size(g.text) > 0, g.original_format, g.original_capture_date, g.original_capture_local_time
         ORDER BY g.kind",
     );
+    // One request writes both texts.
+    let mime = match (live, kind) {
+        (true, ai::Kind::Ollama) => {
+            let mime = out[0][1].as_str().unwrap();
+            assert!(matches!(mime, "image/png" | "image/webp"));
+            mime
+        }
+        _ => "image/webp",
+    };
     assert_eq!(
         out,
         [
             [
                 json!("photo_description"),
-                json!("image/png"),
+                json!(mime),
                 json!(true),
                 json!(true),
                 json!(true),
@@ -1145,7 +1204,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             ],
             [
                 json!("photo_title"),
-                json!("image/png"),
+                json!(mime),
                 json!(true),
                 json!(true),
                 json!(true),
@@ -1186,6 +1245,20 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             "the blurred label must omit guessed text"
         );
     } else if !live {
+        let store = queue.store();
+        let analysis = store
+            .analysis_request(None, false, "prepared-photo-analysis".into(), 1)
+            .unwrap();
+        queue.start(&analysis).unwrap();
+        queue.run_next().unwrap();
+        let analyzed = super::queue_tests::job(&queue, "prepared-photo-analysis");
+        assert_eq!(analyzed.state, State::Done);
+        let progress = analyzed.analysis.unwrap();
+        assert_eq!(
+            (progress.total, progress.succeeded, progress.triples),
+            (1, 1, 1)
+        );
+
         verify_described_update(&fixture, &library);
         let mixed = inputs.0.join("mixed");
         fs::create_dir_all(mixed.join(ENGLISH)).unwrap();
@@ -1586,7 +1659,7 @@ fn configured_analysis(
             .unwrap_or_else(|_| "http://127.0.0.1:8186".into());
     }
     preferences.put_backend(backend.clone());
-    for task in [Task::BuildTriples, Task::PhotoTitle, Task::PhotoDescription] {
+    for task in [Task::BuildTriples, Task::PhotoDescription] {
         preferences.assign(task, &backend.id);
         preferences.set_model(
             task,

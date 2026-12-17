@@ -240,10 +240,10 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             fixture.query(
                 "MATCH (j:AGRJob {id: 'prior-import'})
                  SET j.calls_limit = 9, j.calls_used = 1, j.calls_reserved = 0
-                 CREATE (:AGRTask {key: 'prior-import|m|photo_title', job_id: j.id,
-                    item: 'm', category: 'photo_title', state: 'done', attempts: 1}),
-                    (:AGRAttempt {id: 'prior-import|m|photo_title#1',
-                     task: 'prior-import|m|photo_title', job_id: j.id,
+                 CREATE (:AGRTask {key: 'prior-import|m|photo_description', job_id: j.id,
+                    item: 'm', category: 'photo_description', state: 'done', attempts: 1}),
+                    (:AGRAttempt {id: 'prior-import|m|photo_description#1',
+                     task: 'prior-import|m|photo_description', job_id: j.id,
                      metered: true, revision: 'd', settled: 'used'})",
             );
         }

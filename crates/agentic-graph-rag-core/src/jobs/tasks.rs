@@ -3,10 +3,15 @@
 
 use super::{Cancel, Claim, Job, Outcome, State, StoreError};
 use crate::{
-    ai::{Profile, Task, WaitReason},
+    ai::{Profile, Task, Throttle, WaitReason},
     import::{Interruption, Place},
 };
-use std::{collections::VecDeque, sync::Mutex, thread, time::Duration};
+use std::{
+    collections::VecDeque,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
 /// Attempts per task, charged or not, before the item fails.
 pub const ATTEMPTS: u32 = 3;
@@ -203,6 +208,7 @@ pub enum Call {
     Photo {
         profile: Profile,
         bytes: Vec<u8>,
+        media_type: &'static str,
         dimensions: [usize; 2],
         metadata: Box<OriginalPhotoMetadata>,
         provider_version: Option<String>,
@@ -285,6 +291,8 @@ pub struct Dispatcher<'a, S> {
     /// The Settings default, saved on a job that has no limit yet.
     pub default_limit: u32,
     pub cancel: &'a Cancel,
+    /// The Settings pause after each sent call.
+    pub throttle: Throttle,
 }
 
 impl<S: TaskStore> Dispatcher<'_, S> {
@@ -299,7 +307,13 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             Err(StoreError::Rejected) => return Ok(Sent::Stale),
             Err(error) => return Err(error),
         };
-        Ok(match self.provider.send(&attempt, call) {
+        let started = Instant::now();
+        let reply = self.provider.send(&attempt, call);
+        let pause = match reply {
+            Reply::Unsent | Reply::UnsentPermanent => Duration::ZERO,
+            _ => self.throttle.pause(started.elapsed()),
+        };
+        let sent = match reply {
             Reply::Unsent => {
                 self.store.release(&attempt.id)?;
                 Sent::Again
@@ -321,7 +335,19 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 self.store.settle(&attempt.id, None)?;
                 Sent::Again
             }
-        })
+        };
+        // After the settle, so a stop during the pause keeps the answer.
+        self.pause(pause);
+        Ok(sent)
+    }
+
+    /// Sleeps in steps of at most a second, so a stop ends the pause.
+    fn pause(&self, mut left: Duration) {
+        while !left.is_zero() && !self.cancel.is_set() {
+            let step = left.min(Duration::from_secs(1));
+            self.clock.sleep(step);
+            left -= step;
+        }
     }
 
     /// Run one leased task. Returns why it waits, if it does.

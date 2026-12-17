@@ -105,15 +105,20 @@ fn renders_original_pixels_without_source_metadata() {
     let directory = TempDirectory::new();
     let original = directory.0.join("original.jpg");
     fs::write(&original, OFFSET_JPEG).unwrap();
-    for (png, format) in [(false, "public.jpeg"), (true, "public.png")] {
-        let (bytes, size, metadata) = render_original(&original, png).unwrap();
-        assert_eq!(size, [32, 64]);
+    for (target, format) in [
+        (PhotoFormat::Jpeg, "public.jpeg"),
+        (PhotoFormat::Png, "public.png"),
+    ] {
+        let photo = render_original(&original, &[target], Kind::Ollama).unwrap();
+        assert_eq!(photo.format, target);
+        assert_eq!(photo.dimensions, [32, 64]);
+        let metadata = photo.metadata;
         assert_eq!(metadata.format.as_deref(), Some("public.jpeg"));
         assert_eq!(metadata.capture_ms, Some(1_777_863_600_250));
         assert_eq!(metadata.capture_date.as_deref(), Some("2026-05-04"));
         let place = metadata.camera_place.unwrap();
         assert!((place.latitude + 33.5).abs() < 1e-6 && (place.longitude - 126.5).abs() < 1e-6);
-        let image = decode(&bytes).unwrap();
+        let image = decode(&photo.bytes).unwrap();
         assert_eq!(
             (image.width, image.height, image.format.as_str()),
             (32, 64, format)
@@ -121,7 +126,7 @@ fn renders_original_pixels_without_source_metadata() {
         assert_eq!(image.observation, Observation::new(Origin::Embedded));
     }
     fs::write(&original, &OFFSET_JPEG[..20]).unwrap();
-    assert!(render_original(&original, false).is_none());
+    assert!(render_original(&original, &[PhotoFormat::Jpeg], Kind::Ollama).is_none());
 
     let mut oversized = OFFSET_JPEG.to_vec();
     let frame = oversized
@@ -131,9 +136,140 @@ fn renders_original_pixels_without_source_metadata() {
     // The JPEG frame declares 8192 × 8192 pixels, above the original decode bound.
     oversized[frame + 5..frame + 9].copy_from_slice(&[0x20, 0, 0x20, 0]);
     fs::write(&original, oversized).unwrap();
-    assert!(render_original(&original, false).is_none());
+    assert!(render_original(&original, &[PhotoFormat::Jpeg], Kind::Ollama).is_none());
 
     fs::copy("tests/fixtures/readable-brand.jpg", &original).unwrap();
     assert_eq!(thumbnail_size(&read(&original).unwrap()), (512, 384));
-    assert_eq!(render_original(&original, false).unwrap().1, [640, 480]);
+    assert_eq!(
+        render_original(&original, &[PhotoFormat::Jpeg], Kind::Ollama)
+            .unwrap()
+            .dimensions,
+        [640, 480]
+    );
+}
+
+#[test]
+fn photo_input_keeps_qualified_encodings_and_prefers_webp_for_heic() {
+    let directory = TempDirectory::new();
+    // Identify by bytes even when the staged file has a generic name.
+    let source = directory.0.join("original");
+    fs::write(&source, LOCAL_HEIC).unwrap();
+    let webp = render_original(&source, &PhotoFormat::ALL, Kind::Ollama).unwrap();
+    assert_eq!(webp.format, PhotoFormat::Webp);
+    assert_eq!(webp.dimensions, [64, 32]);
+    assert_eq!(webp.metadata.format.as_deref(), Some("public.heic"));
+    assert_eq!(
+        decode(&webp.bytes).unwrap().observation,
+        Observation::new(Origin::Embedded)
+    );
+    let png = render_original(
+        &source,
+        &[PhotoFormat::Png, PhotoFormat::Jpeg],
+        Kind::Ollama,
+    )
+    .unwrap();
+    assert_eq!(png.format, PhotoFormat::Png);
+    let jpeg = render_original(&source, &[PhotoFormat::Jpeg], Kind::Ollama).unwrap();
+    assert_eq!(jpeg.format, PhotoFormat::Jpeg);
+    for original in [webp, png] {
+        fs::write(&source, &original.bytes).unwrap();
+        let prepared = render_original(&source, &PhotoFormat::ALL, Kind::Ollama).unwrap();
+        assert_eq!(prepared.format, original.format);
+        assert_eq!(prepared.bytes, original.bytes);
+        assert_eq!(prepared.dimensions, original.dimensions);
+    }
+    let clean_jpeg = include_bytes!("../../tests/fixtures/readable-brand.jpg");
+    fs::write(&source, clean_jpeg).unwrap();
+    let preserved = render_original(&source, &PhotoFormat::ALL, Kind::Ollama).unwrap();
+    assert_eq!(preserved.format, PhotoFormat::Jpeg);
+    assert!(
+        preserved.bytes == clean_jpeg,
+        "metadata-free JPEG should keep its bytes"
+    );
+
+    let mut commented_jpeg = clean_jpeg.to_vec();
+    commented_jpeg.splice(20..20, *b"\xff\xfe\x00\x09comment");
+    fs::write(&source, &commented_jpeg).unwrap();
+    let normalized = render_original(&source, &PhotoFormat::ALL, Kind::Ollama).unwrap();
+    assert_eq!(normalized.format, PhotoFormat::Jpeg);
+    assert_eq!(normalized.dimensions, preserved.dimensions);
+    assert!(!normalized.bytes.windows(7).any(|bytes| bytes == b"comment"));
+}
+
+#[test]
+fn photo_input_scales_to_dimension_and_payload_limits_in_the_qualified_format() {
+    let path = Path::new("tests/fixtures/readable-brand.jpg");
+    let formats = [PhotoFormat::Jpeg];
+    let bounded = render_photo(path, &formats, PHOTO_BYTES, 320, 0).unwrap();
+    assert_eq!(bounded.dimensions, [320, 240]);
+    let budget = bounded.bytes.len() / 2;
+    let resized = render_photo(path, &formats, budget, 320, 0).unwrap();
+    assert_eq!(resized.format, PhotoFormat::Jpeg);
+    assert!(resized.bytes.len() <= budget);
+    let [width, height] = resized.dimensions;
+    assert!(width < 320);
+    assert!(width.abs_diff(height * 4 / 3) <= 1);
+}
+
+#[test]
+fn omlx_preserves_dimensions_and_allows_larger_photo_payloads() {
+    let directory = TempDirectory::new();
+    let source = directory.0.join("wide.bmp");
+    let formats = [PhotoFormat::Png];
+    fs::write(&source, noisy_bitmap(8191, 192)).unwrap();
+
+    let preserved = render_original(&source, &formats, Kind::Omlx).unwrap();
+    assert_eq!(preserved.dimensions, [8191, 192]);
+    assert!(preserved.bytes.len() > PHOTO_BYTES);
+    let resized = render_original(&source, &formats, Kind::Ollama).unwrap();
+    assert_eq!(resized.dimensions[0], PHOTO_SIDE);
+    assert!(resized.bytes.len() <= PHOTO_BYTES);
+    assert!(
+        render_photo(
+            &source,
+            &formats,
+            PHOTO_BYTES,
+            PHOTO_SIDE,
+            OMLX_PRESERVE_BELOW
+        )
+        .is_none()
+    );
+
+    let fallback = render_photo(
+        &source,
+        &[PhotoFormat::Png, PhotoFormat::Jpeg],
+        PHOTO_BYTES,
+        PHOTO_SIDE,
+        OMLX_PRESERVE_BELOW,
+    )
+    .unwrap();
+    assert_eq!(fallback.format, PhotoFormat::Jpeg);
+    assert_eq!(fallback.dimensions, [8191, 192]);
+
+    fs::write(&source, noisy_bitmap(8192, 192)).unwrap();
+    let at_boundary = render_original(&source, &formats, Kind::Omlx).unwrap();
+    assert_eq!(at_boundary.dimensions, [PHOTO_SIDE, 96]);
+}
+
+// A deterministic 24-bit BMP with enough color variation to exceed the standard PNG budget.
+fn noisy_bitmap(width: u32, height: u32) -> Vec<u8> {
+    let row = (width * 3).next_multiple_of(4);
+    let length = 54 + row * height;
+    let mut bitmap = vec![0; length as usize];
+    bitmap[..2].copy_from_slice(b"BM");
+    bitmap[2..6].copy_from_slice(&length.to_le_bytes());
+    bitmap[10..14].copy_from_slice(&54u32.to_le_bytes());
+    bitmap[14..18].copy_from_slice(&40u32.to_le_bytes());
+    bitmap[18..22].copy_from_slice(&width.to_le_bytes());
+    bitmap[22..26].copy_from_slice(&height.to_le_bytes());
+    bitmap[26..28].copy_from_slice(&1u16.to_le_bytes());
+    bitmap[28..30].copy_from_slice(&24u16.to_le_bytes());
+    let mut noise = 1u32;
+    for byte in &mut bitmap[54..] {
+        noise ^= noise << 13;
+        noise ^= noise >> 17;
+        noise ^= noise << 5;
+        *byte = noise as u8;
+    }
+    bitmap
 }

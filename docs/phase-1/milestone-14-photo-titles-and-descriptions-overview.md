@@ -1,6 +1,6 @@
 # P1-M14 — Photo Titles and Descriptions
 
-Status: Done
+Status: Active
 
 Generate a title and description from the original file for each eligible photo during Import and Update library. Show the saved pair in Browse and expose the current description revision for Analyze.
 
@@ -8,17 +8,19 @@ Plan: [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md)
 
 ## Owner decision
 
+On 2026-12-18 the owner chose one AI request per photo for its title and description. Settings shows one **Generate photo title and description** row, which keeps the earlier description assignment, or the title assignment when there was no description assignment. Video title and description share one row the same way. Unfinished separate title and description work from earlier libraries is sent again as one request. Published pairs and settled call accounting stay. Live provider tests use oMLX. [Owner-approved constraints](../product-behavior.md#owner-approved-constraints)
+
 On 2026-12-17 the owner chose original photos for title and description generation. Import uses the original Takeout file. Update library uses the verified stored-photo download at the quality Google Photos provides. Browse continues to use its retained thumbnails, and the jobs release full-size source files after processing. [Owner-approved constraints](../product-behavior.md#owner-approved-constraints)
 
 On 2026-12-16 the owner qualified the installed Qwen digest for local JPEG input in alt-ai P4-M1. Use the qualified local-only Ollama route and keep its exact digest check. The earlier research records the digest mismatch that prompted qualification. M14 verifies the app's actual image request through the current pin. [Owner-approved constraints](../product-behavior.md#owner-approved-constraints) · [Initial compatibility probe](../archive/research/p1-m1/local-ai-and-qt.md#local-compatibility-result)
 
 ## Scope and prerequisites
 
-- Use P1-M32's pinned connectors and P1-M13's recoverable tasks, reservations and call limits. Use separate Settings assignments for title and description. Run both source adapters with a deterministic provider. Use **Ollama native chat - Local** with synthetic photos for live provider tests, as the owner requested. [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification)
+- Use P1-M32's pinned connectors and P1-M13's recoverable tasks, reservations and call limits. Use one Settings assignment and one request for the title and description. Run both source adapters with a deterministic provider. Use **Ollama native chat - Local** with synthetic photos for live provider tests, as the owner requested. [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification)
 - Describe new and matched photos that lack a pair for the current input. Keep one pair per canonical photo across account copies. Carry source captions separately. A later import or update can retry an included photo after a failure.
 - Deliver stored text and the waiting-for-analysis read contract. Analyze execution and navigation from job results belong to [P1-M15](phase-1.md#p1-m15--analyze). Video descriptions, visual indexing and search, automatic follow-up, and a library-wide description backfill are outside M14.
 
-## Completion checklist
+## Original completion checklist
 
 - [x] With a synthetic photo of a readable brand label, verify that the saved description includes the original characters and a reliable romanization. With a blurred label, verify that the description avoids guessing.
 - [x] Verify the two assignments use their own frozen profiles and actual request shapes. On the target Mac, send synthetic photos through the qualified JPEG route using **Ollama native chat - Local**. Verify supported PNG request shapes and provider options with deterministic tests. Exercise unavailable and unqualified profiles and verify they show typed reasons and submit no photo. For metered dispatch, prove the distinction between unsent and uncertain outcomes.
@@ -28,6 +30,24 @@ On 2026-12-16 the owner qualified the installed Qwen digest for local JPEG input
 - [x] In Browse, check the title and capture-time fallback, generated text and distinct source caption, and two different photos with identical titles. Check **Duplicates** and confirm filenames and source paths are hidden. Check progress and history count saved pairs separately from added items, and expose the waiting-for-analysis count. Verify the saved description revision satisfies the P1-M15 eligibility predicate and leaves triples untouched.
 - [x] Upgrade a populated schema-8 disposable library and verify job checkpoints and accounting survive. Remove a photo with current and superseded text and staged work, then deliver a late reply. Verify that all private text and evidence are purged and only necessary call settlement survives.
 - [x] Run applicable [Rust and disposable Neo4j validation](../contribution-guide.md#required-validation), [Qt Quick tests](../contribution-guide.md#qt-quick-validation), and short [target Mac checks with Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo) for Settings, Browse and job controls. Record evidence for each checked item, including the applicable [P1-M64 deferrals](../contribution-guide.md#test-scope-by-milestone).
+
+## Reopened acceptance
+
+- [x] Verify that oMLX preserves dimensions below 8,192 pixels on both sides, including payloads above the standard byte budget. Verify the boundary and the standard resize rule.
+
+- [x] Verify compatible JPEG, PNG, and WebP input, HEIC to WebP, qualified fallback, resizing, and the MIME and dimensions recorded per request.
+- [x] Verify the selected formats through the original-source and live local fixtures.
+
+`make check` passed. The media tests verified byte preservation, orientation and metadata normalization, HEIC-to-WebP conversion, and dimension and byte limits. On fresh disposable Neo4j instances, the original-source fixture verified separate PNG title and WebP description requests and saved provenance. The shared queue fixture passed, and the live oMLX fixture saved both outputs from the synthetic HEIC as WebP. oMLX also passed the readable and blurred label checks with the revised preparation. The live Ollama fixture passed with the PNG-qualified `0ce5ff81…` digest.
+
+The oMLX dimension regression passed with an 8,191 × 192 PNG over the standard byte budget. It also checked same-size fallback, the 8,192-pixel boundary, and standard resizing for Ollama. `make check`, the original-source fixture, and the live oMLX WebP fixture passed.
+
+- [x] Verify that one request returns a JSON title and description, with a JSON Schema for Codex and the JSON contract in the prompt for oMLX and Ollama. Reject the reply when either text is missing or invalid.
+- [x] Verify one task per photo, one call charged per photo, and both texts published together from that reply. Check the description and title IDs, Browse pointers, and the waiting-for-analysis count.
+- [x] Verify that the preferences migration keeps the description row, falls back to the title row, and drops title rows. Verify that app start removes legacy title tasks, clears their staged text, and sends an unfinished photo again.
+- [x] Verify the readable and blurred label checks and the synthetic HEIC through the live oMLX fixture. Check the single Settings row with Qt Quick tests.
+
+`make check` passed with 165 tests, and the offscreen server-backed Qt Quick suite passed with 113 tests and one skipped. Unit tests cover the reply parser and text validation, and the preferences migration from version 3. On fresh disposable Neo4j instances, the queue fixture verified one task per photo, one charged call, and both texts published together with their IDs and Browse pointers. It also verified that app start removes legacy title tasks, resets a staged description, and clears description-only results, and that a replay changes nothing. The original-source fixture covered Import and both Update library runners. Its first call for each photo fails once and is retried, so a limit of one call still stops and resumes. The removal, restart, and schema 8 and 9 upgrade fixtures passed. The live oMLX fixtures passed the readable and blurred label checks and saved both texts from the synthetic HEIC as WebP.
 
 ## Acceptance evidence
 

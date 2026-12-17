@@ -301,9 +301,9 @@ Item {
         function test_assignsTasksAndAppliesOneBackendToAll() {
             const codex = addSavedBackend("main", "codex")
             const claude = addSavedBackend("claude", "claude_code")
-            compare(count("taskStatus"), 7)
+            compare(count("taskStatus"), 5)
 
-            stub.assign("photo_title", codex)
+            stub.assign("photo_description", codex)
             stub.assign("answer", claude)
             compare(stub.state.tasks[0].type, "codex")
             verify(named("taskModelBox", 0).visible)
@@ -361,6 +361,30 @@ Item {
             keyClick(Qt.Key_5)
             compare(stub.state.callLimitError, "")
             compare(count("callLimitError"), 0)
+        }
+
+        function test_setsTheThrottle() {
+            settings.selectedCategory = 1
+            const box = named("throttleModeBox")
+            const field = named("throttleSecondsField")
+            compare(box.currentIndex, 1)
+            compare(field.text, "0")
+            field.forceActiveFocus()
+            field.selectAll()
+            keyClick(Qt.Key_9)
+            keyClick(Qt.Key_9)
+            keyClick(Qt.Key_9)
+            keyClick(Qt.Key_9)
+            compare(lastCall().args, ["9999"])
+            tryCompare(named("throttleError"), "text", "Enter a whole number of seconds from 0 to 3,600.")
+            keyClick(Qt.Key_Backspace)
+            compare(stub.state.throttleError, "")
+            box.activated(0)
+            compare(lastCall().args, ["auto"])
+            tryCompare(box, "currentIndex", 0)
+            compare(field.visible, false)
+            box.activated(1)
+            compare(lastCall().args, ["999"])
         }
     }
 }

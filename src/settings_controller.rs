@@ -1,11 +1,13 @@
-//! Settings: AI backends, task assignments, permissions, and the call limit.
+//! Settings: AI backends, task assignments, permissions, the call limit, and
+//! the throttle.
 //! Valid edits save at once. Invalid edits and new rows stay as drafts until
 //! they pass, and are discarded when Settings closes.
 
 use crate::ai_backends::{self, FileState, Host};
 use agentic_graph_rag_core::ai::{
-    Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, WaitReason,
-    alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint, omlx_endpoint,
+    Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, Throttle,
+    WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint,
+    omlx_endpoint,
 };
 use alt_ai::Client;
 use cxx_qt::{CxxQtType, Threading};
@@ -125,6 +127,11 @@ mod ffi {
         #[cxx_name = "setCallLimit"]
         fn set_call_limit(self: Pin<&mut SettingsController>, text: &QString);
 
+        /// `auto`, or whole seconds.
+        #[qinvokable]
+        #[cxx_name = "setThrottle"]
+        fn set_throttle(self: Pin<&mut SettingsController>, text: &QString);
+
         #[qsignal]
         #[cxx_name = "viewChanged"]
         fn view_changed(self: Pin<&mut SettingsController>);
@@ -163,10 +170,8 @@ pub fn call_setup() -> (u32, Option<u64>) {
             })
             .clone()
     });
-    let metered = agentic_graph_rag_core::ai::metered_categories(
-        &preferences,
-        &[Task::PhotoTitle, Task::PhotoDescription],
-    );
+    let metered =
+        agentic_graph_rag_core::ai::metered_categories(&preferences, &[Task::PhotoDescription]);
     (
         preferences.call_limit,
         agentic_graph_rag_core::ai::estimate(None, metered),
@@ -227,6 +232,7 @@ pub struct SettingsControllerRust {
     /// New rows in the order they were added.
     added: Vec<String>,
     call_limit_draft: Option<(String, &'static str)>,
+    throttle_draft: Option<(String, &'static str)>,
     /// `None` while listing. Keyed by backend ID and revision.
     models: HashMap<(String, u64), Option<Listing>>,
     /// `None` while checking.
@@ -277,6 +283,7 @@ impl ffi::SettingsController {
         state.drafts.clear();
         state.added.clear();
         state.call_limit_draft = None;
+        state.throttle_draft = None;
         self.view_changed();
     }
 
@@ -572,6 +579,23 @@ impl ffi::SettingsController {
         }
         self.view_changed();
     }
+
+    fn set_throttle(mut self: Pin<&mut Self>, text: &QString) {
+        let text = text.to_string();
+        let mut state = self.as_mut().rust_mut();
+        match Throttle::parse(&text) {
+            Some(throttle) => {
+                let previous = state.preferences.clone();
+                state.preferences.throttle = throttle;
+                state.throttle_draft = None;
+                if !state.save(previous) {
+                    state.throttle_draft = Some((text, "save"));
+                }
+            }
+            None => state.throttle_draft = Some((text, "throttle")),
+        }
+        self.view_changed();
+    }
 }
 
 impl SettingsControllerRust {
@@ -717,6 +741,10 @@ impl SettingsControllerRust {
             Some((text, error)) => (text.clone(), *error),
             None => (self.preferences.call_limit.to_string(), ""),
         };
+        let (throttle_text, throttle_error) = match &self.throttle_draft {
+            Some((text, error)) => (text.clone(), *error),
+            None => (self.preferences.throttle.code(), ""),
+        };
         json!({
             "file": match self.file {
                 None => "unavailable",
@@ -740,6 +768,8 @@ impl SettingsControllerRust {
             }),
             "callLimit": limit_text,
             "callLimitError": limit_error,
+            "throttle": throttle_text,
+            "throttleError": throttle_error,
             "backends": rows,
             "tasks": tasks,
         })

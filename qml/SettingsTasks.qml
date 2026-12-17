@@ -18,10 +18,8 @@ Pane {
 
     function taskName(id: string): string {
         switch (id) {
-        case "photo_title": return qsTr("Generate photo title")
-        case "photo_description": return qsTr("Generate photo description")
-        case "video_title": return qsTr("Generate video title")
-        case "video_description": return qsTr("Generate video description")
+        case "photo_description": return qsTr("Generate photo title and description")
+        case "video_description": return qsTr("Generate video title and description")
         case "build_triples": return qsTr("Build graph triples from descriptions")
         case "review_triples": return qsTr("Review graph triples")
         case "answer": return qsTr("Answer questions about the library")

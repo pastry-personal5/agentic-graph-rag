@@ -70,7 +70,7 @@ fn disposable_neo4j_removes_shared_items() {
     })
     .unwrap();
     let claim = jobs.claim().unwrap().unwrap().claim();
-    jobs.plan(&claim, Task::PhotoTitle, &["removed".into()])
+    jobs.plan(&claim, Task::PhotoDescription, &["removed".into()])
         .unwrap();
     let lease = jobs.lease(&claim, 1).unwrap().remove(0);
     let in_flight = jobs.reserve(&lease, true, 5).unwrap().unwrap();

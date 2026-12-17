@@ -22,6 +22,7 @@ fn main() {
         "qml/LayoutSettings.qml",
         "qml/SettingsTasks.qml",
         "qml/SettingsPermissions.qml",
+        "qml/SettingsThrottling.qml",
         "qml/Workspace.qml",
         "qml/BrowseTimeline.qml",
         "qml/BrowseCapture.qml",

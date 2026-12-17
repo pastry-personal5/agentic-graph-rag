@@ -129,6 +129,34 @@ pub(super) fn abandon_dispatching(transaction: &Transaction<'_>) -> Result<(), S
     Ok(())
 }
 
+/// Libraries from before the combined request can hold separate title tasks.
+/// Remove them, and send again an unfinished photo whose description waits
+/// staged for its title. A kept description-only result could not publish, so
+/// it is dropped too. Replays find nothing left to change.
+// shortcut: scans every task and attempt on each app start; drop once no such library remains.
+pub(super) fn retire_title_tasks(transaction: &Transaction<'_>) -> Result<(), StoreError> {
+    transaction.run(
+        "MATCH (t:AGRTask {category: 'photo_description', state: 'done'}) WHERE t.photo_stage IS NOT NULL
+         OPTIONAL MATCH (a:AGRAttempt {id: t.photo_stage})
+         SET t.state = 'ready' REMOVE t.photo_stage, a.result",
+        json!({}),
+    )?;
+    transaction.run(
+        "MATCH (a:AGRAttempt) WHERE a.task ENDS WITH '|photo_description'
+             AND a.result IS NOT NULL AND NOT a.result CONTAINS '\"title\"'
+         REMOVE a.result",
+        json!({}),
+    )?;
+    transaction.run(
+        "MATCH (t:AGRTask) WHERE t.category IN ['photo_title', 'video_title']
+         OPTIONAL MATCH (a:AGRAttempt {task: t.key})
+         REMOVE a.result
+         WITH DISTINCT t DETACH DELETE t",
+        json!({}),
+    )?;
+    Ok(())
+}
+
 impl Jobs {
     fn write<T>(
         &self,
@@ -159,12 +187,8 @@ pub(super) fn plan_photos(
          SET m.photo_input = photo.digest
          WITH m, photo
          WHERE (m.described_input IS NULL OR m.described_input <> photo.digest)
-         AND NOT EXISTS {
-             MATCH (t:AGRTask {key: $job + '|' + m.id + '|photo_title'})
-         }
-         UNWIND ['photo_title', 'photo_description'] AS category
-         MERGE (t:AGRTask {key: $job + '|' + m.id + '|' + category})
-         ON CREATE SET t.job_id = $job, t.item = m.id, t.category = category, t.state = 'ready',
+         MERGE (t:AGRTask {key: $job + '|' + m.id + '|photo_description'})
+         ON CREATE SET t.job_id = $job, t.item = m.id, t.category = 'photo_description', t.state = 'ready',
              t.attempts = 0, t.photo_revision = photo.digest, t.photo_source = photo.source,
              t.photo_position = photo.position",
         json!({"job": claim.job_id, "photos": photos}),
@@ -218,7 +242,6 @@ impl Jobs {
         self.write(|transaction| {
             running(transaction, &claim.job_id, claim.generation)?;
             let property = match category {
-                Task::PhotoTitle => "photo_title_profile",
                 Task::PhotoDescription => "photo_description_profile",
                 Task::BuildTriples => "analysis_profile",
                 _ => return Err(StoreError::Rejected),
@@ -253,28 +276,39 @@ fn stage_photo(
     let rows = transaction.run(
         "MATCH (t:AGRTask {job_id: $job, item: $item, state: 'done', photo_revision: $digest})
          MATCH (a:AGRAttempt {id: t.photo_stage, task: t.key, revision: $digest, settled: 'used'})
-         WHERE a.result IS NOT NULL RETURN t.key, t.category, a.result, a.id, t.photo_source",
+         WHERE a.result IS NOT NULL RETURN t.key, a.result, a.id, t.photo_source",
         json!({"job": job.id, "item": lease.task.item, "digest": lease.revision}),
     )?;
-    if rows.len() != 2 {
+    let [row] = rows.as_slice() else {
         return Ok(());
-    }
-    let mut texts = Vec::with_capacity(2);
-    for row in rows {
-        let id = row[0].as_str().ok_or(Failure::Protocol)?;
-        let kind = row[1].as_str().ok_or(Failure::Protocol)?;
-        let value: Value = serde_json::from_str(row[2].as_str().ok_or(Failure::Protocol)?)
-            .map_err(|_| Failure::Protocol)?;
-        let mut value = value.as_object().cloned().ok_or(Failure::Protocol)?;
-        value.insert("id".into(), json!(id));
-        value.insert("kind".into(), json!(kind));
-        value.insert("attempt_id".into(), row[3].clone());
-        value.insert("source_key".into(), row[4].clone());
-        value.insert("job_id".into(), json!(job.id));
-        value.insert("source_digest".into(), json!(lease.revision));
-        value.insert("created_ms".into(), json!(jobs::now_ms()));
-        texts.push(value);
-    }
+    };
+    let key = row[0].as_str().ok_or(Failure::Protocol)?;
+    let value: Value = serde_json::from_str(row[1].as_str().ok_or(Failure::Protocol)?)
+        .map_err(|_| Failure::Protocol)?;
+    let mut value = value.as_object().cloned().ok_or(Failure::Protocol)?;
+    let title = value.remove("title").ok_or(Failure::Protocol)?;
+    let description = value.remove("description").ok_or(Failure::Protocol)?;
+    value.insert("attempt_id".into(), row[2].clone());
+    value.insert("source_key".into(), row[3].clone());
+    value.insert("job_id".into(), json!(job.id));
+    value.insert("source_digest".into(), json!(lease.revision));
+    value.insert("created_ms".into(), json!(jobs::now_ms()));
+    // The description keeps the task key as its ID, and the title the key the
+    // separate title task had.
+    let title_id = format!("{}|{}|photo_title", job.id, lease.task.item);
+    let texts = [
+        (title_id.as_str(), "photo_title", title),
+        (key, "photo_description", description),
+    ]
+    .map(|(id, kind, text)| {
+        let mut value = value.clone();
+        value.extend([
+            ("id".into(), json!(id)),
+            ("kind".into(), json!(kind)),
+            ("text".into(), text),
+        ]);
+        value
+    });
     analysis::invalidate(transaction, &lease.task.item)?;
     transaction.run(
         "MATCH (m:AGRMedia {id: $item})

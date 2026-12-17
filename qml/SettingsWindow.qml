@@ -16,7 +16,7 @@ ScaffoldWindow {
     /// Opens the folder picker and returns a JSON list of paths.
     property var chooseFolder: () => "[]"
     readonly property var view: controller ? JSON.parse(controller.view)
-        : ({file: "unavailable", callLimit: "10000", callLimitError: "", types: [], backends: [], tasks: []})
+        : ({file: "unavailable", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", types: [], backends: [], tasks: []})
     readonly property var categories: [
         {id: "generalSettings", label: qsTr("General"), icon: "general"},
         {id: "backendSettings", label: qsTr("AI backends"), icon: "backends"},
@@ -145,6 +145,13 @@ ScaffoldWindow {
                         mutedText: root.mutedText
                         separatorColor: root.separatorColor
                         typeLabel: backends.typeLabel
+                    }
+
+                    SettingsThrottling {
+                        view: root.view
+                        controller: root.controller
+                        mutedText: root.mutedText
+                        separatorColor: root.separatorColor
                     }
                 }
 

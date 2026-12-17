@@ -212,13 +212,13 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
 pub(super) fn seed_photo_profiles(
     transaction: &Transaction<'_>,
     id: &str,
-    frozen: Option<[Option<String>; 2]>,
+    frozen: Option<Option<String>>,
 ) -> Result<(), Failure> {
-    if let Some([title, description]) = frozen {
+    if let Some(description) = frozen {
         transaction.run(
             "MATCH (j:AGRJob|AGRUpdateSession {id: $id})
-             SET j.photo_title_profile = $title, j.photo_description_profile = $description",
-            json!({"id": id, "title": title, "description": description}),
+             SET j.photo_description_profile = $description",
+            json!({"id": id, "description": description}),
         )?;
     }
     Ok(())
@@ -345,6 +345,7 @@ impl JobStore for Jobs {
         // A reconnect in this process keeps them: their calls can still return.
         if app_closed {
             super::tasks::abandon_dispatching(&transaction)?;
+            super::tasks::retire_title_tasks(&transaction)?;
         }
         let rows = transaction.run(
             &format!(

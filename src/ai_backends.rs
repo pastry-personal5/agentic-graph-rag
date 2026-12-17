@@ -1,7 +1,10 @@
 //! Preferences storage and the alt-ai adapter for Settings. alt-ai types stay
 //! here, so the core crate never depends on alt-ai.
 
-use crate::local_library::{private_directory, private_file};
+use crate::{
+    local_library::{private_directory, private_file},
+    takeout_import::media::{OMLX_PHOTO_REQUEST_BYTES, PhotoFormat},
+};
 use agentic_graph_rag_core::ai::{
     Backend, Effort, HomeError, Kind, ListError, ModelDescriptor, Preferences, Shape, Support,
     Task, Unknown, Unsupported, profile_home,
@@ -61,6 +64,14 @@ CREATE TABLE assignments (
 UPDATE assignments SET backend = NULL, model = NULL
     WHERE backend IN (SELECT id FROM backends WHERE type = 'qwen_acp');
 DELETE FROM backends WHERE type = 'qwen_acp';
+",
+    "ALTER TABLE settings ADD COLUMN throttle TEXT NOT NULL DEFAULT '0';",
+    // One request now writes both title and description. Its row keeps the
+    // description id and takes the title row only when it had none.
+    "
+UPDATE OR IGNORE assignments SET task = 'photo_description' WHERE task = 'photo_title';
+UPDATE OR IGNORE assignments SET task = 'video_description' WHERE task = 'video_title';
+DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
 ",
 ];
 
@@ -177,8 +188,10 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
     }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     migrate(&transaction, migrations)?;
-    let call_limit: i64 =
-        transaction.query_row("SELECT call_limit FROM settings", [], |row| row.get(0))?;
+    let (call_limit, throttle): (i64, String) =
+        transaction.query_row("SELECT call_limit, throttle FROM settings", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
     let backends = transaction
         .prepare(
             "SELECT id, alias, type, revision, profile_home, endpoint, think, read_files,
@@ -212,7 +225,8 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
         })?
         .collect::<Result<Map<_, _>, _>>()?;
     transaction.commit()?;
-    let value = json!({"call_limit": call_limit, "backends": backends, "assignments": assignments});
+    let value = json!({"call_limit": call_limit, "throttle": throttle, "backends": backends,
+        "assignments": assignments});
     Preferences::from_value(&value).ok_or(FileState::Unreadable)
 }
 
@@ -236,8 +250,8 @@ fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<
     transaction
         .execute_batch("DELETE FROM settings; DELETE FROM backends; DELETE FROM assignments;")?;
     transaction.execute(
-        "INSERT INTO settings (id, call_limit) VALUES (1, ?1)",
-        [preferences.call_limit],
+        "INSERT INTO settings (id, call_limit, throttle) VALUES (1, ?1, ?2)",
+        params![preferences.call_limit, preferences.throttle.code()],
     )?;
     for (position, backend) in preferences.backends.iter().enumerate() {
         transaction.execute(
@@ -340,6 +354,8 @@ impl Host {
             profile.config = ConnectorConfig::OllamaLocal {
                 endpoint: backend.endpoint.clone(),
             };
+        } else if backend.kind == Kind::Omlx && matches!(task, Task::PhotoDescription) {
+            profile.limits.request_bytes = OMLX_PHOTO_REQUEST_BYTES;
         }
         profile
     }
@@ -493,11 +509,7 @@ fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> 
 }
 
 fn uses_local_ollama(backend: &Backend, task: Task) -> bool {
-    backend.kind == Kind::Ollama
-        && matches!(
-            task,
-            Task::PhotoTitle | Task::PhotoDescription | Task::BuildTriples
-        )
+    backend.kind == Kind::Ollama && matches!(task, Task::PhotoDescription | Task::BuildTriples)
 }
 
 pub(crate) fn task_options(
@@ -568,8 +580,24 @@ pub async fn support(
     support_evidence(client, host, backend, model, tasks)
         .await
         .into_iter()
-        .map(|(task, support, _)| (task, support))
+        .map(|(task, evidence)| (task, evidence.support))
         .collect()
+}
+
+pub(crate) struct TaskSupport {
+    pub(crate) support: Support,
+    pub(crate) version: Option<String>,
+    pub(crate) formats: Vec<PhotoFormat>,
+}
+
+impl TaskSupport {
+    pub(crate) fn unknown(reason: Unknown) -> Self {
+        Self {
+            support: Support::Unknown(reason),
+            version: None,
+            formats: Vec::new(),
+        }
+    }
 }
 
 pub(crate) async fn support_evidence(
@@ -578,7 +606,7 @@ pub(crate) async fn support_evidence(
     backend: &Backend,
     model: &str,
     tasks: &[(Task, Option<Effort>)],
-) -> Vec<(Task, Support, Option<String>)> {
+) -> Vec<(Task, TaskSupport)> {
     let mut standard = None;
     let mut local_photo = None;
     let mut results = Vec::with_capacity(tasks.len());
@@ -588,7 +616,7 @@ pub(crate) async fn support_evidence(
         };
         let slot = if uses_local_ollama(backend, task) {
             if agentic_graph_rag_core::ai::endpoint_parts(&backend.endpoint).0 == "localhost" {
-                results.push((task, Support::Unknown(Unknown::LocalPhotoEndpoint), None));
+                results.push((task, TaskSupport::unknown(Unknown::LocalPhotoEndpoint)));
                 continue;
             }
             &mut local_photo
@@ -602,32 +630,61 @@ pub(crate) async fn support_evidence(
                     .await,
             );
         }
-        let shape = request_shape(backend, shape, effort, task);
-        let (answer, version) = match slot.as_ref().expect("capability report was requested") {
-            Ok(report)
-                if task == Task::BuildTriples
-                    && [
-                        report.check.configuration,
-                        report.check.transport,
-                        report.check.authentication,
-                        report.check.model,
-                    ]
-                    .contains(&alt_ai::StageStatus::Failed) =>
-            {
+        let report = match slot.as_ref().expect("capability report was requested") {
+            Ok(report) => report,
+            Err(error) => {
                 results.push((
                     task,
-                    Support::Unknown(Unknown::ObservationFailed),
-                    report.check.provider_version.clone(),
+                    TaskSupport {
+                        support: convert(Err(*error)),
+                        version: None,
+                        formats: Vec::new(),
+                    },
                 ));
                 continue;
             }
-            Ok(report) => (
-                report.support(&shape),
-                report.check.provider_version.clone(),
-            ),
-            Err(error) => (Err(*error), None),
         };
-        results.push((task, convert(answer), version));
+        let version = report.check.provider_version.clone();
+        let check = |shape| convert(report.support(&request_shape(backend, shape, effort, task)));
+        let mut support = check(shape);
+        let mut formats = Vec::new();
+        if task == Task::BuildTriples
+            && [
+                report.check.configuration,
+                report.check.transport,
+                report.check.authentication,
+                report.check.model,
+            ]
+            .contains(&alt_ai::StageStatus::Failed)
+        {
+            support = Support::Unknown(Unknown::ObservationFailed);
+        } else if let Shape::Image { media_type, schema } = shape
+            && matches!(task, Task::PhotoDescription)
+        {
+            formats.extend(PhotoFormat::ALL.into_iter().filter(|format| {
+                let mime = format.mime();
+                let answer = if mime == media_type {
+                    support
+                } else {
+                    check(Shape::Image {
+                        media_type: mime,
+                        schema,
+                    })
+                };
+                answer == Support::Supported
+            }));
+            if !formats.is_empty() {
+                support = Support::Supported;
+            }
+        }
+        results.push((
+            task,
+            TaskSupport {
+                support,
+                version,
+                formats,
+            },
+        ));
     }
     results
 }
@@ -746,7 +803,8 @@ mod tests {
         let fixture = fixture();
         let mut row = Backend::new("local".into(), Kind::Ollama);
         let model = "qwen3.6:35b-a3b";
-        for task in [Task::PhotoTitle, Task::PhotoDescription] {
+        {
+            let task = Task::PhotoDescription;
             assert!(matches!(
                 fixture.host.task_profile(&row, model, task).config,
                 ConnectorConfig::OllamaLocal { .. }
@@ -782,10 +840,10 @@ mod tests {
                 &fixture.host,
                 &row,
                 model,
-                &[(Task::PhotoTitle, None)]
+                &[(Task::PhotoDescription, None)]
             )),
             [(
-                Task::PhotoTitle,
+                Task::PhotoDescription,
                 Support::Unknown(Unknown::LocalPhotoEndpoint)
             )]
         );
@@ -797,7 +855,8 @@ mod tests {
         for kind in [Kind::Codex, Kind::Omlx] {
             let mut row = Backend::new("photo".into(), kind);
             row.think = kind == Kind::Omlx;
-            for task in [Task::PhotoTitle, Task::PhotoDescription] {
+            {
+                let task = Task::PhotoDescription;
                 let effort = (kind == Kind::Codex).then_some(Effort::Low);
                 let shape = request_shape(&row, task.shape(kind).unwrap(), effort, task);
                 assert_eq!(shape.operation, OperationShape::OneShot);
@@ -827,7 +886,23 @@ mod tests {
                         assert!(config.filesystem.is_none());
                     }
                     ProviderOptions::Omlx(options) => {
-                        assert_eq!(options.enable_thinking, Some(true))
+                        assert_eq!(options.enable_thinking, Some(true));
+                        assert_eq!(
+                            fixture
+                                .host
+                                .task_profile(&row, "vision", task)
+                                .limits
+                                .request_bytes,
+                            OMLX_PHOTO_REQUEST_BYTES
+                        );
+                        assert_ne!(
+                            fixture
+                                .host
+                                .task_profile(&row, "vision", Task::BuildTriples)
+                                .limits
+                                .request_bytes,
+                            OMLX_PHOTO_REQUEST_BYTES
+                        );
                     }
                     _ => panic!("unexpected photo options"),
                 }
@@ -930,6 +1005,7 @@ done
     fn full_preferences(fixture: &Fixture) -> Preferences {
         let mut preferences = Preferences {
             call_limit: 7,
+            throttle: agentic_graph_rag_core::ai::Throttle::Auto,
             ..Preferences::default()
         };
         preferences.put_backend(codex_row(fixture));
@@ -940,9 +1016,9 @@ done
             think: true,
             ..Backend::new("o".into(), Kind::Ollama)
         });
-        preferences.assign(Task::PhotoTitle, "a");
-        preferences.set_model(Task::PhotoTitle, "gpt-5.6-luna", None);
-        preferences.set_effort(Task::PhotoTitle, Effort::ExtraHigh);
+        preferences.assign(Task::PhotoDescription, "a");
+        preferences.set_model(Task::PhotoDescription, "gpt-5.6-luna", None);
+        preferences.set_effort(Task::PhotoDescription, Effort::ExtraHigh);
         preferences.assign(Task::Answer, "gone");
         preferences
     }
@@ -1074,18 +1150,20 @@ done
         let fixture = fixture();
         let path = fixture.root.join(FILE);
         let preferences = full_preferences(&fixture);
-        // Step 2 counts rows that only exist after step 1.
+        // The last step counts rows that only exist after the earlier ones.
         let steps = [
             MIGRATIONS[0],
+            MIGRATIONS[1],
+            MIGRATIONS[2],
             "CREATE TABLE steps (backends INTEGER NOT NULL) STRICT;
              INSERT INTO steps SELECT count(*) FROM backends;",
         ];
-        write(&path, &preferences, &steps[..1]).unwrap();
+        write(&path, &preferences, &steps[..3]).unwrap();
         for _ in 0..2 {
             assert_eq!(read(&path, &steps), Ok(preferences.clone()));
         }
         let connection = Connection::open(&path).unwrap();
-        assert_eq!(version(&connection), Ok(2));
+        assert_eq!(version(&connection), Ok(4));
         let counts: Vec<i64> = connection
             .prepare("SELECT backends FROM steps")
             .unwrap()
@@ -1103,13 +1181,17 @@ done
         let mut preferences = full_preferences(&fixture);
         preferences.assign(Task::BuildTriples, "o");
         preferences.set_model(Task::BuildTriples, "llama", None);
-        write(&path, &preferences, &MIGRATIONS[..1]).unwrap();
+        write(&path, &preferences, MIGRATIONS).unwrap();
+        // Back to version 1, which had no throttle.
         sql(
             &path,
-            "INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
-             INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');",
+            "ALTER TABLE settings DROP COLUMN throttle;
+             INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
+             INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');
+             PRAGMA user_version = 1;",
         );
         let mut expected = preferences.clone();
+        expected.throttle = agentic_graph_rag_core::ai::Throttle::Off;
         expected.assignments.insert(
             Task::ReviewTriples,
             agentic_graph_rag_core::ai::Assignment {
@@ -1120,7 +1202,33 @@ done
         );
         assert_eq!(read(&path, MIGRATIONS), Ok(expected));
         let connection = Connection::open(&path).unwrap();
-        assert_eq!(version(&connection), Ok(2));
+        assert_eq!(version(&connection), Ok(MIGRATIONS.len()));
+    }
+
+    #[test]
+    fn merges_title_rows_into_the_description_rows() {
+        let fixture = fixture();
+        let path = fixture.root.join(FILE);
+        let preferences = full_preferences(&fixture);
+        write(&path, &preferences, MIGRATIONS).unwrap();
+        // Version 3 kept separate title rows. The description row wins.
+        sql(
+            &path,
+            "UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
+             INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
+             INSERT INTO assignments VALUES ('video_description', 'o', 'y', NULL);
+             PRAGMA user_version = 3;",
+        );
+        let mut expected = preferences.clone();
+        expected.assignments.insert(
+            Task::VideoDescription,
+            agentic_graph_rag_core::ai::Assignment {
+                backend: Some("o".into()),
+                model: Some("y".into()),
+                effort: None,
+            },
+        );
+        assert_eq!(read(&path, MIGRATIONS), Ok(expected));
     }
 
     #[test]
@@ -1253,9 +1361,9 @@ done
         let client = fixture.host.client();
         let row = codex_row(&fixture);
         let tasks = [
-            (Task::PhotoTitle, Some(Effort::Low)),
+            (Task::PhotoDescription, Some(Effort::Low)),
             (Task::PhotoDescription, Some(Effort::High)),
-            (Task::VideoTitle, Some(Effort::Low)),
+            (Task::VideoDescription, Some(Effort::Low)),
             (Task::Answer, Some(Effort::Low)),
         ];
         for (revision, version) in [(1, "0.178.0"), (2, "0.179.0")] {
@@ -1274,7 +1382,7 @@ done
             assert_eq!(
                 answers,
                 [
-                    (Task::PhotoTitle, Support::Supported),
+                    (Task::PhotoDescription, Support::Supported),
                     (
                         Task::PhotoDescription,
                         Support::Unknown(Unknown::Unqualified)

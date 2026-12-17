@@ -4,6 +4,11 @@
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 
+#include <QBuffer>
+#include <QImage>
+#include <QImageWriter>
+
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -67,29 +72,54 @@ void camera_metadata(NSDictionary* values, NSMutableDictionary* found) {
     }
 }
 
-// Draws over white so transparent images stay readable, and drops all metadata.
-NSData* encode(CGImageRef image, bool png = false) {
+// These values are shared with PhotoFormat in media.rs.
+enum PhotoFormat : uint8_t { webp = 1, png = 2, jpeg = 4 };
+
+NSData* encode_webp(CGContextRef context, size_t width, size_t height) {
+    const QImage pixels(static_cast<const uchar*>(CGBitmapContextGetData(context)),
+        static_cast<int>(width), static_cast<int>(height),
+        CGBitmapContextGetBytesPerRow(context), QImage::Format_RGBX8888);
+    QBuffer buffer;
+    if (!buffer.open(QIODevice::WriteOnly)) {
+        return nil;
+    }
+    QImageWriter writer(&buffer, "webp");
+    writer.setQuality(90);
+    if (!writer.write(pixels)) {
+        return nil;
+    }
+    return [NSData dataWithBytes:buffer.data().constData() length:buffer.data().size()];
+}
+
+// Preserve PNG transparency and composite formats that need opaque pixels over white.
+NSData* encode(CGImageRef image, PhotoFormat format = jpeg) {
     const size_t width = CGImageGetWidth(image);
     const size_t height = CGImageGetHeight(image);
     auto space = own(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+    const auto alpha = format == png ? kCGImageAlphaPremultipliedLast : kCGImageAlphaNoneSkipLast;
     auto context = own(CGBitmapContextCreate(nullptr, width, height, 8, 0, space.get(),
-        static_cast<uint32_t>(kCGImageAlphaNoneSkipLast)));
+        static_cast<uint32_t>(alpha) | kCGBitmapByteOrder32Big));
     if (!context) {
         return nil;
     }
     const CGRect area = CGRectMake(0, 0, width, height);
-    CGContextSetRGBFillColor(context.get(), 1, 1, 1, 1);
-    CGContextFillRect(context.get(), area);
+    if (format != png) {
+        CGContextSetRGBFillColor(context.get(), 1, 1, 1, 1);
+        CGContextFillRect(context.get(), area);
+    }
     CGContextDrawImage(context.get(), area, image);
+    if (format == webp) {
+        return encode_webp(context.get(), width, height);
+    }
     auto drawn = own(CGBitmapContextCreateImage(context.get()));
     NSMutableData* data = [NSMutableData data];
     auto destination = own(CGImageDestinationCreateWithData(
-        (CFMutableDataRef)data, png ? CFSTR("public.png") : CFSTR("public.jpeg"), 1, nullptr));
+        (CFMutableDataRef)data, format == png ? CFSTR("public.png") : CFSTR("public.jpeg"), 1, nullptr));
     if (!drawn || !destination) {
         return nil;
     }
     CGImageDestinationAddImage(destination.get(), drawn.get(),
-        png ? nullptr : (CFDictionaryRef)@{(NSString*)kCGImageDestinationLossyCompressionQuality : @0.8});
+        format == png ? nullptr : (CFDictionaryRef)@{(NSString*)kCGImageDestinationLossyCompressionQuality : @0.8});
     return CGImageDestinationFinalize(destination.get()) ? data : nil;
 }
 
@@ -290,17 +320,20 @@ extern "C" bool takeout_compose(const uint8_t* text, size_t length, uint8_t* out
     }
 }
 
-// Render only the primary still at its source resolution and omit source metadata.
-extern "C" bool takeout_render_original(const char* path, bool png, uint64_t max_pixels,
-    uint8_t* output, size_t capacity, size_t* length, size_t* dimensions,
-    uint8_t* metadata, size_t metadata_capacity, size_t* metadata_length) {
+// Prepare the verified primary still within the request budget.
+extern "C" bool takeout_render_original(const char* path, uint8_t formats, bool allow_original,
+    size_t max_side, size_t preserve_below, uint8_t* output_format, bool* reused_original,
+    uint64_t max_pixels,
+    uint8_t* output, size_t capacity, size_t resize_capacity, size_t* length,
+    size_t* dimensions, uint8_t* metadata,
+    size_t metadata_capacity, size_t* metadata_length) {
     @autoreleasepool {
         @try {
             NSURL* url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO
                                                       relativeToURL:nil];
             auto source = own(CGImageSourceCreateWithURL((CFURLRef)url,
                 (CFDictionaryRef)@{(NSString*)kCGImageSourceShouldCache : @NO}));
-            if (!source) {
+            if (!source || !formats) {
                 return false;
             }
             const size_t primary = CGImageSourceGetPrimaryImageIndex(source.get());
@@ -311,28 +344,93 @@ extern "C" bool takeout_render_original(const char* path, bool png, uint64_t max
             if (!width || !height || width > max_pixels / height) {
                 return false;
             }
-            auto oriented = own(CGImageSourceCreateThumbnailAtIndex(source.get(), primary,
-                (CFDictionaryRef)@{
-                    (NSString*)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
-                    (NSString*)kCGImageSourceCreateThumbnailWithTransform : @YES,
-                    (NSString*)kCGImageSourceThumbnailMaxPixelSize : @(width > height ? width : height),
-                }));
-            const int orientation = number(values, kCGImagePropertyOrientation).intValue;
-            const bool turned = orientation >= 5 && orientation <= 8;
-            if (!oriented || CGImageSourceGetStatusAtIndex(source.get(), primary) != kCGImageStatusComplete
-                || CGImageGetWidth(oriented.get()) != (turned ? height : width)
-                || CGImageGetHeight(oriented.get()) != (turned ? width : height)) {
-                return false;
-            }
-            dimensions[0] = CGImageGetWidth(oriented.get());
-            dimensions[1] = CGImageGetHeight(oriented.get());
             NSMutableDictionary* found = [NSMutableDictionary dictionary];
             capture_metadata(values, found);
             camera_metadata(values, found);
-            found[@"format"] = (NSString*)CGImageSourceGetType(source.get());
+            NSString* type = (NSString*)CGImageSourceGetType(source.get());
+            found[@"format"] = type;
             NSData* encoded = [NSJSONSerialization dataWithJSONObject:found options:0 error:nil];
-            copy(encoded, metadata, metadata_capacity, metadata_length);
-            return copy(encode(oriented.get(), png), output, capacity, length);
+            if (!copy(encoded, metadata, metadata_capacity, metadata_length)) {
+                return false;
+            }
+
+            PhotoFormat original = static_cast<PhotoFormat>(0);
+            if ([type isEqualToString:@"public.jpeg"]) {
+                original = jpeg;
+            } else if ([type isEqualToString:@"public.png"]) {
+                original = png;
+            } else if ([type isEqualToString:@"org.webmproject.webp"]) {
+                original = webp;
+            }
+            const int orientation = number(values, kCGImagePropertyOrientation).intValue;
+            const size_t longest = std::max(width, height);
+            const bool keep_dimensions = longest < preserve_below;
+            const size_t budget = keep_dimensions ? capacity : std::min(capacity, resize_capacity);
+            const size_t initial_side = keep_dimensions ? longest : std::min(longest, max_side);
+            NSNumber* file_size = nil;
+            [url getResourceValue:&file_size forKey:NSURLFileSizeKey error:nil];
+            if (allow_original && (formats & original) && longest == initial_side
+                && file_size && file_size.unsignedLongLongValue <= budget && orientation <= 1
+                && CGImageSourceGetCount(source.get()) == 1
+                && CGImageSourceGetStatusAtIndex(source.get(), primary) == kCGImageStatusComplete
+                && copy([NSData dataWithContentsOfURL:url], output, budget, length)) {
+                *output_format = original;
+                *reused_original = true;
+                dimensions[0] = width;
+                dimensions[1] = height;
+                return true;
+            }
+
+            size_t side = initial_side;
+            const bool turned = orientation >= 5 && orientation <= 8;
+            while (side > 0) {
+                @autoreleasepool {
+                    auto image = own(CGImageSourceCreateThumbnailAtIndex(source.get(), primary,
+                        (CFDictionaryRef)@{
+                            (NSString*)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+                            (NSString*)kCGImageSourceCreateThumbnailWithTransform : @YES,
+                            (NSString*)kCGImageSourceThumbnailMaxPixelSize : @(side),
+                        }));
+                    if (!image || CGImageSourceGetStatusAtIndex(source.get(), primary) != kCGImageStatusComplete) {
+                        return false;
+                    }
+                    const size_t rendered_width = CGImageGetWidth(image.get());
+                    const size_t rendered_height = CGImageGetHeight(image.get());
+                    if (keep_dimensions && (rendered_width != (turned ? height : width)
+                        || rendered_height != (turned ? width : height))) {
+                        return false;
+                    }
+                    uint8_t tried = 0;
+                    for (PhotoFormat format : {original, webp, png, jpeg}) {
+                        if (!(formats & format) || (tried & format)) {
+                            continue;
+                        }
+                        tried |= format;
+                        NSData* data = encode(image.get(), format);
+                        if (!data) {
+                            // A local encoder can be unavailable, for example without the WebP plugin.
+                            formats &= ~format;
+                            continue;
+                        }
+                        if (copy(data, output, budget, length)) {
+                            *output_format = format;
+                            *reused_original = false;
+                            dimensions[0] = rendered_width;
+                            dimensions[1] = rendered_height;
+                            return true;
+                        }
+                        // Keep the preferred format whenever resizing is allowed.
+                        if (!keep_dimensions) {
+                            break;
+                        }
+                    }
+                    if (keep_dimensions || !formats) {
+                        return false;
+                    }
+                }
+                side = side * 3 / 4;
+            }
+            return false;
         } @catch (NSException*) {
             return false;
         }

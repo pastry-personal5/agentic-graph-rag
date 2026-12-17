@@ -61,10 +61,8 @@ Show the planned task catalog in workflow order. Each workflow enables dispatch 
 
 | Task | Workflow |
 |------|----------|
-| Generate photo title | Import and Update library, [P1-M14](phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
-| Generate photo description | Import and Update library, [P1-M14](phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
-| Generate video title | Import and Update library, [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence) |
-| Generate video description | Import and Update library, [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence) |
+| Generate photo title and description | Import and Update library, [P1-M14](phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
+| Generate video title and description | Import and Update library, [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence) |
 | Build graph triples from descriptions | Analyze, [P1-M15](phase-1/phase-1.md#p1-m15--analyze) |
 | Review graph triples | Review, [P1-M25](phase-1/phase-1.md#p1-m25--review) |
 | Answer questions about the library | Ask, [P1-M22](phase-1/phase-1.md#p1-m22--ask) |

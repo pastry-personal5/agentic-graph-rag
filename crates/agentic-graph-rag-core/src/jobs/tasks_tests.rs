@@ -48,7 +48,7 @@ impl Memory {
         };
         let items: Vec<String> = items.iter().map(|item| item.to_string()).collect();
         memory
-            .plan(&memory.claim(), Task::PhotoTitle, &items)
+            .plan(&memory.claim(), Task::BuildTriples, &items)
             .unwrap();
         memory
     }
@@ -292,7 +292,7 @@ impl Clock for Steps {
 
 fn profile(kind: Kind) -> Profile {
     Profile {
-        task: Task::PhotoTitle,
+        task: Task::BuildTriples,
         backend: "backend".into(),
         revision: 1,
         kind,
@@ -318,6 +318,7 @@ fn run_with(
         clock,
         profile: resolve,
         default_limit: 5,
+        throttle: Throttle::Off,
         cancel: &cancel,
     }
     .run(&store.claim())
@@ -353,11 +354,43 @@ fn remote_calls_and_searches_consume_units_and_local_calls_do_not() {
         clock: &Steps::default(),
         profile: &|_| Ok(profile(Kind::Ollama)),
         default_limit: 5,
+        throttle: Throttle::Off,
         cancel: &cancel,
     };
     let sent = dispatcher.attempt(&lease, &Call::Search("kayak".into()));
     assert!(matches!(sent, Ok(Sent::Answer(_))));
     assert_eq!(store.calls().used, 1);
+}
+
+#[test]
+fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
+    let store = Memory::new(10, &["a", "b"]);
+    let claim = store.claim();
+    let leases = store.lease(&claim, 2).unwrap();
+    let steps = Steps::default();
+    let cancel = Cancel::default();
+    let dispatcher = Dispatcher {
+        store: &store,
+        provider: &Script::answering(),
+        clock: &steps,
+        profile: &|_| Ok(profile(Kind::Codex)),
+        default_limit: 5,
+        throttle: Throttle::Seconds(2),
+        cancel: &cancel,
+    };
+    let call = Call::Model(profile(Kind::Codex));
+    assert!(matches!(
+        dispatcher.attempt(&leases[0], &call),
+        Ok(Sent::Answer(_))
+    ));
+    assert_eq!(*steps.0.lock().unwrap(), [Duration::from_secs(1); 2]);
+
+    cancel.set();
+    assert!(matches!(
+        dispatcher.attempt(&leases[1], &call),
+        Ok(Sent::Answer(_))
+    ));
+    assert_eq!(steps.0.lock().unwrap().len(), 2, "a stop skips the pause");
 }
 
 #[test]
@@ -380,7 +413,7 @@ fn concurrent_reservations_stay_within_the_limit_and_local_work_finishes() {
     let paired = Paired(Barrier::new(2), AtomicUsize::new(0));
     let resolve = |task: Task| {
         Ok(match task {
-            Task::PhotoTitle => profile(Kind::Codex),
+            Task::BuildTriples => profile(Kind::Codex),
             _ => profile(Kind::Ollama),
         })
     };
@@ -402,10 +435,10 @@ fn concurrent_reservations_stay_within_the_limit_and_local_work_finishes() {
             .iter()
             .all(|s| *s == TaskState::Done)
     );
-    let titles = state(Task::PhotoTitle);
-    assert_eq!(titles.iter().filter(|s| **s == TaskState::Done).count(), 3);
+    let metered = state(Task::BuildTriples);
+    assert_eq!(metered.iter().filter(|s| **s == TaskState::Done).count(), 3);
     assert_eq!(
-        titles
+        metered
             .iter()
             .filter(|s| **s == TaskState::Waiting(Wait::CallLimit))
             .count(),
@@ -594,12 +627,12 @@ fn dispatch_checks_the_frozen_profile_or_resolves_a_waiting_category() {
     let preferences = Preferences::default();
     let frozen = profile(Kind::Codex);
     let supported = |_: &Profile| Support::Supported;
-    let enabled = [Task::PhotoTitle];
+    let enabled = [Task::BuildTriples];
     assert_eq!(
         ai::dispatch_profile(
             Some(&frozen),
             &preferences,
-            Task::PhotoTitle,
+            Task::BuildTriples,
             supported,
             &enabled
         ),
@@ -610,7 +643,7 @@ fn dispatch_checks_the_frozen_profile_or_resolves_a_waiting_category() {
         ai::dispatch_profile(
             Some(&frozen),
             &preferences,
-            Task::PhotoTitle,
+            Task::BuildTriples,
             refused,
             &enabled
         ),
@@ -620,14 +653,14 @@ fn dispatch_checks_the_frozen_profile_or_resolves_a_waiting_category() {
         ai::dispatch_profile(
             Some(&frozen),
             &preferences,
-            Task::PhotoTitle,
+            Task::BuildTriples,
             supported,
             &[]
         ),
         Err(WaitReason::NotEnabled)
     );
     assert_eq!(
-        ai::dispatch_profile(None, &preferences, Task::PhotoTitle, supported, &enabled),
+        ai::dispatch_profile(None, &preferences, Task::BuildTriples, supported, &enabled),
         Err(WaitReason::ChooseBackend)
     );
 }
@@ -639,7 +672,7 @@ fn the_estimate_is_zero_without_metered_categories_and_unknown_without_items() {
     assert_eq!(ai::estimate(None, 1), None);
     assert_eq!(
         ai::ENABLED_TASKS,
-        [Task::PhotoTitle, Task::PhotoDescription, Task::BuildTriples]
+        [Task::PhotoDescription, Task::BuildTriples]
     );
 }
 
@@ -655,12 +688,14 @@ fn a_rejected_or_uncertain_photo_has_one_submission() {
             clock: &Steps::default(),
             profile: &|_| Ok(profile(Kind::Codex)),
             default_limit: 5,
+            throttle: Throttle::Off,
             cancel: &cancel,
         }
         .run_prepared(&store.claim(), |_, profile| {
             Ok(Preparation::Send(Call::Photo {
                 profile,
                 bytes: vec![1],
+                media_type: "image/png",
                 dimensions: [1, 1],
                 metadata: Box::default(),
                 provider_version: None,
