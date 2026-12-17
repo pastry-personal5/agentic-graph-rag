@@ -489,7 +489,7 @@ impl Service {
             let mut result = json!({
                 "title": title, "description": description, "language": "en", "backend": profile.kind.code(),
                 "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
-                "backend_revision": profile.revision, "connector_version": "5.2.0",
+                "backend_revision": profile.revision, "connector_version": "5.4.0",
                 "prompt_version": PROMPT.version, "schema_version": SCHEMA_VERSION,
                 "preparation_version": PREPARATION_VERSION, "image_digest": sent_digest, "mime": media_type,
                 "width": dimensions[0], "height": dimensions[1],

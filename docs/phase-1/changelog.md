@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — Upgraded to alt-ai v5.4.0 (`9c9c141`). oMLX text tasks (Build Triples and Answer) now request JSON Schema output, which alt-ai qualifies on oMLX 0.8.5 with `Qwen4-35B-A3B-oQ6e-mtp`. oMLX photo tasks keep plain-text replies, because alt-ai has no qualified combination of image and schema on oMLX. Later oMLX and Ollama releases with the same major version now keep their qualified capabilities. New descriptions and claims record connector version `5.4.0`. [Release notes](https://github.com/pastry-personal5/alt-ai/blob/v5.4.0/docs/releases/v5.4.0.md)
+
 - 2026-12-18 — The owner changed P1-M14 to generate a photo's title and description with one AI request. Settings merges the title and description rows for photos and for videos, keeping the description assignment. App start retires legacy title tasks and sends unfinished photos again as one request. Live provider tests now use oMLX. [Owner decision](milestone-14-photo-titles-and-descriptions-overview.md#owner-decision)
 
 - 2026-12-17 — Keep the oriented dimensions of photos below 8,192 pixels on both sides for oMLX title and description requests. Give those requests a larger payload budget and try qualified encodings at the same dimensions when needed.

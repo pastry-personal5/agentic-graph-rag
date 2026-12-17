@@ -503,7 +503,7 @@ pub(super) fn publish(
          CREATE (c:AGRClaim {id: f.id, media_id: $item, description: $description,
                  predicate: f.predicate, slot: f.slot, provisional: f.provisional, source_revision: $revision,
                  origin: 'ai', effective: true, job_id: $job, created_ms: $now, attempt: $attempt, backend: $backend, model: $model,
-                 provider_version: $provider_version, connector_version: '5.2.0', profile_digest: $profile_digest,
+                 provider_version: $provider_version, connector_version: '5.4.0', profile_digest: $profile_digest,
                  prompt_version: $prompt_version, schema_version: $schema_version})
          CREATE (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(value)
          WITH c, f UNWIND f.evidence AS e

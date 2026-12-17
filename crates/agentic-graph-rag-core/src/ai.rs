@@ -110,8 +110,8 @@ impl Kind {
                 endpoint: Some(OMLX_ENDPOINT),
                 pinned_model: None,
                 grants: GrantPolicy::None,
-                // alt-ai refuses schema requests on oMLX.
-                schema: false,
+                // alt-ai v5.4.0 qualifies oMLX schema output for text only.
+                schema: true,
                 metered: false,
             },
         }
@@ -518,7 +518,8 @@ impl Task {
             Task::VideoDescription => None,
             Task::PhotoDescription | Task::ReviewTriples => Some(Shape::Image {
                 media_type: "image/png",
-                schema,
+                // alt-ai v5.4.0 has no qualified oMLX image and schema combination.
+                schema: schema && kind != Kind::Omlx,
             }),
             Task::BuildTriples | Task::Answer => Some(Shape::Text { schema }),
         }
@@ -1314,6 +1315,17 @@ mod tests {
         assert_eq!(
             Task::BuildTriples.shape(Kind::Ollama),
             Some(Shape::Text { schema: false })
+        );
+        assert_eq!(
+            Task::BuildTriples.shape(Kind::Omlx),
+            Some(Shape::Text { schema: true })
+        );
+        assert_eq!(
+            Task::PhotoDescription.shape(Kind::Omlx),
+            Some(Shape::Image {
+                media_type: "image/png",
+                schema: false
+            })
         );
     }
 
