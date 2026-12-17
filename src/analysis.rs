@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 pub(crate) use crate::prompts::GRAPH_CLAIMS as PROMPT;
 pub(crate) const SCHEMA_VERSION: u64 = 1;
-const MAX_REPLY_BYTES: usize = 24 * 1024;
-const MAX_CLAIMS: usize = 12;
+pub(crate) const MAX_REPLY_BYTES: usize = 48 * 1024;
+const MAX_CLAIMS: usize = 24;
 const MAX_EVIDENCE: usize = 3;
 
 const PREDICATES: &[(&str, &str)] = &[
@@ -312,6 +312,31 @@ mod tests {
             field: "description",
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn asks_for_and_accepts_up_to_24_claims() {
+        let input = [field(&"kayak ".repeat(25))];
+        let claim = |index: usize| {
+            json!({"predicate": "depicts", "type": "thing", "value": "kayak",
+                "evidence": [{"input": 0, "quote": "kayak", "start": index * 6}]})
+        };
+        assert!(prompt(&input, None).contains("Extract up to 24 photo claims"));
+        let mut claims: Vec<_> = (0..24).map(claim).collect();
+        let reply = json!({"claims": claims}).to_string();
+        assert_eq!(validated(&reply, &input).unwrap().findings.len(), 24);
+        claims.push(claim(24));
+        assert!(validated(&json!({"claims": claims}).to_string(), &input).is_none());
+    }
+
+    #[test]
+    fn accepts_at_most_48_kib_of_reply() {
+        let input = [field("kayak")];
+        let mut reply = String::from("{\"claims\":[]}");
+        reply.push_str(&" ".repeat(48 * 1024 - reply.len()));
+        assert!(validated(&reply, &input).is_some());
+        reply.push(' ');
+        assert!(validated(&reply, &input).is_none());
     }
 
     #[test]

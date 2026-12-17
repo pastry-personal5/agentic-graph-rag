@@ -455,7 +455,7 @@ impl Service {
                 } else {
                     answer.text
                 };
-                Reply::Answer(json!({"signature": signature, "reply": if reply.len() <= 24 * 1024 { &reply } else { "" },
+                Reply::Answer(json!({"signature": signature, "reply": if reply.len() <= crate::analysis::MAX_REPLY_BYTES { &reply } else { "" },
                     "backend": profile.kind.code(), "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
                     "provider_version": provider_version}).to_string())
             });

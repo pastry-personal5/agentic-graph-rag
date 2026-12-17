@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — Analyze now asks for up to 24 claims per photo and accepts replies up to 48 KiB. The graph claims prompt is now version 3. [Extraction and evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
+
 - 2026-12-18 — Analyze repairs mismatched claims. On a live oMLX run, every reply of five photos was rejected because a single claim's value differed from its quote, such as `tea leaves` against `tea leaf stems`, or because a people claim cited `pedestrians`. The owner chose to retry with feedback. The next attempt now carries the rejected reply and each problem, and the last attempt keeps the claims that passed. A people claim may cite any exact passage. The graph claims prompt is now version 2. [Owner decision](../product-behavior.md#owner-approved-constraints)
 
 - 2026-12-18 — Upgraded to alt-ai v5.4.0 (`9c9c141`). oMLX text tasks (Build Triples and Answer) now request JSON Schema output, which alt-ai qualifies on oMLX 0.8.5 with `Qwen4-35B-A3B-oQ6e-mtp`. oMLX photo tasks keep plain-text replies, because alt-ai has no qualified combination of image and schema on oMLX. Later oMLX and Ollama releases with the same major version now keep their qualified capabilities. New descriptions and claims record connector version `5.4.0`. [Release notes](https://github.com/pastry-personal5/alt-ai/blob/v5.4.0/docs/releases/v5.4.0.md)
