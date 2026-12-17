@@ -135,6 +135,8 @@ mod ffi {
 
 thread_local! {
     static DIRECTORY: RefCell<Option<(PathBuf, PathBuf)>> = const { RefCell::new(None) };
+    /// The preferences Settings last loaded or saved, so job setup reads no file.
+    static SAVED: RefCell<Option<Preferences>> = const { RefCell::new(None) };
 }
 
 /// Sets the private directory that holds `preferences.sqlite3`, and the
@@ -146,14 +148,21 @@ pub fn connect(directory: PathBuf, config: PathBuf) {
 /// The saved default call limit for new jobs and the calls a new job needs,
 /// `None` when they cannot be estimated before the items are known.
 pub fn call_setup() -> (u32, Option<u64>) {
-    let preferences = DIRECTORY
-        .with(|slot| {
-            slot.borrow()
-                .as_ref()
-                .map(|(directory, _)| directory.clone())
-        })
-        .map(|directory| crate::ai_backends::load(&directory).0)
-        .unwrap_or_default();
+    let preferences = SAVED.with(|saved| {
+        saved
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                DIRECTORY
+                    .with(|slot| {
+                        slot.borrow()
+                            .as_ref()
+                            .map(|(directory, _)| directory.clone())
+                    })
+                    .map(|directory| crate::ai_backends::load(&directory).0)
+                    .unwrap_or_default()
+            })
+            .clone()
+    });
     let metered = agentic_graph_rag_core::ai::metered_categories(
         &preferences,
         agentic_graph_rag_core::ai::ENABLED_TASKS,
@@ -252,6 +261,7 @@ impl ffi::SettingsController {
         }
         if let Some(directory) = &state.directory {
             let (preferences, file) = ai_backends::load(directory);
+            SAVED.with(|saved| saved.replace(Some(preferences.clone())));
             state.preferences = preferences;
             state.file = Some(file);
         }
@@ -575,6 +585,7 @@ impl SettingsControllerRust {
         };
         if saved {
             self.file = Some(FileState::Ready);
+            SAVED.with(|saved| saved.replace(Some(self.preferences.clone())));
         } else {
             self.preferences = previous;
         }

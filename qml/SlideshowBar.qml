@@ -61,6 +61,8 @@ Pane {
         CallLimitField {
             id: limit
             visible: intervalLabel.visible
+            // Its estimate wraps instead of pushing Start off the bar.
+            Layout.maximumWidth: 340
             defaultLimit: root.calls.callLimit ?? 10000
             estimate: root.calls.estimate ?? -1
         }
@@ -91,7 +93,7 @@ Pane {
                 if (root.running)
                     root.controlRequested("resume")
                 else
-                    root.startRequested("15", root.resumeSession, limit.text)
+                    root.startRequested("15", root.resumeSession, String(limit.defaultLimit))
             }
         }
 
