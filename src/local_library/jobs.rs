@@ -5,8 +5,8 @@ use super::{Failure, Fault, imports::receipt, interrupt, neo4j::Transaction, wri
 use agentic_graph_rag_core::{
     import::{Account, Interruption, Issue},
     jobs::{
-        Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued, Reason, Request, Selection,
-        State, StoreError, UpdateCheckpoint,
+        Calls, Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued, Reason, Request,
+        Selection, State, StoreError, UpdateCheckpoint,
     },
 };
 use serde_json::{Value, json};
@@ -29,7 +29,8 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              i.cursor, i.created, i.reused, i.skipped, i.issues, i.total,
              COUNT {{ MATCH (x:AGRIssue {{import_id: i.id}}) WHERE x.code IN [{failed}] }},
              j.kind, j.update_account, j.update_start, j.update_step, j.update_anchor,
-             j.update_occurrence, j.update_added, j.update_matched, j.update_failed, i.suppressed, j.update_suppressed"
+             j.update_occurrence, j.update_added, j.update_matched, j.update_failed, i.suppressed, j.update_suppressed,
+             j.calls_limit, j.calls_used, j.calls_reserved, j.calls_failed"
     )
 });
 
@@ -109,6 +110,16 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             settled_ms: row[10].as_u64(),
             progress,
             checkpoint,
+            // Jobs from schema 7 have no counts.
+            calls: Calls {
+                limit: row
+                    .get(29)?
+                    .as_u64()
+                    .and_then(|limit| u32::try_from(limit).ok()),
+                used: row.get(30)?.as_u64().unwrap_or_default(),
+                reserved: row.get(31)?.as_u64().unwrap_or_default(),
+                failed: row.get(32)?.as_u64().unwrap_or_default(),
+            },
         })
     })();
     parsed.ok_or(Failure::Protocol)
@@ -164,6 +175,8 @@ pub(super) fn properties(job: &Job) -> Value {
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
         "sequence": job.sequence, "generation": job.generation,
         "created_ms": job.created_ms, "started_ms": job.started_ms, "settled_ms": job.settled_ms,
+        "calls_limit": job.calls.limit, "calls_used": job.calls.used,
+        "calls_reserved": job.calls.reserved, "calls_failed": job.calls.failed,
     })
 }
 
@@ -251,6 +264,10 @@ impl JobStore for Jobs {
     fn recover(&self, app_closed: bool) -> Result<Vec<Job>, StoreError> {
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
+        // A reconnect in this process keeps them: their calls can still return.
+        if app_closed {
+            super::tasks::abandon_dispatching(&transaction)?;
+        }
         let rows = transaction.run(
             &format!(
                 "MATCH (j:AGRJob) WHERE j.state IN ['running', 'queued'] {}",
@@ -297,6 +314,13 @@ impl JobStore for Jobs {
             return Ok(job);
         }
         save(&transaction, &job)?;
+        if *event == Event::Cancel {
+            // Keep settlements, never the content of results.
+            transaction.run(
+                "MATCH (a:AGRAttempt {job_id: $id}) SET a.result = null",
+                json!({"id": id}),
+            )?;
+        }
         Ok(self.commit(transaction, Some(&before), job)?)
     }
 
@@ -389,6 +413,7 @@ impl Writable {
             id: job_id.into(),
             account: Account::new("fixture@example.com").unwrap(),
             payload: Payload::Import(Selection::Folder("/fixture".into())),
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         };
         let store = self.store();
         let transaction = store.lock(&self.library_id).unwrap();

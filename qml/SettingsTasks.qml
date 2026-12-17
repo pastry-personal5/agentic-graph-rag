@@ -45,32 +45,10 @@ Pane {
         case "checking": return qsTr("Checking support…")
         case "listing": return qsTr("Waiting for the model list…")
         }
-        switch (task.reason) {
-        case "choose_backend": return qsTr("Choose a backend.")
-        case "backend_removed": return qsTr("The assigned backend was removed. Choose another backend.")
-        case "choose_model": return qsTr("Choose a model.")
-        case "choose_effort": return qsTr("Choose a reasoning effort.")
-        case "model_not_listed": return qsTr("The backend no longer lists this model. Choose another model.")
-        case "effort_not_listed": return qsTr("This model no longer offers this effort. Choose another effort.")
-        case "list_unavailable": return qsTr("The backend did not list its models, so the saved choices can't be checked.")
-        case "list_invalid_profile": return qsTr("The backend could not start. Check that its command is installed and the profile folder is readable.")
-        case "video_frames": return qsTr("Video tasks are available after P1-M16 defines video frames.")
-        case "needs_grants": return qsTr("Turn on Read files and Run commands for this backend in Backend permissions.")
-        case "no_connector_path": return qsTr("Not supported: this backend has no way to send this kind of request.")
-        case "profile_policy": return qsTr("Not supported: the backend's settings do not allow this request.")
-        case "provider_version": return qsTr("Not supported by the installed version of this backend.")
-        case "model_unavailable": return qsTr("Not supported: the backend does not offer this model.")
-        case "incompatible": return qsTr("Not supported: this combination is known not to work.")
-        case "observation_failed": return qsTr("Support unknown: the backend could not be checked. Check that it is running and signed in.")
-        case "expired": return qsTr("Support unknown: the check expired. Reopen Settings.")
-        case "unqualified": return qsTr("Support unknown: this backend version, model, and effort are not qualified for this task.")
-        case "ambiguous": return qsTr("Support unknown: more than one qualification applies.")
-        case "invalid_profile": return qsTr("Support unknown: the backend's command or profile is unavailable.")
-        case "invalid_request": return qsTr("Support unknown: the backend can't select this model or represent this request.")
-        case "connector_unavailable": return qsTr("Support unknown: this app has no connector for the backend.")
-        default: return qsTr("Support unknown.")
-        }
+        return words.waitReason(task.reason)
     }
+
+    JobText { id: words }
 
     objectName: "settingsTasks"
     Layout.fillWidth: true

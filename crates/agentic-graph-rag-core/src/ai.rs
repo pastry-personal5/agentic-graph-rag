@@ -62,6 +62,8 @@ pub struct KindSpec {
     pub grants: GrantPolicy,
     /// Whether requests ask for a JSON schema result.
     pub schema: bool,
+    /// Whether each call consumes a unit of the job's call limit.
+    pub metered: bool,
 }
 
 impl Kind {
@@ -77,6 +79,7 @@ impl Kind {
                 pinned_model: None,
                 grants: GrantPolicy::Optional,
                 schema: true,
+                metered: true,
             },
             Kind::ClaudeCode => &KindSpec {
                 code: "claude_code",
@@ -86,6 +89,7 @@ impl Kind {
                 pinned_model: Some("claude-sonnet-4-6"),
                 grants: GrantPolicy::Optional,
                 schema: true,
+                metered: true,
             },
             Kind::Ollama => &KindSpec {
                 code: "ollama",
@@ -95,6 +99,7 @@ impl Kind {
                 pinned_model: None,
                 grants: GrantPolicy::None,
                 schema: false,
+                metered: false,
             },
             Kind::Omlx => &KindSpec {
                 code: "omlx",
@@ -105,6 +110,7 @@ impl Kind {
                 grants: GrantPolicy::None,
                 // alt-ai v5.1.0 refuses schema requests on oMLX.
                 schema: false,
+                metered: false,
             },
         }
     }
@@ -701,6 +707,37 @@ pub enum WaitReason {
 }
 
 impl WaitReason {
+    pub const ALL: [WaitReason; 24] = [
+        WaitReason::ChooseBackend,
+        WaitReason::BackendRemoved,
+        WaitReason::ChooseModel,
+        WaitReason::ChooseEffort,
+        WaitReason::ModelNotListed,
+        WaitReason::EffortNotListed,
+        WaitReason::ModelList(ListError::Unavailable),
+        WaitReason::ModelList(ListError::InvalidProfile),
+        WaitReason::VideoFrames,
+        WaitReason::NeedsGrants,
+        WaitReason::Unsupported(Unsupported::NoConnectorPath),
+        WaitReason::Unsupported(Unsupported::ProfilePolicy),
+        WaitReason::Unsupported(Unsupported::ProviderVersion),
+        WaitReason::Unsupported(Unsupported::ModelUnavailable),
+        WaitReason::Unsupported(Unsupported::Incompatible),
+        WaitReason::Unknown(Unknown::ObservationFailed),
+        WaitReason::Unknown(Unknown::Expired),
+        WaitReason::Unknown(Unknown::Unqualified),
+        WaitReason::Unknown(Unknown::Ambiguous),
+        WaitReason::Unknown(Unknown::InvalidProfile),
+        WaitReason::Unknown(Unknown::InvalidRequest),
+        WaitReason::Unknown(Unknown::ConnectorUnavailable),
+        WaitReason::Unknown(Unknown::Unrecognized),
+        WaitReason::NotEnabled,
+    ];
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.code() == code)
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             WaitReason::ChooseBackend => "choose_backend",
@@ -804,6 +841,49 @@ pub fn resolve(
         return Err(WaitReason::NotEnabled);
     }
     Ok(profile)
+}
+
+/// The profile a task runs on at dispatch. A profile frozen at setup is
+/// checked with a fresh support answer, so later Settings edits do not change
+/// the job. A category that was waiting at setup resolves again from current
+/// Settings, and the caller freezes the result.
+pub fn dispatch_profile(
+    frozen: Option<&Profile>,
+    preferences: &Preferences,
+    task: Task,
+    support: impl Fn(&Profile) -> Support,
+    enabled: &[Task],
+) -> Result<Profile, WaitReason> {
+    let profile = match frozen {
+        Some(profile) => profile.clone(),
+        None => candidate(preferences, task)?,
+    };
+    match support(&profile) {
+        Support::Supported if enabled.contains(&task) => Ok(profile),
+        Support::Supported => Err(WaitReason::NotEnabled),
+        Support::Unsupported(reason) => Err(WaitReason::Unsupported(reason)),
+        Support::Unknown(reason) => Err(WaitReason::Unknown(reason)),
+    }
+}
+
+/// Enabled categories that may make metered calls. One without a backend yet
+/// may get a metered one, so it counts.
+pub fn metered_categories(preferences: &Preferences, enabled: &[Task]) -> u64 {
+    enabled
+        .iter()
+        .filter(|task| {
+            candidate(preferences, **task).map_or(true, |profile| profile.kind.spec().metered)
+        })
+        .count() as u64
+}
+
+/// The fewest calls a job needs: one per eligible item for each enabled
+/// category whose backend is metered. `None` until the item count is known.
+pub fn estimate(eligible: Option<u64>, metered_categories: u64) -> Option<u64> {
+    match metered_categories {
+        0 => Some(0),
+        count => eligible.map(|items| items * count),
+    }
 }
 
 /// Checks a Codex assignment against the listing of its backend.

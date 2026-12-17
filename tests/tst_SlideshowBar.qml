@@ -55,6 +55,9 @@ Item {
             compare(starts.count, 1)
             compare(starts.signalArguments[0][0], "21")
             compare(starts.signalArguments[0][1], "")
+            compare(starts.signalArguments[0][2], "10000")
+            findChild(bar, "callLimitField").text = "0"
+            compare(start.enabled, false)
         }
 
         function test_pauseResumeAndStopFollowPlaybackState(): void {

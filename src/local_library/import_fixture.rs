@@ -159,6 +159,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "4-duplicates" => (4, true),
         "5-populated" => (5, true),
         "6-populated" => (6, true),
+        "7-populated" => (7, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -196,7 +197,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                   -[:AGR_COPY_OF]->(m) REMOVE m.account_id",
             );
         }
-        if from == 6 {
+        if from >= 6 {
             fixture.query("MATCH (c:AGRCopy) SET c.viewer_count = 0");
             fixture.query(
                 "MATCH (c:AGRCopy {key: 'm:a'})-[:AGR_COPY_OF]->(m)
@@ -217,6 +218,17 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                   reason: 'owner', address: a.address, account_key: a.key, sequence: 1,
                   generation: 2, created_ms: 1, started_ms: 2, settled_ms: 3,
                   folder: true, paths: ['/synthetic/takeout']})",
+            );
+        }
+        if from == 7 {
+            fixture.query(
+                "MATCH (a:AGRAccount {id: 'a'})
+                 CREATE (:AGRJob {id: 'prior-queued', kind: 'import', state: 'queued',
+                  address: a.address, account_key: a.key, sequence: 2, generation: 1,
+                  created_ms: 4, folder: false, paths: ['/synthetic/a.zip', '/synthetic/b.zip']}),
+                 (:AGRJob {id: 'prior-done', kind: 'import', state: 'done',
+                  address: a.address, account_key: a.key, sequence: 3, generation: 1,
+                  created_ms: 5, started_ms: 6, settled_ms: 7, folder: true, paths: ['/synthetic/done']})",
             );
         }
         return;
@@ -240,6 +252,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             4 => 525 + 907 * 3 + 4 + 1,
             3 | 5 => 525,
             6 => 529,
+            7 => 531,
             _ if populated => 5,
             _ => 0,
         }
@@ -266,6 +279,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "DROP CONSTRAINT agr_removal_id",
             "AGRRemoval",
         ),
+        7 => ("agr_task_key", "DROP CONSTRAINT agr_task_key", "AGRTask"),
         _ => (
             "agr_media_unknown",
             "DROP INDEX agr_media_unknown",
@@ -285,10 +299,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         })
     };
     let open_error = |settings| fixture.open(settings).err();
-    assert!(matches!(
-        fixture.status(),
-        Status::Open { library, .. } if library.upgrade_required && library.id == ID
-    ));
+    let status = fixture.status();
+    assert!(
+        matches!(&status, Status::Open { library, .. } if library.upgrade_required && library.id == ID),
+        "{status:?}"
+    );
     assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
 
     if source == "2-pending-v3" {
@@ -467,10 +482,30 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     } else {
         assert_eq!(contents(), before);
     }
+    if from == 7 {
+        // Earlier jobs keep everything, with zero usage and no attempts.
+        use agentic_graph_rag_core::jobs::{Calls, JobStore, State};
+        let jobs = super::Jobs(std::sync::Arc::new(fixture.open("app").unwrap()));
+        for (id, state, generation, update) in [
+            ("prior-queued", State::Queued, 1, false),
+            ("prior-import", State::Stopped, 2, false),
+            ("prior-update", State::Stopped, 2, true),
+            ("prior-done", State::Done, 1, false),
+        ] {
+            let job = jobs.job(id).unwrap().unwrap();
+            assert_eq!((job.state, job.generation), (state, generation), "{id}");
+            assert_eq!(job.checkpoint.is_some(), update, "{id}");
+            assert_eq!(job.calls, Calls::default(), "{id}");
+        }
+        assert_eq!(
+            fixture.query("MATCH (n:AGRTask|AGRAttempt) RETURN count(n)"),
+            [[json!(0)]]
+        );
+    }
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5 | 6 => 521,
+            3 | 5 | 6 | 7 => 521,
             _ => 1,
         };
         assert_eq!(
@@ -547,6 +582,7 @@ fn verify_update_migration(fixture: &FixtureLibrary) {
                     account_id: "a".into(),
                     start_item: "item".into(),
                 },
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             },
             Some(&saved.id),
             99,

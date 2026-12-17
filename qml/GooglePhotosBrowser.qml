@@ -23,6 +23,8 @@ FocusScope {
     property string openItemMessage: ""
     property var updateSession: null
     property var slideshow: ({state: "", seconds: 0})
+    /// The default call limit and estimate for a new update.
+    property var calls: ({callLimit: 10000, estimate: 0})
     property string resumeSession: ""
     readonly property bool playbackAttached: visible && page !== null
     property WebEngineDownloadRequest photoTransfer: null
@@ -310,7 +312,8 @@ FocusScope {
             resumeSession: root.resumeSession
             slideshow: root.slideshow
             session: root.updateSession
-            onStartRequested: (seconds, resume) => root.controller.startUpdate(JSON.stringify(root.status), seconds, resume)
+            calls: root.calls
+            onStartRequested: (seconds, resume, limit) => root.controller.startUpdate(JSON.stringify(root.status), seconds, resume, limit)
             onControlRequested: action => root.controller.controlUpdate(action)
             onProgressRequested: session => root.progressRequested(session)
         }

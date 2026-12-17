@@ -13,9 +13,11 @@ Pane {
     required property string resumeSession
     required property var slideshow
     required property var session
+    /// The default call limit and estimate for a new update.
+    property var calls: ({callLimit: 10000, estimate: 0})
     readonly property bool running: Boolean(slideshow.state)
     readonly property bool paused: slideshow.state === "paused"
-    signal startRequested(string seconds, string resume)
+    signal startRequested(string seconds, string resume, string limit)
     signal controlRequested(string action)
     signal progressRequested(var session)
 
@@ -56,13 +58,20 @@ Pane {
 
         Label { visible: intervalLabel.visible; text: qsTr("seconds") }
 
+        CallLimitField {
+            id: limit
+            visible: intervalLabel.visible
+            defaultLimit: root.calls.callLimit ?? 10000
+            estimate: root.calls.estimate ?? -1
+        }
+
         ShellButton {
             objectName: "startSlideshowButton"
             visible: !root.running && !root.canResume
             text: qsTr("Start slideshow")
             highlighted: true
-            enabled: root.canStart && intervalField.validSeconds
-            onClicked: root.startRequested(intervalField.text, "")
+            enabled: root.canStart && intervalField.validSeconds && limit.valid
+            onClicked: root.startRequested(intervalField.text, "", limit.text)
         }
 
         ShellButton {
@@ -82,7 +91,7 @@ Pane {
                 if (root.running)
                     root.controlRequested("resume")
                 else
-                    root.startRequested("15", root.resumeSession)
+                    root.startRequested("15", root.resumeSession, limit.text)
             }
         }
 

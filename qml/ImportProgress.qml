@@ -12,6 +12,7 @@ ScrollView {
     required property var duplicates
     required property string chooseError
     property bool available: true
+    property int defaultLimit: 10000
     readonly property bool running: job.state === "running"
     readonly property bool measured: job.phase === "importing" && (job.progress?.total ?? 0) > 0
     signal commandRequested(string command, var job)
@@ -169,6 +170,13 @@ ScrollView {
                         color: "#f0cb93"
                     }
 
+                    JobCalls {
+                        Layout.fillWidth: true
+                        job: root.job
+                        defaultLimit: root.defaultLimit
+                        available: root.available
+                        onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
+                    }
                     JobControls {
                         id: controls
                         room: card.availableWidth

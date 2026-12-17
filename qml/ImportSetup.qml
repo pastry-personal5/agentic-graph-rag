@@ -15,9 +15,9 @@ ScrollView {
     property alias account: accountField.text
     readonly property bool accountValid: validAccount(account)
     readonly property bool exportValid: setup.names.length > 0 && !setup.error && !setup.checking
-    readonly property bool canStart: available && accountValid && exportValid
+    readonly property bool canStart: available && accountValid && exportValid && limit.valid
     signal exportRequested()
-    signal startRequested(string account)
+    signal startRequested(string account, string limit)
 
     function focusFirst(): void {
         accountField.forceActiveFocus()
@@ -25,7 +25,7 @@ ScrollView {
 
     function start(): void {
         if (canStart)
-            startRequested(account)
+            startRequested(account, limit.text)
     }
 
     objectName: "importSetup"
@@ -133,6 +133,14 @@ ScrollView {
                 }
             }
 
+            CallLimitField {
+                id: limit
+                Layout.fillWidth: true
+                defaultLimit: root.setup.callLimit ?? 10000
+                estimate: root.setup.estimate ?? -1
+                onAccepted: root.start()
+            }
+
             RowLayout {
                 spacing: 14
 
@@ -147,7 +155,8 @@ ScrollView {
                     objectName: "startHint"
                     Layout.fillWidth: true
                     visible: text !== ""
-                    text: !root.accountValid && !root.exportValid ? qsTr("Enter the account and choose an export to start.")
+                    text: !limit.valid ? ""
+                        : !root.accountValid && !root.exportValid ? qsTr("Enter the account and choose an export to start.")
                         : !root.accountValid ? qsTr("Enter the account to start.")
                         : !root.exportValid ? qsTr("Choose an export to start.")
                         : root.queueBusy ? qsTr("This import will join the queue and start after the jobs ahead of it.") : ""

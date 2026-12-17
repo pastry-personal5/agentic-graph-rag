@@ -164,6 +164,8 @@ ScaffoldWindow {
                 browser.openSavedItem(target.account, job.account, target.saved ?? target.start)
             }
         }
+        else if (command === "set_limit")
+            jobController.setLimit(job.id, job.generation, job.limit)
         else if (command === "replace_export")
             Qt.callLater(replaceImportExport, job.id, job.generation)
     }
@@ -301,6 +303,7 @@ ScaffoldWindow {
             startUrl: root.browserStartUrl
             updateSession: root.openedUpdate.job
             slideshow: JSON.parse(root.jobController.slideshow ?? "{}")
+            calls: root.importSelection
             upgradeRequired: root.importUpgrade
             separatorColor: root.separatorColor
             onCloseRequested: root.run("close_google_photos", null)
@@ -384,6 +387,7 @@ ScaffoldWindow {
             issues: root.importIssues
             duplicates: root.importDuplicates
             chooseError: root.openedImport.chooseError ?? ""
+            defaultLimit: root.importSelection.callLimit ?? 10000
             available: root.jobsAvailable
             onCommandRequested: (command, job) => root.runJob(command, job)
             onMoreIssuesRequested: failed => root.jobController.moreIssues(failed)
@@ -400,7 +404,7 @@ ScaffoldWindow {
             queueBusy: root.activeJobs.jobs.some(job => job.state === "running" || job.state === "queued")
             available: root.jobsAvailable
             onExportRequested: Qt.callLater(root.chooseImportExport)
-            onStartRequested: account => root.jobController.start(account)
+            onStartRequested: (account, limit) => root.jobController.start(account, limit)
             onAccountChanged: root.importAccount = account
             Component.onCompleted: account = root.importAccount
         }

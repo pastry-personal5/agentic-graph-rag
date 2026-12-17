@@ -1,10 +1,14 @@
 //! Jobs, their transitions and the queue that runs them one at a time.
 
 mod queue;
+pub mod tasks;
 
 pub use queue::{JobQueue, JobRunner, JobStore, Notice, Outcome, Report, StoreError};
 
-use crate::import::{Account, Counts, Interruption};
+use crate::{
+    ai::WaitReason,
+    import::{Account, Counts, Interruption},
+};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -56,10 +60,14 @@ pub enum Reason {
     Storage,
     Source(Interruption),
     Update(UpdateReason),
+    /// Metered tasks wait for a higher call limit.
+    CallLimit,
+    /// Only tasks that cannot run yet remain.
+    Wait(WaitReason),
 }
 
 impl Reason {
-    pub fn code(self) -> &'static str {
+    pub fn code(self) -> String {
         match self {
             Self::AppClosed => "app_closed",
             Self::Internal => "internal",
@@ -68,16 +76,24 @@ impl Reason {
             Self::Storage => "storage",
             Self::Source(reason) => reason.code(),
             Self::Update(reason) => reason.code(),
+            Self::CallLimit => "call_limit",
+            // Prefixed, so wait codes cannot collide with the others.
+            Self::Wait(reason) => return format!("wait:{}", reason.code()),
         }
+        .into()
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
+        if let Some(wait) = code.strip_prefix("wait:") {
+            return WaitReason::from_code(wait).map(Self::Wait);
+        }
         [
             Self::AppClosed,
             Self::Internal,
             Self::LibraryUnavailable,
             Self::Owner,
             Self::Storage,
+            Self::CallLimit,
         ]
         .into_iter()
         .chain(Interruption::ALL.map(Self::Source))
@@ -206,6 +222,46 @@ pub struct Request {
     pub id: String,
     pub account: Account,
     pub payload: Payload,
+    /// The call limit that setup saved for this job alone.
+    pub limit: u32,
+}
+
+/// A job's call allowance and its AI task results.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Calls {
+    /// Missing on jobs that an earlier schema created, until their first
+    /// metered call saves the default.
+    pub limit: Option<u32>,
+    pub used: u64,
+    /// Metered attempts sent or about to be sent, whose outcome is unknown.
+    pub reserved: u64,
+    /// Tasks that ran out of attempts.
+    pub failed: u64,
+}
+
+impl Calls {
+    pub fn spent(self) -> u64 {
+        self.used + self.reserved
+    }
+
+    /// Whether one more metered call fits. A missing limit takes `default`.
+    pub fn has_room(self, default: u32) -> bool {
+        self.spent() < u64::from(self.limit.unwrap_or(default))
+    }
+
+    /// Reserve one unit, saving the default limit first if there is none.
+    pub fn reserve(&mut self, default: u32) -> bool {
+        self.limit.get_or_insert(default);
+        let room = self.has_room(default);
+        self.reserved += u64::from(room);
+        room
+    }
+
+    /// Settle a reserved unit as used, or release it when it was never sent.
+    pub fn settle(&mut self, sent: bool) {
+        self.reserved = self.reserved.saturating_sub(1);
+        self.used += u64::from(sent);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -225,6 +281,7 @@ pub struct Job {
     /// Missing until the export has been checked.
     pub progress: Option<Progress>,
     pub checkpoint: Option<Box<UpdateCheckpoint>>,
+    pub calls: Calls,
 }
 
 /// Identifies one run of a job. Writes require that the run is still current.
@@ -245,6 +302,8 @@ pub enum Event {
     Fail(Reason),
     /// Choose the export again for a job that its source stopped.
     Choose(Selection),
+    /// Change a queued or stopped job's call limit.
+    Limit(u32),
 }
 
 /// The job changed first, or its state does not allow the event.
@@ -269,6 +328,10 @@ impl Job {
             settled_ms: None,
             progress: None,
             checkpoint: None,
+            calls: Calls {
+                limit: Some(request.limit),
+                ..Calls::default()
+            },
         }
     }
 
@@ -296,7 +359,7 @@ impl Job {
             (State::Queued, Event::Interrupt(Reason::AppClosed)) => {
                 (State::Stopped, Some(Reason::AppClosed))
             }
-            (State::Stopped, Event::Resume) => (State::Queued, None),
+            (State::Stopped, Event::Resume) if self.has_room() => (State::Queued, None),
             (State::Queued | State::Running | State::Stopped, Event::Cancel) => {
                 (State::Canceled, None)
             }
@@ -304,6 +367,13 @@ impl Job {
             (State::Running, Event::Fail(reason)) => (State::Failed, Some(*reason)),
             (State::Stopped, Event::Choose(selection)) if self.needs_source() => {
                 self.payload = Payload::Import(selection.clone());
+                return Ok(());
+            }
+            // Settlements that arrive during an edit are already counted.
+            (State::Queued | State::Stopped, Event::Limit(limit))
+                if u64::from(*limit) >= self.calls.spent() =>
+            {
+                self.calls.limit = Some(*limit);
                 return Ok(());
             }
             _ => return Err(Rejected),
@@ -335,6 +405,11 @@ impl Job {
             State::Running => Some(Event::Interrupt(Reason::LibraryUnavailable)),
             _ => None,
         }
+    }
+
+    /// A job stopped at its call limit resumes only once the limit is raised.
+    pub fn has_room(&self) -> bool {
+        self.reason != Some(Reason::CallLimit) || self.calls.has_room(0)
     }
 
     /// Whether its source stopped the job.

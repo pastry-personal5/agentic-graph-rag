@@ -86,6 +86,45 @@ QtObject {
         }
     }
 
+    /// Why an AI task cannot run yet.
+    function waitReason(code: string): string {
+        switch (code) {
+        case "choose_backend": return qsTr("Choose a backend.")
+        case "backend_removed": return qsTr("The assigned backend was removed. Choose another backend.")
+        case "choose_model": return qsTr("Choose a model.")
+        case "choose_effort": return qsTr("Choose a reasoning effort.")
+        case "model_not_listed": return qsTr("The backend no longer lists this model. Choose another model.")
+        case "effort_not_listed": return qsTr("This model no longer offers this effort. Choose another effort.")
+        case "list_unavailable": return qsTr("The backend did not list its models, so the saved choices can't be checked.")
+        case "list_invalid_profile": return qsTr("The backend could not start. Check that its command is installed and the profile folder is readable.")
+        case "video_frames": return qsTr("Video tasks are available after P1-M16 defines video frames.")
+        case "needs_grants": return qsTr("Turn on Read files and Run commands for this backend in Backend permissions.")
+        case "no_connector_path": return qsTr("Not supported: this backend has no way to send this kind of request.")
+        case "profile_policy": return qsTr("Not supported: the backend's settings do not allow this request.")
+        case "provider_version": return qsTr("Not supported by the installed version of this backend.")
+        case "model_unavailable": return qsTr("Not supported: the backend does not offer this model.")
+        case "incompatible": return qsTr("Not supported: this combination is known not to work.")
+        case "observation_failed": return qsTr("Support unknown: the backend could not be checked. Check that it is running and signed in.")
+        case "expired": return qsTr("Support unknown: the check expired. Reopen Settings.")
+        case "unqualified": return qsTr("Support unknown: this backend version, model, and effort are not qualified for this task.")
+        case "ambiguous": return qsTr("Support unknown: more than one qualification applies.")
+        case "invalid_profile": return qsTr("Support unknown: the backend's command or profile is unavailable.")
+        case "invalid_request": return qsTr("Support unknown: the backend can't select this model or represent this request.")
+        case "connector_unavailable": return qsTr("Support unknown: this app has no connector for the backend.")
+        case "not_enabled": return qsTr("This task's workflow is not available yet.")
+        default: return qsTr("Support unknown.")
+        }
+    }
+
+    /// Calls used against the job's limit.
+    function calls(job: var): string {
+        const calls = job?.calls ?? {}
+        const used = calls.limit === null || calls.limit === undefined
+            ? qsTr("%L1 calls used").arg(calls.used ?? 0)
+            : qsTr("%L1 of %L2 calls used").arg(calls.used ?? 0).arg(calls.limit)
+        return (calls.reserved ?? 0) > 0 ? qsTr("%1 · %L2 in progress").arg(used).arg(calls.reserved) : used
+    }
+
     function reason(job: var): string {
         switch (job.reason) {
         case null: case undefined: case "":
@@ -116,9 +155,13 @@ QtObject {
             return qsTr("The library was busy. Reopen the saved item and resume.")
         case "photo_download_unavailable":
             return qsTr("The stored photo could not be downloaded. Reopen the saved item and resume to retry.")
+        case "call_limit":
+            return qsTr("This job reached its call limit. Raise the limit above the calls used and reserved, then resume.")
         case "repeated_item":
             return qsTr("Google Photos returned to an item this update already visited. Start a new update.")
         default:
+            if (job.reason.startsWith("wait:"))
+                return qsTr("An AI task can't run yet. %1 Then resume.").arg(waitReason(job.reason.slice(5)))
             return exportProblem(job.reason)
         }
     }

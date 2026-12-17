@@ -11,6 +11,7 @@ fn request(id: &str) -> Request {
         id: id.into(),
         account: Account::new(&format!("{id}@example.com")).unwrap(),
         payload: Payload::Import(Selection::Folder(format!("/exports/{id}"))),
+        limit: crate::ai::DEFAULT_CALL_LIMIT,
     }
 }
 
@@ -228,12 +229,17 @@ fn codes_round_trip() {
         Reason::LibraryUnavailable,
         Reason::Owner,
         Reason::Storage,
+        Reason::CallLimit,
     ];
+    let mut codes = std::collections::HashSet::new();
     for reason in reasons
         .into_iter()
         .chain(Interruption::ALL.map(Reason::Source))
+        .chain(UpdateReason::ALL.map(Reason::Update))
+        .chain(crate::ai::WaitReason::ALL.map(Reason::Wait))
     {
-        assert_eq!(Reason::from_code(reason.code()), Some(reason));
+        assert_eq!(Reason::from_code(&reason.code()), Some(reason));
+        assert!(codes.insert(reason.code()), "{} repeats", reason.code());
     }
 }
 
@@ -570,6 +576,7 @@ fn import_and_update_share_queue_but_keep_separate_history_and_problems() {
             account_id: "account".into(),
             start_item: "item".into(),
         },
+        limit: crate::ai::DEFAULT_CALL_LIMIT,
     };
     queue.start(&import).unwrap();
     queue.start(&update).unwrap();
@@ -626,7 +633,7 @@ fn update_run_reasons_round_trip_and_settle_by_kind_of_failure() {
             (expected, Some(Reason::Update(reason)))
         );
         assert_eq!(
-            Reason::from_code(reason.code()),
+            Reason::from_code(&Reason::Update(reason).code()),
             Some(Reason::Update(reason))
         );
     }

@@ -7,6 +7,7 @@ use crate::{
     local_library::{self, IssueRow, ViewerIssue},
 };
 use agentic_graph_rag_core::{
+    ai,
     browse::{Duplicates, Position},
     import::{Account, Interruption},
     jobs::{
@@ -80,7 +81,11 @@ mod ffi {
             paths: &QString,
         );
         #[qinvokable]
-        fn start(self: Pin<&mut JobController>, address: &QString);
+        fn start(self: Pin<&mut JobController>, address: &QString, limit: &QString);
+        /// Change a queued or stopped job's call limit.
+        #[qinvokable]
+        #[cxx_name = "setLimit"]
+        fn set_limit(self: Pin<&mut JobController>, id: &QString, generation: i32, limit: &QString);
         #[qinvokable]
         fn stop(self: Pin<&mut JobController>, id: &QString, generation: i32);
         #[qinvokable]
@@ -430,6 +435,10 @@ fn view_row(view: &View) -> Value {
             "matched": checkpoint.matched, "failed": checkpoint.failed, "suppressed": checkpoint.suppressed,
         })),
         "updateTarget": update_target,
+        "calls": {
+            "limit": job.calls.limit, "used": job.calls.used, "reserved": job.calls.reserved,
+            "failed": job.calls.failed,
+        },
         "actions": {
             "stop": actions.stop, "resume": actions.resume, "cancel": actions.cancel,
             "choose": actions.choose,
@@ -709,7 +718,10 @@ impl ffi::JobController {
 
     fn setup(&self) -> QString {
         let selection = self.selection.as_ref();
+        let (limit, estimate) = crate::settings_controller::call_setup();
         text(&json!({
+            "callLimit": limit,
+            "estimate": estimate,
             "checking": self.checking,
             "error": self.selection_error.map(Interruption::code),
             "folder": matches!(selection, Some(Selection::Folder(_))),
@@ -775,14 +787,19 @@ impl ffi::JobController {
         }
     }
 
-    fn start(mut self: Pin<&mut Self>, address: &QString) {
+    fn start(mut self: Pin<&mut Self>, address: &QString, limit: &QString) {
+        let Ok(limit) = ai::call_limit(&limit.to_string()) else {
+            return self.refused(QString::from("call_limit"));
+        };
         let (Ok(account), Some(selection)) =
             (Account::new(&address.to_string()), self.selection.clone())
         else {
             return;
         };
         let repeated = self.pending.clone().filter(|request| {
-            request.account == account && request.payload.export() == Some(&selection)
+            request.account == account
+                && request.payload.export() == Some(&selection)
+                && request.limit == limit
         });
         let request = match repeated {
             Some(request) => request,
@@ -791,6 +808,7 @@ impl ffi::JobController {
                     id,
                     account,
                     payload: Payload::Import(selection),
+                    limit,
                 },
                 Err(_) => return self.refused(QString::from("unavailable")),
             },
@@ -805,6 +823,13 @@ impl ffi::JobController {
             generation: generation as u64,
             act,
         });
+    }
+
+    fn set_limit(self: Pin<&mut Self>, id: &QString, generation: i32, limit: &QString) {
+        match ai::call_limit(&limit.to_string()) {
+            Ok(limit) => self.act(id, generation, Act::Limit(limit)),
+            Err(_) => self.refused(QString::from("call_limit")),
+        }
     }
 
     fn stop(self: Pin<&mut Self>, id: &QString, generation: i32) {
@@ -1320,6 +1345,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             id: id.into(),
             account: Account::new("owner@example.com").unwrap(),
             payload: Payload::Import(Selection::Folder("/private/export".into())),
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         };
         Job::new(request, None, created)
     };
@@ -1377,8 +1403,13 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let setup = parse(controller.setup());
         assert_eq!(setup["names"], json!(["new"]));
         assert_eq!(setup["error"], Value::Null);
-        controller.as_mut().start(&owner);
-        controller.start(&owner);
+        // No AI task is enabled yet, so a job needs no calls.
+        assert_eq!(setup["callLimit"], json!(10_000));
+        assert_eq!(setup["estimate"], json!(0));
+        let limit = QString::from("25");
+        controller.as_mut().start(&owner, &QString::from("0"));
+        controller.as_mut().start(&owner, &limit);
+        controller.start(&owner, &limit);
     });
     // Repeating an unconfirmed start names the same job.
     let mut started = vec![];
@@ -1386,6 +1417,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let Command::Start(request) = receive() else {
             panic!("expected a start");
         };
+        assert_eq!(request.limit, 25);
         started.push(request.id);
     }
     assert_eq!(started[0], started[1]);

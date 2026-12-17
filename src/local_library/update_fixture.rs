@@ -92,6 +92,7 @@ fn disposable_neo4j_measures_update_steps() {
                     account_id: account.into(),
                     start_item: middle.item_id.clone(),
                 },
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             },
             None,
             15,
@@ -209,6 +210,7 @@ fn disposable_neo4j_updates_the_library() {
                 account_id: "a".into(),
                 start_item: "item-a".into(),
             },
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         })
         .unwrap();
     let job = jobs.claim().unwrap().unwrap();
@@ -299,6 +301,7 @@ fn disposable_neo4j_updates_the_library() {
                 account_id: "a".into(),
                 start_item: "item-b".into(),
             },
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         })
         .unwrap();
     let claimed = jobs.claim().unwrap().unwrap();
@@ -355,6 +358,7 @@ fn disposable_neo4j_updates_the_library() {
                 account_id: "a".into(),
                 start_item: id.into(),
             },
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         })
         .unwrap();
         jobs.claim().unwrap().unwrap().claim()
@@ -463,6 +467,7 @@ fn save_order_steps(
                     account_id: account.into(),
                     start_item: items[0].into(),
                 },
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             },
             None,
             15,
@@ -694,6 +699,7 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
                 payload: Payload::Import(Selection::Folder(
                     export.0.to_string_lossy().into_owned(),
                 )),
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             })
             .unwrap();
         let job = jobs.claim().unwrap().unwrap();
@@ -738,6 +744,7 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
                         account_id: "a".into(),
                         start_item: item_id.into(),
                     },
+                    limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
                 },
                 None,
                 15,
@@ -899,6 +906,7 @@ fn places_viewer_metadata_on_the_capture_timeline(
                     account_id: item.account_id.clone(),
                     start_item: item.item_id.clone(),
                 },
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             },
             None,
             15,
@@ -1109,6 +1117,7 @@ fn places_viewer_metadata_on_the_capture_timeline(
             id: "metadata-takeout".into(),
             account,
             payload: Payload::Import(Selection::Folder(export.0.to_string_lossy().into_owned())),
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         })
         .unwrap();
     let claimed = jobs.claim().unwrap().unwrap();
@@ -1164,6 +1173,7 @@ fn saves_a_stored_photo_through_the_foreground_port(
             account_id: "a".into(),
             start_item: "item-a".into(),
         },
+        limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
     })
     .unwrap();
     let claim = jobs.claim().unwrap().unwrap().claim();
@@ -1250,6 +1260,7 @@ fn saves_a_stored_photo_through_the_foreground_port(
             account_id: item.account_id.clone(),
             start_item: item.item_id.clone(),
         },
+        limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
     };
     let (mut job, seconds) = jobs.begin_update(request.clone(), None, 24).unwrap();
     assert_eq!(seconds, 24);
@@ -1548,6 +1559,7 @@ fn suppresses_marked_viewer_slides(fixture: &FixtureLibrary, library: &Arc<Writa
                     account_id: "a".into(),
                     start_item: start.into(),
                 },
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             },
             None,
             15,
@@ -2016,6 +2028,7 @@ fn suppresses_marked_viewer_slides(fixture: &FixtureLibrary, library: &Arc<Writa
             account_id: "a".into(),
             start_item: "sup-legacy".into(),
         },
+        limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
     };
     jobs.add(&legacy_request).unwrap();
     drop(owner);
@@ -2217,6 +2230,7 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
             account_id: "a".into(),
             start_item: "saved-on-second-account-page".into(),
         },
+        limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
     };
     let send = |command| worker.commands().send(command).unwrap();
     let try_start = |resume: bool| {
@@ -2251,6 +2265,7 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
                 account_id: "worker-incomplete".into(),
                 start_item: "never-read".into(),
             },
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         },
         resume: None,
         seconds: 1,
@@ -2297,6 +2312,7 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
             id: "worker-import".into(),
             account,
             payload: Payload::Import(Selection::Folder(directory.0.to_str().unwrap().into())),
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         }))
         .unwrap();
     let deadline = Instant::now() + timeout;
@@ -2567,6 +2583,7 @@ fn disposable_neo4j_recovers_foreground_update_after_restart() {
             account_id: item.account_id.clone(),
             start_item: item.item_id.clone(),
         },
+        limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
     };
     let start = |resume: Option<String>| {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -2936,6 +2953,7 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
                 payload: Payload::Import(Selection::Folder(
                     directory.0.to_string_lossy().into_owned(),
                 )),
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             })
             .unwrap();
         let claimed = jobs.claim().unwrap().unwrap();
@@ -2994,6 +3012,7 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
                         account_id: "a".into(),
                         start_item: "item-a".into(),
                     },
+                    limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
                 },
                 None,
                 15,
@@ -3143,6 +3162,7 @@ fn relinks_survivors_after_removal(fixture: &FixtureLibrary, library: &Arc<Writa
                     account_id: "a".into(),
                     start_item: start.into(),
                 },
+                limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
             },
             None,
             15,

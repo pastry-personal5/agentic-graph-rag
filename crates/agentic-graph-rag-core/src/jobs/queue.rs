@@ -2,7 +2,7 @@ use super::{
     Actions, Cancel, Event, Job, Kind, Phase, Progress, Reason, Rejected, Request, Snapshot, State,
     Trouble, UpdateReason, View,
 };
-use crate::import::Interruption;
+use crate::{ai::WaitReason, import::Interruption};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,10 @@ pub enum Outcome {
     UpdateInterrupted(UpdateReason),
     Storage,
     LibraryLost,
+    /// Metered tasks wait for a higher call limit.
+    CallLimit,
+    /// Only tasks that cannot run yet remain.
+    Waiting(WaitReason),
 }
 
 pub type Report<'a> = &'a dyn Fn(Phase, Option<Progress>);
@@ -152,6 +156,11 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         self.command(id, generation, &Event::Resume)
     }
 
+    /// Change a queued or stopped job's call limit.
+    pub fn limit(&self, id: &str, generation: u64, limit: u32) -> Result<Job, StoreError> {
+        self.command(id, generation, &Event::Limit(limit))
+    }
+
     pub fn choose(
         &self,
         id: &str,
@@ -229,6 +238,8 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             Outcome::LibraryLost => return Err(StoreError::Unavailable),
             Outcome::Finished => return self.store.job(&job.id),
             Outcome::Storage => Event::Interrupt(Reason::Storage),
+            Outcome::CallLimit => Event::Interrupt(Reason::CallLimit),
+            Outcome::Waiting(reason) => Event::Interrupt(Reason::Wait(reason)),
             Outcome::UpdateInterrupted(
                 reason @ (UpdateReason::ImportIncomplete | UpdateReason::RepeatedItem),
             ) => Event::Fail(Reason::Update(reason)),
@@ -270,7 +281,8 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 troubles.push(Trouble::Failed(job));
             } else if job.state == State::Stopped {
                 troubles.push(Trouble::Stopped(job));
-            } else if job.progress.is_some_and(|progress| progress.failed > 0)
+            } else if job.calls.failed > 0
+                || job.progress.is_some_and(|progress| progress.failed > 0)
                 || job
                     .checkpoint
                     .as_ref()
@@ -337,7 +349,9 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         let source = job.needs_source();
         let actions = Actions {
             stop: job.state == State::Running,
-            resume: job.state == State::Stopped && (!source || self.runner.source_ready(&job)),
+            resume: job.state == State::Stopped
+                && job.has_room()
+                && (!source || self.runner.source_ready(&job)),
             cancel: matches!(job.state, State::Queued | State::Running | State::Stopped),
             choose: source,
         };

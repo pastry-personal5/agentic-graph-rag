@@ -2,10 +2,11 @@
 pub const SERVER_VERSION: &str = "2026.11.0";
 /// The current graph schema. Version 1 held only the library's identity,
 /// versions 2 to 5 added imports, jobs, Browse and shared account copies.
-/// Version 6 adds viewer occurrences and version 7 adds removal markers.
-pub const SCHEMA_VERSION: u64 = 7;
+/// Version 6 adds viewer occurrences, version 7 adds removal markers and
+/// version 8 adds AI tasks and attempts.
+pub const SCHEMA_VERSION: u64 = 8;
 /// How many leading definitions each version has, starting with version 1.
-const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [2, 15, 18, 20, 25, 33, 40];
+const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [2, 15, 18, 20, 25, 33, 40, 45];
 
 /// How many leading definitions a known schema version has.
 pub fn definitions_in(version: u64) -> Option<usize> {

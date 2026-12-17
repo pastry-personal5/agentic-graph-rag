@@ -105,7 +105,8 @@ Item {
         }
 
         function choose(names, error) {
-            jobs.setup = JSON.stringify({checking: false, error: error ?? null, folder: names.length === 1, names: names});
+            jobs.setup = JSON.stringify({checking: false, error: error ?? null, folder: names.length === 1, names: names,
+                callLimit: 10000, estimate: 0});
         }
 
         function test_removalRefreshesReportsOutsideBrowse() {
@@ -160,13 +161,69 @@ Item {
             shell.run("open_import", null);
             compare(control("importAccountField").text, "me@example.com");
             click(control("startImportButton"));
-            compare(lastCall(), "start me@example.com");
+            compare(lastCall(), "start me@example.com 10000");
 
             jobs.history = JSON.stringify({rows: [jobs.row("new", "queued", {position: 1})], more: false});
             jobs.started("new");
             tryCompare(control("importAccount"), "text", "new@example.com");
             jobs.open("");
             tryCompare(control("importAccountField"), "text", "");
+        }
+
+        function test_setupCallLimitWarnsAndUsesTheDefault() {
+            shell.run("open_import", null);
+            choose(["export"]);
+            const field = control("importAccountField");
+            field.text = "me@example.com";
+            const start = control("startImportButton");
+            const limit = control("callLimitField");
+            const useDefault = control("useDefaultLimitButton");
+            const error = control("callLimitError");
+            compare(limit.text, "10000");
+            compare(useDefault.visible, false);
+            compare(control("callEstimate").text, "No AI calls are needed. No AI task runs in this job yet.");
+            limit.text = "0";
+            compare(start.enabled, false);
+            verify(error.visible);
+            limit.text = "25";
+            compare(start.enabled, true);
+            compare(error.visible, false);
+            // A known estimate above the limit warns without blocking.
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {estimate: 120}));
+            compare(control("callEstimate").text, "At least 120 calls");
+            tryCompare(error, "visible", true);
+            compare(start.enabled, true);
+            click(start);
+            compare(lastCall(), "start me@example.com 25");
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {estimate: null}));
+            compare(control("callEstimate").text, "The calls needed can’t be estimated until the items are known.");
+            click(useDefault);
+            compare(limit.text, "10000");
+            tryCompare(useDefault, "visible", false);
+        }
+
+        function test_aStoppedJobAtItsLimitTakesAHigherLimit() {
+            const stopped = jobs.row("limited", "stopped", {kind: "import", reason: "call_limit",
+                calls: {limit: 2, used: 2, reserved: 0, failed: 0},
+                actions: Object.assign({}, jobs.none, {cancel: true})});
+            jobs.publish([stopped]);
+            jobs.show(stopped);
+            shell.runJob("view_progress", stopped);
+            tryVerify(() => control("callUsage") !== null);
+            compare(control("callUsage").text, "2 of 2 calls used");
+            verify(control("importReason").text.includes("call limit"));
+            compare(control("resumeButton").enabled, false);
+            const limit = control("callLimitField");
+            const save = control("saveLimitButton");
+            compare(limit.text, "2");
+            compare(save.enabled, false);
+            limit.text = "1";
+            compare(save.enabled, false);
+            verify(control("callLimitError").text.includes("at least 2"));
+            limit.text = "3";
+            compare(save.enabled, true);
+            click(save);
+            compare(lastCall(), "setLimit limited 0 3");
         }
 
         function test_updateSetupAndProgressKeepTheOpenImport() {

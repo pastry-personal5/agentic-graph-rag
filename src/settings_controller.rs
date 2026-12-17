@@ -143,6 +143,27 @@ pub fn connect(directory: PathBuf, config: PathBuf) {
     DIRECTORY.with(|slot| slot.replace(Some((directory, config))));
 }
 
+/// The saved default call limit for new jobs and the calls a new job needs,
+/// `None` when they cannot be estimated before the items are known.
+pub fn call_setup() -> (u32, Option<u64>) {
+    let preferences = DIRECTORY
+        .with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .map(|(directory, _)| directory.clone())
+        })
+        .map(|directory| crate::ai_backends::load(&directory).0)
+        .unwrap_or_default();
+    let metered = agentic_graph_rag_core::ai::metered_categories(
+        &preferences,
+        agentic_graph_rag_core::ai::ENABLED_TASKS,
+    );
+    (
+        preferences.call_limit,
+        agentic_graph_rag_core::ai::estimate(None, metered),
+    )
+}
+
 type Job = Box<dyn FnOnce(Client, Host) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
 
 /// Runs alt-ai calls one at a time off the GUI thread.

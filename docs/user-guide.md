@@ -118,7 +118,7 @@ The library skips known source keys for removed items on later imports and updat
 
 ## Manage jobs
 
-Use **Jobs** to follow progress and, in the planned app, call usage. **View progress** opens the job's counts and issues. One job runs at a time, and only one copy of the app can run a library's jobs. **Stop** saves your place, and **Resume** puts the job at the front of the queue. **Cancel job…** ends the job and keeps what it already saved. If a job reaches its call limit, raise the limit on that job and select **Resume**. Check **Problems** for items that need attention. A newer finished import for the same account clears the older import's problems.
+Use **Jobs** to follow progress and call usage. Import setup and the **Start slideshow** bar of Update library show the default **Call limit**, the calls the job needs and **Use default**. Until a workflow with AI tasks arrives, a job needs no calls. **View progress** opens the job's counts and issues. One job runs at a time, and only one copy of the app can run a library's jobs. **Stop** saves your place, and **Resume** puts the job at the front of the queue. **Cancel job…** ends the job and keeps what it already saved. If a job reaches its call limit, raise the limit on that job and select **Resume**. Check **Problems** for items that need attention. A newer finished import for the same account clears the older import's problems.
 
 Quitting the app stops its running and queued jobs. Select **Resume** on each one after reopening. If an export moved or changed, select **Choose Export…** on the stopped job, then **Resume**.
 

@@ -50,6 +50,7 @@ mod ffi {
             observation: &QString,
             seconds: &QString,
             resume: &QString,
+            limit: &QString,
         );
         #[qinvokable]
         #[cxx_name = "controlUpdate"]
@@ -450,6 +451,7 @@ impl Tracker {
                 account_id: id.into(),
                 start_item,
             },
+            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         })
     }
 }
@@ -592,17 +594,26 @@ impl ffi::ViewerController {
         QString::from(include_str!("viewer-probe.js"))
     }
 
-    fn start_update(&self, observation: &QString, seconds: &QString, resume: &QString) {
+    fn start_update(
+        &self,
+        observation: &QString,
+        seconds: &QString,
+        resume: &QString,
+        limit: &QString,
+    ) {
         use crate::job_worker::Command;
         let resume = resume.to_string();
         if !self.unavailable()
             && self.playback.ready()
             && let Ok(observation) = serde_json::from_str(&observation.to_string())
-            && let Some(request) = self.tracker.update_request(&observation)
+            && let Some(mut request) = self.tracker.update_request(&observation)
+            // A resumed session keeps the limit it was saved with.
+            && let Ok(limit) = agentic_graph_rag_core::ai::call_limit(&limit.to_string())
             && let Ok(seconds) = seconds.to_string().parse::<u32>()
             && seconds > 0
             && (resume.is_empty() && observation["kind"] == "photo" || !resume.is_empty())
         {
+            request.limit = limit;
             crate::job_controller::send_update_command(Command::StartUpdate {
                 request,
                 seconds,

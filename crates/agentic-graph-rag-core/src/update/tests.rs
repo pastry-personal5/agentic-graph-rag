@@ -48,6 +48,7 @@ fn job() -> Job {
                 account_id: "library-account".into(),
                 start_item: "a".into(),
             },
+            limit: crate::ai::DEFAULT_CALL_LIMIT,
         },
         None,
         0,

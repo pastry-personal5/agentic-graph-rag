@@ -10,6 +10,8 @@ fn main() {
         "qml/FindPhotos.qml",
         "qml/PhotoResult.qml",
         "qml/MainWindow.qml",
+        "qml/CallLimitField.qml",
+        "qml/JobCalls.qml",
         "qml/MainMenu.qml",
         "qml/Sidebar.qml",
         "qml/SettingsWindow.qml",

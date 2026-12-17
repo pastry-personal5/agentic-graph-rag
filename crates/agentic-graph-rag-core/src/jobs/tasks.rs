@@ -1,0 +1,397 @@
+//! AI tasks, their attempts and the call allowance they draw on. Settlement is
+//! independent of publication, so a reply can arrive after its job stopped.
+
+use super::{Cancel, Claim, Job, Outcome, State, StoreError};
+use crate::{
+    ai::{Profile, Task, WaitReason},
+    import::Interruption,
+};
+use std::{collections::VecDeque, sync::Mutex, thread, time::Duration};
+
+/// Attempts per task, charged or not, before the item fails.
+pub const ATTEMPTS: u32 = 3;
+/// Requests in flight at once.
+pub const WORKERS: usize = 2;
+
+/// Why a task cannot run now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    CallLimit,
+    Reason(WaitReason),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+    Ready,
+    /// Leased to one run of its job, fenced by the job's generation.
+    Leased(u64),
+    Waiting(Wait),
+    Done,
+    Failed,
+}
+
+impl TaskState {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Leased(_) => "leased",
+            Self::Waiting(_) => "waiting",
+            Self::Done => "done",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// One AI task category for one item of a job.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiTask {
+    pub job_id: String,
+    pub item: String,
+    pub category: Task,
+    pub state: TaskState,
+    /// Attempts made so far, which also numbers the next one.
+    pub attempts: u32,
+}
+
+impl AiTask {
+    pub fn key(&self) -> String {
+        key(&self.job_id, &self.item, self.category)
+    }
+}
+
+pub fn key(job_id: &str, item: &str, category: Task) -> String {
+    format!("{job_id}|{item}|{}", category.id())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settlement {
+    /// Sent and answered. A used attempt may hold a validated result.
+    Used,
+    /// Sent, or possibly sent, with no result.
+    UsedWithoutResult,
+    /// Proven unsent. It used nothing.
+    Released,
+}
+
+impl Settlement {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Used => "used",
+            Self::UsedWithoutResult => "used_without_result",
+            Self::Released => "released",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        [Self::Used, Self::UsedWithoutResult, Self::Released]
+            .into_iter()
+            .find(|settlement| settlement.code() == code)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    /// `<task key>#<number>`.
+    pub id: String,
+    pub task: String,
+    pub job_id: String,
+    pub metered: bool,
+    /// The item's input revision when the attempt was sent.
+    pub revision: String,
+    /// `None` while dispatching.
+    pub settled: Option<Settlement>,
+    pub result: Option<String>,
+}
+
+impl Attempt {
+    /// Settle once. Returns false when it was already settled, which leaves
+    /// the first settlement in place. `keep` is false once the result can
+    /// never be published, so its content is not stored.
+    pub fn settle(&mut self, result: Option<&str>, keep: bool) -> bool {
+        if self.settled.is_some() {
+            return false;
+        }
+        self.settled = Some(match result {
+            Some(_) => Settlement::Used,
+            None => Settlement::UsedWithoutResult,
+        });
+        self.result = result.filter(|_| keep).map(str::to_owned);
+        true
+    }
+}
+
+/// Settle an attempt still `dispatching` when the app reopens the library:
+/// its outcome is unknown, so a metered one counts as used.
+pub fn abandon(attempt: &mut Attempt, calls: &mut super::Calls) {
+    if attempt.settle(None, false) && attempt.metered {
+        calls.settle(true);
+    }
+}
+
+/// A task leased to a run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lease {
+    pub task: AiTask,
+    pub generation: u64,
+    /// The item's input revision when it was leased.
+    pub revision: String,
+    /// A settled attempt whose result has not been published yet.
+    pub held: Option<String>,
+}
+
+/// The publication fence: the run is current, the item still exists with the
+/// revision the attempt used, and the attempt holds a result.
+pub fn fence(job: &Job, lease: &Lease, current: Option<&str>, attempt: &Attempt) -> bool {
+    job.state == State::Running
+        && job.generation == lease.generation
+        && current == Some(attempt.revision.as_str())
+        && attempt.settled == Some(Settlement::Used)
+        && attempt.result.is_some()
+}
+
+/// Durable tasks and attempts. Each call is one transaction behind the
+/// library's write lock.
+pub trait TaskStore: Sync {
+    /// Add a ready task for each listed item that has none.
+    fn plan(&self, claim: &Claim, category: Task, items: &[String]) -> Result<(), StoreError>;
+    /// Make the job's waiting tasks ready again when a run starts.
+    fn wake(&self, claim: &Claim) -> Result<(), StoreError>;
+    /// Lease up to `limit` ready tasks, or tasks of an older run, to this run.
+    fn lease(&self, claim: &Claim, limit: usize) -> Result<Vec<Lease>, StoreError>;
+    /// Commit the reservation of a metered call with its `dispatching`
+    /// attempt. `None` means the job is at its call limit. A stale lease is
+    /// rejected.
+    fn reserve(
+        &self,
+        lease: &Lease,
+        metered: bool,
+        default_limit: u32,
+    ) -> Result<Option<Attempt>, StoreError>;
+    /// Release an attempt proven unsent.
+    fn release(&self, attempt_id: &str) -> Result<(), StoreError>;
+    /// Settle an attempt in any job state. A repeated settlement returns the
+    /// first.
+    fn settle(&self, attempt_id: &str, result: Option<&str>) -> Result<Attempt, StoreError>;
+    /// Check the fence and mark the task done. A failed check leaves the
+    /// settlement unchanged, and drops a result whose item changed or was
+    /// removed.
+    fn publish(&self, lease: &Lease, attempt_id: &str) -> Result<bool, StoreError>;
+    fn park(&self, lease: &Lease, wait: Wait) -> Result<(), StoreError>;
+    /// The task ran out of attempts. The job counts it as a problem.
+    fn fail(&self, lease: &Lease) -> Result<(), StoreError>;
+}
+
+/// A metered call through the one dispatch path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Call {
+    Model(Profile),
+    /// Always metered, even when the provider is free.
+    Search(String),
+}
+
+impl Call {
+    pub fn metered(&self) -> bool {
+        match self {
+            Self::Model(profile) => profile.kind.spec().metered,
+            Self::Search(_) => true,
+        }
+    }
+}
+
+/// What a provider says about one attempt. Transport retries are off, so
+/// each send is one attempt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// Proven never to have reached the provider.
+    Unsent,
+    Answer(String),
+    Failed {
+        retry: bool,
+    },
+    /// The call ended without a known outcome.
+    Unknown,
+}
+
+pub trait Provider: Sync {
+    fn send(&self, attempt: &Attempt, call: &Call) -> Reply;
+}
+
+pub trait Clock: Sync {
+    fn sleep(&self, delay: Duration);
+}
+
+/// The wall clock.
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn sleep(&self, delay: Duration) {
+        thread::sleep(delay);
+    }
+}
+
+/// How one attempt ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sent {
+    Answer(Attempt),
+    AtCapacity,
+    /// Retry with a new attempt if the bound allows.
+    Again,
+    /// The provider refused for good.
+    Refused,
+    /// The lease was fenced.
+    Stale,
+}
+
+pub type Resolve<'a> = dyn Fn(Task) -> Result<Profile, WaitReason> + Sync + 'a;
+
+pub struct Dispatcher<'a, S> {
+    pub store: &'a S,
+    pub provider: &'a dyn Provider,
+    pub clock: &'a dyn Clock,
+    /// The frozen profile checked with fresh support, at each dispatch. See
+    /// [`crate::ai::dispatch_profile`].
+    pub profile: &'a Resolve<'a>,
+    /// The Settings default, saved on a job that has no limit yet.
+    pub default_limit: u32,
+    pub cancel: &'a Cancel,
+}
+
+impl<S: TaskStore> Dispatcher<'_, S> {
+    /// Reserve, send, then release or settle. Every metered call goes here.
+    pub fn attempt(&self, lease: &Lease, call: &Call) -> Result<Sent, StoreError> {
+        let attempt = match self
+            .store
+            .reserve(lease, call.metered(), self.default_limit)
+        {
+            Ok(Some(attempt)) => attempt,
+            Ok(None) => return Ok(Sent::AtCapacity),
+            Err(StoreError::Rejected) => return Ok(Sent::Stale),
+            Err(error) => return Err(error),
+        };
+        Ok(match self.provider.send(&attempt, call) {
+            Reply::Unsent => {
+                self.store.release(&attempt.id)?;
+                Sent::Again
+            }
+            Reply::Answer(text) => Sent::Answer(self.store.settle(&attempt.id, Some(&text))?),
+            Reply::Failed { retry: false } => {
+                self.store.settle(&attempt.id, None)?;
+                Sent::Refused
+            }
+            Reply::Failed { retry: true } | Reply::Unknown => {
+                self.store.settle(&attempt.id, None)?;
+                Sent::Again
+            }
+        })
+    }
+
+    /// Run one leased task. Returns why it waits, if it does.
+    fn task(&self, lease: &Lease) -> Result<Option<Wait>, StoreError> {
+        // A result kept from a stopped run needs no new reservation.
+        if let Some(held) = &lease.held
+            && self.store.publish(lease, held)?
+        {
+            return Ok(None);
+        }
+        let profile = match (self.profile)(lease.task.category) {
+            Ok(profile) => profile,
+            Err(reason) => {
+                self.store.park(lease, Wait::Reason(reason))?;
+                return Ok(Some(Wait::Reason(reason)));
+            }
+        };
+        let call = Call::Model(profile);
+        for number in lease.task.attempts.. {
+            if self.cancel.is_set() {
+                return Ok(None);
+            }
+            if number >= ATTEMPTS {
+                self.store.fail(lease)?;
+                return Ok(None);
+            }
+            match self.attempt(lease, &call)? {
+                Sent::Answer(attempt) => {
+                    // A fenced result stays with its attempt for reuse.
+                    self.store.publish(lease, &attempt.id)?;
+                    return Ok(None);
+                }
+                Sent::AtCapacity => {
+                    self.store.park(lease, Wait::CallLimit)?;
+                    return Ok(Some(Wait::CallLimit));
+                }
+                Sent::Refused => {
+                    self.store.fail(lease)?;
+                    return Ok(None);
+                }
+                Sent::Stale => return Ok(None),
+                Sent::Again if number + 1 < ATTEMPTS => {
+                    self.clock.sleep(Duration::from_secs(1 << number));
+                }
+                Sent::Again => {}
+            }
+        }
+        unreachable!("the attempt bound ends the loop")
+    }
+
+    /// Run the job's tasks until none is ready. Returns how the run must stop,
+    /// or `None` when every task is done or failed.
+    pub fn run(&self, claim: &Claim) -> Option<Outcome> {
+        let ended = |error| match error {
+            StoreError::Unavailable => Some(Outcome::LibraryLost),
+            StoreError::Rejected => Some(Outcome::Interrupted(Interruption::NotRunning)),
+        };
+        if let Err(error) = self.store.wake(claim) {
+            return ended(error);
+        }
+        let waits = Mutex::new(vec![]);
+        loop {
+            if self.cancel.is_set() {
+                return Some(Outcome::Interrupted(Interruption::NotRunning));
+            }
+            let leases = match self.store.lease(claim, WORKERS * 4) {
+                Ok(leases) if leases.is_empty() => break,
+                Ok(leases) => Mutex::new(VecDeque::from(leases)),
+                Err(error) => return ended(error),
+            };
+            let failure = Mutex::new(None);
+            thread::scope(|scope| {
+                for _ in 0..WORKERS {
+                    scope.spawn(|| {
+                        loop {
+                            // Release the queue before the call, so the other
+                            // worker can send at the same time.
+                            let next = leases.lock().unwrap().pop_front();
+                            let Some(lease) = next else { break };
+                            match self.task(&lease) {
+                                Ok(Some(wait)) => waits.lock().unwrap().push(wait),
+                                Ok(None) => {}
+                                Err(error) => {
+                                    *failure.lock().unwrap() = Some(error);
+                                    self.cancel.set();
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+            if let Some(error) = failure.into_inner().unwrap() {
+                return ended(error);
+            }
+        }
+        if self.cancel.is_set() {
+            return Some(Outcome::Interrupted(Interruption::NotRunning));
+        }
+        let waits = waits.into_inner().unwrap();
+        if waits.contains(&Wait::CallLimit) {
+            return Some(Outcome::CallLimit);
+        }
+        waits.into_iter().find_map(|wait| match wait {
+            Wait::Reason(reason) => Some(Outcome::Waiting(reason)),
+            Wait::CallLimit => None,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "tasks_tests.rs"]
+mod tests;

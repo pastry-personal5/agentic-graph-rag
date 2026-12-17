@@ -40,6 +40,11 @@ ScrollView {
         Label { text: root.job ? words.status(root.job) : "" }
 
         Label {
+            objectName: "callUsage"
+            text: root.job ? words.calls(root.job) : ""
+        }
+
+        Label {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.job ? words.outcome(root.job) : ""

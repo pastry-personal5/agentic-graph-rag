@@ -1,7 +1,14 @@
 use super::*;
 use crate::browse_worker::REMOVED_PAGE;
 use crate::local_library::{FAULT, import_fixture::FixtureLibrary};
-use agentic_graph_rag_core::import::Digest;
+use agentic_graph_rag_core::{
+    ai::Task,
+    import::Digest,
+    jobs::{
+        JobStore, Payload, Request, Selection,
+        tasks::{Settlement, TaskStore},
+    },
+};
 
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
@@ -50,6 +57,20 @@ fn disposable_neo4j_removes_shared_items() {
                 (keptFrom)-[:AGR_NEXT_PENDING]->(keptTo),
                 (:AGRUpdateSession {{id: 'sess', update_occurrence: 'target', update_anchor: 'a-item'}})"
     ));
+    // An AI task holds a reservation on the item when it is removed.
+    let jobs = crate::local_library::Jobs(std::sync::Arc::new(fixture.open("app").unwrap()));
+    jobs.add(&Request {
+        id: "ai".into(),
+        account: agentic_graph_rag_core::import::Account::new("a@example.invalid").unwrap(),
+        payload: Payload::Import(Selection::Folder("/synthetic".into())),
+        limit: 5,
+    })
+    .unwrap();
+    let claim = jobs.claim().unwrap().unwrap().claim();
+    jobs.plan(&claim, Task::PhotoTitle, &["removed".into()])
+        .unwrap();
+    let lease = jobs.lease(&claim, 1).unwrap().remove(0);
+    let in_flight = jobs.reserve(&lease, true, 5).unwrap().unwrap();
     let command = |name: &str, id: &str, revision| Remove {
         command_id: name.into(),
         library_id: library.library_id.clone(),
@@ -63,6 +84,18 @@ fn disposable_neo4j_removes_shared_items() {
     let first = command("first", "removed", revision());
     FAULT.set(Some(Fault::CommitReplyLost));
     let removed = library.remove(&first).unwrap();
+    // The late reply settles its attempt and recreates nothing.
+    let settled = jobs.settle(&in_flight.id, Some("late title")).unwrap();
+    assert_eq!(
+        (settled.settled, settled.result),
+        (Some(Settlement::Used), None)
+    );
+    assert!(!jobs.publish(&lease, &in_flight.id).unwrap());
+    assert_eq!(jobs.job("ai").unwrap().unwrap().calls.used, 1);
+    assert_eq!(
+        fixture.query("MATCH (t:AGRTask) RETURN t.state, count(t)"),
+        [[json!("failed"), json!(1)]]
+    );
     assert_eq!(library.remove(&first), Ok(removed.clone()));
     assert!(library.thumbnail_intact(&digest));
     let reopened = fixture.open("app").unwrap();

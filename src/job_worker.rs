@@ -40,6 +40,7 @@ pub enum Act {
     Resume,
     Cancel,
     Choose(Selection),
+    Limit(u32),
 }
 
 pub enum Command {
@@ -607,6 +608,8 @@ impl Service {
                 Outcome::UpdateInterrupted(reason) => Some(Reason::Update(reason)),
                 Outcome::Storage => Some(Reason::Storage),
                 Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
+                Outcome::CallLimit => Some(Reason::CallLimit),
+                Outcome::Waiting(reason) => Some(Reason::Wait(reason)),
             };
             let unsettled = reason.and_then(|reason| {
                 // Keep playback ownership until Stop settles. On quit, the next open
@@ -673,6 +676,7 @@ impl Service {
                 Act::Resume => queue.resume(&id, generation),
                 Act::Cancel => queue.cancel(&id, generation),
                 Act::Choose(selection) => queue.choose(&id, generation, selection),
+                Act::Limit(limit) => queue.limit(&id, generation, limit),
             }
             .map(|_| {
                 let _ = self.wake.try_send(());

@@ -12,7 +12,7 @@ QtObject {
     property string openedUpdate: JSON.stringify({id: "", job: null})
     property string issues: JSON.stringify({failed: {rows: [], more: false}, notices: {rows: [], more: false}})
     property string duplicates: JSON.stringify({ready: false, total: 0, otherAccounts: 0, more: false, rows: []})
-    property string setup: JSON.stringify({checking: false, error: null, folder: false, names: []})
+    property string setup: JSON.stringify({checking: false, error: null, folder: false, names: [], callLimit: 10000, estimate: 0})
     property var calls: []
     signal jobChanged(string job)
     signal started(string id)
@@ -44,7 +44,8 @@ QtObject {
     function validAccount(address: string): bool { return /^\S+@\S+\.\S+$/.test(address) }
     function chooseExport(paths: string): void { call("chooseExport", paths) }
     function replaceExport(id: string, generation: int, paths: string): void { call("replaceExport", id, generation, paths) }
-    function start(address: string): void { call("start", address) }
+    function start(address: string, limit: string): void { call("start", address, limit) }
+    function setLimit(id: string, generation: int, limit: string): void { call("setLimit", id, generation, limit) }
     function stop(id: string, generation: int): void { call("stop", id, generation) }
     function resume(id: string, generation: int): void { call("resume", id, generation) }
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }

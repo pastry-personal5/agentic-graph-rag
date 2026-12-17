@@ -47,7 +47,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 40] = [
+const DEFINITIONS: [Definition; 45] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -135,6 +135,12 @@ const DEFINITIONS: [Definition; 40] = [
     index("agr_receipt_occurrence", "AGRReceipt", &["occurrence"]),
     index("agr_issue_media", "AGRIssue", &["media_id"]),
     index("agr_media_thumbnail", "AGRMedia", &["thumbnail"]),
+    // Version 8 adds AI tasks and their attempts.
+    unique("agr_task_key", "AGRTask", &["key"]),
+    unique("agr_attempt_id", "AGRAttempt", &["id"]),
+    index("agr_task_job", "AGRTask", &["job_id", "state"]),
+    index("agr_task_item", "AGRTask", &["item"]),
+    index("agr_attempt_task", "AGRAttempt", &["task"]),
 ];
 
 // Installed on library open so development libraries already at schema 7 can
@@ -594,8 +600,14 @@ impl<'a> Store<'a> {
         for definition in &DEFINITIONS[..definitions_in(version).unwrap()] {
             self.read(&definition.statement())?;
         }
+        // Version 7 and later publish a suppression revision with the schema.
+        let suppression = if version >= 7 {
+            ", suppression_revision: 0"
+        } else {
+            ""
+        };
         self.read(&format!(
-            "CREATE (l:AGRLibrary {{key: 'library', id: '{id}', schema: {version}, revision: 0}})"
+            "CREATE (l:AGRLibrary {{key: 'library', id: '{id}', schema: {version}, revision: 0{suppression}}})"
         ))
         .map(|_| ())
     }

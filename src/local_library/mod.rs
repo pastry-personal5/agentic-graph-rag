@@ -8,6 +8,7 @@ mod neo4j;
 mod removal;
 mod sessions;
 mod settings;
+mod tasks;
 mod updates;
 mod viewer_browse;
 mod writable;
@@ -133,6 +134,7 @@ pub enum Action {
     Cancel,
 }
 
+#[derive(Debug)]
 pub enum Status {
     Confirmation { target: String, initialize: bool },
     Open { target: String, library: Library },
