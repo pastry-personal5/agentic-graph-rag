@@ -29,6 +29,7 @@ QtObject {
         switch (job.phase) {
         case "checking": return qsTr("Checking export")
         case "importing": return qsTr("Importing")
+        case "describing": return qsTr("Writing titles and descriptions")
         case "verifying": return qsTr("Verifying export")
         case "updating": return qsTr("Updating library")
         default: return ""
@@ -108,6 +109,7 @@ QtObject {
         case "expired": return qsTr("Support unknown: the check expired. Reopen Settings.")
         case "unqualified": return qsTr("Support unknown: this backend version, model, and effort are not qualified for this task.")
         case "ambiguous": return qsTr("Support unknown: more than one qualification applies.")
+        case "local_photo_endpoint": return qsTr("Set the Ollama host to a loopback IP address such as 127.0.0.1 for photo tasks.")
         case "invalid_profile": return qsTr("Support unknown: the backend's command or profile is unavailable.")
         case "invalid_request": return qsTr("Support unknown: the backend can't select this model or represent this request.")
         case "connector_unavailable": return qsTr("Support unknown: this app has no connector for the backend.")
@@ -182,6 +184,7 @@ QtObject {
     function issue(code: string): string {
         switch (code) {
         case "item_unreadable": return qsTr("Could not read Google Photos details")
+        case "photo_description_failed": return qsTr("Could not write a title and description for this photo")
         case "image_unavailable": return qsTr("Google Photos image unavailable")
         case "damaged_entry": return qsTr("Damaged in the export")
         case "media_too_large": return qsTr("Too large to import")
@@ -212,8 +215,8 @@ QtObject {
                 : files === 1 ? qsTr("1 file could not be imported.")
                 : qsTr("%L1 files could not be imported.").arg(files)]
             if (tasks > 0)
-                parts.push(tasks === 1 ? qsTr("1 AI task could not be completed.")
-                    : qsTr("%L1 AI tasks could not be completed.").arg(tasks))
+                parts.push(tasks === 1 ? qsTr("Could not describe 1 photo.")
+                    : qsTr("Could not describe %L1 photos.").arg(tasks))
             return parts.filter(part => part !== "").join(" ")
         }
         case "thumbnails":

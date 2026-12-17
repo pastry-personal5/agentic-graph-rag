@@ -407,6 +407,15 @@ impl Writable {
         }
         interrupt(Fault::ThumbnailsPublished)?;
         let (mut counts, failed, changed) = write_items(&transaction, &session, &items)?;
+        if self.photos.is_some() {
+            let photos: Vec<_> = items.iter().filter_map(|item| {
+                let Outcome::Usable { digest, media, .. } = &item.outcome else { return None };
+                (media.kind == "photo").then(|| json!({
+                    "source": item.source_key, "digest": digest.to_string(), "position": item.position,
+                }))
+            }).collect();
+            super::tasks::plan_photos(&transaction, batch.claim, &photos)?;
+        }
         counts.suppressed = (batch.items.len() - items.len()) as u64;
         let mut totals = session.progress.totals;
         totals.add(counts);
@@ -485,7 +494,7 @@ impl Writable {
         issue_rows(&self.store().select(
             "MATCH (s:AGRImport {request_id: $id}) MATCH (i:AGRIssue {import_id: s.id})
              WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
-                 AND (i.code IN $codes) = $failed
+                 AND (i.code IN $codes OR i.code = 'photo_description_failed') = $failed
              RETURN i.key, i.position, i.code, i.path ORDER BY i.position, i.key LIMIT $limit",
             json!({
                 "id": job_id, "position": position, "key": key, "limit": limit.clamp(1, 100),
@@ -1068,7 +1077,16 @@ fn merge_viewer_media(
          FOREACH (_ IN CASE WHEN keep.latitude IS NULL AND from.latitude IS NOT NULL THEN [1] ELSE [] END |
              SET keep.latitude = from.latitude, keep.longitude = from.longitude, keep.altitude = from.altitude,
                  keep.viewer_location = from.viewer_location)
-         SET keep.caption = coalesce(keep.caption, from.caption)",
+         SET keep.caption = coalesce(keep.caption, from.caption)
+         FOREACH (_ IN CASE WHEN (keep.described_input IS NULL OR keep.described_input <> keep.digest)
+                              AND from.described_input = keep.digest THEN [1] ELSE [] END |
+             SET keep.current_title_id = from.current_title_id,
+                 keep.current_description_id = from.current_description_id,
+                 keep.described_input = from.described_input)
+         SET keep.photo_input = coalesce(keep.photo_input, keep.digest, from.photo_input)",
+        "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
+             (g:AGRGeneratedText)-[link:AGR_TEXT_OF]->(:AGRMedia {id: row.from})
+         MERGE (g)-[:AGR_TEXT_OF]->(keep) DELETE link",
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
             (s:AGRSource)-[link:AGR_SOURCE_OF]->(:AGRMedia {id: row.from})
          MERGE (s)-[:AGR_SOURCE_OF]->(keep) DELETE link",
@@ -1088,15 +1106,27 @@ fn merge_viewer_media(
         // Unfinished tasks move to the kept item unless it has the same task. The
         // attempt count carries over so the retry budget still holds.
         "UNWIND $changes AS row MATCH (old:AGRTask {item: row.from})
-         WHERE old.state IN ['ready', 'leased', 'waiting']
+         WHERE old.state IN ['ready', 'leased', 'waiting'] OR old.photo_stage IS NOT NULL
          MERGE (t:AGRTask {key: old.job_id + '|' + row.keep + '|' + old.category})
          ON CREATE SET t.job_id = old.job_id, t.item = row.keep, t.category = old.category,
-             t.state = 'ready', t.attempts = old.attempts",
+             t.state = 'ready', t.attempts = old.attempts, t.photo_revision = old.photo_revision,
+             t.photo_source = old.photo_source, t.photo_position = old.photo_position,
+             t.merge_from = old.key
+         WITH t, old, row
+         WHERE t.merge_from = old.key
+         REMOVE t.merge_from
+         WITH t, old, row
+         MATCH (keep:AGRMedia {id: row.keep}), (a:AGRAttempt {task: old.key})
+         WHERE t.photo_revision = keep.photo_input AND a.revision = t.photo_revision
+           AND a.settled = 'used' AND a.result IS NOT NULL
+         SET a.task = t.key",
+
         // Then fence the merged item's tasks as removal does. A later reply settles its attempt only.
         "UNWIND $changes AS row MATCH (t:AGRTask {item: row.from}) WHERE t.state <> 'done'
          SET t.state = 'failed', t.lease = null, t.wait = null",
         "UNWIND $changes AS row MATCH (t:AGRTask {item: row.from})
-         MATCH (a:AGRAttempt {task: t.key}) SET a.result = null",
+         REMOVE t.photo_stage, t.photo_source
+         WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result",
         "UNWIND $changes AS row MATCH (m:AGRMedia {id: row.from}) DETACH DELETE m",
     ] {
         transaction.run(statement, json!({"changes": changes}))?;

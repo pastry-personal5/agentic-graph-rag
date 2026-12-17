@@ -44,7 +44,7 @@ ColumnLayout {
             id: row
 
             required property var modelData
-            readonly property string title: capture.instantText || capture.localText || capture.kindText
+            readonly property string title: capture.title
             readonly property string accounts: modelData.accounts.join(", ")
 
             objectName: "duplicate-" + modelData.id

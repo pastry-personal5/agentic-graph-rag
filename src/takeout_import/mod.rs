@@ -14,7 +14,7 @@ use agentic_graph_rag_core::{
     jobs::Claim,
 };
 use source::{CopyError, Item, Limits, Selection, Source, Work};
-use std::{fs::File, io::Read};
+use std::{collections::HashMap, fs::File, io::Read, sync::Arc};
 
 const MAX_BATCH_ENTRIES: u64 = 50;
 const MAX_BATCH_BYTES: u64 = 512 << 20;
@@ -27,6 +27,8 @@ pub struct Attempt {
     /// Verified media kept until its batch commits, so a retry in this attempt
     /// does not read the source again.
     prepared: Option<(u64, u64, u64, Vec<Prepared>)>,
+    /// Verified originals for the current description batch, bounded by the batch size.
+    originals: HashMap<usize, Arc<crate::local_library::Staged>>,
     /// Largest number of bytes staged at one time.
     #[cfg(test)]
     pub peak_staging: u64,
@@ -91,6 +93,7 @@ fn attempt(claim: &Claim, session: Session, source: Source) -> Opened {
         claim: claim.clone(),
         source,
         prepared: None,
+        originals: HashMap::new(),
         #[cfg(test)]
         peak_staging: 0,
     }))
@@ -151,6 +154,7 @@ impl Attempt {
                 .as_ref()
                 .is_some_and(|(from, end, ..)| (*from, *end) == (cursor, to));
             if !ready {
+                self.originals.clear();
                 let revision = library.suppression_revision()?;
                 let items = (cursor..to)
                     .map(|position| self.prepare(library, position))
@@ -211,7 +215,7 @@ impl Attempt {
         let mut repaired = 0;
         for (position, media_id) in work {
             let revision = library.suppression_revision()?;
-            if let Ok(media) = self.decode(library, position)?
+            if let Ok(media) = self.decode(library, position, false)?
                 && library.repair_thumbnail(
                     &self.claim,
                     &self.session,
@@ -260,7 +264,7 @@ impl Attempt {
                 digest,
                 sidecar,
                 mut issues,
-            } => match self.decode(library, position as usize)? {
+            } => match self.decode(library, position as usize, library.photos.is_some())? {
                 Err(issue) => {
                     issues.push(issue);
                     (Outcome::Rejected, issues)
@@ -304,11 +308,47 @@ impl Attempt {
         })
     }
 
+    fn copy_original(
+        &mut self,
+        library: &Writable,
+        position: usize,
+        digest: &str,
+    ) -> Result<Arc<crate::local_library::Staged>, ImportError> {
+        let work = self
+            .source
+            .work
+            .get(position)
+            .ok_or(Interruption::SourceChanged)?;
+        let Item::Media {
+            digest: expected, ..
+        } = &work.item
+        else {
+            return Err(Interruption::SourceChanged.into());
+        };
+        if expected.to_string() != digest {
+            return Err(Interruption::SourceChanged.into());
+        }
+        if let Some(staged) = self.originals.get(&position) {
+            return Ok(staged.clone());
+        }
+        let mut staged = library.stage("image")?;
+        self.source
+            .copy_media(position, &mut staged)
+            .map_err(|error| match error {
+                CopyError::Source(reason) => ImportError::Interrupted(reason),
+                CopyError::Destination => crate::local_library::Failure::Storage.into(),
+            })?;
+        let staged = Arc::new(staged);
+        self.originals.insert(position, staged.clone());
+        Ok(staged)
+    }
+
     /// Decode the exact bytes that matched the inventory.
     fn decode(
         &mut self,
         library: &Writable,
         position: usize,
+        retain_photo: bool,
     ) -> Result<Result<media::Media, Issue>, ImportError> {
         if self.source.canceled() {
             return Err(Interruption::NotRunning.into());
@@ -331,7 +371,11 @@ impl Attempt {
             .and_then(|file| file.take(12).read_to_end(&mut head))
             .map_err(|_| crate::local_library::Failure::Storage)?;
         staged.rename(media::extension(&head))?;
-        Ok(media::read(staged.path()))
+        let decoded = media::read(staged.path());
+        if retain_photo && decoded.as_ref().is_ok_and(|media| media.kind == "photo") {
+            self.originals.insert(position, Arc::new(staged));
+        }
+        Ok(decoded)
     }
 }
 

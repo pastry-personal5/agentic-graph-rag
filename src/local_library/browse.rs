@@ -22,11 +22,18 @@ const ACCOUNTS: &str = "accounts: COLLECT {
     RETURN a {.id, .address, .imported}
 }";
 
+const TITLE: &str = "title: coalesce(m.owner_title, head(COLLECT {
+    MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text
+}))";
+const DESCRIPTION: &str = "description: head(COLLECT {
+    MATCH (g:AGRGeneratedText {id: m.current_description_id}) RETURN g.text
+})";
+
 /// What `read_row` expects for item `m`.
 pub(super) fn row_fields() -> String {
     format!(
         "m {{.id, .filename, .kind, .capture_ms, .local_time,
-            .thumbnail, .thumbnail_recipe, .thumbnail_bytes, {ACCOUNTS}}}"
+            .thumbnail, .thumbnail_recipe, .thumbnail_bytes, {TITLE}, {ACCOUNTS}}}"
     )
 }
 
@@ -293,7 +300,7 @@ impl Browse {
 
     pub fn details(&self, scope: Option<&str>, id: &str) -> Result<Located<Details>, Failure> {
         let rows = self.query(
-            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {ACCOUNTS}}} AS result"),
+            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {TITLE}, {DESCRIPTION}, {ACCOUNTS}}} AS result"),
             json!({"id": id}),
         )?;
         locate(rows, scope, |value| {
@@ -351,6 +358,8 @@ impl Browse {
                 capture_origin,
                 capture_source,
                 caption: optional_string(&value["caption"]),
+                description: optional_string(&value["description"]),
+                description_revision: optional_string(&value["current_description_id"]),
                 location: value["latitude"]
                     .as_f64()
                     .zip(value["longitude"].as_f64())
@@ -568,6 +577,7 @@ pub(super) fn read_row(value: &Value) -> Result<Row, Failure> {
                 .iter(),
         )?,
         filename: string(&value["filename"])?,
+        title: optional_string(&value["title"]),
         kind: string(&value["kind"])?,
         local_time: optional_string(&value["local_time"]),
         thumbnail: thumbnail(),

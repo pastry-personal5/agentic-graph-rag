@@ -32,6 +32,7 @@ pub struct Writable {
     database_id: String,
     pub library_id: String,
     root: PathBuf,
+    pub(crate) photos: Option<std::sync::Arc<crate::photo_text::Service>>,
 }
 
 impl Connection {
@@ -155,6 +156,7 @@ impl Connection {
                 database_id: binding.database_id,
                 library_id: binding.library_id,
                 root,
+                photos: None,
             },
             library,
         ))

@@ -6,6 +6,7 @@ QtObject {
     readonly property string kindText: photo?.kind === "video" ? qsTr("Video") : qsTr("Photo")
     readonly property string instantText: instantOf(photo)
     readonly property string localText: localOf(photo)
+    readonly property string title: photo?.title || instantText || localText || kindText
     readonly property string detailText: describe(photo)
 
     function instantOf(value: var): string {

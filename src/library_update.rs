@@ -27,9 +27,29 @@ impl JobRunner for Runner {
             Kind::Import => self.import.run(job, cancel, report),
             Kind::Update => {
                 report(Phase::Updating, None);
-                update::run(self.import.0.as_ref(), &self.viewer, job, cancel, |_| {
-                    report(Phase::Updating, None)
-                })
+                let describe = |request: &update::Request<'_>,
+                                item: &update::VerifiedItem,
+                                original: Option<&[u8]>| {
+                    crate::photo_text::describe_slide(
+                        &self.import.0,
+                        &self.viewer,
+                        request,
+                        item,
+                        original,
+                    )
+                };
+                update::run_describing(
+                    self.import.0.as_ref(),
+                    &self.viewer,
+                    job,
+                    cancel,
+                    self.import
+                        .0
+                        .photos
+                        .is_some()
+                        .then_some(&describe as &update::Describe<'_>),
+                    |_| report(Phase::Updating, None),
+                )
             }
         }
     }

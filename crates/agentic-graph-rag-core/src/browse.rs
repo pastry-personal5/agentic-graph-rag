@@ -32,6 +32,7 @@ pub struct Row {
     /// Every account that holds the item, by address.
     pub accounts: Vec<AccountOption>,
     pub filename: String,
+    pub title: Option<String>,
     pub kind: String,
     pub local_time: Option<String>,
     pub thumbnail: Option<ThumbnailRef>,
@@ -91,6 +92,8 @@ pub struct Details {
     pub capture_origin: Option<Origin>,
     pub capture_source: Option<String>,
     pub caption: Option<String>,
+    pub description: Option<String>,
+    pub description_revision: Option<String>,
     pub location: Option<Place>,
     pub location_from_viewer: bool,
     pub format: Option<String>,

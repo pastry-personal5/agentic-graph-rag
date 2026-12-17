@@ -99,3 +99,36 @@ fn separates_thumbnail_failures_from_unreadable_media() {
         assert_eq!(decode(invalid).unwrap_err(), Issue::UnsupportedMedia);
     }
 }
+
+#[test]
+fn renders_original_pixels_without_source_metadata() {
+    let directory = TempDirectory::new();
+    let original = directory.0.join("original.jpg");
+    fs::write(&original, OFFSET_JPEG).unwrap();
+    for (png, format) in [(false, "public.jpeg"), (true, "public.png")] {
+        let (bytes, size) = render_original(&original, png).unwrap();
+        assert_eq!(size, [32, 64]);
+        let image = decode(&bytes).unwrap();
+        assert_eq!(
+            (image.width, image.height, image.format.as_str()),
+            (32, 64, format)
+        );
+        assert_eq!(image.observation, Observation::new(Origin::Embedded));
+    }
+    fs::write(&original, &OFFSET_JPEG[..20]).unwrap();
+    assert!(render_original(&original, false).is_none());
+
+    let mut oversized = OFFSET_JPEG.to_vec();
+    let frame = oversized
+        .windows(2)
+        .position(|bytes| bytes == [0xff, 0xc0])
+        .unwrap();
+    // The JPEG frame declares 8192 × 8192 pixels, above the original decode bound.
+    oversized[frame + 5..frame + 9].copy_from_slice(&[0x20, 0, 0x20, 0]);
+    fs::write(&original, oversized).unwrap();
+    assert!(render_original(&original, false).is_none());
+
+    fs::copy("tests/fixtures/readable-brand.jpg", &original).unwrap();
+    assert_eq!(thumbnail_size(&read(&original).unwrap()), (512, 384));
+    assert_eq!(render_original(&original, false).unwrap().1, [640, 480]);
+}

@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, and lets you browse imported items by capture time. It also includes a synthetic search preview. The update, search, and AI workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, and lets you browse imported items by capture time. It also includes a synthetic search preview. The search, Analyze, and Review workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -66,11 +66,13 @@ In **Settings → AI backends**, select **Add Backend**, choose its **Type**, an
 ## Import and update Google Photos
 
 1. In **Import**, enter the Google account and select **Choose Export…** to pick its extracted Takeout folder or all ZIP or TGZ parts of one export. Select **Start import**. Repeat for each account you want in the library. Keep the export in place until its import is done.
-2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo where you want to start. In the browser bar, confirm the account and starting photo, set **Slideshow interval** in seconds, and select **Start slideshow** when available. The field defaults to 15 seconds. For each photo, the app downloads the file at the quality Google Photos has stored and advances after both the selected interval and the library save are complete. Photos backed up with Storage saver can have reduced quality. If a download fails, the slideshow stops and you can resume to retry. Use **Pause slideshow**, **Resume slideshow**, or **Stop slideshow** in the browser bar.
+2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo where you want to start. In the browser bar, confirm the account and starting photo, set **Slideshow interval** in seconds, and select **Start slideshow** when available. The field defaults to 15 seconds. For each photo, the app downloads the file at the quality Google Photos has stored and advances after the selected interval, the library save, and the current photo’s description work are complete. Photos backed up with Storage saver can have reduced quality. If a download fails, the slideshow stops and you can resume to retry. Use **Pause slideshow**, **Resume slideshow**, or **Stop slideshow** in the browser bar.
 
 Reimporting the same Takeout export can fill in source titles and matching fields that older imports did not save. This can improve matching during later updates while keeping the existing library records for unchanged originals.
 
-**Google Photos order** follows the portions of one account's main timeline observed during updates. Later milestones add jobs that save AI-generated titles and descriptions. [Import and timeline order](product-behavior.md#import-and-timeline-order)
+In **Settings → AI backends → Task assignments**, choose a backend and model for **Generate photo title** and **Generate photo description**. For photo tasks on **Ollama native chat - Local**, use a loopback IP such as `127.0.0.1`. Import and Update library save the title and description together using the original Takeout image or verified Google Photos download. If a job stops before it gets both outputs, keep the export available or reopen the saved slide to resume.
+
+**Google Photos order** follows the portions of one account's main timeline observed during updates. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
 ### Duplicates between accounts
 
@@ -89,7 +91,7 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 ## Browse by capture time
 
-Open **Browse** and choose **All accounts** or a source account. The timeline starts with the newest capture time. **Unknown capture time** holds items with date-only values, times without a known timezone, or no recorded capture time. Select a row to see its retained image or video poster and source metadata in **Item details**.
+Open **Browse** and choose **All accounts** or a source account. The timeline starts with the newest capture time. **Unknown capture time** holds items with date-only values, times without a known timezone, or no recorded capture time. Select a row to see its retained image or video poster and source metadata in **Item details**. A described photo shows its saved title and description in **Findings**.
 
 Choose a single account and select **Google Photos order** to see positions observed during updates. A gap separates sequences whose relative order is unknown. **Unverified position** holds items without an observed link. When an item appears more than once in the timeline, each position opens the same item details.
 
@@ -118,7 +120,7 @@ The library skips known source keys for removed items on later imports and updat
 
 ## Manage jobs
 
-Use **Jobs** to follow progress and call usage. Import setup and the **Start slideshow** bar of Update library show the default **Call limit**, the calls the job needs and **Use default**. Until a workflow with AI tasks arrives, a job needs no calls. **View progress** opens the job's counts and issues. One job runs at a time, and only one copy of the app can run a library's jobs. **Stop** saves your place, and **Resume** puts the job at the front of the queue. **Cancel job…** ends the job and keeps what it already saved. If a job reaches its call limit, raise the limit on that job and select **Resume**. Check **Problems** for items that need attention. A newer finished import for the same account clears the older import's problems.
+Use **Jobs** to follow progress and call usage. Import setup and the **Start slideshow** bar of Update library show the default **Call limit**, the calls the job needs and **Use default**. The estimate stays unknown when the eligible photo count is unknown and the job may use a metered backend. **View progress** opens the job's counts and issues. One job runs at a time, and only one copy of the app can run a library's jobs. **Stop** saves your place, and **Resume** puts the job at the front of the queue. **Cancel job…** ends the job and keeps what it already saved. If a job reaches its call limit, raise the limit on that job and select **Resume**. Check **Problems** for items that need attention. A newer finished import for the same account clears the older import's problems.
 
 Quitting the app stops its running and queued jobs. Select **Resume** on each one after reopening. If an export moved or changed, select **Choose Export…** on the stopped job, then **Resume**.
 

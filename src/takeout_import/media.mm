@@ -43,7 +43,7 @@ NSDictionary* section(NSDictionary* values, CFStringRef key) {
 }
 
 // Draws over white so transparent images stay readable, and drops all metadata.
-NSData* jpeg(CGImageRef image) {
+NSData* encode(CGImageRef image, bool png = false) {
     const size_t width = CGImageGetWidth(image);
     const size_t height = CGImageGetHeight(image);
     auto space = own(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
@@ -59,12 +59,12 @@ NSData* jpeg(CGImageRef image) {
     auto drawn = own(CGBitmapContextCreateImage(context.get()));
     NSMutableData* data = [NSMutableData data];
     auto destination = own(CGImageDestinationCreateWithData(
-        (CFMutableDataRef)data, CFSTR("public.jpeg"), 1, nullptr));
+        (CFMutableDataRef)data, png ? CFSTR("public.png") : CFSTR("public.jpeg"), 1, nullptr));
     if (!drawn || !destination) {
         return nil;
     }
     CGImageDestinationAddImage(destination.get(), drawn.get(),
-        (CFDictionaryRef)@{(NSString*)kCGImageDestinationLossyCompressionQuality : @0.8});
+        png ? nullptr : (CFDictionaryRef)@{(NSString*)kCGImageDestinationLossyCompressionQuality : @0.8});
     return CGImageDestinationFinalize(destination.get()) ? data : nil;
 }
 
@@ -125,7 +125,7 @@ int read_image(NSURL* url, uint64_t max_pixels, size_t max_frames, int side,
     // shortcut: Image I/O reports a truncated image as complete, so its
     // thumbnail can be partly gray. Use another decoder if that matters.
     if (small) {
-        *thumbnail = jpeg(small.get());
+        *thumbnail = encode(small.get());
     }
     return usable;
 }
@@ -224,7 +224,7 @@ int read_video(NSURL* url, uint64_t max_pixels, double max_seconds, int side,
         auto image = own(frame);
         if (CMTIME_IS_NUMERIC(shown_at)) {
             found[@"frame_ms"] = @(std::llround(CMTimeGetSeconds(shown_at) * 1000));
-            *thumbnail = jpeg(image.get());
+            *thumbnail = encode(image.get());
         }
     }
     return usable;
@@ -279,5 +279,47 @@ extern "C" bool takeout_compose(const uint8_t* text, size_t length, uint8_t* out
         NSData* composed = [found.precomposedStringWithCanonicalMapping
             dataUsingEncoding:NSUTF8StringEncoding];
         return copy(composed, output, capacity, output_length);
+    }
+}
+
+// Render only the primary still at its source resolution and omit source metadata.
+extern "C" bool takeout_render_original(const char* path, bool png, uint64_t max_pixels,
+    uint8_t* output, size_t capacity, size_t* length, size_t* dimensions) {
+    @autoreleasepool {
+        @try {
+            NSURL* url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO
+                                                      relativeToURL:nil];
+            auto source = own(CGImageSourceCreateWithURL((CFURLRef)url,
+                (CFDictionaryRef)@{(NSString*)kCGImageSourceShouldCache : @NO}));
+            if (!source) {
+                return false;
+            }
+            const size_t primary = CGImageSourceGetPrimaryImageIndex(source.get());
+            auto copied = own(CGImageSourceCopyPropertiesAtIndex(source.get(), primary, nullptr));
+            NSDictionary* values = (NSDictionary*)copied.get();
+            const uint64_t width = number(values, kCGImagePropertyPixelWidth).unsignedLongLongValue;
+            const uint64_t height = number(values, kCGImagePropertyPixelHeight).unsignedLongLongValue;
+            if (!width || !height || width > max_pixels / height) {
+                return false;
+            }
+            auto oriented = own(CGImageSourceCreateThumbnailAtIndex(source.get(), primary,
+                (CFDictionaryRef)@{
+                    (NSString*)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+                    (NSString*)kCGImageSourceCreateThumbnailWithTransform : @YES,
+                    (NSString*)kCGImageSourceThumbnailMaxPixelSize : @(width > height ? width : height),
+                }));
+            const int orientation = number(values, kCGImagePropertyOrientation).intValue;
+            const bool turned = orientation >= 5 && orientation <= 8;
+            if (!oriented || CGImageSourceGetStatusAtIndex(source.get(), primary) != kCGImageStatusComplete
+                || CGImageGetWidth(oriented.get()) != (turned ? height : width)
+                || CGImageGetHeight(oriented.get()) != (turned ? width : height)) {
+                return false;
+            }
+            dimensions[0] = CGImageGetWidth(oriented.get());
+            dimensions[1] = CGImageGetHeight(oriented.get());
+            return copy(encode(oriented.get(), png), output, capacity, length);
+        } @catch (NSException*) {
+            return false;
+        }
     }
 }

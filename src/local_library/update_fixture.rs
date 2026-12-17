@@ -764,7 +764,7 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
                     previous: None,
                     item: &item,
                     details,
-                    image: Image::StoredPhoto(original.clone()),
+                    image: Image::StoredPhoto(original.clone().into()),
                     suppression_only: false,
                 },
             )
@@ -953,7 +953,7 @@ fn places_viewer_metadata_on_the_capture_timeline(
             place,
             ..Details::default()
         }),
-        Image::StoredPhoto(original.clone()),
+        Image::StoredPhoto(original.clone().into()),
     );
     let local_details = |time: &str| {
         Some(Details {
@@ -2111,7 +2111,7 @@ fn suppresses_marked_viewer_slides(fixture: &FixtureLibrary, library: &Arc<Writa
                 previous: None,
                 item: &item("sup-decode", 1),
                 details: None,
-                image: Image::StoredPhoto(b"not a stored photo".to_vec()),
+                image: Image::StoredPhoto(b"not a stored photo".to_vec().into()),
                 suppression_only: false,
             },
         )
@@ -2133,7 +2133,7 @@ fn suppresses_marked_viewer_slides(fixture: &FixtureLibrary, library: &Arc<Writa
                 previous: None,
                 item: &item("sup-eligible", 1),
                 details: None,
-                image: Image::StoredPhoto(b"not a stored photo".to_vec()),
+                image: Image::StoredPhoto(b"not a stored photo".to_vec().into()),
                 suppression_only: false,
             },
         ),
@@ -2991,6 +2991,19 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
          CREATE (:AGRTask {{key: 'merge|{old_id}|faces', job_id: 'merge', item: '{old_id}',
              category: 'faces', state: 'done', attempts: 1}})"
     ));
+    fixture.query(&format!(
+        "MATCH (keep:AGRMedia {{id: '{keep_id}'}})
+         UNWIND ['merge-photo-free', 'merge-photo-duplicate', 'merge-photo-settled'] AS job
+         CREATE (old:AGRTask {{key: job + '|{old_id}|photo_title', job_id: job, item: '{old_id}',
+             category: 'photo_title', attempts: 2, photo_revision: keep.digest}})
+         SET old.state = CASE job WHEN 'merge-photo-settled' THEN 'leased' ELSE 'done' END,
+             old.photo_stage = CASE job WHEN 'merge-photo-settled' THEN null ELSE job + '#2' END
+         CREATE (:AGRAttempt {{id: job + '#2', task: old.key, job_id: job,
+             revision: keep.digest, settled: 'used', result: 'staged title'}})
+         FOREACH (_ IN CASE job WHEN 'merge-photo-duplicate' THEN [1] ELSE [] END |
+             CREATE (:AGRTask {{key: job + '|{keep_id}|photo_title', job_id: job, item: '{keep_id}',
+                 category: 'photo_title', state: 'ready', attempts: 1, photo_revision: keep.digest}}))"
+    ));
     import("takeout-after-update", "fixture@example.invalid");
     assert_eq!(lookup(), original);
     assert_eq!(
@@ -3037,7 +3050,44 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
             ],
         ]
     );
+    assert_eq!(
+        fixture.query(&format!(
+            "MATCH (t:AGRTask {{item: '{keep_id}'}}) WHERE t.job_id STARTS WITH 'merge-photo-'
+             OPTIONAL MATCH (a:AGRAttempt {{task: t.key}})
+             RETURN t.job_id, t.state, t.attempts, a.result ORDER BY t.job_id"
+        )),
+        [
+            [
+                json!("merge-photo-duplicate"),
+                json!("ready"),
+                json!(1),
+                Value::Null
+            ],
+            [
+                json!("merge-photo-free"),
+                json!("ready"),
+                json!(2),
+                json!("staged title")
+            ],
+            [
+                json!("merge-photo-settled"),
+                json!("ready"),
+                json!(2),
+                json!("staged title")
+            ],
+        ]
+    );
+    assert_eq!(
+        fixture.query(&format!(
+            "MATCH (t:AGRTask {{item: '{old_id}'}}) WHERE t.job_id STARTS WITH 'merge-photo-'
+             OPTIONAL MATCH (a:AGRAttempt {{task: t.key}}) RETURN count(t.photo_stage), count(a.result)"
+        )),
+        [[json!(0), json!(0)]]
+    );
     fixture.query("MATCH (n:AGRTask|AGRAttempt) WHERE n.job_id = 'merge' OR n.id STARTS WITH 'merge|' DETACH DELETE n");
+    fixture.query(
+        "MATCH (n:AGRTask|AGRAttempt) WHERE n.job_id STARTS WITH 'merge-photo-' DETACH DELETE n",
+    );
     assert_eq!(
         fixture.query(
             "MATCH (:AGRSource {viewer_item: 'item-a'})-[:AGR_NEXT]->(b) RETURN b.viewer_item"
@@ -3102,7 +3152,7 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
                         instant_ms: Some(180_000),
                         ..Details::default()
                     }),
-                    image: Image::StoredPhoto(photo),
+                    image: Image::StoredPhoto(photo.into()),
                     suppression_only: false,
                 },
             )

@@ -637,5 +637,8 @@ fn the_estimate_is_zero_without_metered_categories_and_unknown_without_items() {
     assert_eq!(ai::estimate(None, 0), Some(0));
     assert_eq!(ai::estimate(Some(120), 2), Some(240));
     assert_eq!(ai::estimate(None, 1), None);
-    assert!(ai::ENABLED_TASKS.is_empty());
+    assert_eq!(
+        ai::ENABLED_TASKS,
+        [Task::PhotoTitle, Task::PhotoDescription]
+    );
 }

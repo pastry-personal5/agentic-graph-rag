@@ -49,10 +49,10 @@ ColumnLayout {
                 Layout.fillWidth: true
 
                 Label {
-                    Layout.fillWidth: true
-                    text: capture.instantText || capture.localText || capture.kindText
+                    text: capture.title
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
+                    Layout.fillWidth: true
                 }
 
                 Label {

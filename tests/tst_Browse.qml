@@ -105,6 +105,23 @@ Item {
         name: "Browse"
         when: windowShown
 
+        function test_descriptionShowsTheSavedPairAsPlainText() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            app.stub.update({details: {
+                row: {id: "described", kind: "photo", title: "A labeled bottle",
+                    accounts: ["fixture@example.invalid"], instant: null},
+                description: "A bottle labeled <茶> (cha).",
+                caption: "Source caption", duration: null, poster: null
+            }})
+            const title = findChild(app.details, "browseGeneratedTitle")
+            const description = findChild(app.details, "browseGeneratedDescription")
+            tryCompare(title, "text", "A labeled bottle")
+            compare(description.text, "A bottle labeled <茶> (cha).")
+            compare(description.textFormat, Text.PlainText)
+            verify(description.visible)
+        }
+
         function test_googlePhotosOrderLabelsGapsAndUnverifiedItems() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)

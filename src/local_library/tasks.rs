@@ -5,6 +5,7 @@ use super::{
     Failure,
     jobs::{self, Jobs},
     neo4j::Transaction,
+    writes,
 };
 use agentic_graph_rag_core::{
     ai::Task,
@@ -141,6 +142,162 @@ impl Jobs {
     }
 }
 
+/// Bind both photo categories to the same verified original at the source commit.
+pub(super) fn plan_photos(
+    transaction: &Transaction<'_>,
+    claim: &Claim,
+    photos: &[Value],
+) -> Result<(), Failure> {
+    if photos.is_empty() {
+        return Ok(());
+    }
+    transaction.run(
+        "UNWIND $photos AS photo
+         MATCH (src:AGRSource {key: photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'photo'})
+         WITH m, photo ORDER BY photo.position
+         WITH m, head(collect(photo)) AS photo
+         SET m.photo_input = photo.digest
+         WITH m, photo
+         WHERE (m.described_input IS NULL OR m.described_input <> photo.digest)
+         AND NOT EXISTS {
+             MATCH (t:AGRTask {key: $job + '|' + m.id + '|photo_title'})
+         }
+         UNWIND ['photo_title', 'photo_description'] AS category
+         MERGE (t:AGRTask {key: $job + '|' + m.id + '|' + category})
+         ON CREATE SET t.job_id = $job, t.item = m.id, t.category = category, t.state = 'ready',
+             t.attempts = 0, t.photo_revision = photo.digest, t.photo_source = photo.source,
+             t.photo_position = photo.position",
+        json!({"job": claim.job_id, "photos": photos}),
+    )?;
+    Ok(())
+}
+
+impl Jobs {
+    #[cfg(test)]
+    pub(crate) fn fixture_plan_photos(
+        &self,
+        claim: &Claim,
+        photos: &[Value],
+    ) -> Result<(), StoreError> {
+        self.write(|transaction| {
+            running(transaction, &claim.job_id, claim.generation)?;
+            plan_photos(transaction, claim, photos)?;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn photo_position(&self, lease: &Lease) -> Result<Option<u64>, StoreError> {
+        self.write(|transaction| {
+            let rows = transaction.run(
+                "MATCH (t:AGRTask {key: $key, lease: $generation, state: 'leased'})
+                 RETURN t.photo_position",
+                json!({"key": lease.task.key(), "generation": lease.generation}),
+            )?;
+            Ok(rows.first().and_then(|row| row[0].as_u64()))
+        })
+    }
+
+    pub(crate) fn pending_photos(&self, claim: &Claim) -> Result<bool, StoreError> {
+        self.write(|transaction| {
+            running(transaction, &claim.job_id, claim.generation)?;
+            let rows = transaction.run(
+                "MATCH (t:AGRTask {job_id: $job}) WHERE t.photo_revision IS NOT NULL
+                 AND t.state IN ['ready','waiting','leased'] RETURN t.key LIMIT 1",
+                json!({"job": claim.job_id}),
+            )?;
+            Ok(!rows.is_empty())
+        })
+    }
+
+    pub(crate) fn photo_profile(
+        &self,
+        claim: &Claim,
+        category: Task,
+        profile: Option<&str>,
+    ) -> Result<Option<String>, StoreError> {
+        self.write(|transaction| {
+            running(transaction, &claim.job_id, claim.generation)?;
+            let property = match category {
+                Task::PhotoTitle => "photo_title_profile",
+                Task::PhotoDescription => "photo_description_profile",
+                _ => return Err(StoreError::Rejected),
+            };
+            let rows = transaction.run(
+                &format!(
+                    "MATCH (j:AGRJob|AGRUpdateSession {{id: $job}})
+                    SET j.{property} = coalesce(j.{property}, $profile)
+                    RETURN j.{property}"
+                ),
+                json!({"job": claim.job_id, "profile": profile}),
+            )?;
+            Ok(rows
+                .first()
+                .and_then(|row| row[0].as_str())
+                .map(str::to_owned))
+        })
+    }
+}
+
+fn stage_photo(
+    transaction: &Transaction<'_>,
+    job: &Job,
+    lease: &Lease,
+    attempt: &Attempt,
+) -> Result<(), Failure> {
+    transaction.run(
+        "MATCH (t:AGRTask {key: $key})
+         SET t.state = 'done', t.lease = null, t.photo_stage = $attempt",
+        json!({"key": lease.task.key(), "attempt": attempt.id}),
+    )?;
+    let rows = transaction.run(
+        "MATCH (t:AGRTask {job_id: $job, item: $item, state: 'done', photo_revision: $digest})
+         MATCH (a:AGRAttempt {id: t.photo_stage, task: t.key, revision: $digest, settled: 'used'})
+         WHERE a.result IS NOT NULL RETURN t.key, t.category, a.result, a.id, t.photo_source",
+        json!({"job": job.id, "item": lease.task.item, "digest": lease.revision}),
+    )?;
+    if rows.len() != 2 {
+        return Ok(());
+    }
+    let mut texts = Vec::with_capacity(2);
+    for row in rows {
+        let id = row[0].as_str().ok_or(Failure::Protocol)?;
+        let kind = row[1].as_str().ok_or(Failure::Protocol)?;
+        let value: Value = serde_json::from_str(row[2].as_str().ok_or(Failure::Protocol)?)
+            .map_err(|_| Failure::Protocol)?;
+        let mut value = value.as_object().cloned().ok_or(Failure::Protocol)?;
+        value.insert("id".into(), json!(id));
+        value.insert("kind".into(), json!(kind));
+        value.insert("attempt_id".into(), row[3].clone());
+        value.insert("source_key".into(), row[4].clone());
+        value.insert("job_id".into(), json!(job.id));
+        value.insert("source_digest".into(), json!(lease.revision));
+        value.insert("created_ms".into(), json!(jobs::now_ms()));
+        texts.push(value);
+    }
+    transaction.run(
+        "MATCH (m:AGRMedia {id: $item})
+         UNWIND $texts AS text
+         MERGE (g:AGRGeneratedText {id: text.id})
+         ON CREATE SET g += text
+         MERGE (g)-[:AGR_TEXT_OF]->(m)
+         WITH m, collect(g) AS texts
+         SET m.current_title_id = head([g IN texts WHERE g.kind = 'photo_title' | g.id]),
+             m.current_description_id = head([g IN texts WHERE g.kind = 'photo_description' | g.id]),
+             m.described_input = $digest
+         WITH m
+         MATCH (t:AGRTask {job_id: $job, item: m.id}) MATCH (a:AGRAttempt {id: t.photo_stage})
+         REMOVE a.result, t.photo_stage",
+        json!({"item": lease.task.item, "digest": lease.revision, "job": job.id, "texts": texts}),
+    )?;
+    transaction.run(
+        "MATCH (j:AGRJob|AGRUpdateSession {id: $job})
+         SET j.calls_described = coalesce(j.calls_described, 0) + 1",
+        json!({"job": job.id}),
+    )?;
+    writes::advance_visible(transaction)?;
+    Ok(())
+}
+
 impl TaskStore for Jobs {
     fn plan(&self, claim: &Claim, category: Task, items: &[String]) -> Result<(), StoreError> {
         self.write(|transaction| {
@@ -170,14 +327,27 @@ impl TaskStore for Jobs {
     fn lease(&self, claim: &Claim, limit: usize) -> Result<Vec<Lease>, StoreError> {
         self.write(|transaction| {
             running(transaction, &claim.job_id, claim.generation)?;
+            transaction.run(
+                "MATCH (t:AGRTask {job_id: $job})
+                 WHERE t.photo_revision IS NOT NULL AND t.state IN ['ready','waiting','leased']
+                 OPTIONAL MATCH (m:AGRMedia {id: t.item})
+                 WITH t, m
+                 WHERE m.photo_input IS NULL OR m.photo_input <> t.photo_revision OR m.described_input = t.photo_revision
+                 SET t.state = 'done' REMOVE t.lease, t.wait
+                 WITH DISTINCT t.job_id AS job, t.item AS item, t.photo_revision AS revision
+                 MATCH (s:AGRTask {job_id: job, item: item, photo_revision: revision})
+                 REMOVE s.photo_stage
+                 WITH s MATCH (a:AGRAttempt {task: s.key}) REMOVE a.result",
+                json!({"job": claim.job_id}),
+            )?;
             let rows = transaction.run(
                 &format!(
                     "MATCH (t:AGRTask {{job_id: $job}})
                      WHERE t.state = 'ready' OR (t.state = 'leased' AND t.lease <> $generation)
-                     WITH t ORDER BY t.key LIMIT $limit
+                     WITH t ORDER BY t.photo_position, t.key LIMIT $limit
                      SET t.state = 'leased', t.lease = $generation
                      WITH t OPTIONAL MATCH (m:AGRMedia {{id: t.item}})
-                     RETURN {TASK}, coalesce(m.digest, ''),
+                     RETURN {TASK}, CASE WHEN t.photo_revision IS NULL THEN coalesce(m.digest, '') ELSE t.photo_revision END,
                          head(COLLECT {{ MATCH (a:AGRAttempt {{task: t.key}})
                              WHERE a.result IS NOT NULL RETURN a.id ORDER BY a.id }})"
                 ),
@@ -208,12 +378,16 @@ impl TaskStore for Jobs {
             if !holds(transaction, lease)? {
                 return Err(StoreError::Rejected);
             }
+            if photo_superseded(transaction, lease)? {
+                retire_photo(transaction, lease, "done")?;
+                return Ok(Err(StoreError::Rejected));
+            }
             if metered {
                 let room = job.calls.reserve(default_limit);
                 // A default limit saved here persists even at capacity.
                 save_job(transaction, &job)?;
                 if !room {
-                    return Ok(None);
+                    return Ok(Ok(None));
                 }
             }
             let key = lease.task.key();
@@ -235,8 +409,8 @@ impl TaskStore for Jobs {
                 result: None,
             };
             save_attempt(transaction, &attempt)?;
-            Ok(Some(attempt))
-        })
+            Ok(Ok(Some(attempt)))
+        })?
     }
 
     fn release(&self, attempt_id: &str) -> Result<(), StoreError> {
@@ -260,10 +434,17 @@ impl TaskStore for Jobs {
         self.write(|transaction| {
             let mut attempt = load_attempt(transaction, attempt_id)?;
             let mut job = load_job(transaction, &attempt.job_id)?;
-            // A removed item failed its task. Its reply recreates nothing.
+            // Preserve replies for stopped runs with current inputs. Superseded
+            // work can still settle its call without keeping the response.
             let live = transaction.run(
-                "MATCH (t:AGRTask {key: $key}) WHERE t.state <> 'failed' RETURN t.key",
-                json!({"key": attempt.task}),
+                "MATCH (t:AGRTask {key: $key}) WHERE t.state <> 'failed'
+                 OPTIONAL MATCH (m:AGRMedia {id: t.item})
+                 WITH t, m
+                 WHERE t.photo_revision IS NULL OR
+                    (t.photo_revision = $revision AND m.photo_input = $revision
+                     AND (m.described_input IS NULL OR m.described_input <> $revision))
+                 RETURN t.key",
+                json!({"key": attempt.task, "revision": attempt.revision}),
             )?;
             let keep = job.state != State::Canceled && !live.is_empty();
             if attempt.settle(result, keep) {
@@ -283,12 +464,29 @@ impl TaskStore for Jobs {
             let attempt = load_attempt(transaction, attempt_id)?;
             let rows = transaction.run(
                 // Viewer-only media have no digest, and `lease` reads that as ''.
-                "MATCH (m:AGRMedia {id: $item}) RETURN coalesce(m.digest, '')",
-                json!({"item": lease.task.item}),
+                "MATCH (t:AGRTask {key: $key}), (m:AGRMedia {id: $item})
+                 RETURN CASE WHEN t.photo_revision IS NULL THEN coalesce(m.digest, '') ELSE m.photo_input END,
+                     t.photo_revision, m.described_input",
+                json!({"item": lease.task.item, "key": lease.task.key()}),
             )?;
             let current = rows.first().and_then(|row| row[0].as_str());
-            if !(fence(&job, lease, current, &attempt) && holds(transaction, lease)?) {
-                if current != Some(attempt.revision.as_str()) {
+            let photo = rows.first().and_then(|row| row[1].as_str());
+            if photo.is_some() && (current != photo || rows[0][2].as_str() == photo) {
+                if job.state == State::Running && job.generation == lease.generation
+                    && holds(transaction, lease)?
+                {
+                    retire_photo(transaction, lease, "done")?;
+                }
+                return Ok(true);
+            }
+            if !(attempt.task == lease.task.key()
+                && attempt.job_id == job.id
+                && lease.revision == attempt.revision
+                && fence(&job, lease, current, &attempt)
+                && holds(transaction, lease)?) {
+                if job.state == State::Running && job.generation == lease.generation
+                    && current != Some(attempt.revision.as_str())
+                {
                     // A changed item goes back to ready, so the run leases it
                     // again with its new revision instead of leaving it leased.
                     transaction.run(
@@ -300,13 +498,19 @@ impl TaskStore for Jobs {
                 }
                 return Ok(false);
             }
-            // P1-M14 writes the result into the library here, under the fence.
+            if photo.is_some() {
+                stage_photo(transaction, &job, lease, &attempt)?;
+                return Ok(true);
+            }
             transaction.run(
                 "MATCH (t:AGRTask {key: $key}) SET t.state = 'done', t.lease = null
                  WITH t MATCH (a:AGRAttempt {id: $id}) SET a.result = null",
                 json!({"key": lease.task.key(), "id": attempt_id}),
             )?;
             Ok(true)
+        }).and_then(|published| {
+            super::interrupt(super::Fault::CommitReplyLost)?;
+            Ok(published)
         })
     }
 
@@ -316,6 +520,7 @@ impl TaskStore for Jobs {
             Wait::Reason(reason) => Reason::Wait(reason).code(),
         };
         self.write(|transaction| {
+            running(transaction, &lease.task.job_id, lease.generation)?;
             transaction.run(
                 "MATCH (t:AGRTask {key: $key, state: 'leased', lease: $generation})
                  SET t.state = 'waiting', t.wait = $code, t.lease = null",
@@ -327,17 +532,57 @@ impl TaskStore for Jobs {
 
     fn fail(&self, lease: &Lease) -> Result<(), StoreError> {
         self.write(|transaction| {
+            let mut job = running(transaction, &lease.task.job_id, lease.generation)?;
+            if holds(transaction, lease)? && photo_superseded(transaction, lease)? {
+                retire_photo(transaction, lease, "done")?;
+                return Ok(());
+            }
             let rows = transaction.run(
                 "MATCH (t:AGRTask {key: $key, state: 'leased', lease: $generation})
-                 SET t.state = 'failed', t.lease = null RETURN t.key",
+                 SET t.state = 'failed', t.lease = null RETURN t.photo_revision, t.photo_position",
                 json!({"key": lease.task.key(), "generation": lease.generation}),
             )?;
-            if !rows.is_empty() {
-                let mut job = load_job(transaction, &lease.task.job_id)?;
+            if let Some(row) = rows.first() {
+                if row[0].is_string() {
+                    retire_photo(transaction, lease, "failed")?;
+                    transaction.run(
+                        "OPTIONAL MATCH (session:AGRImport {request_id: $job})
+                         MERGE (i:AGRIssue {key: $key})
+                         SET i.code = 'photo_description_failed', i.import_id = coalesce(session.id, $job),
+                             i.media_id = $item, i.position = $position",
+                        json!({"key": format!("describe:{}:{}", lease.task.job_id, lease.task.item),
+                          "job": lease.task.job_id, "item": lease.task.item,
+                          "position": row[1].as_u64().unwrap_or_default()}),
+                    )?;
+                }
                 job.calls.failed += 1;
                 save_job(transaction, &job)?;
             }
             Ok(())
         })
     }
+}
+
+fn photo_superseded(transaction: &Transaction<'_>, lease: &Lease) -> Result<bool, Failure> {
+    let rows = transaction.run(
+        "MATCH (t:AGRTask {key: $key}) WHERE t.photo_revision IS NOT NULL
+         OPTIONAL MATCH (m:AGRMedia {id: t.item})
+         WITH t, m
+         WHERE m.photo_input IS NULL OR m.photo_input <> t.photo_revision
+            OR m.described_input = t.photo_revision
+         RETURN t.key",
+        json!({"key": lease.task.key()}),
+    )?;
+    Ok(!rows.is_empty())
+}
+
+fn retire_photo(transaction: &Transaction<'_>, lease: &Lease, state: &str) -> Result<(), Failure> {
+    transaction.run(
+        "MATCH (t:AGRTask {job_id: $job, item: $item, photo_revision: $revision})
+         SET t.state = $state, t.lease = null, t.wait = null
+         REMOVE t.photo_stage
+         WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result",
+        json!({"job": lease.task.job_id, "item": lease.task.item, "revision": lease.revision, "state": state}),
+    )?;
+    Ok(())
 }

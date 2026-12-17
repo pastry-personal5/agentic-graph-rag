@@ -174,7 +174,7 @@ impl UpdateStore for Store {
         } else {
             match step.image {
                 Image::Retained => {}
-                Image::StoredPhoto(bytes) => assert_eq!(bytes, b"fixture stored photo"),
+                Image::StoredPhoto(bytes) => assert_eq!(bytes.as_slice(), b"fixture stored photo"),
                 _ => panic!("unexpected image input"),
             }
         }
@@ -795,4 +795,59 @@ fn cancel_acquisition(pause_during_download: bool) {
         );
         assert!(viewer.try_recv().is_none());
     });
+}
+
+#[test]
+fn describes_the_committed_original_before_advancing_and_reopens_at_the_pending_slide() {
+    let store = Store::default();
+    let item = item("a", 1);
+    let viewer = Viewer {
+        first: item.clone(),
+        moves: RefCell::new([Next::End(item)].into()),
+        cancel_on_verify: false,
+        stored_photo: Some(b"fixture stored photo".to_vec()),
+        fail_download: None,
+        reads: RefCell::new(Vec::new()),
+        downloads: RefCell::new(Vec::new()),
+    };
+    let mut job = job();
+    let block = |request: &Request<'_>, _: &VerifiedItem, original: Option<&[u8]>| {
+        assert_eq!(store.steps.borrow()[0].step, request.step);
+        assert_eq!(original, Some(b"fixture stored photo".as_slice()));
+        Err(Stop::CallLimit)
+    };
+    assert_eq!(
+        run_foreground_describing(
+            &store,
+            &viewer,
+            &job,
+            &Playback::default(),
+            Duration::ZERO,
+            Some(&block),
+            |_| {}
+        ),
+        Outcome::CallLimit,
+    );
+    assert_eq!(viewer.moves.borrow().len(), 1);
+    assert!(store.ended.borrow().is_none());
+    job.checkpoint = store.steps.borrow().last().cloned().map(Box::new);
+    let resume = |request: &Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
+        assert_eq!(request.step, 1);
+        assert_eq!(item.item_id, "a");
+        assert_eq!(original, None);
+        assert_eq!(viewer.moves.borrow().len(), 1);
+        Ok(())
+    };
+    assert_eq!(
+        run_describing(
+            &store,
+            &viewer,
+            &job,
+            &Cancel::default(),
+            Some(&resume),
+            |_| {}
+        ),
+        Outcome::Finished,
+    );
+    assert_eq!(store.steps.borrow().len(), 1);
 }

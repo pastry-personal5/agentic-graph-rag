@@ -12,6 +12,8 @@ ScrollView {
     required property var likely
     required property var failed
     required property var notices
+    property int defaultLimit: 10000
+    property bool available: true
     signal commandRequested(string command, var job)
     signal moreCopiesRequested(bool likely)
     signal moreIssuesRequested(bool failed)
@@ -39,9 +41,12 @@ ScrollView {
 
         Label { text: root.job ? words.status(root.job) : "" }
 
-        Label {
-            objectName: "callUsage"
-            text: root.job ? words.calls(root.job) : ""
+        JobCalls {
+            job: root.job
+            defaultLimit: root.defaultLimit
+            available: root.available
+            Layout.fillWidth: true
+            onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
         }
 
         Label {
@@ -63,6 +68,14 @@ ScrollView {
             visible: root.job?.state === "stopped" && Boolean(root.job?.updateTarget)
             text: qsTr("Open Item")
             onClicked: root.commandRequested("open_update_item", root.job)
+        }
+
+        ShellButton {
+            objectName: "cancelUpdateButton"
+            visible: root.job?.state === "stopped"
+            enabled: root.available
+            text: qsTr("Cancel job…")
+            onClicked: root.commandRequested("cancel_job", root.job)
         }
 
         Label { text: qsTr("%L1 visited").arg(root.progress.processed ?? 0) }

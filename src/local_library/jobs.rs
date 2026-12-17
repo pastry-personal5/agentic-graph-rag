@@ -30,7 +30,14 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              COUNT {{ MATCH (x:AGRIssue {{import_id: i.id}}) WHERE x.code IN [{failed}] }},
              j.kind, j.update_account, j.update_start, j.update_step, j.update_anchor,
              j.update_occurrence, j.update_added, j.update_matched, j.update_failed, i.suppressed, j.update_suppressed,
-             j.calls_limit, j.calls_used, j.calls_reserved, j.calls_failed"
+             j.calls_limit, j.calls_used, j.calls_reserved, j.calls_failed, j.calls_described,
+             CASE WHEN j.state = 'done' AND j.calls_described > 0 THEN COUNT {{
+                 MATCH (t:AGRTask {{job_id: j.id, state: 'done', category: 'photo_description'}}),
+                       (:AGRGeneratedText {{id: t.key}})-[:AGR_TEXT_OF]->(m:AGRMedia)
+                 WHERE m.current_description_id IS NOT NULL
+                   AND coalesce(m.analyzed_description_id, '') <> m.current_description_id
+                 RETURN DISTINCT m.id
+             }} ELSE 0 END"
     )
 });
 
@@ -119,6 +126,8 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 used: row.get(30)?.as_u64().unwrap_or_default(),
                 reserved: row.get(31)?.as_u64().unwrap_or_default(),
                 failed: row.get(32)?.as_u64().unwrap_or_default(),
+                described: row.get(33)?.as_u64().unwrap_or_default(),
+                waiting_analysis: row.get(34)?.as_u64().unwrap_or_default(),
             },
         })
     })();
@@ -150,10 +159,30 @@ fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     let properties = properties(job);
     transaction
         .run(
-            "MERGE (j:AGRJob {id: $id}) SET j += $properties",
+            "MATCH (j:AGRJob|AGRUpdateSession {id: $id}) SET j += $properties",
             json!({"id": job.id, "properties": properties}),
         )
         .map(|_| ())
+}
+
+fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
+    transaction.run("CREATE (:AGRJob {id: $id})", json!({"id": job.id}))?;
+    save(transaction, job)
+}
+
+pub(super) fn seed_photo_profiles(
+    transaction: &Transaction<'_>,
+    id: &str,
+    frozen: Option<[Option<String>; 2]>,
+) -> Result<(), Failure> {
+    if let Some([title, description]) = frozen {
+        transaction.run(
+            "MATCH (j:AGRJob|AGRUpdateSession {id: $id})
+             SET j.photo_title_profile = $title, j.photo_description_profile = $description",
+            json!({"id": id, "title": title, "description": description}),
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn properties(job: &Job) -> Value {
@@ -177,6 +206,7 @@ pub(super) fn properties(job: &Job) -> Value {
         "created_ms": job.created_ms, "started_ms": job.started_ms, "settled_ms": job.settled_ms,
         "calls_limit": job.calls.limit, "calls_used": job.calls.used,
         "calls_reserved": job.calls.reserved, "calls_failed": job.calls.failed,
+        "calls_described": job.calls.described,
     })
 }
 
@@ -210,6 +240,14 @@ pub(super) fn finish(
     transaction: &Transaction<'_>,
     claim: &Claim,
 ) -> Result<(), super::ImportError> {
+    let pending = transaction.run(
+        "MATCH (t:AGRTask {job_id: $job}) WHERE t.photo_revision IS NOT NULL
+         AND t.state IN ['ready','waiting','leased'] RETURN t.key LIMIT 1",
+        json!({"job": claim.job_id}),
+    )?;
+    if !pending.is_empty() {
+        return Err(Failure::Protocol.into());
+    }
     let mut job = load(transaction, &claim.job_id)?.ok_or(Interruption::NotRunning)?;
     job.apply(claim.generation, &Event::Finish, None, now_ms())
         .map_err(|_| Interruption::NotRunning)?;
@@ -288,26 +326,36 @@ impl JobStore for Jobs {
     }
 
     fn add(&self, request: &Request) -> Result<Job, StoreError> {
+        if let Some(job) = self.job(&request.id)? {
+            return Ok(job);
+        }
+        let profiles = self.0.photos.as_ref().map(|service| service.snapshot());
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
         if let Some(job) = load(&transaction, &request.id)? {
             return Ok(job);
         }
         let job = Job::new(request.clone(), queued(&transaction)?, now_ms());
-        save(&transaction, &job)?;
+        create(&transaction, &job)?;
+        seed_photo_profiles(&transaction, &job.id, profiles)?;
         Ok(self.commit(transaction, None, job)?)
     }
 
     fn apply(&self, id: &str, generation: u64, event: &Event) -> Result<Job, StoreError> {
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
-        if transaction
-            .run("MATCH (j:AGRJob {id: $id}) RETURN j.id", json!({"id": id}))?
-            .is_empty()
-        {
+        let rows = transaction.run(
+            "MATCH (j:AGRJob|AGRUpdateSession {id: $id}) RETURN j:AGRUpdateSession",
+            json!({"id": id}),
+        )?;
+        let foreground = rows
+            .first()
+            .and_then(|row| row[0].as_bool())
+            .ok_or(StoreError::Rejected)?;
+        let before = load(&transaction, id)?.ok_or(StoreError::Rejected)?;
+        if foreground && !matches!(event, Event::Limit(_) | Event::Cancel) {
             return Err(StoreError::Rejected);
         }
-        let before = load(&transaction, id)?.ok_or(StoreError::Rejected)?;
         let mut job = before.clone();
         job.apply(generation, event, queued(&transaction)?, now_ms())?;
         if job == before {
@@ -317,7 +365,12 @@ impl JobStore for Jobs {
         if *event == Event::Cancel {
             // Keep settlements, never the content of results.
             transaction.run(
-                "MATCH (a:AGRAttempt {job_id: $id}) SET a.result = null",
+                "MATCH (a:AGRAttempt {job_id: $id}) REMOVE a.result",
+                json!({"id": id}),
+            )?;
+            transaction.run(
+                "MATCH (t:AGRTask {job_id: $id}) WHERE t.photo_revision IS NOT NULL
+                 REMOVE t.photo_stage, t.photo_source",
                 json!({"id": id}),
             )?;
         }
@@ -420,7 +473,7 @@ impl Writable {
         if load(&transaction, job_id).unwrap().is_none() {
             let mut job = Job::new(request, None, 1);
             job.apply(0, &Event::Claim, None, 1).unwrap();
-            save(&transaction, &job).unwrap();
+            create(&transaction, &job).unwrap();
             transaction.commit().unwrap();
         }
         Claim {

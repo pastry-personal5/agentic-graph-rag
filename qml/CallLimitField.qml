@@ -66,7 +66,7 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         font.pixelSize: 12
         color: root.palette.placeholderText
-        text: root.estimate === 0 ? qsTr("No AI calls are needed. No AI task runs in this job yet.")
+        text: root.estimate === 0 ? qsTr("No metered AI calls are expected.")
             : root.estimate < 0 ? qsTr("The calls needed can’t be estimated until the items are known.")
             : qsTr("At least %L1 calls").arg(root.estimate)
     }

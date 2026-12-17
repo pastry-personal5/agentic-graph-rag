@@ -235,8 +235,10 @@ pub struct Calls {
     pub used: u64,
     /// Metered attempts sent or about to be sent, whose outcome is unknown.
     pub reserved: u64,
-    /// Tasks that ran out of attempts.
+    /// Description pairs or other AI tasks that failed.
     pub failed: u64,
+    pub described: u64,
+    pub waiting_analysis: u64,
 }
 
 impl Calls {
@@ -427,6 +429,7 @@ pub enum Phase {
     Checking,
     Importing,
     Verifying,
+    Describing,
     Updating,
 }
 
@@ -436,6 +439,7 @@ impl Phase {
             Self::Checking => "checking",
             Self::Importing => "importing",
             Self::Verifying => "verifying",
+            Self::Describing => "describing",
             Self::Updating => "updating",
         }
     }

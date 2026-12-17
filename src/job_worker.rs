@@ -219,6 +219,7 @@ struct ForegroundRun {
 }
 
 struct Service {
+    photos: Option<Arc<crate::photo_text::Service>>,
     foreground: Option<ForegroundRun>,
     pending_update_stops: HashMap<String, (Claim, Reason)>,
     playback_status: (&'static str, u32),
@@ -328,7 +329,7 @@ impl Service {
         if let Ok(Some(job)) = open.queue.store().job(id) {
             self.send(Update::Notice {
                 epoch,
-                notice: Notice::Changed(job),
+                notice: Notice::Changed(Box::new(job)),
             });
         }
         let _ = open.queue.publish();
@@ -483,7 +484,9 @@ impl Service {
     }
 
     fn open_queue(&mut self, library_id: &str) -> Result<Arc<OpenQueue>, Failure> {
-        let library = Arc::new(lock(&self.connection).open_writable()?);
+        let mut library = lock(&self.connection).open_writable()?;
+        library.photos = self.photos.clone();
+        let library = Arc::new(library);
         if library.library_id != library_id {
             return Err(Failure::WrongLibrary);
         }
@@ -590,12 +593,21 @@ impl Service {
                     id: running.id.clone(),
                 });
             };
-            let outcome = update::run_foreground(
+            let describe = |request: &update::Request<'_>,
+                            item: &update::VerifiedItem,
+                            original: Option<&[u8]>| {
+                crate::photo_text::describe_slide(&library, &viewer, request, item, original)
+            };
+            let outcome = update::run_foreground_describing(
                 library.as_ref(),
                 &viewer,
                 &running,
                 &runner,
                 Duration::from_secs(seconds.into()),
+                library
+                    .photos
+                    .is_some()
+                    .then_some(&describe as &update::Describe<'_>),
                 |_| changed(),
             );
             let reason = match outcome {
@@ -844,16 +856,27 @@ pub struct JobWorker {
 }
 
 impl JobWorker {
+    #[cfg(test)]
     pub fn start(
         connection: Arc<Mutex<Connection>>,
         log: Option<Arc<AppLog>>,
         viewer: ViewerPort,
+    ) -> io::Result<Self> {
+        Self::start_describing(connection, log, viewer, None)
+    }
+
+    pub fn start_describing(
+        connection: Arc<Mutex<Connection>>,
+        log: Option<Arc<AppLog>>,
+        viewer: ViewerPort,
+        photos: Option<Arc<crate::photo_text::Service>>,
     ) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
         // One pending wake covers all starts and checks during a long job.
         let (wake, waiting) = mpsc::sync_channel(1);
         let open = Shared::default();
         let service = Service {
+            photos,
             foreground: None,
             pending_update_stops: HashMap::new(),
             playback_status: ("", 0),

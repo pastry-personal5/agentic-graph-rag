@@ -53,6 +53,11 @@ impl Jobs {
         else {
             return Err(Failure::Protocol);
         };
+        let profiles = if resume.is_none() {
+            self.0.photos.as_ref().map(|service| service.snapshot())
+        } else {
+            None
+        };
         let _files = self.0.lock_files()?;
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
@@ -116,6 +121,7 @@ impl Jobs {
              SET j += $properties, j.interval_seconds = $seconds",
             json!({"id": job.id, "properties": properties(&job), "seconds": seconds}),
         )?;
+        super::jobs::seed_photo_profiles(&transaction, &job.id, profiles)?;
         let expected_generation = job.generation;
         let job = self.commit(transaction, None, job)?;
         if job.state != State::Running || job.generation != expected_generation {

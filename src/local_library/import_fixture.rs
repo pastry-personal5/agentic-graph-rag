@@ -74,13 +74,16 @@ impl FixtureLibrary {
     pub fn initialize(&self) {
         let mut connection = self.connection("app");
         let checked = connection.perform(Action::Check);
-        assert!(matches!(
-            checked,
-            Status::Confirmation {
-                initialize: true,
-                ..
-            }
-        ));
+        assert!(
+            matches!(
+                &checked,
+                Status::Confirmation {
+                    initialize: true,
+                    ..
+                }
+            ),
+            "unexpected state of disposable library: {checked:?}"
+        );
         assert!(matches!(
             connection.perform(Action::Confirm),
             Status::Open { library, .. } if !library.upgrade_required
@@ -160,6 +163,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "5-populated" => (5, true),
         "6-populated" => (6, true),
         "7-populated" => (7, true),
+        "8-populated" => (8, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -220,7 +224,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                   folder: true, paths: ['/synthetic/takeout']})",
             );
         }
-        if from == 7 {
+        if from >= 7 {
             fixture.query(
                 "MATCH (a:AGRAccount {id: 'a'})
                  CREATE (:AGRJob {id: 'prior-queued', kind: 'import', state: 'queued',
@@ -229,6 +233,17 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                  (:AGRJob {id: 'prior-done', kind: 'import', state: 'done',
                   address: a.address, account_key: a.key, sequence: 3, generation: 1,
                   created_ms: 5, started_ms: 6, settled_ms: 7, folder: true, paths: ['/synthetic/done']})",
+            );
+        }
+        if from >= 8 {
+            fixture.query(
+                "MATCH (j:AGRJob {id: 'prior-import'})
+                 SET j.calls_limit = 9, j.calls_used = 1, j.calls_reserved = 0
+                 CREATE (:AGRTask {key: 'prior-import|m|photo_title', job_id: j.id,
+                    item: 'm', category: 'photo_title', state: 'done', attempts: 1}),
+                    (:AGRAttempt {id: 'prior-import|m|photo_title#1',
+                     task: 'prior-import|m|photo_title', job_id: j.id,
+                     metered: true, revision: 'd', settled: 'used'})",
             );
         }
         return;
@@ -253,6 +268,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             3 | 5 => 525,
             6 => 529,
             7 => 531,
+            8 => 533,
             _ if populated => 5,
             _ => 0,
         }
@@ -280,6 +296,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "AGRRemoval",
         ),
         7 => ("agr_task_key", "DROP CONSTRAINT agr_task_key", "AGRTask"),
+        8 => (
+            "agr_generated_text_id",
+            "DROP CONSTRAINT agr_generated_text_id",
+            "AGRGeneratedText",
+        ),
         _ => (
             "agr_media_unknown",
             "DROP INDEX agr_media_unknown",
@@ -482,8 +503,8 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     } else {
         assert_eq!(contents(), before);
     }
-    if from == 7 {
-        // Earlier jobs keep everything, with zero usage and no attempts.
+    if from >= 7 {
+        // Existing jobs preserve their state and any recorded accounting.
         use agentic_graph_rag_core::jobs::{Calls, JobStore, State};
         let jobs = super::Jobs(std::sync::Arc::new(fixture.open("app").unwrap()));
         for (id, state, generation, update) in [
@@ -495,17 +516,26 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             let job = jobs.job(id).unwrap().unwrap();
             assert_eq!((job.state, job.generation), (state, generation), "{id}");
             assert_eq!(job.checkpoint.is_some(), update, "{id}");
-            assert_eq!(job.calls, Calls::default(), "{id}");
+            let expected = if from == 8 && id == "prior-import" {
+                Calls {
+                    limit: Some(9),
+                    used: 1,
+                    ..Calls::default()
+                }
+            } else {
+                Calls::default()
+            };
+            assert_eq!(job.calls, expected, "{id}");
         }
         assert_eq!(
             fixture.query("MATCH (n:AGRTask|AGRAttempt) RETURN count(n)"),
-            [[json!(0)]]
+            [[json!(if from == 8 { 2 } else { 0 })]]
         );
     }
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5 | 6 | 7 => 521,
+            3 | 5 | 6 | 7 | 8 => 521,
             _ => 1,
         };
         assert_eq!(

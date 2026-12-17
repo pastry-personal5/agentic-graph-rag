@@ -15,7 +15,7 @@ pub const OMLX_ENDPOINT: &str = "http://127.0.0.1:8196";
 const ALIAS_LIMIT: usize = 32;
 
 /// Tasks whose workflow milestone has enabled dispatch.
-pub const ENABLED_TASKS: &[Task] = &[];
+pub const ENABLED_TASKS: &[Task] = &[Task::PhotoTitle, Task::PhotoDescription];
 
 /// A backend type. To add one, add a variant, its entry in [`Kind::ALL`] and
 /// [`Kind::spec`], and its connector arms in the desktop adapter.
@@ -471,6 +471,12 @@ impl Task {
         let schema = kind.spec().schema;
         match self {
             Task::VideoTitle | Task::VideoDescription => None,
+            Task::PhotoTitle | Task::PhotoDescription if kind == Kind::Ollama => {
+                Some(Shape::Image {
+                    media_type: "image/jpeg",
+                    schema,
+                })
+            }
             Task::PhotoTitle | Task::PhotoDescription | Task::ReviewTriples => Some(Shape::Image {
                 media_type: "image/png",
                 schema,
@@ -673,6 +679,7 @@ pub enum Unknown {
     Unqualified,
     Ambiguous,
     InvalidProfile,
+    LocalPhotoEndpoint,
     /// A model the profile cannot select, or a shape it cannot represent.
     InvalidRequest,
     ConnectorUnavailable,
@@ -707,7 +714,7 @@ pub enum WaitReason {
 }
 
 impl WaitReason {
-    pub const ALL: [WaitReason; 24] = [
+    pub const ALL: [WaitReason; 25] = [
         WaitReason::ChooseBackend,
         WaitReason::BackendRemoved,
         WaitReason::ChooseModel,
@@ -728,6 +735,7 @@ impl WaitReason {
         WaitReason::Unknown(Unknown::Unqualified),
         WaitReason::Unknown(Unknown::Ambiguous),
         WaitReason::Unknown(Unknown::InvalidProfile),
+        WaitReason::Unknown(Unknown::LocalPhotoEndpoint),
         WaitReason::Unknown(Unknown::InvalidRequest),
         WaitReason::Unknown(Unknown::ConnectorUnavailable),
         WaitReason::Unknown(Unknown::Unrecognized),
@@ -763,6 +771,7 @@ impl WaitReason {
                 Unknown::Unqualified => "unqualified",
                 Unknown::Ambiguous => "ambiguous",
                 Unknown::InvalidProfile => "invalid_profile",
+                Unknown::LocalPhotoEndpoint => "local_photo_endpoint",
                 Unknown::InvalidRequest => "invalid_request",
                 Unknown::ConnectorUnavailable => "connector_unavailable",
                 Unknown::Unrecognized => "unrecognized",

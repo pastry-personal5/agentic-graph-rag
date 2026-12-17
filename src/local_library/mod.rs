@@ -17,6 +17,7 @@ mod writes;
 pub use imports::{Batch, ImportError, IssueRow, Outcome, Prepared, Session};
 pub use jobs::Jobs;
 pub use updates::ViewerIssue;
+pub(crate) use writable::Staged;
 pub use writable::Writable;
 
 pub(crate) use native::{new_id, no_allow_acl, uid};

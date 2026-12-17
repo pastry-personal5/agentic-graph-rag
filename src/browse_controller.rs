@@ -1213,6 +1213,7 @@ fn row_json(row: &Row, image_epoch: u64) -> Value {
         "instant": row.position.instant_ms,
         "localTime": row.local_time,
         "kind": row.kind,
+        "title": row.title,
         "accounts": row.accounts.iter().map(|account| &account.address).collect::<Vec<_>>(),
         "image": browse_images::source(image_epoch, row.thumbnail.as_ref()),
     })
@@ -1227,6 +1228,8 @@ fn details_json(details: &Details, image_epoch: u64) -> Value {
             "localTime": seen.local_time, "caption": seen.caption,
         })).collect::<Vec<_>>(),
         "caption": details.caption,
+        "description": details.description,
+        "descriptionRevision": details.description_revision,
         "location": details.location.map(|p| json!({
             "lat": p.latitude, "lon": p.longitude, "alt": p.altitude, "fromViewer": details.location_from_viewer
         })),

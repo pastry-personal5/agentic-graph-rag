@@ -273,7 +273,10 @@ ScaffoldWindow {
         target: root.jobController
 
         function onJobChanged(job: string): void {
-            bottom.recordJob(JSON.parse(job))
+            const saved = JSON.parse(job)
+            bottom.recordJob(saved)
+            if (root.browseActive && (saved.calls?.described ?? 0) > 0)
+                root.browseController.refresh()
         }
         function onStarted(id: string): void {
             root.importAccount = ""
@@ -373,6 +376,8 @@ ScaffoldWindow {
 
         UpdateProgress {
             job: root.openedUpdate.job
+            defaultLimit: root.importSelection.callLimit ?? 10000
+            available: root.jobsAvailable
             confirmed: root.openedUpdate.confirmed ?? ({rows: []})
             likely: root.openedUpdate.likely ?? ({rows: []})
             failed: root.openedUpdate.failed ?? ({rows: []})

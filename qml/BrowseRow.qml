@@ -36,7 +36,7 @@ Column {
         width: root.width
         height: 62
         Accessible.role: Accessible.ListItem
-        Accessible.name: [capture.kindText, capture.instantText || capture.localText, root.accounts].filter(Boolean).join(", ")
+        Accessible.name: [capture.title, root.accounts].filter(Boolean).join(", ")
         Accessible.selectable: true
         Accessible.selected: root.selected
         Accessible.onPressAction: root.invoked(root.photo.id, false, false)
@@ -99,11 +99,11 @@ Column {
 
                 Label {
                     objectName: "browseRowTitle"
-                    Layout.fillWidth: true
-                    text: capture.instantText || capture.localText || capture.kindText
+                    text: capture.title
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.weight: root.selected ? Font.DemiBold : Font.Normal
+                    Layout.fillWidth: true
                 }
 
                 Label {

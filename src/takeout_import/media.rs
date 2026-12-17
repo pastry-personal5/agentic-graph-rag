@@ -36,6 +36,15 @@ unsafe extern "C" {
         thumbnail_capacity: usize,
         thumbnail_length: *mut usize,
     ) -> c_int;
+    fn takeout_render_original(
+        path: *const c_char,
+        png: bool,
+        max_pixels: u64,
+        output: *mut u8,
+        capacity: usize,
+        length: *mut usize,
+        dimensions: *mut usize,
+    ) -> bool;
     fn takeout_compose(
         text: *const u8,
         length: usize,
@@ -43,6 +52,33 @@ unsafe extern "C" {
         capacity: usize,
         output_length: *mut usize,
     ) -> bool;
+}
+
+/// Leave room for base64 framing and the prompt in the connector's 4 MiB limit.
+pub(crate) fn render_original(path: &Path, png: bool) -> Option<(Vec<u8>, [usize; 2])> {
+    const BYTES: usize = 3 * 1024 * 1024 - 8192;
+    const PIXELS: u64 = 64_000_000;
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut output = vec![0; BYTES];
+    let mut length = 0;
+    let mut dimensions = [0; 2];
+    // The adapter receives an owned path and only writes within the supplied buffer.
+    let rendered = unsafe {
+        takeout_render_original(
+            path.as_ptr(),
+            png,
+            PIXELS,
+            output.as_mut_ptr(),
+            BYTES,
+            &mut length,
+            dimensions.as_mut_ptr(),
+        )
+    };
+    if !rendered || length == 0 || length > BYTES {
+        return None;
+    }
+    output.truncate(length);
+    Some((output, dimensions))
 }
 
 /// Compose a name, because some file systems return it decomposed.

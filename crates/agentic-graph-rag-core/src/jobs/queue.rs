@@ -73,7 +73,7 @@ pub trait JobRunner {
 #[derive(Clone, Debug)]
 pub enum Notice {
     /// A committed change to one job.
-    Changed(Job),
+    Changed(Box<Job>),
     Progress {
         job_id: String,
         phase: Phase,
@@ -125,7 +125,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             notify,
         };
         for job in queue.store.recover(app_closed)? {
-            (queue.notify)(Notice::Changed(job));
+            (queue.notify)(Notice::Changed(Box::new(job)));
         }
         queue.publish()?;
         Ok(queue)
@@ -134,7 +134,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
     pub fn start(&self, request: &Request) -> Result<Job, StoreError> {
         let current = self.current();
         let job = self.store.add(request)?;
-        (self.notify)(Notice::Changed(job.clone()));
+        (self.notify)(Notice::Changed(Box::new(job.clone())));
         drop(current);
         self.publish()?;
         Ok(job)
@@ -182,7 +182,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         {
             run.cancel.set();
         }
-        (self.notify)(Notice::Changed(job.clone()));
+        (self.notify)(Notice::Changed(Box::new(job.clone())));
         drop(current);
         self.publish()?;
         Ok(job)
@@ -207,14 +207,28 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             });
             job
         };
-        (self.notify)(Notice::Changed(job.clone()));
+        (self.notify)(Notice::Changed(Box::new(job.clone())));
         let result = self.publish().and_then(|()| {
+            let photo_counts = Mutex::new((job.calls.described, job.calls.failed));
             let outcome = self.runner.run(&job, &cancel, &|phase, progress| {
                 let mut current = self.current();
                 let Some(run) = current.run.as_mut().filter(|run| !run.cancel.is_set()) else {
                     return;
                 };
                 run.phase = phase;
+                drop(current);
+                if phase == Phase::Describing
+                    && let Ok(Some(saved)) = self.store.job(&job.id)
+                {
+                    let counts = (saved.calls.described, saved.calls.failed);
+                    let mut previous = photo_counts
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if counts != *previous && saved.state == State::Running {
+                        *previous = counts;
+                        (self.notify)(Notice::Changed(Box::new(saved)));
+                    }
+                }
                 (self.notify)(Notice::Progress {
                     job_id: job.id.clone(),
                     phase,
@@ -226,7 +240,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         self.current().run = None;
         let settled = result?;
         if let Some(job) = settled {
-            (self.notify)(Notice::Changed(job));
+            (self.notify)(Notice::Changed(Box::new(job)));
         }
         self.publish()?;
         Ok(true)

@@ -181,7 +181,7 @@ Item {
             const error = control("callLimitError");
             compare(limit.text, "10000");
             compare(useDefault.visible, false);
-            compare(control("callEstimate").text, "No AI calls are needed. No AI task runs in this job yet.");
+            compare(control("callEstimate").text, "No metered AI calls are expected.");
             limit.text = "0";
             compare(start.enabled, false);
             verify(error.visible);
@@ -213,13 +213,14 @@ Item {
 
         function test_aStoppedJobAtItsLimitTakesAHigherLimit() {
             const stopped = jobs.row("limited", "stopped", {kind: "import", reason: "call_limit",
-                calls: {limit: 2, used: 2, reserved: 0, failed: 0},
+                calls: {limit: 2, used: 2, reserved: 0, failed: 0, described: 1},
                 actions: Object.assign({}, jobs.none, {cancel: true})});
             jobs.publish([stopped]);
             jobs.show(stopped);
             shell.runJob("view_progress", stopped);
             tryVerify(() => control("callUsage") !== null);
             compare(control("callUsage").text, "2 of 2 calls used");
+            compare(control("descriptionsWritten").text, "1 description written");
             verify(control("importReason").text.includes("call limit"));
             compare(control("resumeButton").enabled, false);
             const limit = control("callLimitField");
@@ -464,7 +465,7 @@ Item {
         }
 
         function test_duplicatesListEveryAccount() {
-            const job = jobs.row("job", "done", {});
+            const job = jobs.row("job", "done", {calls: {described: 3, waitingAnalysis: 2}});
             jobs.history = JSON.stringify({rows: [job], more: false});
             const dated = {id: "dated", kind: "photo", instant: 0, localTime: null, image: "", filename: "secret.jpg",
                 accounts: ["a@example.com", "<b>b@example.com</b>"], differs: true};
@@ -474,6 +475,8 @@ Item {
             shell.runJob("view_progress", job);
             const section = control("importDuplicates");
             tryCompare(section, "visible", true);
+            compare(control("descriptionsWritten").text, "3 descriptions written");
+            compare(control("waitingForAnalysis").text, "2 waiting for analysis");
             compare(within(section, "duplicatesSummary").text, "2 items in this export are also in another account.");
 
             const first = control("duplicate-dated");
@@ -493,9 +496,14 @@ Item {
 
             within(section, "moreDuplicatesButton").clicked();
             compare(lastCall(), "moreDuplicates");
-            showDuplicates({total: 1, rows: [undated]});
+            showDuplicates({total: 1, rows: [Object.assign({}, dated,
+                {title: "<b>Tea Shop</b>", sourcePath: "/secret/export/secret.jpg"})]});
             compare(within(section, "duplicatesSummary").text, "1 item in this export is also in another account.");
             compare(within(section, "moreDuplicatesButton").visible, false);
+            const title = within(control("duplicate-dated"), "duplicateTitle");
+            compare(title.text, "<b>Tea Shop</b>");
+            compare(title.textFormat, Text.PlainText);
+            compare(shown(section).includes("secret"), false);
         }
 
         function test_duplicatesExplainAnEmptyReport() {

@@ -185,6 +185,12 @@ pub trait TaskStore: Sync {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
     Model(Profile),
+    Photo {
+        profile: Profile,
+        bytes: Vec<u8>,
+        dimensions: [usize; 2],
+        provider_version: Option<String>,
+    },
     /// Always metered, even when the provider is free.
     Search(String),
 }
@@ -192,7 +198,7 @@ pub enum Call {
 impl Call {
     pub fn metered(&self) -> bool {
         match self {
-            Self::Model(profile) => profile.kind.spec().metered,
+            Self::Model(profile) | Self::Photo { profile, .. } => profile.kind.spec().metered,
             Self::Search(_) => true,
         }
     }
@@ -204,6 +210,7 @@ impl Call {
 pub enum Reply {
     /// Proven never to have reached the provider.
     Unsent,
+    UnsentPermanent,
     Answer(String),
     Failed {
         retry: bool,
@@ -244,6 +251,12 @@ pub enum Sent {
 
 pub type Resolve<'a> = dyn Fn(Task) -> Result<Profile, WaitReason> + Sync + 'a;
 
+pub enum Preparation {
+    Send(Call),
+    Fail,
+    Stop(Outcome),
+}
+
 pub struct Dispatcher<'a, S> {
     pub store: &'a S,
     pub provider: &'a dyn Provider,
@@ -273,6 +286,10 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 self.store.release(&attempt.id)?;
                 Sent::Again
             }
+            Reply::UnsentPermanent => {
+                self.store.release(&attempt.id)?;
+                Sent::Refused
+            }
             Reply::Answer(text) => Sent::Answer(self.store.settle(&attempt.id, Some(&text))?),
             Reply::Failed { retry: false } => {
                 self.store.settle(&attempt.id, None)?;
@@ -286,7 +303,11 @@ impl<S: TaskStore> Dispatcher<'_, S> {
     }
 
     /// Run one leased task. Returns why it waits, if it does.
-    fn task(&self, lease: &Lease) -> Result<Option<Wait>, StoreError> {
+    fn task(
+        &self,
+        lease: &Lease,
+        prepare: &(impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync),
+    ) -> Result<Option<Outcome>, StoreError> {
         // A result kept from a stopped run needs no new reservation.
         if let Some(held) = &lease.held
             && self.store.publish(lease, held)?
@@ -297,10 +318,21 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             Ok(profile) => profile,
             Err(reason) => {
                 self.store.park(lease, Wait::Reason(reason))?;
-                return Ok(Some(Wait::Reason(reason)));
+                return Ok(Some(Outcome::Waiting(reason)));
             }
         };
-        let call = Call::Model(profile);
+        if lease.task.attempts >= ATTEMPTS {
+            self.store.fail(lease)?;
+            return Ok(None);
+        }
+        let call = match prepare(lease, profile)? {
+            Preparation::Send(call) => call,
+            Preparation::Fail => {
+                self.store.fail(lease)?;
+                return Ok(None);
+            }
+            Preparation::Stop(outcome) => return Ok(Some(outcome)),
+        };
         for number in lease.task.attempts.. {
             if self.cancel.is_set() {
                 return Ok(None);
@@ -317,7 +349,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 }
                 Sent::AtCapacity => {
                     self.store.park(lease, Wait::CallLimit)?;
-                    return Ok(Some(Wait::CallLimit));
+                    return Ok(Some(Outcome::CallLimit));
                 }
                 Sent::Refused => {
                     self.store.fail(lease)?;
@@ -336,6 +368,16 @@ impl<S: TaskStore> Dispatcher<'_, S> {
     /// Run the job's tasks until none is ready. Returns how the run must stop,
     /// or `None` when every task is done or failed.
     pub fn run(&self, claim: &Claim) -> Option<Outcome> {
+        self.run_prepared(claim, |_, profile| {
+            Ok(Preparation::Send(Call::Model(profile)))
+        })
+    }
+
+    pub fn run_prepared(
+        &self,
+        claim: &Claim,
+        prepare: impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync,
+    ) -> Option<Outcome> {
         let ended = |error| match error {
             StoreError::Unavailable => Some(Outcome::LibraryLost),
             StoreError::Rejected => Some(Outcome::Interrupted(Interruption::NotRunning)),
@@ -362,7 +404,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                             // worker can send at the same time.
                             let next = leases.lock().unwrap().pop_front();
                             let Some(lease) = next else { break };
-                            match self.task(&lease) {
+                            match self.task(&lease, &prepare) {
                                 Ok(Some(wait)) => waits.lock().unwrap().push(wait),
                                 Ok(None) => {}
                                 Err(error) => {
@@ -382,13 +424,17 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             return Some(Outcome::Interrupted(Interruption::NotRunning));
         }
         let waits = waits.into_inner().unwrap();
-        if waits.contains(&Wait::CallLimit) {
-            return Some(Outcome::CallLimit);
-        }
-        waits.into_iter().find_map(|wait| match wait {
-            Wait::Reason(reason) => Some(Outcome::Waiting(reason)),
-            Wait::CallLimit => None,
-        })
+        waits
+            .iter()
+            .find(|outcome| !matches!(outcome, Outcome::Waiting(_) | Outcome::CallLimit))
+            .copied()
+            .or_else(|| {
+                waits
+                    .iter()
+                    .find(|outcome| matches!(outcome, Outcome::CallLimit))
+                    .copied()
+            })
+            .or_else(|| waits.into_iter().next())
     }
 }
 

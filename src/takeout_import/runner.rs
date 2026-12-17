@@ -5,10 +5,10 @@ use super::{
     source::{self, Limits, Selection},
     start,
 };
-use crate::local_library::{Failure, ImportError, Writable};
+use crate::local_library::{Failure, ImportError, Jobs, Writable};
 use agentic_graph_rag_core::{
     import::Interruption,
-    jobs::{Cancel, Job, JobRunner, Outcome, Phase, Progress, Report},
+    jobs::{Cancel, Job, JobRunner, Outcome, Phase, Progress, Report, tasks::Preparation},
 };
 use std::{sync::Arc, thread, time::Duration};
 
@@ -21,7 +21,7 @@ impl JobRunner for ImportRunner {
             ..Limits::default()
         };
         match import(&self.0, job, limits, report) {
-            Ok(()) => Outcome::Finished,
+            Ok(outcome) => outcome,
             Err(_) if cancel.is_set() => Outcome::Interrupted(Interruption::NotRunning),
             Err(ImportError::Interrupted(reason)) => Outcome::Interrupted(reason),
             Err(ImportError::Library(Failure::Storage)) => Outcome::Storage,
@@ -40,11 +40,11 @@ impl JobRunner for ImportRunner {
 }
 
 fn import(
-    library: &Writable,
+    library: &Arc<Writable>,
     job: &Job,
     limits: Limits,
     report: Report<'_>,
-) -> Result<(), ImportError> {
+) -> Result<Outcome, ImportError> {
     report(Phase::Checking, job.progress);
     let cancel = limits.cancel.clone();
     let claim = job.claim();
@@ -66,7 +66,45 @@ fn import(
         })
     };
     let total = attempt.session.total;
-    while attempt.session.progress.cursor < total {
+    loop {
+        if let Some(service) = &library.photos {
+            let jobs = Jobs(library.clone());
+            let describing = jobs.pending_photos(&claim).unwrap_or_default();
+            if describing {
+                report(Phase::Describing, progress(&attempt));
+            }
+            let source = std::sync::Mutex::new(&mut attempt);
+            let next = service.run(library, &claim, &cancel, |lease, profile| {
+                let Some(position) = jobs.photo_position(lease)? else {
+                    return Ok(Preparation::Fail);
+                };
+                let original = source.lock().unwrap().copy_original(
+                    library,
+                    position as usize,
+                    &lease.revision,
+                );
+                Ok(match original {
+                    Ok(file) => crate::photo_text::prepare(file.path(), profile),
+                    Err(ImportError::Interrupted(reason)) => {
+                        Preparation::Stop(Outcome::Interrupted(reason))
+                    }
+                    Err(ImportError::Library(Failure::Storage)) => {
+                        Preparation::Stop(Outcome::Storage)
+                    }
+                    Err(_) => Preparation::Stop(Outcome::LibraryLost),
+                })
+            });
+            if let Some(outcome) = next {
+                return Ok(outcome);
+            }
+            if describing {
+                report(Phase::Describing, progress(&attempt));
+            }
+            attempt.originals.clear();
+        }
+        if attempt.session.progress.cursor == total {
+            break;
+        }
         report(Phase::Importing, progress(&attempt));
         let cursor = attempt.session.progress.cursor;
         let key = format!("batch-{cursor}");
@@ -77,7 +115,7 @@ fn import(
     report(Phase::Verifying, progress(&attempt));
     while attempt.repair_thumbnails(library)? > 0 {}
     settled(&cancel, || attempt.finish(library, total, "finish"))?;
-    Ok(())
+    Ok(Outcome::Finished)
 }
 
 /// Repeat a request whose commit has an unknown outcome until it is known or

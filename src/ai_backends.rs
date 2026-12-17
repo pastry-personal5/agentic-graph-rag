@@ -9,8 +9,8 @@ use agentic_graph_rag_core::ai::{
 use alt_ai::{
     ClaudeConfig, CliConfig, Client, CodexConfig, CodexOptions, ConnectorConfig, CredentialError,
     CredentialRef, CredentialResolver, FinalStatus, MessageShape, ModelReasoning, OllamaConfig,
-    OllamaOptions, OmlxConfig, OmlxOptions, OperationShape, PartShape, ProviderOptions,
-    ReasoningEffort, Request, RequestShape, Role, Secret,
+    OllamaLocalOptions, OllamaOptions, OmlxConfig, OmlxOptions, OperationShape, PartShape,
+    ProviderOptions, ReasoningEffort, Request, RequestShape, Role, Secret,
 };
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
 use serde_json::{Map, json};
@@ -329,6 +329,21 @@ impl Host {
         })
     }
 
+    pub(crate) fn task_profile(
+        &self,
+        backend: &Backend,
+        model: &str,
+        task: Task,
+    ) -> alt_ai::Profile {
+        let mut profile = self.profile(backend, model);
+        if backend.kind == Kind::Ollama && is_photo(task) {
+            profile.config = ConnectorConfig::OllamaLocal {
+                endpoint: backend.endpoint.clone(),
+            };
+        }
+        profile
+    }
+
     /// The app's one alt-ai client, with the oMLX key resolver.
     pub fn client(&self) -> Client {
         Client::with_credentials(Arc::new(Keys(self.config.clone())))
@@ -477,7 +492,28 @@ fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> 
     }
 }
 
-fn request_shape(backend: &Backend, shape: Shape, effort: Option<Effort>) -> RequestShape {
+fn is_photo(task: Task) -> bool {
+    matches!(task, Task::PhotoTitle | Task::PhotoDescription)
+}
+
+pub(crate) fn task_options(
+    backend: &Backend,
+    effort: Option<Effort>,
+    task: Task,
+) -> ProviderOptions {
+    if backend.kind == Kind::Ollama && is_photo(task) {
+        ProviderOptions::OllamaLocal(OllamaLocalOptions::new(4096, 300, backend.think, 1024, 0.0))
+    } else {
+        options(backend, effort, 1024)
+    }
+}
+
+fn request_shape(
+    backend: &Backend,
+    shape: Shape,
+    effort: Option<Effort>,
+    task: Task,
+) -> RequestShape {
     let (parts, schema) = match shape {
         Shape::Text { schema } => (vec![PartShape::Text], schema),
         Shape::Image { media_type, schema } => (
@@ -495,7 +531,7 @@ fn request_shape(backend: &Backend, shape: Shape, effort: Option<Effort>) -> Req
         vec![MessageShape::new(Role::User, parts)],
     );
     request.json_schema = schema;
-    request.options = options(backend, effort, 1024);
+    request.options = task_options(backend, effort, task);
     request
 }
 
@@ -508,21 +544,54 @@ pub async fn support(
     model: &str,
     tasks: &[(Task, Option<Effort>)],
 ) -> Vec<(Task, Support)> {
-    let report = client
-        // The profile already selects the model.
-        .capabilities(&host.profile(backend, model), None)
-        .await;
-    tasks
-        .iter()
-        .filter_map(|&(task, effort)| {
-            let shape = request_shape(backend, task.shape(backend.kind)?, effort);
-            let answer = match &report {
-                Ok(report) => report.support(&shape),
-                Err(error) => Err(*error),
-            };
-            Some((task, convert(answer)))
-        })
+    support_evidence(client, host, backend, model, tasks)
+        .await
+        .into_iter()
+        .map(|(task, support, _)| (task, support))
         .collect()
+}
+
+pub(crate) async fn support_evidence(
+    client: &Client,
+    host: &Host,
+    backend: &Backend,
+    model: &str,
+    tasks: &[(Task, Option<Effort>)],
+) -> Vec<(Task, Support, Option<String>)> {
+    let mut standard = None;
+    let mut local_photo = None;
+    let mut results = Vec::with_capacity(tasks.len());
+    for &(task, effort) in tasks {
+        let Some(shape) = task.shape(backend.kind) else {
+            continue;
+        };
+        let slot = if backend.kind == Kind::Ollama && is_photo(task) {
+            if agentic_graph_rag_core::ai::endpoint_parts(&backend.endpoint).0 == "localhost" {
+                results.push((task, Support::Unknown(Unknown::LocalPhotoEndpoint), None));
+                continue;
+            }
+            &mut local_photo
+        } else {
+            &mut standard
+        };
+        if slot.is_none() {
+            *slot = Some(
+                client
+                    .capabilities(&host.task_profile(backend, model, task), None)
+                    .await,
+            );
+        }
+        let shape = request_shape(backend, shape, effort, task);
+        let (answer, version) = match slot.as_ref().expect("capability report was requested") {
+            Ok(report) => (
+                report.support(&shape),
+                report.check.provider_version.clone(),
+            ),
+            Err(error) => (Err(*error), None),
+        };
+        results.push((task, convert(answer), version));
+    }
+    results
 }
 
 /// The owner chose to treat a baseline or verified answer as supported
@@ -631,6 +700,96 @@ mod tests {
             },
             root,
             _directory: directory,
+        }
+    }
+
+    #[test]
+    fn ollama_photo_tasks_share_the_qualified_local_jpeg_route() {
+        let fixture = fixture();
+        let mut row = Backend::new("local".into(), Kind::Ollama);
+        let model = "qwen3.6:35b-a3b";
+        for task in [Task::PhotoTitle, Task::PhotoDescription] {
+            assert!(matches!(
+                fixture.host.task_profile(&row, model, task).config,
+                ConnectorConfig::OllamaLocal { .. }
+            ));
+            assert_eq!(
+                task.shape(Kind::Ollama),
+                Some(Shape::Image {
+                    media_type: "image/jpeg",
+                    schema: false
+                })
+            );
+            assert!(matches!(
+                task_options(&row, None, task),
+                ProviderOptions::OllamaLocal(_)
+            ));
+        }
+        assert!(matches!(
+            fixture.host.profile(&row, model).config,
+            ConnectorConfig::Ollama(_)
+        ));
+        row.endpoint = "http://localhost:8186".into();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        assert_eq!(
+            runtime.block_on(support(
+                &fixture.host.client(),
+                &fixture.host,
+                &row,
+                model,
+                &[(Task::PhotoTitle, None)]
+            )),
+            [(
+                Task::PhotoTitle,
+                Support::Unknown(Unknown::LocalPhotoEndpoint)
+            )]
+        );
+    }
+
+    #[test]
+    fn photo_png_support_checks_use_the_production_options() {
+        let fixture = fixture();
+        for kind in [Kind::Codex, Kind::Omlx] {
+            let mut row = Backend::new("photo".into(), kind);
+            row.think = kind == Kind::Omlx;
+            for task in [Task::PhotoTitle, Task::PhotoDescription] {
+                let effort = (kind == Kind::Codex).then_some(Effort::Low);
+                let shape = request_shape(&row, task.shape(kind).unwrap(), effort, task);
+                assert_eq!(shape.operation, OperationShape::OneShot);
+                assert_eq!(
+                    shape.messages,
+                    [MessageShape::new(
+                        Role::User,
+                        vec![
+                            PartShape::Text,
+                            PartShape::Image {
+                                media_type: "image/png".into(),
+                            }
+                        ]
+                    )]
+                );
+                assert_eq!(shape.json_schema, kind == Kind::Codex);
+                assert_eq!(shape.options, task_options(&row, effort, task));
+                match shape.options {
+                    ProviderOptions::Codex(options) => {
+                        assert_eq!(options.reasoning_effort, Some(ReasoningEffort::Low));
+                        let ConnectorConfig::Codex(config) =
+                            fixture.host.task_profile(&row, "vision", task).config
+                        else {
+                            panic!("expected Codex config");
+                        };
+                        assert!(config.cli.policy.allowed_tools.is_empty());
+                        assert!(config.filesystem.is_none());
+                    }
+                    ProviderOptions::Omlx(options) => {
+                        assert_eq!(options.enable_thinking, Some(true))
+                    }
+                    _ => panic!("unexpected photo options"),
+                }
+            }
         }
     }
 

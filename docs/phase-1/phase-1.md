@@ -190,13 +190,13 @@ Notes: Completed with schema version 8, one attempt path for metered calls and p
 
 ### P1-M14 — Photo Titles and Descriptions
 
-Status: Planned
+Status: Done
 
 Goal: Generate and store versioned photo titles and descriptions during Import and Update library. Make described photos available before Analyze runs.
 
-Plan: [Overview](milestone-14-photo-titles-and-descriptions-overview.md) · [Architecture handoff](milestone-14-photo-titles-and-descriptions-architecture.md)
+Plan: [Overview](milestone-14-photo-titles-and-descriptions-overview.md) · [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md)
 
-Notes: Detailed planning depends on the [owner's Qwen compatibility decision](milestone-14-photo-titles-and-descriptions-overview.md#owner-decision).
+Notes: Import and Update library publish versioned title and description pairs from verified originals. The schema-9 upgrade, live Ollama JPEG route, deterministic recovery, and native Settings, Browse, and job controls passed. [Acceptance evidence](milestone-14-photo-titles-and-descriptions-overview.md#acceptance-evidence)
 
 ### P1-M15 — Analyze
 
@@ -221,6 +221,8 @@ Notes: See the [deferred video frame count](../product-behavior.md#deferred-owne
 Status: Planned
 
 Goal: Find library items by text and filters, including saved titles and descriptions before Analyze runs.
+
+Notes: The owner will manually run **Wuliangye**, **Woman**, and **Tea** in the app and Google Photos and check whether each app returns the expected photo for each query.
 
 ### P1-M18 — Visual Similarity and Themes
 

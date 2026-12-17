@@ -155,11 +155,13 @@ impl RemovalStore for Writable {
             "UNWIND $keys AS key MATCH (s:AGRSource {key: key}) DETACH DELETE s",
             "MATCH (i:AGRIssue {media_id: $media}) DETACH DELETE i",
             "MATCH (:AGRMedia {id: $media})<-[:AGR_COPY_OF]-(c:AGRCopy) DETACH DELETE c",
+            "MATCH (:AGRMedia {id: $media})<-[:AGR_TEXT_OF]-(g:AGRGeneratedText) DETACH DELETE g",
             "MATCH (m:AGRMedia {id: $media}) DETACH DELETE m",
             // Fence the item's tasks. A later reply settles its attempt only.
             "MATCH (t:AGRTask {item: $media}) WHERE t.state <> 'done'
              SET t.state = 'failed', t.lease = null, t.wait = null",
-            "MATCH (t:AGRTask {item: $media}) MATCH (a:AGRAttempt {task: t.key}) SET a.result = null",
+            "MATCH (t:AGRTask {item: $media}) REMOVE t.photo_source, t.photo_stage, t.photo_revision, t.photo_position
+             WITH t MATCH (a:AGRAttempt {task: t.key}) SET a.revision = '' REMOVE a.result",
         ] {
             transaction.run(
                 statement,

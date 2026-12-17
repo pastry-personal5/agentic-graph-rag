@@ -258,7 +258,7 @@ impl ViewerIssues {
     fn json(&self, failed: bool) -> Value {
         let index = usize::from(failed);
         json!({"more": self.more[index], "rows": self.pages[index].iter().map(|issue| json!({
-            "id": issue.key, "code": issue.code, "kind": issue.item.kind,
+            "id": issue.key, "code": issue.code, "kind": issue.item.kind, "title": issue.item.title,
             "instant": issue.item.position.instant_ms, "localTime": issue.item.local_time,
             "image": browse_images::source(self.images, issue.item.thumbnail.as_ref()),
         })).collect::<Vec<_>>()})
@@ -437,7 +437,8 @@ fn view_row(view: &View) -> Value {
         "updateTarget": update_target,
         "calls": {
             "limit": job.calls.limit, "used": job.calls.used, "reserved": job.calls.reserved,
-            "failed": job.calls.failed,
+            "failed": job.calls.failed, "described": job.calls.described,
+            "waitingAnalysis": job.calls.waiting_analysis,
         },
         "actions": {
             "stop": actions.stop, "resume": actions.resume, "cancel": actions.cancel,
@@ -471,7 +472,7 @@ fn copies_json(copies: &Copies) -> Value {
         "ready": page.is_some(), "total": page.map_or(0, |page| page.total),
         "otherAccounts": page.map_or(0, |page| page.other_accounts), "more": copies.more,
         "rows": rows.iter().map(|item| json!({
-            "id": item.row.position.id, "kind": item.row.kind, "instant": item.row.position.instant_ms,
+            "id": item.row.position.id, "kind": item.row.kind, "title": item.row.title, "instant": item.row.position.instant_ms,
             "localTime": item.row.local_time, "image": browse_images::source(copies.images, item.row.thumbnail.as_ref()),
             "accounts": item.row.accounts.iter().map(|account| &account.address).collect::<Vec<_>>(), "differs": item.differs,
         })).collect::<Vec<_>>(),
@@ -1157,6 +1158,7 @@ impl ffi::JobController {
     fn notice(mut self: Pin<&mut Self>, notice: Notice) {
         match notice {
             Notice::Changed(job) => {
+                let job = *job;
                 let kind = job.payload.kind();
                 {
                     let mut state = self.as_mut().rust_mut();
@@ -1355,7 +1357,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     };
     let changed = |epoch, job: Job| Update::Notice {
         epoch,
-        notice: Notice::Changed(job),
+        notice: Notice::Changed(Box::new(job)),
     };
     let ids = |controller: Pin<&mut ffi::JobController>| {
         parse(controller.history())["rows"]
@@ -1409,7 +1411,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         assert_eq!(setup["error"], Value::Null);
         // No AI task is enabled yet, so a job needs no calls.
         assert_eq!(setup["callLimit"], json!(10_000));
-        assert_eq!(setup["estimate"], json!(0));
+        assert_eq!(setup["estimate"], Value::Null);
         let limit = QString::from("25");
         controller.as_mut().start(&owner, &QString::from("0"));
         controller.as_mut().start(&owner, &limit);
@@ -1467,6 +1469,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
                             instant_ms: None,
                         },
                         kind: "photo".into(),
+                        title: None,
                         filename: "/private/name.jpg".into(),
                         local_time: None,
                         thumbnail: None,

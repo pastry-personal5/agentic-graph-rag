@@ -39,7 +39,7 @@ impl Writable {
         self.store().select(&format!(
             "MATCH (j:AGRJob|AGRUpdateSession {{id: $job, kind: 'update'}}), (i:AGRIssue {{import_id: j.id}})
              WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
-               AND (i.code IN ['item_unreadable', 'image_unavailable']) = $failed AND NOT coalesce(i.resolved, false)
+               AND (i.code IN ['item_unreadable', 'image_unavailable', 'photo_description_failed']) = $failed AND NOT coalesce(i.resolved, false)
              MATCH (m:AGRMedia {{id: i.media_id}})
              WITH i, m ORDER BY i.position, i.key LIMIT $limit RETURN i.key, i.position, i.code, {}", row_fields()),
             json!({"job": job, "position": position, "key": key, "failed": failed, "limit": limit.clamp(1, 100)}),
@@ -151,16 +151,17 @@ struct PreparedImage {
     media: Media,
 }
 
-fn prepare_image(library: &Writable, image: Image) -> Result<Option<PreparedImage>, Failure> {
+fn prepare_image(library: &Writable, image: &Image) -> Result<Option<PreparedImage>, Failure> {
     let bytes = match image {
-        Image::Bytes(bytes) | Image::StoredPhoto(bytes) => bytes,
+        Image::Bytes(bytes) => bytes.as_slice(),
+        Image::StoredPhoto(bytes) => bytes.as_slice(),
         Image::Unavailable | Image::Retained => return Ok(None),
     };
     if media::extension(&bytes[..bytes.len().min(12)]) != "image" {
         return Ok(None);
     }
     let mut staged = library.stage("image")?;
-    staged.write_all(&bytes).map_err(|_| Failure::Storage)?;
+    staged.write_all(bytes).map_err(|_| Failure::Storage)?;
     let Some(media) = media::read(staged.path())
         .ok()
         .filter(|media| media.thumbnail.is_some())
@@ -169,7 +170,7 @@ fn prepare_image(library: &Writable, image: Image) -> Result<Option<PreparedImag
     };
     let thumbnail = Digest::of(&media.thumbnail.as_ref().ok_or(Failure::Protocol)?.jpeg);
     Ok(Some(PreparedImage {
-        rendition: Digest::of(&bytes),
+        rendition: Digest::of(bytes),
         thumbnail,
         media,
     }))
@@ -286,7 +287,7 @@ impl UpdateStore for Writable {
         // Keep the expensive decode outside the graph lock, but let the receipt
         // and marker decisions settle first: a marked slide suppresses even
         // when its bytes never decode.
-        let prepared = prepare_image(self, step.image);
+        let prepared = prepare_image(self, &step.image);
         let _files = self.lock_files()?;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
@@ -327,10 +328,11 @@ impl UpdateStore for Writable {
         if step.suppression_only {
             return Err(Stop::SuppressionChanged);
         }
-        // An otherwise eligible slide keeps its original acquisition or decode
-        // failure.
+        // A verified download can be unreadable even when its source is
+        // available. Describe reports that per photo and preserves any pair.
         let image = prepared?;
-        if requires_stored_photo && image.is_none() {
+        let unreadable_original = requires_stored_photo && image.is_none();
+        if unreadable_original && self.photos.is_none() {
             return Err(UpdateReason::PhotoDownloadUnavailable.into());
         }
         if writes::suppression(&transaction, &self.library_id)? != step.suppression_revision {
@@ -374,7 +376,7 @@ impl UpdateStore for Writable {
             .as_ref()
             .and_then(|details| details.instant_ms)
             .map(|_| item.account_id.as_str());
-        let failed_image = !intact && image.is_none();
+        let failed_image = !intact && image.is_none() && !unreadable_original;
         let now = jobs::now_ms();
         write_occurrence(
             &transaction,
@@ -389,6 +391,16 @@ impl UpdateStore for Writable {
             ),
         )?;
         if let Some(properties) = stored_photo {
+            if self.photos.is_some() {
+                super::tasks::plan_photos(
+                    &transaction,
+                    request.claim,
+                    &[json!({
+                        "source": source, "digest": properties["stored_photo_digest"],
+                        "position": request.step,
+                    })],
+                )?;
+            }
             transaction.run(
                 "MATCH (s:AGRSource {key: $source}) SET s += $properties",
                 json!({"source": source, "properties": properties}),
@@ -410,6 +422,7 @@ impl UpdateStore for Writable {
         let issues: Vec<_> = [
             (failed_details, "item_unreadable"),
             (failed_image, "image_unavailable"),
+            (unreadable_original, "photo_description_failed"),
             (ambiguous, "ambiguous_media"),
         ]
         .into_iter()
@@ -482,6 +495,8 @@ fn write_receipt(
              j.update_suppressed = $suppressed
          CREATE (:AGRReceipt {key: $receipt, operation: 'viewer_step', job_id: $job,
              step: $step, occurrence: $source, added: $added, matched: $matched, failed: $failed, suppressed: $suppressed})
+         FOREACH (_ IN CASE WHEN 'photo_description_failed' IN $issues THEN [1] ELSE [] END |
+             SET j.calls_failed = coalesce(j.calls_failed, 0) + 1)
          FOREACH (code IN $issues | CREATE (:AGRIssue {key: $receipt + ':' + code,
              import_id: $job, position: $step, media_id: $media, code: code, resolved: false}))",
         json!({"job": request.claim.job_id, "step": result.step, "item": result.anchor,

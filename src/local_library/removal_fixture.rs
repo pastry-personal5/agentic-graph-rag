@@ -39,6 +39,9 @@ fn disposable_neo4j_removes_shared_items() {
                 (targetB:AGRSource {{key: 'target-b', account_id: 'b', viewer_item: 'b-item'}})-[:AGR_SOURCE_OF]->(m),
                 (:AGRObservation {{key: 'private', caption: 'private'}})-[:AGR_OBSERVED_IN]->(targetB),
                 (:AGRIssue {{key: 'issue', media_id: 'removed'}}),
+                (:AGRGeneratedText {{id: 'previous-description', text: 'Old private description'}})-[:AGR_TEXT_OF]->(m),
+                (:AGRGeneratedText {{id: 'current-description', text: 'Current private description'}})-[:AGR_TEXT_OF]->(m),
+                (:AGRGeneratedText {{id: 'other-description', text: 'Retained'}})-[:AGR_TEXT_OF]->(shared),
                 (:AGRJob {{id: 'job', update_occurrence: 'target', update_anchor: 'a-item'}}),
                 (:AGRReceipt {{key: 'step', occurrence: 'target', added: 1}}),
                 (before:AGRSource {{key: 'before', kind: 'viewer', viewer_head: 1, viewer_pending: true}})-[:AGR_SOURCE_OF]->(shared),
@@ -92,6 +95,12 @@ fn disposable_neo4j_removes_shared_items() {
     );
     assert!(!jobs.publish(&lease, &in_flight.id).unwrap());
     assert_eq!(jobs.job("ai").unwrap().unwrap().calls.used, 1);
+    assert_eq!(settled.revision, "");
+    assert_eq!(
+        fixture.query("MATCH (g:AGRGeneratedText) RETURN g.id"),
+        [[json!("other-description")]]
+    );
+
     assert_eq!(
         fixture.query("MATCH (t:AGRTask) RETURN t.state, count(t)"),
         [[json!("failed"), json!(1)]]

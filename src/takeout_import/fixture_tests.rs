@@ -872,16 +872,15 @@ fn commits_before_confirmation(fixture: &FixtureLibrary, library: &Writable, roo
     let done = run(library, &mut second, 10);
     assert_eq!((done.totals.created, done.totals.reused), (0, 2));
     let other = second.session.account_id.clone();
+    let mut expected = [&confirm_id, &survivor_id];
+    expected.sort_unstable();
     assert_eq!(
         library.fixture_rows(&format!(
             "MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m:AGRMedia)
              WHERE m.id = '{confirm_id}' OR m.id = '{survivor_id}'
              RETURN m.id, count(c) ORDER BY m.id"
         )),
-        [
-            [json!(confirm_id), json!(2)],
-            [json!(survivor_id), json!(2)]
-        ]
+        expected.map(|id| [json!(id), json!(2)])
     );
     assert!(revision() > snapshot);
 

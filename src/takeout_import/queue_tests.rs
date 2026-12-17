@@ -8,7 +8,7 @@ use agentic_graph_rag_core::{
     jobs::{
         self, Event, Job, JobQueue, JobStore, Kind, Notice, Payload, Phase, Reason, Request, State,
         StoreError, Trouble,
-        tasks::{Attempt, Call, Clock, Dispatcher, Provider, Reply, TaskStore},
+        tasks::{Attempt, Call, Clock, Dispatcher, Provider, Reply, TaskStore, Wait},
     },
 };
 use serde_json::json;
@@ -100,6 +100,7 @@ fn disposable_neo4j_runs_the_job_queue() {
     problems(&library, root);
     mixed_jobs(&fixture, &library, root);
     ai_tasks(&fixture, &library);
+    photo_pair(&fixture, &library);
 }
 
 fn mixed_jobs(fixture: &FixtureLibrary, library: &Arc<Writable>, root: &Path) {
@@ -718,4 +719,761 @@ fn ai_tasks(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     assert_eq!(jobs.settle(&attempt.id, None).unwrap(), settled);
     assert!(!jobs.publish(&lease, &attempt.id).unwrap());
     assert_eq!(reserved("ai-cancel"), (1, 0));
+}
+
+fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
+    fixture.query("CREATE (:AGRSource {key: 'pair-source'})-[:AGR_SOURCE_OF]->
+        (m:AGRMedia {id: 'pair-item', filename: 'synthetic.jpg', kind: 'photo', digest: 'pair-digest'})
+        CREATE (:AGRSource {key: 'other-account-source'})-[:AGR_SOURCE_OF]->(m)
+        CREATE (:AGRSource {key: 'pair-video-source'})-[:AGR_SOURCE_OF]->
+        (:AGRMedia {id: 'pair-video', kind: 'video', digest: 'video-digest'})");
+    let jobs = Jobs(library.clone());
+    jobs.add(&request(
+        "pair-job",
+        "pair@example.invalid",
+        Path::new("/synthetic"),
+    ))
+    .unwrap();
+    let claim = jobs.claim().unwrap().unwrap().claim();
+    let photos = &[
+        json!({"source": "pair-source", "digest": "pair-digest", "position": 4}),
+        json!({"source": "other-account-source", "digest": "pair-digest", "position": 5}),
+        json!({"source": "pair-video-source", "digest": "video-digest", "position": 6}),
+    ];
+    jobs.fixture_plan_photos(&claim, photos).unwrap();
+    jobs.fixture_plan_photos(&claim, photos).unwrap();
+    assert_eq!(
+        fixture.query("MATCH (t:AGRTask {job_id: 'pair-job'}) RETURN count(t)"),
+        [[json!(2)]]
+    );
+
+    let one = jobs.lease(&claim, 1).unwrap().remove(0);
+    let answer_one = jobs.reserve(&one, true, 5).unwrap().unwrap();
+    jobs.settle(&answer_one.id, Some(r#"{"text":"A cup","language":"en"}"#))
+        .unwrap();
+    assert!(jobs.publish(&one, &answer_one.id).unwrap());
+    assert_eq!(
+        fixture.query("MATCH (g:AGRGeneratedText) RETURN count(g)"),
+        [[json!(0)]]
+    );
+
+    let interrupted = jobs.lease(&claim, 1).unwrap().remove(0);
+    jobs.recover(true).unwrap();
+    assert_eq!(jobs.fail(&interrupted), Err(StoreError::Rejected));
+    assert_eq!(
+        jobs.park(&interrupted, Wait::CallLimit),
+        Err(StoreError::Rejected)
+    );
+    let stopped = jobs.job(&claim.job_id).unwrap().unwrap();
+    jobs.apply(&claim.job_id, stopped.generation, &Event::Resume)
+        .unwrap();
+    let resumed = jobs.claim().unwrap().unwrap().claim();
+    let leases = jobs.lease(&resumed, 10).unwrap();
+    assert_eq!(leases.len(), 1);
+    let other = &leases[0];
+    assert_ne!(other.task.category, one.task.category);
+    let answer_other = jobs.reserve(other, true, 5).unwrap().unwrap();
+    jobs.settle(
+        &answer_other.id,
+        Some(r#"{"text":"Tea in a cup","language":"en"}"#),
+    )
+    .unwrap();
+    FAULT.set(Some(Fault::CommitReplyLost));
+    assert_eq!(
+        jobs.publish(other, &answer_other.id),
+        Err(StoreError::Unavailable)
+    );
+    assert!(jobs.publish(other, &answer_other.id).unwrap());
+    assert_eq!(
+        fixture.query(
+            "MATCH (g:AGRGeneratedText)-[:AGR_TEXT_OF]->(:AGRMedia {id:'pair-item'})
+        RETURN g.source_digest, g.language ORDER BY g.id"
+        ),
+        [
+            [json!("pair-digest"), json!("en")],
+            [json!("pair-digest"), json!("en")]
+        ]
+    );
+    jobs.apply(&resumed.job_id, resumed.generation, &Event::Finish)
+        .unwrap();
+    let finished = jobs.job(&resumed.job_id).unwrap().unwrap();
+    assert_eq!(
+        (
+            finished.calls.used,
+            finished.calls.described,
+            finished.calls.waiting_analysis
+        ),
+        (2, 1, 1)
+    );
+
+    jobs.add(&request(
+        "pair-replacement",
+        "pair@example.invalid",
+        Path::new("/synthetic"),
+    ))
+    .unwrap();
+    let replacement = jobs.claim().unwrap().unwrap().claim();
+    jobs.fixture_plan_photos(
+        &replacement,
+        &[json!({
+            "source": "pair-source", "digest": "replacement-digest", "position": 4,
+        })],
+    )
+    .unwrap();
+    let leases = jobs.lease(&replacement, 2).unwrap();
+    let first = jobs.reserve(&leases[0], true, 5).unwrap().unwrap();
+    let later = jobs.reserve(&leases[1], true, 5).unwrap().unwrap();
+    jobs.settle(
+        &first.id,
+        Some(r#"{"text":"Discard this staged replacement","language":"en"}"#),
+    )
+    .unwrap();
+    assert!(jobs.publish(&leases[0], &first.id).unwrap());
+    jobs.apply(&replacement.job_id, replacement.generation, &Event::Cancel)
+        .unwrap();
+    assert_eq!(
+        jobs.settle(&later.id, Some("Late result")).unwrap().result,
+        None
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (m:AGRMedia {id: 'pair-item'}) RETURN m.described_input, COUNT {
+            (m)<-[:AGR_TEXT_OF]-(:AGRGeneratedText)
+        }"
+        ),
+        [[json!("pair-digest"), json!(2)]],
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (a:AGRAttempt {job_id: 'pair-replacement'})
+            RETURN count(a.result), count(a)"
+        ),
+        [[json!(0), json!(2)]],
+    );
+
+    // Another verified observation can restore the original bytes while a
+    // replacement is in flight. The current pair then satisfies the new job.
+    let start = |id| {
+        jobs.add(&request(
+            id,
+            "pair@example.invalid",
+            Path::new("/synthetic"),
+        ))
+        .unwrap();
+        jobs.claim().unwrap().unwrap().claim()
+    };
+    let stale = start("pair-stale");
+    jobs.fixture_plan_photos(
+        &stale,
+        &[json!({"source": "pair-source", "digest": "replacement-digest", "position": 4})],
+    )
+    .unwrap();
+    let leases = jobs.lease(&stale, 2).unwrap();
+    let dispatched = jobs.reserve(&leases[0], true, 5).unwrap().unwrap();
+    let observation = library.fixture_claim("pair-original-observed");
+    jobs.fixture_plan_photos(&observation, photos).unwrap();
+    assert!(jobs.lease(&observation, 2).unwrap().is_empty());
+    assert_eq!(jobs.reserve(&leases[1], true, 5), Err(StoreError::Rejected));
+    assert_eq!(
+        jobs.settle(&dispatched.id, Some("Superseded result"))
+            .unwrap()
+            .result,
+        None
+    );
+    assert!(jobs.publish(&leases[0], &dispatched.id).unwrap());
+    assert!(!jobs.pending_photos(&stale).unwrap());
+    assert_eq!(jobs.job(&stale.job_id).unwrap().unwrap().calls.used, 1);
+    jobs.apply(&stale.job_id, stale.generation, &Event::Finish)
+        .unwrap();
+    jobs.apply(&observation.job_id, observation.generation, &Event::Finish)
+        .unwrap();
+
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'pair-item'}) SET m.analyzed_description_id = m.current_description_id",
+    );
+    let analyzed = jobs.job(&resumed.job_id).unwrap().unwrap();
+    assert_eq!(
+        (analyzed.calls.described, analyzed.calls.waiting_analysis),
+        (1, 0)
+    );
+}
+
+#[test]
+#[ignore = "requires a disposable Neo4j library and qualified Ollama Local image inference"]
+fn disposable_neo4j_describes_original_takeout_with_ollama() {
+    original_source_jobs(None);
+}
+
+#[test]
+#[ignore = "requires a disposable Neo4j library"]
+fn disposable_neo4j_describes_original_sources() {
+    original_source_jobs(Some(|call| {
+        let Call::Photo {
+            profile,
+            bytes,
+            dimensions,
+            ..
+        } = call
+        else {
+            panic!("expected original photo");
+        };
+        let mime = match profile.kind {
+            ai::Kind::Ollama => {
+                assert!(bytes.starts_with(&[0xff, 0xd8]));
+                "image/jpeg"
+            }
+            ai::Kind::Codex => {
+                assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+                assert_eq!(profile.model, profile.task.id());
+                assert_eq!(profile.effort, Some(ai::Effort::Low));
+                "image/png"
+            }
+            _ => panic!("unexpected photo backend"),
+        };
+        let text = if profile.task == Task::PhotoTitle {
+            "Tea"
+        } else {
+            "A bottle labeled 茶 (cha)."
+        };
+        if *dimensions == [1, 1] {
+            return Reply::Failed { retry: false };
+        }
+        Reply::Answer(
+            json!({
+                "text": text, "language": "en", "mime": mime,
+                "width": dimensions[0], "height": dimensions[1],
+            })
+            .to_string(),
+        )
+    }));
+}
+
+fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let inputs = TempDirectory::new();
+    let export = inputs.0.join("originals");
+    fs::create_dir_all(export.join(ENGLISH)).unwrap();
+    fs::copy(
+        "tests/fixtures/local.heic",
+        export.join(ENGLISH).join("original.heic"),
+    )
+    .unwrap();
+    let live = provider.is_none();
+    if live {
+        for name in ["readable-brand.jpg", "blurred-brand.jpg"] {
+            fs::copy(
+                Path::new("tests/fixtures").join(name),
+                export.join(ENGLISH).join(name),
+            )
+            .unwrap();
+        }
+    }
+    let prefs = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("synthetic-local".into(), ai::Kind::Ollama);
+    backend.alias = "fixture-ollama".into();
+    backend.think = live;
+    let qualified_endpoint = std::env::var("AGR_FIXTURE_OLLAMA_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:8186".to_owned());
+    let unqualified = live
+        .then(|| std::env::var("AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT").ok())
+        .flatten();
+    backend.endpoint = unqualified.as_ref().unwrap_or(&qualified_endpoint).clone();
+    preferences.put_backend(backend.clone());
+    if live {
+        for task in [Task::PhotoTitle, Task::PhotoDescription] {
+            preferences.assign(task, "synthetic-local");
+            preferences.set_model(task, "qwen3.6:35b-a3b", None);
+        }
+    } else {
+        let mut codex = ai::Backend::new("fixture-codex".into(), ai::Kind::Codex);
+        codex.alias = "fixture-codex".into();
+        preferences.put_backend(codex);
+        for task in [Task::PhotoTitle, Task::PhotoDescription] {
+            preferences.assign(task, "fixture-codex");
+            preferences.set_model(task, task.id(), None);
+            preferences.set_effort(task, ai::Effort::Low);
+        }
+    }
+    crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready).unwrap();
+    assert_eq!(crate::ai_backends::load(&prefs).0, preferences);
+    let mut library = fixture.open("app").unwrap();
+    library.photos = Some(match provider {
+        Some(provider) => crate::photo_text::Service::with_fixture(
+            prefs.clone(),
+            prefs.join("global_config.yaml"),
+            provider,
+        ),
+        None => crate::photo_text::Service::new(prefs.clone(), prefs.join("global_config.yaml"))
+            .unwrap(),
+    });
+    let library = Arc::new(library);
+    let queue = open(&library, true);
+    let mut job = request("original-photos", "photos@example.invalid", &export);
+    if !live {
+        job.limit = 1;
+    }
+    queue.start(&job).unwrap();
+    queue.run_next().unwrap();
+    if unqualified.is_some() {
+        let waiting = queue.store().job(&job.id).unwrap().unwrap();
+        assert_eq!(waiting.state, State::Stopped);
+        assert!(
+            matches!(waiting.reason, Some(Reason::Wait(_))),
+            "{waiting:?}"
+        );
+        assert_eq!(
+            fixture.query("MATCH (a:AGRAttempt) RETURN count(a)"),
+            [[json!(0)]]
+        );
+        backend.endpoint = qualified_endpoint;
+        preferences.put_backend(backend);
+        crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready)
+            .unwrap();
+        queue.resume(&job.id, waiting.generation).unwrap();
+        queue.run_next().unwrap();
+    } else if !live {
+        let stopped = queue.store().job(&job.id).unwrap().unwrap();
+        assert_eq!(
+            (stopped.state, stopped.reason),
+            (State::Stopped, Some(Reason::CallLimit))
+        );
+        assert_eq!((stopped.calls.used, stopped.calls.described), (1, 0));
+        // Changing the saved assignments must leave the waiting category on
+        // the model and effort frozen when the import started.
+        let mut changed = preferences.clone();
+        for task in [Task::PhotoTitle, Task::PhotoDescription] {
+            changed.set_model(task, "changed-in-settings", None);
+            changed.set_effort(task, ai::Effort::High);
+        }
+        crate::ai_backends::save(&prefs, &changed, crate::ai_backends::FileState::Ready).unwrap();
+        queue.limit(&job.id, stopped.generation, 2).unwrap();
+        queue.resume(&job.id, stopped.generation).unwrap();
+        queue.run_next().unwrap();
+        crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready)
+            .unwrap();
+    }
+    let settled = queue.store().job(&job.id).unwrap().unwrap();
+    assert_eq!((settled.state, settled.reason), (State::Done, None));
+    assert_eq!(
+        (
+            settled.calls.described,
+            settled.calls.used,
+            settled.calls.waiting_analysis
+        ),
+        if live { (3, 0, 3) } else { (1, 2, 1) }
+    );
+    let out = fixture.query(
+        "MATCH (g:AGRGeneratedText)-[:AGR_TEXT_OF]->(m:AGRMedia)
+        WHERE m.filename = 'original.heic'
+        RETURN g.kind, g.mime, g.source_digest = m.digest, g.width = m.width, g.height = m.height,
+            size(g.text) > 0 ORDER BY g.kind",
+    );
+    let mime = if live { "image/jpeg" } else { "image/png" };
+    assert_eq!(
+        out,
+        [
+            [
+                json!("photo_description"),
+                json!(mime),
+                json!(true),
+                json!(true),
+                json!(true),
+                json!(true)
+            ],
+            [
+                json!("photo_title"),
+                json!(mime),
+                json!(true),
+                json!(true),
+                json!(true),
+                json!(true)
+            ],
+        ]
+    );
+    if live {
+        let descriptions = fixture.query(
+            "MATCH (g:AGRGeneratedText {kind: 'photo_description'})-[:AGR_TEXT_OF]->(m:AGRMedia)
+             WHERE m.filename IN ['readable-brand.jpg', 'blurred-brand.jpg']
+             RETURN g.text ORDER BY m.filename",
+        );
+        let [blurred, readable] = descriptions.as_slice() else {
+            panic!("expected a saved description for each label: {descriptions:?}");
+        };
+        let readable = readable[0].as_str().unwrap();
+        let blurred = blurred[0].as_str().unwrap();
+        let has_romanization = |text: &str| {
+            text.to_ascii_lowercase()
+                .split_whitespace()
+                .collect::<String>()
+                .replace(['\'', '’'], "")
+                .contains("haier")
+        };
+        assert!(
+            readable.contains("海尔") && has_romanization(readable),
+            "{readable}"
+        );
+        assert!(
+            !blurred
+                .chars()
+                .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))
+                && !has_romanization(blurred),
+            "{blurred}"
+        );
+    } else {
+        verify_described_update(&fixture, &library);
+        let mixed = inputs.0.join("mixed");
+        fs::create_dir_all(mixed.join(ENGLISH)).unwrap();
+        fs::copy(
+            "tests/fixtures/pixel.webp",
+            mixed.join(ENGLISH).join("failed.webp"),
+        )
+        .unwrap();
+        fs::write(mixed.join(ENGLISH).join("described.jpg"), jpeg(987654)).unwrap();
+        let mixed_job = request("original-with-failure", "photos@example.invalid", &mixed);
+        queue.start(&mixed_job).unwrap();
+        queue.run_next().unwrap();
+        let result = queue.store().job(&mixed_job.id).unwrap().unwrap();
+        assert_eq!(
+            (result.state, result.calls.described, result.calls.failed),
+            (State::Done, 1, 1)
+        );
+        assert_eq!(
+            fixture.query(
+                "MATCH (session:AGRImport {request_id: 'original-with-failure'}),
+                       (i:AGRIssue {import_id: session.id, code: 'photo_description_failed'})
+                 RETURN count(i)"
+            ),
+            [[json!(1)]]
+        );
+    }
+}
+
+struct PhotoViewer {
+    item: agentic_graph_rag_core::update::VerifiedItem,
+    original: &'static [u8],
+    downloads: std::sync::atomic::AtomicUsize,
+    advances: std::sync::atomic::AtomicUsize,
+}
+
+impl agentic_graph_rag_core::update::ViewerSource for PhotoViewer {
+    fn open(
+        &self,
+        _: &agentic_graph_rag_core::update::Request<'_>,
+        account: &str,
+        id: &str,
+    ) -> Result<agentic_graph_rag_core::update::VerifiedItem, agentic_graph_rag_core::update::Stop>
+    {
+        assert_eq!(
+            (account, id),
+            (self.item.account_id.as_str(), self.item.item_id.as_str())
+        );
+        Ok(self.item.clone())
+    }
+
+    fn current(
+        &self,
+        request: &agentic_graph_rag_core::update::Request<'_>,
+        account: &str,
+        id: &str,
+    ) -> Result<agentic_graph_rag_core::update::VerifiedItem, agentic_graph_rag_core::update::Stop>
+    {
+        self.open(request, account, id)
+    }
+
+    fn verify(
+        &self,
+        _: &agentic_graph_rag_core::update::Request<'_>,
+        expected: &agentic_graph_rag_core::update::VerifiedItem,
+    ) -> Result<agentic_graph_rag_core::update::VerifiedItem, agentic_graph_rag_core::update::Stop>
+    {
+        assert_eq!(*expected, self.item);
+        Ok(self.item.clone())
+    }
+
+    fn read(
+        &self,
+        _: &agentic_graph_rag_core::update::Request<'_>,
+        _: &agentic_graph_rag_core::update::VerifiedItem,
+    ) -> Result<Option<agentic_graph_rag_core::update::Details>, agentic_graph_rag_core::update::Stop>
+    {
+        Ok(None)
+    }
+
+    fn download(
+        &self,
+        _: &agentic_graph_rag_core::update::Request<'_>,
+        _: &agentic_graph_rag_core::update::VerifiedItem,
+    ) -> Result<Vec<u8>, agentic_graph_rag_core::update::Stop> {
+        self.downloads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(self.original.to_vec())
+    }
+
+    fn fetch(
+        &self,
+        _: &agentic_graph_rag_core::update::Request<'_>,
+        _: &agentic_graph_rag_core::update::VerifiedItem,
+    ) -> Result<Option<Vec<u8>>, agentic_graph_rag_core::update::Stop> {
+        panic!("description work requires the stored photo")
+    }
+
+    fn next(
+        &self,
+        _: &agentic_graph_rag_core::update::Request<'_>,
+        _: &agentic_graph_rag_core::update::VerifiedItem,
+    ) -> Result<agentic_graph_rag_core::update::Next, agentic_graph_rag_core::update::Stop> {
+        self.advances
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(agentic_graph_rag_core::update::Next::End(self.item.clone()))
+    }
+}
+
+fn verify_described_update(fixture: &FixtureLibrary, library: &Arc<Writable>) {
+    use agentic_graph_rag_core::{
+        update::{self, Playback, VerifiedItem},
+        viewer::Kind,
+    };
+    use std::sync::atomic::Ordering;
+    let account =
+        fixture.query("MATCH (a:AGRAccount {address: 'photos@example.invalid'}) RETURN a.id");
+    let account = account[0][0].as_str().unwrap().to_owned();
+    let item = VerifiedItem {
+        account_id: account.clone(),
+        item_id: "test-original".into(),
+        document: 1,
+        route: 1,
+        kind: Some(Kind::Photo),
+    };
+    let request = Request {
+        id: "original-update".into(),
+        account: Account::new("photos@example.invalid").unwrap(),
+        payload: Payload::Update {
+            account_id: account,
+            start_item: item.item_id.clone(),
+        },
+        limit: 1,
+    };
+    let store = Jobs(library.clone());
+    let (job, _) = store.begin_update(request.clone(), None, 1).unwrap();
+    let viewer = PhotoViewer {
+        item,
+        original: include_bytes!("../../tests/fixtures/offset.jpg"),
+        downloads: Default::default(),
+        advances: Default::default(),
+    };
+    let describe = |request: &update::Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
+        crate::photo_text::describe_slide(library, &viewer, request, item, original)
+    };
+    let run = |job: &Job| {
+        update::run_foreground_describing(
+            library.as_ref(),
+            &viewer,
+            job,
+            &Playback::default(),
+            Duration::ZERO,
+            Some(&describe),
+            |_| {},
+        )
+    };
+    assert_eq!(run(&job), jobs::Outcome::CallLimit);
+    assert_eq!(viewer.advances.load(Ordering::SeqCst), 0);
+    assert_eq!(viewer.downloads.load(Ordering::SeqCst), 1);
+    store.interrupt_update(&job, Reason::CallLimit).unwrap();
+    let stopped = store.job(&job.id).unwrap().unwrap();
+    assert_eq!((stopped.calls.used, stopped.calls.described), (1, 0));
+    store
+        .apply(&job.id, stopped.generation, &Event::Limit(2))
+        .unwrap();
+    let (resumed, _) = store
+        .begin_update(request.clone(), Some(&job.id), 1)
+        .unwrap();
+    assert_eq!(run(&resumed), jobs::Outcome::Finished);
+    assert_eq!(viewer.advances.load(Ordering::SeqCst), 1);
+    assert_eq!(viewer.downloads.load(Ordering::SeqCst), 2);
+    let job = store.job(&job.id).unwrap().unwrap();
+    assert_eq!(
+        (
+            job.state,
+            job.calls.used,
+            job.calls.described,
+            job.calls.waiting_analysis
+        ),
+        (State::Done, 2, 1, 1)
+    );
+    let out = fixture.query(
+        "MATCH (g:AGRGeneratedText {job_id:'original-update'})-[:AGR_TEXT_OF]->(m)
+        MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m)
+        RETURN g.source_digest = s.stored_photo_digest, g.width, g.height ORDER BY g.id",
+    );
+    assert_eq!(
+        out,
+        [
+            [json!(true), json!(32), json!(64)],
+            [json!(true), json!(32), json!(64)]
+        ]
+    );
+
+    let viewer = PhotoViewer {
+        original: include_bytes!("../../tests/fixtures/readable-brand.jpg"),
+        ..viewer
+    };
+    let describe = |request: &update::Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
+        crate::photo_text::describe_slide(library, &viewer, request, item, original)
+    };
+    for (id, used, described) in [
+        ("original-legacy-update", 2, 1),
+        ("already-described-update", 0, 0),
+    ] {
+        store
+            .add(&Request {
+                id: id.into(),
+                limit: 2,
+                ..request.clone()
+            })
+            .unwrap();
+        let legacy = store.claim().unwrap().unwrap();
+        assert_eq!(legacy.id, id);
+        assert_eq!(
+            update::run_describing(
+                library.as_ref(),
+                &viewer,
+                &legacy,
+                &Default::default(),
+                Some(&describe),
+                |_| {}
+            ),
+            jobs::Outcome::Finished
+        );
+        let legacy = store.job(id).unwrap().unwrap();
+        assert_eq!(
+            (legacy.state, legacy.calls.used, legacy.calls.described),
+            (State::Done, used, described)
+        );
+        assert_eq!(legacy.checkpoint.unwrap().matched, 1);
+    }
+    assert_eq!(
+        store.job(&job.id).unwrap().unwrap().calls.waiting_analysis,
+        1
+    );
+    verify_changed_download(fixture, library, request, viewer);
+}
+
+fn verify_changed_download(
+    fixture: &FixtureLibrary,
+    library: &Arc<Writable>,
+    mut request: Request,
+    mut viewer: PhotoViewer,
+) {
+    use agentic_graph_rag_core::update::{self, Playback, VerifiedItem};
+
+    let store = Jobs(library.clone());
+    let run = |job: &Job, viewer: &PhotoViewer| {
+        let describe =
+            |request: &update::Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
+                crate::photo_text::describe_slide(library, viewer, request, item, original)
+            };
+        update::run_foreground_describing(
+            library.as_ref(),
+            viewer,
+            job,
+            &Playback::default(),
+            Duration::ZERO,
+            Some(&describe),
+            |_| {},
+        )
+    };
+    let current_pair = || {
+        fixture.query(
+            "MATCH (g:AGRGeneratedText {job_id: 'original-legacy-update'})-[:AGR_TEXT_OF]->(m)
+         WHERE m.current_description_id = g.id RETURN m.current_title_id, g.id",
+        )
+    };
+    let published = current_pair();
+    assert_eq!(published.len(), 1);
+    request.id = "unreadable-download".into();
+    viewer.original = b"Unreadable stored photo";
+    let (job, _) = store.begin_update(request.clone(), None, 1).unwrap();
+    assert_eq!(run(&job, &viewer), jobs::Outcome::Finished);
+    let unreadable = store.job(&job.id).unwrap().unwrap();
+    assert_eq!(
+        (
+            unreadable.calls.used,
+            unreadable.calls.described,
+            unreadable.calls.failed
+        ),
+        (0, 0, 1)
+    );
+    assert_eq!(current_pair(), published);
+    assert_eq!(
+        fixture.query(
+            "MATCH (i:AGRIssue {import_id: 'unreadable-download'}) RETURN i.code ORDER BY i.code"
+        ),
+        [
+            [json!("item_unreadable")],
+            [json!("photo_description_failed")]
+        ]
+    );
+
+    request.id = "changed-download".into();
+    request.limit = 1;
+    viewer.original = include_bytes!("../../tests/fixtures/offset.jpg");
+    let (job, _) = store.begin_update(request.clone(), None, 1).unwrap();
+    assert_eq!(run(&job, &viewer), jobs::Outcome::CallLimit);
+    store.interrupt_update(&job, Reason::CallLimit).unwrap();
+    let stopped = store.job(&job.id).unwrap().unwrap();
+    store
+        .apply(&job.id, stopped.generation, &Event::Limit(2))
+        .unwrap();
+    let (resumed, _) = store
+        .begin_update(request.clone(), Some(&job.id), 1)
+        .unwrap();
+    viewer.original = include_bytes!("../../tests/fixtures/blurred-brand.jpg");
+    assert_eq!(run(&resumed, &viewer), jobs::Outcome::Finished);
+    let failed = store.job(&job.id).unwrap().unwrap();
+    assert_eq!(
+        (
+            failed.calls.used,
+            failed.calls.described,
+            failed.calls.failed
+        ),
+        (1, 0, 1)
+    );
+    assert_eq!(current_pair(), published);
+    assert_eq!(
+        fixture.query("MATCH (i:AGRIssue {import_id: 'changed-download', code: 'photo_description_failed'}) RETURN count(i)"),
+        [[json!(1)]]
+    );
+
+    request.id = "retry-changed-download".into();
+    request.limit = 2;
+    let (retry, _) = store.begin_update(request.clone(), None, 1).unwrap();
+    assert_eq!(run(&retry, &viewer), jobs::Outcome::Finished);
+    assert_eq!(store.job(&retry.id).unwrap().unwrap().calls.described, 1);
+    assert!(current_pair().is_empty());
+
+    fixture.query(
+        "MATCH (:AGRGeneratedText {job_id: 'retry-changed-download', kind: 'photo_description'})
+                 -[:AGR_TEXT_OF]->(m:AGRMedia)
+         REMOVE m.current_title_id, m.current_description_id, m.described_input
+         CREATE (m)-[:AGRFixtureFact {predicate: 'taken_in'}]->(:AGRFixturePlace {name: 'Seoul'})",
+    );
+    request.id = "matched-without-text".into();
+    let (matched, _) = store.begin_update(request, None, 1).unwrap();
+    assert_eq!(run(&matched, &viewer), jobs::Outcome::Finished);
+    let matched = store.job(&matched.id).unwrap().unwrap();
+    assert_eq!(
+        (matched.checkpoint.unwrap().matched, matched.calls.described),
+        (1, 1)
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (g:AGRGeneratedText {job_id: 'matched-without-text', kind: 'photo_description'})
+                     -[:AGR_TEXT_OF]->(m:AGRMedia)-[fact:AGRFixtureFact]->(place:AGRFixturePlace)
+             WHERE m.current_description_id = g.id
+             RETURN fact.predicate, place.name"
+        ),
+        [[json!("taken_in"), json!("Seoul")]]
+    );
 }

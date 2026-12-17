@@ -1,6 +1,7 @@
 //! The account-bound traversal of verified viewer items.
 
 use crate::{
+    ai::WaitReason,
     import::{Digest, Hasher, Interruption, Place, exif_time},
     jobs::{Cancel, Claim, Job, Outcome, Payload, UpdateCheckpoint, UpdateReason},
     viewer::{Kind, valid_item},
@@ -134,10 +135,7 @@ impl Playback {
         result
     }
 
-    fn acquire(
-        &self,
-        visit: impl Fn(&Cancel) -> Result<UpdateCheckpoint, Stop>,
-    ) -> Result<UpdateCheckpoint, Stop> {
+    fn acquire<T>(&self, visit: impl Fn(&Cancel) -> Result<T, Stop>) -> Result<T, Stop> {
         loop {
             self.wait(Instant::now(), Duration::ZERO)?;
             let cancel = Cancel::default();
@@ -249,7 +247,7 @@ impl VerifiedItem {
         }
     }
 
-    fn require_page(&self, expected: &Self) -> Result<(), Stop> {
+    pub fn require_page(&self, expected: &Self) -> Result<(), Stop> {
         self.require_account(&expected.account_id)?;
         if self.item_id == expected.item_id
             && self.document == expected.document
@@ -352,7 +350,7 @@ pub enum Image {
     Retained,
     Unavailable,
     Bytes(Vec<u8>),
-    StoredPhoto(Vec<u8>),
+    StoredPhoto(Arc<Vec<u8>>),
 }
 
 /// The writer checks the claim and preceding checkpoint in the same transaction
@@ -379,12 +377,21 @@ pub enum Stop {
     Storage,
     LibraryLost,
     SuppressionChanged,
+    CallLimit,
+    Waiting(WaitReason),
 }
 
 impl From<UpdateReason> for Stop {
     fn from(reason: UpdateReason) -> Self {
         Self::Viewer(reason)
     }
+}
+
+pub type Describe<'a> = dyn Fn(&Request<'_>, &VerifiedItem, Option<&[u8]>) -> Result<(), Stop> + 'a;
+
+struct Reached {
+    checkpoint: UpdateCheckpoint,
+    original: Option<Arc<Vec<u8>>>,
 }
 
 pub fn run(
@@ -394,7 +401,18 @@ pub fn run(
     cancel: &Cancel,
     report: impl Fn(&UpdateCheckpoint),
 ) -> Outcome {
-    outcome(traverse(store, viewer, job, cancel, None, report))
+    run_describing(store, viewer, job, cancel, None, report)
+}
+
+pub fn run_describing(
+    store: &impl UpdateStore,
+    viewer: &(impl ViewerSource + ?Sized),
+    job: &Job,
+    cancel: &Cancel,
+    describe: Option<&Describe<'_>>,
+    report: impl Fn(&UpdateCheckpoint),
+) -> Outcome {
+    outcome(traverse(store, viewer, job, cancel, None, describe, report))
 }
 
 pub fn run_foreground(
@@ -405,12 +423,25 @@ pub fn run_foreground(
     interval: Duration,
     report: impl Fn(&UpdateCheckpoint),
 ) -> Outcome {
+    run_foreground_describing(store, viewer, job, playback, interval, None, report)
+}
+
+pub fn run_foreground_describing(
+    store: &impl UpdateStore,
+    viewer: &(impl ViewerSource + ?Sized),
+    job: &Job,
+    playback: &Playback,
+    interval: Duration,
+    describe: Option<&Describe<'_>>,
+    report: impl Fn(&UpdateCheckpoint),
+) -> Outcome {
     outcome(traverse(
         store,
         viewer,
         job,
         &playback.stop,
         Some((playback, interval)),
+        describe,
         report,
     ))
 }
@@ -422,6 +453,8 @@ fn outcome(result: Result<(), Stop>) -> Outcome {
         Err(Stop::Viewer(reason)) => Outcome::UpdateInterrupted(reason),
         Err(Stop::Storage) => Outcome::Storage,
         Err(Stop::LibraryLost | Stop::SuppressionChanged) => Outcome::LibraryLost,
+        Err(Stop::CallLimit) => Outcome::CallLimit,
+        Err(Stop::Waiting(reason)) => Outcome::Waiting(reason),
     }
 }
 
@@ -431,6 +464,7 @@ fn traverse(
     job: &Job,
     cancel: &Cancel,
     playback: Option<(&Playback, Duration)>,
+    describe: Option<&Describe<'_>>,
     report: impl Fn(&UpdateCheckpoint),
 ) -> Result<(), Stop> {
     let Payload::Update {
@@ -467,11 +501,36 @@ fn traverse(
     let now = || playback.map_or_else(Instant::now, |(playback, _)| playback.state().now());
     let mut settled = now();
     let mut checkpoint = match checkpoint {
-        Some(saved) => saved,
-        None => {
-            let saved = acquire_step(store, viewer, &request, &item, None, playback)?;
-            report(&saved);
+        Some(saved) => {
+            if let Some(describe) = describe {
+                let description_request = Request {
+                    step: saved.step,
+                    ..request
+                };
+                describe(&description_request, &item, None)?;
+            }
             saved
+        }
+        None => {
+            let reached = acquire_step(
+                store,
+                viewer,
+                &request,
+                &item,
+                None,
+                playback,
+                describe.is_some(),
+            )?;
+            report(&reached.checkpoint);
+            if let Some(describe) = describe {
+                describe(
+                    &request,
+                    &item,
+                    reached.original.as_deref().map(Vec::as_slice),
+                )?;
+                report(&reached.checkpoint);
+            }
+            reached.checkpoint
         }
     };
     loop {
@@ -504,9 +563,25 @@ fn traverse(
                     return Err(UpdateReason::ItemUnavailable.into());
                 }
                 settled = now();
-                checkpoint =
-                    acquire_step(store, viewer, &request, &next, Some(&checkpoint), playback)?;
-                report(&checkpoint);
+                let reached = acquire_step(
+                    store,
+                    viewer,
+                    &request,
+                    &next,
+                    Some(&checkpoint),
+                    playback,
+                    describe.is_some(),
+                )?;
+                report(&reached.checkpoint);
+                if let Some(describe) = describe {
+                    describe(
+                        &request,
+                        &next,
+                        reached.original.as_deref().map(Vec::as_slice),
+                    )?;
+                    report(&reached.checkpoint);
+                }
+                checkpoint = reached.checkpoint;
                 item = next;
             }
         }
@@ -520,14 +595,23 @@ fn acquire_step(
     item: &VerifiedItem,
     previous: Option<&UpdateCheckpoint>,
     playback: Option<(&Playback, Duration)>,
-) -> Result<UpdateCheckpoint, Stop> {
+    describe: bool,
+) -> Result<Reached, Stop> {
     match playback {
-        None => visit(store, viewer, request, item, previous, None),
+        None => visit(store, viewer, request, item, previous, None, describe),
         Some((playback, _)) => playback.acquire(|cancel| {
             let request = Request { cancel, ..*request };
             viewer.settle(&request)?;
             viewer.verify(&request, item)?.require_page(item)?;
-            visit(store, viewer, &request, item, previous, Some(playback))
+            visit(
+                store,
+                viewer,
+                &request,
+                item,
+                previous,
+                Some(playback),
+                describe,
+            )
         }),
     }
 }
@@ -539,16 +623,20 @@ fn visit(
     item: &VerifiedItem,
     previous: Option<&UpdateCheckpoint>,
     playback: Option<&Playback>,
-) -> Result<UpdateCheckpoint, Stop> {
+    describe: bool,
+) -> Result<Reached, Stop> {
     loop {
         let hint = store.suppression_hint(item)?;
-        match prepare_step(store, viewer, request, item, previous, hint, playback) {
+        match prepare_step(
+            store, viewer, request, item, previous, hint, playback, describe,
+        ) {
             Err(Stop::SuppressionChanged) => request.check()?,
             result => return result,
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_step(
     store: &impl UpdateStore,
     viewer: &(impl ViewerSource + ?Sized),
@@ -557,7 +645,8 @@ fn prepare_step(
     previous: Option<&UpdateCheckpoint>,
     hint: SuppressionHint,
     playback: Option<&Playback>,
-) -> Result<UpdateCheckpoint, Stop> {
+    describe: bool,
+) -> Result<Reached, Stop> {
     request.check()?;
     if hint.marked {
         // A marked slide advances without reading details, fetching a preview
@@ -577,7 +666,7 @@ fn prepare_step(
             },
         );
     }
-    let (details, image) = match acquire_item(store, viewer, request, item, playback) {
+    let (details, image) = match acquire_item(store, viewer, request, item, playback, describe) {
         Ok(acquired) => acquired,
         Err(failure) => {
             // A removal may commit beside a failed acquisition. Reverify the
@@ -639,18 +728,20 @@ fn acquire_item(
     request: &Request<'_>,
     item: &VerifiedItem,
     playback: Option<&Playback>,
+    describe: bool,
 ) -> Result<(Option<Details>, Image), Stop> {
     request.check()?;
     let details = viewer.read(request, item)?;
     request.check()?;
-    let image = if let Some(playback) = playback
-        && item.kind != Some(Kind::Video)
-    {
-        let bytes = playback.download(|| viewer.download(request, item))?;
+    let image = if (playback.is_some() || describe) && item.kind != Some(Kind::Video) {
+        let bytes = match playback {
+            Some(playback) => playback.download(|| viewer.download(request, item))?,
+            None => viewer.download(request, item)?,
+        };
         if bytes.is_empty() || bytes.len() > STORED_PHOTO_LIMIT {
             return Err(UpdateReason::PhotoDownloadUnavailable.into());
         }
-        Image::StoredPhoto(bytes)
+        Image::StoredPhoto(Arc::new(bytes))
     } else if store.needs_image(item, details.as_ref())? {
         match viewer.fetch(request, item)? {
             Some(bytes) if !bytes.is_empty() && bytes.len() <= IMAGE_LIMIT => Image::Bytes(bytes),
@@ -668,11 +759,19 @@ fn commit_verified(
     request: &Request<'_>,
     item: &VerifiedItem,
     step: PreparedStep<'_>,
-) -> Result<UpdateCheckpoint, Stop> {
+) -> Result<Reached, Stop> {
     request.check()?;
     viewer.verify(request, item)?.require_page(item)?;
     request.check()?;
-    store.commit(request, step)
+    let original = match &step.image {
+        Image::StoredPhoto(bytes) => Some(bytes.clone()),
+        _ => None,
+    };
+    let checkpoint = store.commit(request, step)?;
+    Ok(Reached {
+        checkpoint,
+        original,
+    })
 }
 
 #[cfg(test)]

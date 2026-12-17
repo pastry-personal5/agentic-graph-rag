@@ -124,7 +124,7 @@ Item {
                     onClicked: root.removalTarget = {
                         id: root.photo.id, revision: root.view.removeRevision,
                         libraryEpoch: root.view.libraryEpoch,
-                        description: capture.instantText || capture.localText || capture.kindText,
+                        description: capture.title,
                         accounts: root.photo.accounts, image: root.photo.image
                     }
                 }
@@ -213,6 +213,36 @@ Item {
                         radius: 4
                         color: palette.alternateBase
                     }
+                }
+            }
+
+            ColumnLayout {
+                visible: Boolean(root.detail?.description)
+                spacing: 6
+                Layout.fillWidth: true
+
+                Label {
+                    text: qsTr("Findings")
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                }
+
+                Label {
+                    objectName: "browseGeneratedTitle"
+                    text: capture.title
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+
+                Label {
+                    objectName: "browseGeneratedDescription"
+                    text: root.detail?.description ?? ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                 }
             }
 

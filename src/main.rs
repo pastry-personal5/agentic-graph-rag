@@ -18,6 +18,8 @@ mod library_controller;
 mod library_update;
 #[cfg(target_os = "macos")]
 mod local_library;
+#[cfg(target_os = "macos")]
+mod photo_text;
 mod search_controller;
 #[cfg(target_os = "macos")]
 mod settings_controller;
@@ -178,10 +180,16 @@ fn start_workers(
     let home = webengine::BrowserHome::open(&directory).ok();
     let viewer = agentic_graph_rag_core::update::ViewerPort::default();
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
+    let photos = photo_text::Service::new(directory.clone(), config.clone())?;
     let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
         directory, config,
     )));
-    let jobs = job_worker::JobWorker::start(connection.clone(), log.clone(), viewer)?;
+    let jobs = job_worker::JobWorker::start_describing(
+        connection.clone(),
+        log.clone(),
+        viewer,
+        Some(photos),
+    )?;
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;
     let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;
