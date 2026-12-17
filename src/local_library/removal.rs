@@ -147,6 +147,7 @@ impl RemovalStore for Writable {
             json!({"group": position.group_id, "now": position.removed_ms, "accounts": accounts,
                 "receipt": key, "binding": binding, "markers": markers}),
         )?;
+        super::analysis::purge(&transaction, &request.media_id)?;
         let boundaries = cut_boundaries(&transaction, &source_keys)?;
         for statement in [
             "UNWIND $keys AS key MATCH (j:AGRJob|AGRUpdateSession {update_occurrence: key}) REMOVE j.update_occurrence",

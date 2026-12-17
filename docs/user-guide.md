@@ -100,7 +100,7 @@ Choose a single account and select **Google Photos order** to see positions obse
 
 ## Analyze and review
 
-1. Open **Analyze**, choose one account or all accounts, and select **Waiting items** for new or changed descriptions or **All items** to analyze completed items again. Select **Start analysis** to build the graph.
+1. Assign **Graph extraction** in **Settings → Task assignments**. Open **Analyze** from the sidebar or select **Go to Analyze** from a completed import or update. Choose an account and select **Waiting items** for new or changed descriptions, or **All items** to analyze completed items again. Check the estimates and select **Start analysis**. Analysis fixes its photo count when the job starts and shows the result in **Analysis history**.
 2. To check graph findings against the media and saved evidence, open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to apply fixes automatically.
 3. Open **Changes** in the review to see the evidence and reasons for each fix. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes.
 

@@ -2,7 +2,7 @@
 //! lock and goes through the core's settlement and fence rules.
 
 use super::{
-    Failure,
+    Failure, analysis,
     jobs::{self, Jobs},
     neo4j::Transaction,
     writes,
@@ -220,6 +220,7 @@ impl Jobs {
             let property = match category {
                 Task::PhotoTitle => "photo_title_profile",
                 Task::PhotoDescription => "photo_description_profile",
+                Task::BuildTriples => "analysis_profile",
                 _ => return Err(StoreError::Rejected),
             };
             let rows = transaction.run(
@@ -274,6 +275,7 @@ fn stage_photo(
         value.insert("created_ms".into(), json!(jobs::now_ms()));
         texts.push(value);
     }
+    analysis::invalidate(transaction, &lease.task.item)?;
     transaction.run(
         "MATCH (m:AGRMedia {id: $item})
          UNWIND $texts AS text
@@ -325,9 +327,13 @@ impl TaskStore for Jobs {
     }
 
     fn lease(&self, claim: &Claim, limit: usize) -> Result<Vec<Lease>, StoreError> {
-        self.write(|transaction| {
-            running(transaction, &claim.job_id, claim.generation)?;
-            transaction.run(
+        loop {
+            let (leases, skipped) = self.write(|transaction| {
+                let job = running(transaction, &claim.job_id, claim.generation)?;
+                if job.analysis.is_some() {
+                    analysis::plan_page(transaction, claim)?;
+                } else {
+                transaction.run(
                 "MATCH (t:AGRTask {job_id: $job})
                  WHERE t.photo_revision IS NOT NULL AND t.state IN ['ready','waiting','leased']
                  OPTIONAL MATCH (m:AGRMedia {id: t.item})
@@ -340,20 +346,21 @@ impl TaskStore for Jobs {
                  WITH s MATCH (a:AGRAttempt {task: s.key}) REMOVE a.result",
                 json!({"job": claim.job_id}),
             )?;
-            let rows = transaction.run(
+                }
+                let rows = transaction.run(
                 &format!(
                     "MATCH (t:AGRTask {{job_id: $job}})
                      WHERE t.state = 'ready' OR (t.state = 'leased' AND t.lease <> $generation)
                      WITH t ORDER BY t.photo_position, t.key LIMIT $limit
                      SET t.state = 'leased', t.lease = $generation
                      WITH t OPTIONAL MATCH (m:AGRMedia {{id: t.item}})
-                     RETURN {TASK}, CASE WHEN t.photo_revision IS NULL THEN coalesce(m.digest, '') ELSE t.photo_revision END,
+                     RETURN {TASK}, coalesce(t.analysis_revision, t.photo_revision, m.digest, ''),
                          head(COLLECT {{ MATCH (a:AGRAttempt {{task: t.key}})
                              WHERE a.result IS NOT NULL RETURN a.id ORDER BY a.id }})"
                 ),
                 json!({"job": claim.job_id, "generation": claim.generation, "limit": limit}),
             )?;
-            rows.iter()
+                let leases = rows.iter()
                 .map(|row| {
                     Some(Lease {
                         task: task(row)?,
@@ -363,8 +370,24 @@ impl TaskStore for Jobs {
                     })
                 })
                 .collect::<Option<Vec<_>>>()
-                .ok_or(Failure::Protocol.into())
-        })
+                .ok_or(Failure::Protocol)?;
+                if job.analysis.is_none() || leases.is_empty() {
+                    return Ok((leases, false));
+                }
+                let mut ready = Vec::with_capacity(leases.len());
+                for lease in leases {
+                    if analysis::current(transaction, &lease)? {
+                        ready.push(lease);
+                    } else {
+                        analysis::skip(transaction, &lease)?;
+                    }
+                }
+                Ok((ready, true))
+            })?;
+            if !skipped || !leases.is_empty() {
+                return Ok(leases);
+            }
+        }
     }
 
     fn reserve(
@@ -377,6 +400,13 @@ impl TaskStore for Jobs {
             let mut job = running(transaction, &lease.task.job_id, lease.generation)?;
             if !holds(transaction, lease)? {
                 return Err(StoreError::Rejected);
+            }
+            if lease.task.category == Task::BuildTriples
+                && job.analysis.is_some()
+                && !analysis::current(transaction, lease)?
+            {
+                analysis::skip(transaction, lease)?;
+                return Ok(Err(StoreError::Rejected));
             }
             if photo_superseded(transaction, lease)? {
                 retire_photo(transaction, lease, "done")?;
@@ -433,6 +463,9 @@ impl TaskStore for Jobs {
     fn settle(&self, attempt_id: &str, result: Option<&str>) -> Result<Attempt, StoreError> {
         self.write(|transaction| {
             let mut attempt = load_attempt(transaction, attempt_id)?;
+            if attempt.settled.is_some() {
+                return Ok(attempt);
+            }
             let mut job = load_job(transaction, &attempt.job_id)?;
             // Preserve replies for stopped runs with current inputs. Superseded
             // work can still settle its call without keeping the response.
@@ -446,7 +479,14 @@ impl TaskStore for Jobs {
                  RETURN t.key",
                 json!({"key": attempt.task, "revision": attempt.revision}),
             )?;
-            let keep = job.state != State::Canceled && !live.is_empty();
+            let mut keep = job.state != State::Canceled && !live.is_empty();
+            if keep
+                && job.analysis.is_some()
+                && !attempt.task.is_empty()
+                && let Some(result) = result
+            {
+                keep = analysis::retain(transaction, &attempt, result)?;
+            }
             if attempt.settle(result, keep) {
                 save_attempt(transaction, &attempt)?;
                 if attempt.metered {
@@ -459,8 +499,20 @@ impl TaskStore for Jobs {
     }
 
     fn publish(&self, lease: &Lease, attempt_id: &str) -> Result<bool, StoreError> {
-        self.write(|transaction| {
+        let published = self.write(|transaction| {
             let job = load_job(transaction, &lease.task.job_id)?;
+            if job.analysis.is_some() && lease.task.category == Task::BuildTriples {
+                if analysis::receipt(transaction, lease, attempt_id)? {
+                    return Ok(true);
+                }
+                if job.state != State::Running || job.generation != lease.generation
+                    || !holds(transaction, lease)?
+                {
+                    return Ok(false);
+                }
+                let attempt = load_attempt(transaction, attempt_id)?;
+                return Ok(analysis::publish(transaction, &job, lease, &attempt)?);
+            }
             let attempt = load_attempt(transaction, attempt_id)?;
             let rows = transaction.run(
                 // Viewer-only media have no digest, and `lease` reads that as ''.
@@ -511,7 +563,15 @@ impl TaskStore for Jobs {
         }).and_then(|published| {
             super::interrupt(super::Fault::CommitReplyLost)?;
             Ok(published)
-        })
+        });
+        if published.is_err() && lease.task.category == Task::BuildTriples {
+            let store = self.0.store();
+            let transaction = store.lock(&self.0.library_id)?;
+            if analysis::receipt(&transaction, lease, attempt_id)? {
+                return Ok(true);
+            }
+        }
+        published
     }
 
     fn park(&self, lease: &Lease, wait: Wait) -> Result<(), StoreError> {
@@ -533,6 +593,12 @@ impl TaskStore for Jobs {
     fn fail(&self, lease: &Lease) -> Result<(), StoreError> {
         self.write(|transaction| {
             let mut job = running(transaction, &lease.task.job_id, lease.generation)?;
+            if lease.task.category == Task::BuildTriples && job.analysis.is_some() {
+                if holds(transaction, lease)? {
+                    analysis::fail(transaction, lease)?;
+                }
+                return Ok(());
+            }
             if holds(transaction, lease)? && photo_superseded(transaction, lease)? {
                 retire_photo(transaction, lease, "done")?;
                 return Ok(());

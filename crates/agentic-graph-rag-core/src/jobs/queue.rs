@@ -209,7 +209,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         };
         (self.notify)(Notice::Changed(Box::new(job.clone())));
         let result = self.publish().and_then(|()| {
-            let photo_counts = Mutex::new((job.calls.described, job.calls.failed));
+            let photo_counts = Mutex::new((job.calls.described, job.calls.failed, job.analysis));
             let outcome = self.runner.run(&job, &cancel, &|phase, progress| {
                 let mut current = self.current();
                 let Some(run) = current.run.as_mut().filter(|run| !run.cancel.is_set()) else {
@@ -217,10 +217,10 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 };
                 run.phase = phase;
                 drop(current);
-                if phase == Phase::Describing
+                if matches!(phase, Phase::Describing | Phase::Analyzing)
                     && let Ok(Some(saved)) = self.store.job(&job.id)
                 {
-                    let counts = (saved.calls.described, saved.calls.failed);
+                    let counts = (saved.calls.described, saved.calls.failed, saved.analysis);
                     let mut previous = photo_counts
                         .lock()
                         .unwrap_or_else(|error| error.into_inner());

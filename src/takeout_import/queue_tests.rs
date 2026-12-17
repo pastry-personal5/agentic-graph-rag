@@ -901,35 +901,50 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
 #[test]
 #[ignore = "requires a disposable Neo4j library and qualified Ollama Local image inference"]
 fn disposable_neo4j_describes_original_takeout_with_ollama() {
-    original_source_jobs(None);
+    original_source_jobs(None, true, ai::Kind::Ollama);
+}
+
+#[test]
+#[ignore = "requires disposable Neo4j and a PNG-qualified loopback Ollama"]
+fn disposable_neo4j_checks_ollama_png_input() {
+    original_source_jobs(None, false, ai::Kind::Ollama);
+}
+
+#[test]
+#[ignore = "requires a disposable Neo4j library and qualified oMLX Local image inference"]
+fn disposable_neo4j_describes_original_takeout_with_omlx() {
+    original_source_jobs(None, true, ai::Kind::Omlx);
+}
+
+#[test]
+#[ignore = "requires a disposable Neo4j library and qualified oMLX Local image inference"]
+fn disposable_neo4j_checks_omlx_png_input() {
+    original_source_jobs(None, false, ai::Kind::Omlx);
 }
 
 #[test]
 #[ignore = "requires a disposable Neo4j library"]
 fn disposable_neo4j_describes_original_sources() {
-    original_source_jobs(Some(|call| {
+    let provider = |call: &Call| {
         let Call::Photo {
             profile,
             bytes,
             dimensions,
+            metadata,
             ..
         } = call
         else {
             panic!("expected original photo");
         };
-        let mime = match profile.kind {
-            ai::Kind::Ollama => {
-                assert!(bytes.starts_with(&[0xff, 0xd8]));
-                "image/jpeg"
-            }
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        match profile.kind {
+            ai::Kind::Ollama => {}
             ai::Kind::Codex => {
-                assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
                 assert_eq!(profile.model, profile.task.id());
                 assert_eq!(profile.effort, Some(ai::Effort::Low));
-                "image/png"
             }
             _ => panic!("unexpected photo backend"),
-        };
+        }
         let text = if profile.task == Task::PhotoTitle {
             "Tea"
         } else {
@@ -940,15 +955,19 @@ fn disposable_neo4j_describes_original_sources() {
         }
         Reply::Answer(
             json!({
-                "text": text, "language": "en", "mime": mime,
+                "text": text, "language": "en", "mime": "image/png",
                 "width": dimensions[0], "height": dimensions[1],
+                "original_format": metadata.format,
+                "original_capture_date": metadata.capture_date,
+                "original_capture_local_time": metadata.capture_local_time,
             })
             .to_string(),
         )
-    }));
+    };
+    original_source_jobs(Some(provider), false, ai::Kind::Ollama);
 }
 
-fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
+fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool, kind: ai::Kind) {
     let fixture = FixtureLibrary::new();
     fixture.initialize();
     let inputs = TempDirectory::new();
@@ -959,8 +978,19 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
         export.join(ENGLISH).join("original.heic"),
     )
     .unwrap();
+    fs::write(
+        export
+            .join(ENGLISH)
+            .join("original.heic.supplemental-metadata.json"),
+        sidecar(
+            "original.heic",
+            1_700_000_000,
+            r#","description":"synthetic private caption""#,
+        ),
+    )
+    .unwrap();
     let live = provider.is_none();
-    if live {
+    if check_labels {
         for name in ["readable-brand.jpg", "blurred-brand.jpg"] {
             fs::copy(
                 Path::new("tests/fixtures").join(name),
@@ -971,21 +1001,43 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
     }
     let prefs = fixture.root.join("app");
     let mut preferences = ai::Preferences::default();
-    let mut backend = ai::Backend::new("synthetic-local".into(), ai::Kind::Ollama);
-    backend.alias = "fixture-ollama".into();
-    backend.think = live;
-    let qualified_endpoint = std::env::var("AGR_FIXTURE_OLLAMA_ENDPOINT")
-        .unwrap_or_else(|_| "http://127.0.0.1:8186".to_owned());
+    let mut backend = ai::Backend::new("synthetic-local".into(), kind);
+    backend.alias = format!("fixture-{}", kind.code());
+    backend.think = check_labels;
+    let (endpoint_variable, default_endpoint, unqualified_variable) = match kind {
+        ai::Kind::Omlx => ("AGR_FIXTURE_OMLX_ENDPOINT", "http://127.0.0.1:8196", None),
+        _ => (
+            "AGR_FIXTURE_OLLAMA_ENDPOINT",
+            "http://127.0.0.1:8186",
+            Some("AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT"),
+        ),
+    };
+    let qualified_endpoint =
+        std::env::var(endpoint_variable).unwrap_or_else(|_| default_endpoint.to_owned());
     let unqualified = live
-        .then(|| std::env::var("AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT").ok())
+        .then(|| unqualified_variable.and_then(|name| std::env::var(name).ok()))
         .flatten();
     backend.endpoint = unqualified.as_ref().unwrap_or(&qualified_endpoint).clone();
     preferences.put_backend(backend.clone());
+    let mut title_backend = backend.clone();
+    title_backend.id = "synthetic-local-title".into();
+    title_backend.alias = format!("fixture-{}-title", kind.code());
+    title_backend.think = false;
     if live {
-        for task in [Task::PhotoTitle, Task::PhotoDescription] {
-            preferences.assign(task, "synthetic-local");
-            preferences.set_model(task, "qwen3.6:35b-a3b", None);
-        }
+        preferences.put_backend(title_backend.clone());
+        preferences.assign(Task::PhotoTitle, &title_backend.id);
+        preferences.assign(Task::PhotoDescription, &backend.id);
+        let model_variable = match kind {
+            ai::Kind::Omlx => "AGR_FIXTURE_OMLX_MODEL",
+            _ => "AGR_FIXTURE_OLLAMA_MODEL",
+        };
+        let default_model = match kind {
+            ai::Kind::Omlx => "Qwen4-35B-A3B-oQ6e-mtp",
+            _ => "qwen3.6:35b-a3b",
+        };
+        let model = std::env::var(model_variable).unwrap_or_else(|_| default_model.to_owned());
+        preferences.set_model(Task::PhotoTitle, &model, None);
+        preferences.set_model(Task::PhotoDescription, &model, None);
     } else {
         let mut codex = ai::Backend::new("fixture-codex".into(), ai::Kind::Codex);
         codex.alias = "fixture-codex".into();
@@ -1027,8 +1079,10 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
             fixture.query("MATCH (a:AGRAttempt) RETURN count(a)"),
             [[json!(0)]]
         );
-        backend.endpoint = qualified_endpoint;
+        backend.endpoint = qualified_endpoint.clone();
+        title_backend.endpoint = qualified_endpoint;
         preferences.put_backend(backend);
+        preferences.put_backend(title_backend);
         crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready)
             .unwrap();
         queue.resume(&job.id, waiting.generation).unwrap();
@@ -1062,37 +1116,47 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
             settled.calls.used,
             settled.calls.waiting_analysis
         ),
-        if live { (3, 0, 3) } else { (1, 2, 1) }
+        match (live, check_labels) {
+            (true, true) => (3, 0, 3),
+            (true, false) => (1, 0, 1),
+            (false, _) => (1, 2, 1),
+        }
     );
     let out = fixture.query(
         "MATCH (g:AGRGeneratedText)-[:AGR_TEXT_OF]->(m:AGRMedia)
         WHERE m.filename = 'original.heic'
         RETURN g.kind, g.mime, g.source_digest = m.digest, g.width = m.width, g.height = m.height,
-            size(g.text) > 0 ORDER BY g.kind",
+            size(g.text) > 0, g.original_format, g.original_capture_date, g.original_capture_local_time
+        ORDER BY g.kind",
     );
-    let mime = if live { "image/jpeg" } else { "image/png" };
     assert_eq!(
         out,
         [
             [
                 json!("photo_description"),
-                json!(mime),
+                json!("image/png"),
                 json!(true),
                 json!(true),
                 json!(true),
-                json!(true)
+                json!(true),
+                json!("public.heic"),
+                json!("2026-05-04"),
+                json!("2026-05-04T12:00:00")
             ],
             [
                 json!("photo_title"),
-                json!(mime),
+                json!("image/png"),
                 json!(true),
                 json!(true),
                 json!(true),
-                json!(true)
+                json!(true),
+                json!("public.heic"),
+                json!("2026-05-04"),
+                json!("2026-05-04T12:00:00")
             ],
         ]
     );
-    if live {
+    if check_labels {
         let descriptions = fixture.query(
             "MATCH (g:AGRGeneratedText {kind: 'photo_description'})-[:AGR_TEXT_OF]->(m:AGRMedia)
              WHERE m.filename IN ['readable-brand.jpg', 'blurred-brand.jpg']
@@ -1112,16 +1176,16 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>) {
         };
         assert!(
             readable.contains("海尔") && has_romanization(readable),
-            "{readable}"
+            "the readable label must keep its source characters and romanization"
         );
         assert!(
             !blurred
                 .chars()
                 .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))
                 && !has_romanization(blurred),
-            "{blurred}"
+            "the blurred label must omit guessed text"
         );
-    } else {
+    } else if !live {
         verify_described_update(&fixture, &library);
         let mixed = inputs.0.join("mixed");
         fs::create_dir_all(mixed.join(ENGLISH)).unwrap();
@@ -1476,4 +1540,595 @@ fn verify_changed_download(
         ),
         [[json!("taken_in"), json!("Seoul")]]
     );
+}
+
+fn seed_analysis(fixture: &FixtureLibrary) {
+    fixture.query(
+        "CREATE (:AGRAccount {id: 'a', address: 'one@example.invalid', key: 'one@example.invalid'}),
+                (:AGRAccount {id: 'b', address: 'two@example.invalid', key: 'two@example.invalid'}),
+                (m:AGRMedia {id: 'first', digest: 'first', kind: 'photo', current_description_id: 'first-text',
+                            capture_ms: 10000}),
+                (n:AGRMedia {id: 'second', digest: 'second', kind: 'photo', current_description_id: 'second-text',
+                            capture_ms: 10100}),
+                (:AGRGeneratedText {id: 'first-text', text: '물가의 a red kayak', original_capture_date: '2026-05-04'})
+                    -[:AGR_TEXT_OF]->(m),
+                (:AGRGeneratedText {id: 'second-text', text: 'Another photo of a red kayak',
+                    source_key: 'older-photo', source_digest: 'second'})-[:AGR_TEXT_OF]->(n),
+                (source:AGRSource {key: 'older-photo', account_id: 'a', digest: 'second'})-[:AGR_SOURCE_OF]->(n),
+                (:AGRObservation {key: 'older-photo:embedded', origin: 'embedded',
+                    local_time: '2026-05-05T12:00:00', camera_latitude: 31.123456,
+                    caption: 'raw synthetic source caption'})-[:AGR_OBSERVED_IN]->(source),
+                (:AGRCopy {key: 'first:a', media_id: 'first', account_id: 'a'})-[:AGR_COPY_OF]->(m),
+                (:AGRCopy {key: 'first:b', media_id: 'first', account_id: 'b'})-[:AGR_COPY_OF]->(m),
+                (:AGRCopy {key: 'second:a', media_id: 'second', account_id: 'a'})-[:AGR_COPY_OF]->(n)",
+    );
+}
+
+fn configured_analysis(
+    fixture: &FixtureLibrary,
+    mock: Option<fn(&Call) -> Reply>,
+) -> Arc<Writable> {
+    let directory = fixture.root.join("app");
+    let config = directory.join("global_config.yaml");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new(
+        "fixture-analysis".into(),
+        if mock.is_some() {
+            ai::Kind::Codex
+        } else {
+            ai::Kind::Ollama
+        },
+    );
+    backend.alias = "fixture-analysis".into();
+    backend.think = false;
+    if mock.is_none() {
+        backend.endpoint = std::env::var("AGR_FIXTURE_OLLAMA_ENDPOINT")
+            .unwrap_or_else(|_| "http://127.0.0.1:8186".into());
+    }
+    preferences.put_backend(backend.clone());
+    for task in [Task::BuildTriples, Task::PhotoTitle, Task::PhotoDescription] {
+        preferences.assign(task, &backend.id);
+        preferences.set_model(
+            task,
+            if mock.is_some() {
+                "fixture-model"
+            } else {
+                "qwen3.6:35b-a3b"
+            },
+            None,
+        );
+    }
+    crate::ai_backends::save(
+        &directory,
+        &preferences,
+        crate::ai_backends::FileState::Ready,
+    )
+    .unwrap();
+    assert_eq!(crate::ai_backends::load(&directory).0, preferences);
+    let mut library = fixture.open("app").unwrap();
+    library.photos = Some(match mock {
+        Some(mock) => crate::photo_text::Service::with_fixture(directory, config, mock),
+        None => crate::photo_text::Service::new(directory, config).unwrap(),
+    });
+    Arc::new(library)
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_analyzes_photos() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    seed_analysis(&fixture);
+    let mock = |call: &Call| {
+        let Call::Analysis {
+            prompt, signature, ..
+        } = call
+        else {
+            panic!("expected analysis")
+        };
+        assert!(!prompt.contains("@example.invalid"));
+        assert!(!prompt.contains("31.123456"));
+        assert!(!prompt.contains("raw synthetic source caption"));
+        if prompt.contains("\"primary\":true,\"text\":\"Another photo of a red kayak\"") {
+            assert!(prompt.contains("\"field\":\"capture_date\""));
+            assert!(prompt.contains("2026-05-05"));
+        }
+        let reply = if prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"") {
+            json!({"claims": [
+                {"predicate": "depicts", "type": "thing", "value": "kayak", "evidence": [
+                    {"input": 0, "quote": "a red kayak"}, {"input": 2, "quote": "a red kayak"}]},
+                {"predicate": "captured_on", "type": "date", "value": "2026-05-04", "evidence": [
+                    {"input": 1, "quote": "2026-05-04"}]}
+            ]})
+        } else {
+            json!({"claims": []})
+        };
+        Reply::Answer(
+            json!({"signature": signature, "reply": reply.to_string(), "model": "fixture-model"})
+                .to_string(),
+        )
+    };
+    let library = configured_analysis(&fixture, Some(mock));
+    let queue = open(&library, true);
+    let store = queue.store();
+    assert_eq!(store.analysis_estimate(None).unwrap()["waiting"], 2);
+    assert_eq!(store.analysis_estimate(Some("b")).unwrap()["waiting"], 1);
+    let request = store
+        .analysis_request(None, false, "analysis".into(), 1)
+        .unwrap();
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let first = job(&queue, "analysis");
+    assert_eq!(
+        (first.state, first.reason, first.calls.used),
+        (State::Stopped, Some(Reason::CallLimit), 1)
+    );
+    assert_eq!(first.analysis.unwrap().total, 2);
+    fixture.query(
+        "CREATE (:AGRGeneratedText {id: 'late-text', text: 'A third photo', original_capture_date: '2026-02-31'})
+             -[:AGR_TEXT_OF]->(:AGRMedia {id: 'later', digest: 'later', kind: 'photo', current_description_id: 'late-text'})",
+    );
+    let queue = open(&library, true);
+    queue.limit("analysis", first.generation, 2).unwrap();
+    queue.resume("analysis", first.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, "analysis");
+    let p = done.analysis.unwrap();
+    assert_eq!(
+        (
+            done.state,
+            done.calls.used,
+            done.calls.reserved,
+            p.total,
+            p.succeeded,
+            p.triples
+        ),
+        (State::Done, 2, 0, 2, 2, 2)
+    );
+    assert_eq!(queue.store().analysis_estimate(None).unwrap()["waiting"], 1);
+    assert_eq!(
+        fixture.query(
+            "MATCH (:AGRClaim {predicate: 'depicts'})-[e:AGR_CITES]->(:AGRMedia {id: 'first'})
+         RETURN e.version, e.start, e.end, e.quote"
+        ),
+        [[
+            json!("first-text"),
+            json!(10),
+            json!(21),
+            json!("a red kayak")
+        ]]
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (:AGRClaim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue {shared: true}) RETURN count(v)"
+        ),
+        [[json!(1)]]
+    );
+    assert_eq!(
+        fixture
+            .query("MATCH (:AGRClaim {predicate: 'captured_on'})-[e:AGR_CITES]->() RETURN e.field"),
+        [[json!("capture_date")]]
+    );
+
+    let store = queue.store();
+    for id in ["winning-waiting", "zero-after-claim"] {
+        let pending = store.analysis_request(None, false, id.into(), 1).unwrap();
+        queue.start(&pending).unwrap();
+    }
+    queue.run_next().unwrap();
+    queue.run_next().unwrap();
+    let empty = job(&queue, "zero-after-claim");
+    assert_eq!(
+        (empty.state, empty.analysis.unwrap().total, empty.calls.used),
+        (State::Done, 0, 0)
+    );
+
+    let preferences = fixture.root.join("app");
+    let (configured, _) = crate::ai_backends::load(&preferences);
+    let mut unresolved = configured.clone();
+    unresolved.assignments.remove(&Task::BuildTriples);
+    let save = |settings| {
+        crate::ai_backends::save(&preferences, settings, crate::ai_backends::FileState::Ready)
+            .unwrap()
+    };
+    save(&unresolved);
+    let awaiting = store
+        .analysis_request(
+            Some("b".into()),
+            true,
+            "analysis-awaiting-backend".into(),
+            1,
+        )
+        .unwrap();
+    queue.start(&awaiting).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, &awaiting.id);
+    assert_eq!(
+        stopped.reason,
+        Some(Reason::Wait(WaitReason::ChooseBackend))
+    );
+    assert_eq!(stopped.calls.used, 0);
+    assert_eq!(
+        fixture.query("MATCH (a:AGRAttempt {job_id: 'analysis-awaiting-backend'}) RETURN count(a)"),
+        [[json!(0)]]
+    );
+    save(&configured);
+    // Queue Import first and ensure it keeps its place before the new Analyze job.
+    let folder = TempDirectory::new();
+    let photos = export(&folder.0, "mix", 1..2);
+    let import =
+        super::queue_tests::request("analysis-mixed-import", "mixed@example.invalid", &photos);
+    queue.start(&import).unwrap();
+    let mixed = store
+        .analysis_request(Some("b".into()), false, "analysis-mixed-analyze".into(), 1)
+        .unwrap();
+    queue.start(&mixed).unwrap();
+    assert_eq!(store.claim().unwrap().unwrap().id, import.id);
+    store
+        .apply(&import.id, 0, &Event::Interrupt(Reason::Owner))
+        .unwrap();
+    assert_eq!(store.claim().unwrap().unwrap().id, mixed.id);
+    store
+        .finish_analysis(&store.job(&mixed.id).unwrap().unwrap().claim())
+        .unwrap();
+    queue.cancel(&import.id, 1).unwrap();
+    queue.resume(&awaiting.id, stopped.generation).unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(job(&queue, &awaiting.id).state, State::Done);
+
+    check_analysis_reanalysis(&fixture, &library, mock);
+}
+
+fn check_analysis_reanalysis(
+    fixture: &FixtureLibrary,
+    library: &Arc<Writable>,
+    mock: fn(&Call) -> Reply,
+) {
+    use agentic_graph_rag_core::removal::{RemovalStore, Remove};
+    let store = Jobs(library.clone());
+    let run = |id: &str| {
+        store
+            .add(
+                &store
+                    .analysis_request(Some("b".into()), true, id.into(), 2)
+                    .unwrap(),
+            )
+            .unwrap();
+        let claim = store.claim().unwrap().unwrap().claim();
+        let lease = store.lease(&claim, 1).unwrap().remove(0);
+        let input = store.analysis_input(&lease).unwrap().unwrap();
+        let attempt = store.reserve(&lease, true, 2).unwrap().unwrap();
+        (claim, lease, input, attempt)
+    };
+    let findings = || {
+        fixture.query(
+            "MATCH (c:AGRClaim {media_id: 'first', origin: 'ai', effective: true}) RETURN count(c)",
+        )[0][0]
+            .clone()
+    };
+    let response = |input: &crate::local_library::AnalysisInput, reply: &str| {
+        json!({"signature": input.signature, "reply": reply}).to_string()
+    };
+
+    let (claim, lease, input, attempt) = run("analysis-invalid");
+    store
+        .settle(&attempt.id, Some(&response(&input, "{\"claims\":[")))
+        .unwrap();
+    // Repeated settlement cannot change the result or mark the task obsolete.
+    store
+        .settle(&attempt.id, Some(r#"{"signature":"wrong"}"#))
+        .unwrap();
+    FAULT.set(Some(Fault::CommitReplyLost));
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(findings(), 2);
+    assert_eq!(
+        library
+            .import_issues(&claim.job_id, true, None, 5)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let (claim, lease, input, attempt) = run("analysis-canceled");
+    store
+        .apply(&claim.job_id, claim.generation, &Event::Cancel)
+        .unwrap();
+    assert!(
+        store
+            .settle(&attempt.id, Some(&response(&input, "{\"claims\":[]}")))
+            .unwrap()
+            .result
+            .is_none()
+    );
+    assert!(!store.publish(&lease, &attempt.id).unwrap());
+    assert_eq!(findings(), 2);
+
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'first'})<-[:AGR_CLAIM_OF]-(old:AGRClaim {predicate: 'depicts', effective: true})
+         SET m.reviewed_analysis_task = m.analysis_task
+         CREATE (fix:AGRClaim {id: 'review-fix', media_id: m.id, slot: old.slot, description: m.current_description_id,
+                    origin: 'review', effective: true, source_revision: m.digest})
+                    -[:AGR_CLAIM_OF]->(m),
+                (fix)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key: 'fixed', text: 'canoe', kind: 'thing'})",
+    );
+    let (claim, _lease, input, attempt) = run("analysis-replay");
+    let profile = ai::candidate(
+        &crate::ai_backends::load(&fixture.root.join("app")).0,
+        Task::BuildTriples,
+    )
+    .unwrap();
+    let Reply::Answer(reply) = mock(&Call::Analysis {
+        profile,
+        prompt: crate::analysis::prompt(&input.fields),
+        signature: input.signature,
+        provider_version: None,
+    }) else {
+        panic!("expected fixture reply")
+    };
+    store.settle(&attempt.id, Some(&reply)).unwrap();
+    let stop = store
+        .apply(
+            &claim.job_id,
+            claim.generation,
+            &Event::Interrupt(Reason::Owner),
+        )
+        .unwrap();
+    store
+        .apply(&claim.job_id, stop.generation, &Event::Resume)
+        .unwrap();
+    let resumed = store.claim().unwrap().unwrap().claim();
+    let lease = store.lease(&resumed, 1).unwrap().remove(0);
+    assert_eq!(lease.held.as_deref(), Some(attempt.id.as_str()));
+    FAULT.set(Some(Fault::CommitReplyLost));
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&resumed).unwrap();
+    let saved = store.job(&claim.job_id).unwrap().unwrap();
+    assert_eq!((saved.calls.used, saved.analysis.unwrap().triples), (1, 1));
+    assert_eq!(findings(), 1);
+    assert_eq!(
+        fixture.query("MATCH (m:AGRMedia {id: 'first'}) RETURN m.reviewed_analysis_task"),
+        [[json!(null)]]
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (:AGRClaim)-[:AGR_COMPETES_WITH]->(:AGRClaim {id:'review-fix'}) RETURN count(*)"
+        ),
+        [[json!(1)]]
+    );
+
+    let (claim, lease, input, attempt) = run("analysis-empty");
+    store
+        .settle(&attempt.id, Some(&response(&input, "{\"claims\":[]}")))
+        .unwrap();
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(findings(), 0);
+    assert_eq!(
+        fixture.query("MATCH (c:AGRClaim {id:'review-fix'}) RETURN c.effective"),
+        [[json!(true)]]
+    );
+
+    let (claim, lease, input, attempt) = run("analysis-neighbor-changed");
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'second'}) SET m.current_description_id = 'second-replaced'
+         CREATE (:AGRGeneratedText {id: 'second-replaced', text: 'Updated nearby evidence'})-[:AGR_TEXT_OF]->(m)",
+    );
+    assert!(
+        store
+            .settle(&attempt.id, Some(&response(&input, "{\"claims\":[]}")))
+            .unwrap()
+            .result
+            .is_none()
+    );
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(
+        store
+            .job(&claim.job_id)
+            .unwrap()
+            .unwrap()
+            .analysis
+            .unwrap()
+            .skipped,
+        1
+    );
+
+    let (claim, lease, input, attempt) = run("analysis-description-changed");
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'first'}) SET m.current_description_id = 'first-replaced'
+         CREATE (:AGRGeneratedText {id: 'first-replaced', text: 'Updated primary evidence'})-[:AGR_TEXT_OF]->(m)",
+    );
+    assert!(
+        store
+            .settle(&attempt.id, Some(&response(&input, "{\"claims\":[]}")))
+            .unwrap()
+            .result
+            .is_none()
+    );
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(
+        store
+            .job(&claim.job_id)
+            .unwrap()
+            .unwrap()
+            .analysis
+            .unwrap()
+            .skipped,
+        1
+    );
+    assert_eq!(store.analysis_estimate(Some("b")).unwrap()["waiting"], 1);
+
+    let (claim, lease, input, attempt) = run("analysis-removed");
+    fixture.query(
+        "MATCH (removed:AGRMedia {id: 'first'}), (survivor:AGRMedia {id: 'second'})
+         CREATE (event:AGRClaimValue {key: 'trip', kind: 'event', text: 'kayak trip'}),
+                (claim:AGRClaim {id: 'trip-claim', origin: 'ai', effective: true})-[:AGR_CLAIM_VALUE]->(event),
+                (claim)-[:AGR_CITES]->(removed), (claim)-[:AGR_CLAIM_OF]->(survivor),
+                (place:AGRClaim {id: 'trip-place-claim', origin: 'ai', effective: true})-[:AGR_CLAIM_SUBJECT]->(event),
+                (place)-[:AGR_CLAIM_OF]->(survivor), (place)-[:AGR_CITES]->(survivor),
+                (place)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key: 'trip-place', kind: 'place', text: 'Lake Blue'}),
+                (reject:AGRClaim {id: 'private-rejection', origin: 'review', rejected: true})-[:AGR_CLAIM_OF]->(removed),
+                (reject)-[:AGR_CITES {quote: 'private quote'}]->(survivor),
+                (unrelated:AGRClaim {id: 'unrelated-claim', origin: 'ai', effective: true})-[:AGR_CLAIM_OF]->(survivor),
+                (unrelated)-[:AGR_CITES]->(survivor)",
+    );
+    let revision = fixture.query("MATCH (l:AGRLibrary) RETURN l.revision")[0][0]
+        .as_u64()
+        .unwrap();
+    library
+        .remove(&Remove {
+            command_id: "remove-analysis-photo".into(),
+            library_id: library.library_id.clone(),
+            media_id: "first".into(),
+            revision,
+        })
+        .unwrap();
+    assert!(
+        store
+            .settle(&attempt.id, Some(&response(&input, "{\"claims\":[]}")))
+            .unwrap()
+            .result
+            .is_none()
+    );
+    assert!(!store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(
+        store
+            .job(&claim.job_id)
+            .unwrap()
+            .unwrap()
+            .analysis
+            .unwrap()
+            .skipped,
+        1
+    );
+    assert_eq!(
+        fixture.query("MATCH (c:AGRClaim {media_id: 'first'}) RETURN count(c)"),
+        [[json!(0)]]
+    );
+    assert_eq!(
+        fixture.query("MATCH (m:AGRMedia {id: 'second'}) RETURN m.current_description_id"),
+        [[json!("second-replaced")]]
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (c:AGRClaim) WHERE c.id IN ['trip-claim', 'trip-place-claim', 'private-rejection'] RETURN count(c)"
+        ),
+        [[json!(0)]]
+    );
+    assert_eq!(
+        fixture
+            .query("MATCH (v:AGRClaimValue) WHERE v.key IN ['trip', 'trip-place'] RETURN count(v)"),
+        [[json!(0)]]
+    );
+    assert_eq!(
+        fixture.query("MATCH (c:AGRClaim {id: 'unrelated-claim'}) RETURN c.effective"),
+        [[json!(true)]]
+    );
+
+    fixture.query(
+        "CREATE (m:AGRMedia {id: 'viewer-before-merge', kind: 'photo', photo_input: 'verified',
+                             described_input: 'verified', current_description_id: 'viewer-description'}),
+                (:AGRMedia {id: 'kept-after-merge', digest: 'verified', kind: 'photo'}),
+                (:AGRGeneratedText {id: 'viewer-description', text: 'A white flower'})-[:AGR_TEXT_OF]->(m),
+                (:AGRCopy {key: 'viewer-before-merge:b', media_id: 'viewer-before-merge',
+                           account_id: 'b', viewer_count: 0})-[:AGR_COPY_OF]->(m)",
+    );
+    let (claim, lease, input, attempt) = run("analysis-merged");
+    library
+        .fixture_merge_viewer_media("viewer-before-merge", "kept-after-merge")
+        .unwrap();
+    assert!(
+        store
+            .settle(&attempt.id, Some(&response(&input, "{\"claims\":[]}")))
+            .unwrap()
+            .result
+            .is_none()
+    );
+    assert!(!store.publish(&lease, &attempt.id).unwrap());
+    let kept = store.lease(&claim, 1).unwrap().remove(0);
+    assert_eq!(kept.task.item, "kept-after-merge");
+    assert_eq!(kept.task.attempts, 1);
+    assert!(kept.held.is_none());
+    assert_eq!(store.analysis_estimate(Some("b")).unwrap()["waiting"], 1);
+    let input = store.analysis_input(&kept).unwrap().unwrap();
+    let second = store.reserve(&kept, true, 2).unwrap().unwrap();
+    store
+        .settle(&second.id, Some(&response(&input, "{\"claims\":[]}")))
+        .unwrap();
+    assert!(store.publish(&kept, &second.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    let progress = store.job(&claim.job_id).unwrap().unwrap().analysis.unwrap();
+    assert_eq!(
+        (progress.total, progress.succeeded, progress.skipped),
+        (1, 1, 0)
+    );
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance and a qualified local Ollama model"]
+fn disposable_neo4j_analyzes_with_ollama() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    seed_analysis(&fixture);
+    let library = configured_analysis(&fixture, None);
+    let queue = open(&library, true);
+    let request = queue
+        .store()
+        .analysis_request(Some("b".into()), false, "seeded-analysis".into(), 1)
+        .unwrap();
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let seeded = job(&queue, "seeded-analysis");
+    assert_eq!((seeded.state, seeded.reason), (State::Done, None));
+    assert_eq!(
+        (
+            seeded.calls.used,
+            seeded.calls.reserved,
+            seeded.analysis.unwrap().succeeded
+        ),
+        (0, 0, 1)
+    );
+    assert!(seeded.analysis.unwrap().triples > 0);
+    let temp = TempDirectory::new();
+    let export = temp.0.join("analyze-photos");
+    fs::create_dir_all(export.join(ENGLISH)).unwrap();
+    fs::copy(
+        "tests/fixtures/local.heic",
+        export.join(ENGLISH).join("original.heic"),
+    )
+    .unwrap();
+    queue
+        .start(&super::queue_tests::request(
+            "photo-input",
+            "photos@example.invalid",
+            &export,
+        ))
+        .unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(job(&queue, "photo-input").calls.waiting_analysis, 1);
+    let account =
+        fixture.query("MATCH (a:AGRAccount {address: 'photos@example.invalid'}) RETURN a.id");
+    let account = account[0][0].as_str().unwrap();
+    let request = queue
+        .store()
+        .analysis_request(Some(account.into()), false, "heic-analysis".into(), 1)
+        .unwrap();
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let heic = job(&queue, "heic-analysis");
+    assert_eq!(
+        (
+            heic.state,
+            heic.calls.used,
+            heic.calls.reserved,
+            heic.analysis.unwrap().succeeded
+        ),
+        (State::Done, 0, 0, 1)
+    );
+    assert_eq!(job(&queue, "photo-input").calls.waiting_analysis, 0);
 }

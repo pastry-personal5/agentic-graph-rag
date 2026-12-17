@@ -165,7 +165,7 @@ pub fn call_setup() -> (u32, Option<u64>) {
     });
     let metered = agentic_graph_rag_core::ai::metered_categories(
         &preferences,
-        agentic_graph_rag_core::ai::ENABLED_TASKS,
+        &[Task::PhotoTitle, Task::PhotoDescription],
     );
     (
         preferences.call_limit,

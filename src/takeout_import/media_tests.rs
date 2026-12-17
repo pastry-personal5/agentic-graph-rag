@@ -106,8 +106,13 @@ fn renders_original_pixels_without_source_metadata() {
     let original = directory.0.join("original.jpg");
     fs::write(&original, OFFSET_JPEG).unwrap();
     for (png, format) in [(false, "public.jpeg"), (true, "public.png")] {
-        let (bytes, size) = render_original(&original, png).unwrap();
+        let (bytes, size, metadata) = render_original(&original, png).unwrap();
         assert_eq!(size, [32, 64]);
+        assert_eq!(metadata.format.as_deref(), Some("public.jpeg"));
+        assert_eq!(metadata.capture_ms, Some(1_777_863_600_250));
+        assert_eq!(metadata.capture_date.as_deref(), Some("2026-05-04"));
+        let place = metadata.camera_place.unwrap();
+        assert!((place.latitude + 33.5).abs() < 1e-6 && (place.longitude - 126.5).abs() < 1e-6);
         let image = decode(&bytes).unwrap();
         assert_eq!(
             (image.width, image.height, image.format.as_str()),

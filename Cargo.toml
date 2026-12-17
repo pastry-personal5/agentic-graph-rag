@@ -23,8 +23,8 @@ cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# alt-ai v5.1.0
-alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "251ea0d8551ee7bbe5a25e89e15f28c29e59a454" }
+# alt-ai v5.2.0
+alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "dbc192d2cf90ed8e37e787d12bf1ad92fe80306a" }
 flate2 = "1.1"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }

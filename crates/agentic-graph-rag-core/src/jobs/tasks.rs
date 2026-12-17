@@ -4,7 +4,7 @@
 use super::{Cancel, Claim, Job, Outcome, State, StoreError};
 use crate::{
     ai::{Profile, Task, WaitReason},
-    import::Interruption,
+    import::{Interruption, Place},
 };
 use std::{collections::VecDeque, sync::Mutex, thread, time::Duration};
 
@@ -181,14 +181,30 @@ pub trait TaskStore: Sync {
     fn fail(&self, lease: &Lease) -> Result<(), StoreError>;
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OriginalPhotoMetadata {
+    pub format: Option<String>,
+    pub capture_date: Option<String>,
+    pub capture_ms: Option<i64>,
+    pub capture_local_time: Option<String>,
+    pub camera_place: Option<Place>,
+}
+
 /// A metered call through the one dispatch path.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     Model(Profile),
+    Analysis {
+        profile: Profile,
+        prompt: String,
+        signature: String,
+        provider_version: Option<String>,
+    },
     Photo {
         profile: Profile,
         bytes: Vec<u8>,
         dimensions: [usize; 2],
+        metadata: Box<OriginalPhotoMetadata>,
         provider_version: Option<String>,
     },
     /// Always metered, even when the provider is free.
@@ -198,7 +214,9 @@ pub enum Call {
 impl Call {
     pub fn metered(&self) -> bool {
         match self {
-            Self::Model(profile) | Self::Photo { profile, .. } => profile.kind.spec().metered,
+            Self::Model(profile) | Self::Photo { profile, .. } | Self::Analysis { profile, .. } => {
+                profile.kind.spec().metered
+            }
             Self::Search(_) => true,
         }
     }
@@ -295,6 +313,10 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 self.store.settle(&attempt.id, None)?;
                 Sent::Refused
             }
+            Reply::Unknown if matches!(call, Call::Photo { .. } | Call::Analysis { .. }) => {
+                self.store.settle(&attempt.id, None)?;
+                Sent::Refused
+            }
             Reply::Failed { retry: true } | Reply::Unknown => {
                 self.store.settle(&attempt.id, None)?;
                 Sent::Again
@@ -378,6 +400,15 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         claim: &Claim,
         prepare: impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync,
     ) -> Option<Outcome> {
+        self.run_reporting(claim, prepare, || {})
+    }
+
+    pub fn run_reporting(
+        &self,
+        claim: &Claim,
+        prepare: impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync,
+        settled: impl Fn(),
+    ) -> Option<Outcome> {
         let ended = |error| match error {
             StoreError::Unavailable => Some(Outcome::LibraryLost),
             StoreError::Rejected => Some(Outcome::Interrupted(Interruption::NotRunning)),
@@ -416,6 +447,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                     });
                 }
             });
+            settled();
             if let Some(error) = failure.into_inner().unwrap() {
                 return ended(error);
             }

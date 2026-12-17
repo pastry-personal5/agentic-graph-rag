@@ -5,8 +5,8 @@ use super::{Failure, Fault, imports::receipt, interrupt, neo4j::Transaction, wri
 use agentic_graph_rag_core::{
     import::{Account, Interruption, Issue},
     jobs::{
-        Calls, Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued, Reason, Request,
-        Selection, State, StoreError, UpdateCheckpoint,
+        AnalysisProgress, Calls, Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued,
+        Reason, Request, Selection, State, StoreError, UpdateCheckpoint,
     },
 };
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ use std::{
 // shortcut: counting failed entries reads every issue of the import, about
 // half a second for 120,000. Store the count on the session if that grows.
 static FIELDS: LazyLock<String> = LazyLock::new(|| {
+    let waiting = super::analysis::WAITING;
     let failed = Issue::FAILED
         .map(|issue| format!("'{}'", issue.code()))
         .join(", ");
@@ -34,10 +35,11 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              CASE WHEN j.state = 'done' AND j.calls_described > 0 THEN COUNT {{
                  MATCH (t:AGRTask {{job_id: j.id, state: 'done', category: 'photo_description'}}),
                        (:AGRGeneratedText {{id: t.key}})-[:AGR_TEXT_OF]->(m:AGRMedia)
-                 WHERE m.current_description_id IS NOT NULL
-                   AND coalesce(m.analyzed_description_id, '') <> m.current_description_id
+                 WHERE m.kind = 'photo' AND {waiting}
                  RETURN DISTINCT m.id
-             }} ELSE 0 END"
+             }} ELSE 0 END,
+             j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
+             j.analysis_skipped, j.analysis_triples, j.analysis_estimate"
     )
 });
 
@@ -55,6 +57,11 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             value => value.as_str()?,
         };
         let payload = match kind {
+            "analyze" => Payload::Analyze {
+                account_id: text(35),
+                all: row[36].as_bool()?,
+                estimated_items: row[41].as_u64()?,
+            },
             "update" => Payload::Update {
                 account_id: text(19)?,
                 start_item: text(20)?,
@@ -106,7 +113,20 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
         };
         Some(Job {
             id: text(0)?,
-            account: Account::new(row[1].as_str()?).ok()?,
+            account: if matches!(
+                payload,
+                Payload::Analyze {
+                    account_id: None,
+                    ..
+                }
+            ) {
+                Account {
+                    key: String::new(),
+                    address: String::new(),
+                }
+            } else {
+                Account::new(row[1].as_str()?).ok()?
+            },
             payload,
             state: State::from_code(row[4].as_str()?)?,
             reason,
@@ -117,6 +137,13 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             settled_ms: row[10].as_u64(),
             progress,
             checkpoint,
+            analysis: row[37].as_u64().map(|total| AnalysisProgress {
+                total,
+                succeeded: row[38].as_u64().unwrap_or_default(),
+                skipped: row[39].as_u64().unwrap_or_default(),
+                failed: row[32].as_u64().unwrap_or_default(),
+                triples: row[40].as_u64().unwrap_or_default(),
+            }),
             // Jobs from schema 7 have no counts.
             calls: Calls {
                 limit: row
@@ -155,7 +182,7 @@ fn queued(transaction: &Transaction<'_>) -> Result<Queued, Failure> {
     Ok(row[0].as_i64().zip(row[1].as_i64()))
 }
 
-fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
+pub(super) fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     let properties = properties(job);
     transaction
         .run(
@@ -167,7 +194,19 @@ fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
 
 fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     transaction.run("CREATE (:AGRJob {id: $id})", json!({"id": job.id}))?;
-    save(transaction, job)
+    save(transaction, job)?;
+    if let Payload::Analyze {
+        account_id,
+        all,
+        estimated_items,
+    } = &job.payload
+    {
+        transaction.run(
+            "MATCH (j:AGRJob {id: $id}) SET j.analysis_account = $account, j.analysis_all = $all, j.analysis_estimate = $estimate",
+            json!({"id": job.id, "account": account_id, "all": all, "estimate": estimated_items}),
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn seed_photo_profiles(
@@ -197,6 +236,7 @@ pub(super) fn properties(job: &Job) -> Value {
             account_id,
             start_item,
         } => (None, None, Some(account_id), Some(start_item)),
+        Payload::Analyze { .. } => (None, None, None, None),
     };
     json!({
         "kind": job.payload.kind().code(), "address": job.account.address, "account_key": job.account.key,
@@ -329,7 +369,13 @@ impl JobStore for Jobs {
         if let Some(job) = self.job(&request.id)? {
             return Ok(job);
         }
-        let profiles = self.0.photos.as_ref().map(|service| service.snapshot());
+        let photos = self.0.photos.as_ref();
+        let profiles = (request.payload.kind() == Kind::Import)
+            .then(|| photos.map(|service| service.snapshot()))
+            .flatten();
+        let extraction = (request.payload.kind() == Kind::Analyze)
+            .then(|| photos.and_then(|service| service.analysis_snapshot()))
+            .flatten();
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
         if let Some(job) = load(&transaction, &request.id)? {
@@ -338,6 +384,12 @@ impl JobStore for Jobs {
         let job = Job::new(request.clone(), queued(&transaction)?, now_ms());
         create(&transaction, &job)?;
         seed_photo_profiles(&transaction, &job.id, profiles)?;
+        if let Some(profile) = extraction {
+            transaction.run(
+                "MATCH (j:AGRJob {id: $id}) SET j.analysis_profile = $profile",
+                json!({"id": job.id, "profile": profile}),
+            )?;
+        }
         Ok(self.commit(transaction, None, job)?)
     }
 
@@ -365,7 +417,7 @@ impl JobStore for Jobs {
         if *event == Event::Cancel {
             // Keep settlements, never the content of results.
             transaction.run(
-                "MATCH (a:AGRAttempt {job_id: $id}) REMOVE a.result",
+                "MATCH (a:AGRAttempt {job_id: $id}) REMOVE a.result, a.analysis_inputs",
                 json!({"id": id}),
             )?;
             transaction.run(
@@ -393,6 +445,7 @@ impl JobStore for Jobs {
         };
         let mut job = before.clone();
         job.apply(job.generation, &Event::Claim, None, now_ms())?;
+        super::analysis::freeze(&transaction, &mut job)?;
         save(&transaction, &job)?;
         let job = self.commit(transaction, Some(&before), job)?;
         Ok((job.state == State::Running).then_some(job))

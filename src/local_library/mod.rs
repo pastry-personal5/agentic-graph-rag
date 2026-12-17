@@ -1,3 +1,6 @@
+mod analysis;
+#[cfg(test)]
+pub(crate) use analysis::Input as AnalysisInput;
 pub(crate) mod browse;
 mod duplicates;
 mod imports;

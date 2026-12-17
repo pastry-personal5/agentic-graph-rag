@@ -12,9 +12,11 @@ ColumnLayout {
     required property int defaultLimit
     property bool available: true
     readonly property var calls: job?.calls ?? ({})
+    readonly property bool analysis: job?.kind === "analyze"
     readonly property bool editable: job?.state === "stopped"
-        || job?.kind === "import" && job?.state === "queued"
+        || (analysis || job?.kind === "import") && job?.state === "queued"
     signal limitRequested(string limit)
+    signal analyzeRequested()
 
     spacing: 8
 
@@ -29,6 +31,7 @@ ColumnLayout {
 
     Label {
         objectName: "descriptionsWritten"
+        visible: !root.analysis
         text: root.calls.described === 1 ? qsTr("1 description written")
             : qsTr("%L1 descriptions written").arg(root.calls.described ?? 0)
         wrapMode: Text.WordWrap
@@ -37,7 +40,7 @@ ColumnLayout {
 
     Label {
         objectName: "descriptionFailures"
-        visible: (root.calls.failed ?? 0) > 0
+        visible: !root.analysis && (root.calls.failed ?? 0) > 0
         text: root.calls.failed === 1 ? qsTr("1 photo could not be described")
             : qsTr("%L1 photos could not be described").arg(root.calls.failed ?? 0)
         wrapMode: Text.WordWrap
@@ -46,10 +49,18 @@ ColumnLayout {
 
     Label {
         objectName: "waitingForAnalysis"
-        visible: root.job?.state === "done"
+        visible: !root.analysis && root.job?.state === "done"
         text: qsTr("%L1 waiting for analysis").arg(root.calls.waitingAnalysis ?? 0)
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+    }
+
+    ShellButton {
+        objectName: "goToAnalyzeButton"
+        visible: !root.analysis && root.job?.state === "done" && (root.calls.waitingAnalysis ?? 0) > 0
+        enabled: root.available
+        text: qsTr("Go to Analyze")
+        onClicked: root.analyzeRequested()
     }
 
     RowLayout {

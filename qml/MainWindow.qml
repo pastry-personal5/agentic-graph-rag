@@ -30,6 +30,11 @@ ScaffoldWindow {
     readonly property var openedImport: JSON.parse(jobController.opened)
     readonly property var updateHistory: JSON.parse(jobController.updateHistory ?? '{"rows":[],"more":false}')
     readonly property var openedUpdate: JSON.parse(jobController.openedUpdate ?? '{"id":"","job":null}')
+    readonly property var analysisHistory: JSON.parse(jobController.analysisHistory ?? '{"rows":[],"more":false}')
+    readonly property var analysisSetup: JSON.parse(jobController.analysisSetup ?? "{}")
+    property string importJobId: ""
+    property string analysisJobId: ""
+    property bool showingAnalysisJob: false
     readonly property var importIssues: JSON.parse(jobController.issues)
     readonly property var importDuplicates: JSON.parse(jobController.duplicates)
     readonly property var importSelection: {
@@ -40,12 +45,13 @@ ScaffoldWindow {
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
     readonly property bool updateActive: destinations[selectedDestination].id === "open_update_library"
+    readonly property bool analysisActive: destinations[selectedDestination].id === "open_analyze"
     readonly property bool browseActive: destinations[selectedDestination].id === "open_browse"
     readonly property bool timelineHasFocus: mainCommandsAvailable && browseActive && !browserOpen
         && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
     readonly property var selectedJob: !browserOpen && jobsAvailable
-        ? (importActive ? openedImport.job : updateActive ? openedUpdate.job : null) : null
+        ? (importActive || analysisActive ? openedImport.job : updateActive ? openedUpdate.job : null) : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
     property alias bottomExpanded: bottom.expanded
@@ -108,6 +114,10 @@ ScaffoldWindow {
             } else if (destination >= 0) {
                 browserOpen = false
                 selectedDestination = destination
+                if (analysisActive)
+                    showAnalysis(analysisJobId)
+                else if (importActive && showingAnalysisJob)
+                    showImport(importJobId)
                 if (browseActive)
                     Qt.callLater(focusBrowse)
             } else if (tab >= 0) {
@@ -145,7 +155,10 @@ ScaffoldWindow {
     function runJob(command: string, job: var): void {
         if (!mainCommandsAvailable)
             return
-        if (command === "new_update" || command === "view_progress" && job?.kind === "update") {
+        if (command === "new_analysis" || command === "view_progress" && job?.kind === "analyze") {
+            browserOpen = false
+            showAnalysis(command === "new_analysis" ? "" : job.id)
+        } else if (command === "new_update" || command === "view_progress" && job?.kind === "update") {
             browserOpen = false
             showUpdate(command === "new_update" ? "" : job.id)
         } else if (command === "view_progress" && job || command === "new_import") {
@@ -235,8 +248,29 @@ ScaffoldWindow {
 
     function showImport(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_import")
+        importJobId = jobId
+        showingAnalysisJob = false
         jobController.open(jobId)
         Qt.callLater(focusImport)
+    }
+
+    function showAnalysis(jobId: string): void {
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_analyze")
+        analysisJobId = jobId
+        showingAnalysisJob = true
+        jobController.open(jobId)
+        if (jobId === "" && jobsAvailable)
+            jobController.estimateAnalysis("")
+        Qt.callLater(focusAnalysis)
+    }
+
+    function focusAnalysis(): void {
+        if (!analysisActive || browserOpen || !mainWindowActive || consentOpen)
+            return
+        if (analysisJobId !== "")
+            (workspace.listItem as ImportHistory)?.focusSelection()
+        else
+            (workspace.contentItem as AnalyzeSetup)?.focusFirst()
     }
 
     function showUpdate(jobId: string): void {
@@ -269,12 +303,19 @@ ScaffoldWindow {
         }
     }
 
+    onJobsAvailableChanged: {
+        if (analysisActive && jobsAvailable && analysisJobId === "")
+            jobController.estimateAnalysis("")
+    }
+
     Connections {
         target: root.jobController
 
         function onJobChanged(job: string): void {
             const saved = JSON.parse(job)
             bottom.recordJob(saved)
+            if (root.analysisActive && root.analysisJobId === "" && saved.state === "done")
+                root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
             if (root.browseActive && (saved.calls?.described ?? 0) > 0)
                 root.browseController.refresh()
         }
@@ -282,6 +323,10 @@ ScaffoldWindow {
             root.importAccount = ""
             if (root.importActive && root.openedImport.id === "")
                 root.showImport(id)
+        }
+        function onStartedAnalysis(id: string): void {
+            if (root.analysisActive)
+                root.showAnalysis(id)
         }
         function onStartedUpdate(id: string): void {
             if (root.browserOpen || root.updateActive)
@@ -315,6 +360,7 @@ ScaffoldWindow {
             separatorColor: root.separatorColor
             onCloseRequested: root.run("close_google_photos", null)
             onProgressRequested: session => root.runJob("view_progress", session)
+            onAnalyzeRequested: root.runJob("new_analysis", null)
         }
     }
 
@@ -332,6 +378,45 @@ ScaffoldWindow {
         BrowseDetails {
             controller: root.browseController
             upgradeRequired: root.importUpgrade
+        }
+    }
+
+    Component {
+        id: analysisListPane
+
+        ImportHistory {
+            analysis: true
+            history: root.analysisHistory
+            jobs: root.activeJobs.jobs
+            openId: root.analysisJobId
+            onCommandRequested: (command, job) => root.runJob(command, job)
+            onMoreRequested: root.jobController.moreAnalysisHistory()
+        }
+    }
+
+    Component {
+        id: analysisSetupPane
+
+        AnalyzeSetup {
+            setup: root.analysisSetup
+            defaultLimit: root.importSelection.callLimit ?? 10000
+            onEstimateRequested: account => root.jobController.estimateAnalysis(account)
+            onStartRequested: (account, all, limit) => root.jobController.startAnalysis(account, all, limit)
+            onImportRequested: root.showImport(root.importJobId)
+        }
+    }
+
+    Component {
+        id: analysisProgressPane
+
+        AnalyzeProgress {
+            job: root.openedImport.job
+            issues: root.importIssues.failed
+            defaultLimit: root.importSelection.callLimit ?? 10000
+            available: root.jobsAvailable
+            onCommandRequested: (command, job) => root.runJob(command, job)
+            onMoreIssuesRequested: root.jobController.moreIssues(true)
+            onFocusLeft: root.focusAnalysis()
         }
     }
 
@@ -486,7 +571,11 @@ ScaffoldWindow {
         transientParent: root
         controller: root.settingsController
         chooseFolder: () => root.chooseFolder()
-        onClosing: Qt.callLater(root.restoreMainFocus)
+        onClosing: {
+            Qt.callLater(root.restoreMainFocus)
+            if (root.analysisActive && root.analysisJobId === "" && root.jobsAvailable)
+                root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
+        }
     }
 
     ColumnLayout {
@@ -635,9 +724,13 @@ ScaffoldWindow {
                         listContent: !visible ? null
                             : root.browseActive && root.browseController ? browseListPane
                             : root.updateActive && root.jobsAvailable ? updateListPane
+                            : root.analysisActive && root.jobsAvailable ? analysisListPane
                             : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
                         destinationContent: root.browseActive && root.browseController ? browseDetailsPane
                             : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updateProgressPane : updateSetupPane)
+                            : root.analysisActive && root.jobsAvailable
+                                ? (root.analysisJobId === "" ? analysisSetupPane
+                                    : root.openedImport.job?.kind === "analyze" ? analysisProgressPane : placeholderPane)
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
                             : !root.jobsAvailable ? placeholderPane

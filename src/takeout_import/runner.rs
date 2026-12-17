@@ -8,7 +8,7 @@ use super::{
 use crate::local_library::{Failure, ImportError, Jobs, Writable};
 use agentic_graph_rag_core::{
     import::Interruption,
-    jobs::{Cancel, Job, JobRunner, Outcome, Phase, Progress, Report, tasks::Preparation},
+    jobs::{Cancel, Job, JobRunner, Kind, Outcome, Phase, Progress, Report, tasks::Preparation},
 };
 use std::{sync::Arc, thread, time::Duration};
 
@@ -16,6 +16,9 @@ pub struct ImportRunner(pub Arc<Writable>);
 
 impl JobRunner for ImportRunner {
     fn run(&self, job: &Job, cancel: &Cancel, report: Report<'_>) -> Outcome {
+        if job.payload.kind() == Kind::Analyze {
+            return run_analysis(&self.0, job, cancel, report);
+        }
         let limits = Limits {
             cancel: cancel.clone(),
             ..Limits::default()
@@ -132,4 +135,37 @@ fn settled<T>(
             result => return result,
         }
     }
+}
+
+fn run_analysis(
+    library: &Arc<Writable>,
+    job: &Job,
+    cancel: &Cancel,
+    report: Report<'_>,
+) -> Outcome {
+    use agentic_graph_rag_core::{
+        ai::{Unknown, WaitReason},
+        jobs::StoreError,
+    };
+    let store = Jobs(library.clone());
+    let claim = job.claim();
+    let finished = || match store.finish_analysis(&claim) {
+        Ok(()) => Outcome::Finished,
+        Err(StoreError::Rejected) => Outcome::Interrupted(Interruption::NotRunning),
+        Err(StoreError::Unavailable) => Outcome::LibraryLost,
+    };
+    report(Phase::Analyzing, None);
+    if job.analysis.is_some_and(|p| p.settled() == p.total) {
+        return finished();
+    }
+    let Some(service) = &library.photos else {
+        return Outcome::Waiting(WaitReason::Unknown(Unknown::InvalidProfile));
+    };
+    // The queue reporting callback is shared by the import and Analyze runners.
+    service
+        .analyze(&store, &claim, cancel, || report(Phase::Analyzing, None))
+        .unwrap_or_else(|| {
+            report(Phase::Analyzing, None);
+            finished()
+        })
 }

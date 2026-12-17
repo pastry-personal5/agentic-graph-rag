@@ -47,7 +47,35 @@ mod ffi {
         #[qproperty(QString, issues, READ = issues, NOTIFY = issues_changed)]
         #[qproperty(QString, duplicates, READ = duplicates, NOTIFY = duplicates_changed)]
         #[qproperty(QString, setup, READ = setup, NOTIFY = setup_changed)]
+        #[qproperty(QString, analysisHistory, READ = analysis_history, NOTIFY = analysis_history_changed)]
+        #[qproperty(QString, analysisSetup, READ = analysis_setup, NOTIFY = analysis_setup_changed)]
         type JobController = super::JobControllerRust;
+
+        fn analysis_history(self: &JobController) -> QString;
+        fn analysis_setup(self: &JobController) -> QString;
+        #[qinvokable]
+        #[cxx_name = "estimateAnalysis"]
+        fn estimate_analysis(self: Pin<&mut JobController>, account: &QString);
+        #[qinvokable]
+        #[cxx_name = "startAnalysis"]
+        fn start_analysis(
+            self: Pin<&mut JobController>,
+            account: &QString,
+            all: bool,
+            limit: &QString,
+        );
+        #[qinvokable]
+        #[cxx_name = "moreAnalysisHistory"]
+        fn more_analysis_history(self: &JobController);
+        #[qsignal]
+        #[cxx_name = "analysisHistoryChanged"]
+        fn analysis_history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "analysisSetupChanged"]
+        fn analysis_setup_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "startedAnalysis"]
+        fn started_analysis(self: Pin<&mut JobController>, id: QString);
 
         fn queue(self: &JobController) -> QString;
         fn active(self: &JobController) -> QString;
@@ -334,6 +362,13 @@ pub struct JobControllerRust {
     slideshow: (&'static str, u32),
     update_history: Vec<Job>,
     more_update_history: bool,
+    analysis_history: Vec<Job>,
+    more_analysis_history: bool,
+    analysis_estimate: Value,
+    analysis_estimate_failed: bool,
+    analysis_account: String,
+    analysis_request: u64,
+    analysis_pending: Option<AnalysisStart>,
     open_id: String,
     open: Option<View>,
     update_open_id: String,
@@ -357,6 +392,13 @@ pub struct JobControllerRust {
     replacing: Option<Target>,
     /// Sent but not confirmed. Repeating it finds the job it may have created.
     pending: Option<Request>,
+}
+
+struct AnalysisStart {
+    id: String,
+    account: String,
+    all: bool,
+    limit: u32,
 }
 
 thread_local! {
@@ -416,7 +458,7 @@ fn view_row(view: &View) -> Value {
             "start": start_item,
             "saved": job.checkpoint.as_ref().map(|checkpoint| checkpoint.anchor.as_str()),
         })),
-        Payload::Import(_) => None,
+        Payload::Import(_) | Payload::Analyze { .. } => None,
     };
     json!({
         "id": job.id, "generation": job.generation, "account": job.account.address,
@@ -435,6 +477,13 @@ fn view_row(view: &View) -> Value {
             "matched": checkpoint.matched, "failed": checkpoint.failed, "suppressed": checkpoint.suppressed,
         })),
         "updateTarget": update_target,
+        "analysisAll": matches!(job.payload, Payload::Analyze { all: true, .. }),
+        "analysisEstimate": match job.payload {
+            Payload::Analyze { estimated_items, .. } => Some(estimated_items),
+            _ => None,
+        },
+        "analysisProgress": job.analysis.map(|p| json!({"total": p.total, "succeeded": p.succeeded,
+            "settled": p.settled(), "skipped": p.skipped, "failed": p.failed, "triples": p.triples})),
         "calls": {
             "limit": job.calls.limit, "used": job.calls.used, "reserved": job.calls.reserved,
             "failed": job.calls.failed, "described": job.calls.described,
@@ -577,6 +626,88 @@ impl ffi::JobController {
             &json!({"rows": self.rust().update_history.iter().map(job_row).collect::<Vec<_>>(),
             "more": self.more_update_history}),
         )
+    }
+
+    fn analysis_history(&self) -> QString {
+        text(
+            &json!({"rows": self.rust().analysis_history.iter().map(job_row).collect::<Vec<_>>(),
+            "more": self.more_analysis_history}),
+        )
+    }
+
+    fn analysis_setup(&self) -> QString {
+        let pending = self
+            .analysis_pending
+            .as_ref()
+            .map(|start| json!({"account": start.account, "all": start.all, "limit": start.limit}));
+        text(
+            &json!({"estimate": self.analysis_estimate, "account": self.analysis_account,
+            "pending": pending, "estimateFailed": self.analysis_estimate_failed}),
+        )
+    }
+
+    fn estimate_analysis(mut self: Pin<&mut Self>, account: &QString) {
+        let account = self
+            .analysis_pending
+            .as_ref()
+            .map_or_else(|| account.to_string(), |start| start.account.clone());
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.analysis_request += 1;
+            state.analysis_estimate_failed = false;
+            state.analysis_account = account.clone();
+            // Preserve the list of choices while a new estimate is loading.
+            for key in ["photos", "all", "waiting", "metered"] {
+                if let Some(estimate) = state.analysis_estimate.as_object_mut() {
+                    estimate.remove(key);
+                }
+            }
+        }
+        self.send(Command::EstimateAnalysis {
+            request: self.analysis_request,
+            account: (!account.is_empty()).then_some(account),
+        });
+        self.analysis_setup_changed();
+    }
+
+    fn start_analysis(mut self: Pin<&mut Self>, account: &QString, all: bool, limit: &QString) {
+        if self.analysis_pending.is_none() {
+            let Ok(limit) = ai::call_limit(&limit.to_string()) else {
+                return self.refused(QString::from("call_limit"));
+            };
+            let Ok(id) = local_library::new_id() else {
+                return self.refused(QString::from("unavailable"));
+            };
+            self.as_mut().rust_mut().analysis_pending = Some(AnalysisStart {
+                id,
+                account: account.to_string(),
+                all,
+                limit,
+            });
+        }
+        if let Some(start) = &self.analysis_pending {
+            self.send(Command::StartAnalysis {
+                id: start.id.clone(),
+                account: (!start.account.is_empty()).then(|| start.account.clone()),
+                all: start.all,
+                limit: start.limit,
+            });
+        }
+        self.analysis_setup_changed();
+    }
+
+    fn more_analysis_history(&self) {
+        if let Some(last) = self
+            .rust()
+            .analysis_history
+            .last()
+            .filter(|_| self.more_analysis_history)
+        {
+            self.send(Command::History(
+                Kind::Analyze,
+                Some((last.created_ms, last.id.clone())),
+            ));
+        }
     }
 
     fn slideshow(&self) -> QString {
@@ -965,6 +1096,10 @@ impl ffi::JobController {
                             state.more_update_history = rows.len() == HISTORY_PAGE;
                             &mut state.update_history
                         }
+                        Kind::Analyze => {
+                            state.more_analysis_history = rows.len() == HISTORY_PAGE;
+                            &mut state.analysis_history
+                        }
                     };
                     if first {
                         *history = rows;
@@ -980,6 +1115,7 @@ impl ffi::JobController {
                 match kind {
                     Kind::Import => self.history_changed(),
                     Kind::Update => self.update_history_changed(),
+                    Kind::Analyze => self.analysis_history_changed(),
                 }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
@@ -1081,7 +1217,34 @@ impl ffi::JobController {
                 }
             }
             Update::Checked { request, result } if request == self.request => self.checked(result),
+            Update::AnalysisEstimate {
+                epoch,
+                request,
+                value,
+            } if epoch == current && request == self.analysis_request => {
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    state.analysis_estimate_failed = value.is_none();
+                    if let Some(value) = value {
+                        state.analysis_estimate = value;
+                    }
+                }
+                self.analysis_setup_changed();
+            }
             Update::Started(job) => {
+                if job.payload.kind() == Kind::Analyze {
+                    if self
+                        .analysis_pending
+                        .as_ref()
+                        .is_none_or(|start| start.id != job.id)
+                    {
+                        return;
+                    }
+                    self.as_mut().rust_mut().analysis_pending = None;
+                    self.as_mut().analysis_setup_changed();
+                    self.started_analysis(QString::from(job.id.as_str()));
+                    return;
+                }
                 if job.payload.kind() == Kind::Update {
                     self.started_update(QString::from(job.id.as_str()));
                     return;
@@ -1126,6 +1289,12 @@ impl ffi::JobController {
                 current.more_history = false;
                 current.update_history.clear();
                 current.more_update_history = false;
+                current.analysis_history.clear();
+                current.more_analysis_history = false;
+                current.analysis_estimate = Value::Null;
+                current.analysis_estimate_failed = false;
+                current.analysis_pending = None;
+                current.analysis_request += 1;
                 current.update_open_id.clear();
                 current.update_open = None;
                 current.update_copies = Default::default();
@@ -1143,6 +1312,8 @@ impl ffi::JobController {
             self.as_mut().active_changed();
             self.as_mut().history_changed();
             self.as_mut().update_history_changed();
+            self.as_mut().analysis_history_changed();
+            self.as_mut().analysis_setup_changed();
             self.as_mut().opened_update_changed();
             self.as_mut().opened_changed();
             self.as_mut().duplicates_changed();
@@ -1165,6 +1336,7 @@ impl ffi::JobController {
                     let rows = match kind {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
+                        Kind::Analyze => &mut state.analysis_history,
                     };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
@@ -1179,6 +1351,17 @@ impl ffi::JobController {
                 match kind {
                     Kind::Import => self.as_mut().history_changed(),
                     Kind::Update => self.as_mut().update_history_changed(),
+                    Kind::Analyze => self.as_mut().analysis_history_changed(),
+                }
+                if kind == Kind::Analyze && job.state == State::Done {
+                    if !self.update_open_id.is_empty() {
+                        self.send(Command::View(self.update_open_id.clone()));
+                    }
+                    if self.open.as_ref().is_some_and(|view| {
+                        view.job.payload.kind() == Kind::Import && view.job.state == State::Done
+                    }) {
+                        self.send(Command::View(self.open_id.clone()));
+                    }
                 }
                 if job.id == self.update_open_id {
                     self.send(Command::View(job.id.clone()));

@@ -12,7 +12,8 @@ Pane {
     required property var jobs
     required property string openId
     property bool update: false
-    readonly property string historyTitle: update ? qsTr("Update history") : qsTr("Import history")
+    property bool analysis: false
+    readonly property string historyTitle: analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import history")
     signal commandRequested(string command, var job)
     signal moreRequested()
 
@@ -28,7 +29,7 @@ Pane {
     onShownChanged: rows.sync(shown)
     Component.onCompleted: rows.sync(shown)
 
-    objectName: update ? "updateHistory" : "importHistory"
+    objectName: analysis ? "analysisHistory" : update ? "updateHistory" : "importHistory"
     padding: 12
     background: Rectangle { color: root.palette.base }
 
@@ -48,17 +49,17 @@ Pane {
                 Accessible.role: Accessible.Heading
             }
             ShellButton {
-                objectName: root.update ? "newUpdateButton" : "newImportButton"
-                text: root.update ? qsTr("New update") : qsTr("New import")
+                objectName: root.analysis ? "newAnalysisButton" : root.update ? "newUpdateButton" : "newImportButton"
+                text: root.analysis ? qsTr("New analysis") : root.update ? qsTr("New update") : qsTr("New import")
                 highlighted: root.openId !== ""
-                onClicked: root.commandRequested(root.update ? "new_update" : "new_import", null)
+                onClicked: root.commandRequested(root.analysis ? "new_analysis" : root.update ? "new_update" : "new_import", null)
             }
         }
 
         ListView {
             id: list
 
-            objectName: root.update ? "updateHistoryList" : "importHistoryList"
+            objectName: root.analysis ? "analysisHistoryList" : root.update ? "updateHistoryList" : "importHistoryList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -87,8 +88,8 @@ Pane {
                 focusPolicy: Qt.NoFocus
                 highlighted: rowId === root.openId
                 padding: 10
-                text: job.account
-                Accessible.name: [job.account, words.status(job), words.when(job.started ?? job.created)].join(", ")
+                text: job.account || qsTr("All accounts")
+                Accessible.name: [text, words.status(job), words.when(job.started ?? job.created)].join(", ")
                 onClicked: {
                     list.currentIndex = index
                     list.forceActiveFocus()
@@ -100,7 +101,7 @@ Pane {
 
                     Label {
                         Layout.fillWidth: true
-                        text: row.job.account
+                        text: row.text
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
                         font.weight: row.highlighted ? Font.DemiBold : Font.Normal
@@ -141,7 +142,7 @@ Pane {
             Label {
                 anchors.fill: parent
                 visible: list.count === 0
-                text: root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
+                text: root.analysis ? qsTr("No analyses yet.") : root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
                 color: root.palette.placeholderText
             }
         }

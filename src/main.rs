@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 mod ai_backends;
+#[cfg(target_os = "macos")]
+mod analysis;
 mod app_log;
 #[cfg(target_os = "macos")]
 mod browse_controller;

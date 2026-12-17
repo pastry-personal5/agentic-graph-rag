@@ -200,13 +200,13 @@ Notes: Import and Update library publish versioned title and description pairs f
 
 ### P1-M15 — Analyze
 
-Status: Planned
+Status: Done
 
 Goal: Run Analyze on waiting or all described items for one or all accounts, publishing validated, connected triples with evidence and replacing prior AI findings after successful reanalysis.
 
 Plan: [Overview](milestone-15-analyze-overview.md) · [Architecture](milestone-15-analyze-architecture.md)
 
-Notes: Seed descriptions to verify Analyze independently while P1-M14's connector is being qualified. End-to-end acceptance uses descriptions produced by P1-M14.
+Notes: Live extraction passed on Ollama. Live PNG input and label tests passed on oMLX. The native Analyze walkthrough passed on synthetic data. [Acceptance evidence](milestone-15-analyze-overview.md#acceptance-evidence)
 
 ### P1-M16 — Video Descriptions and Evidence
 

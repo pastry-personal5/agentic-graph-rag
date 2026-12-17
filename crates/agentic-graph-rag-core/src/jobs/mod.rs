@@ -157,6 +157,7 @@ pub enum Selection {
 pub enum Kind {
     Import,
     Update,
+    Analyze,
 }
 
 impl Kind {
@@ -164,12 +165,18 @@ impl Kind {
         match self {
             Self::Import => "import",
             Self::Update => "update",
+            Self::Analyze => "analyze",
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Payload {
+    Analyze {
+        account_id: Option<String>,
+        all: bool,
+        estimated_items: u64,
+    },
     Import(Selection),
     Update {
         account_id: String,
@@ -182,13 +189,14 @@ impl Payload {
         match self {
             Self::Import(_) => Kind::Import,
             Self::Update { .. } => Kind::Update,
+            Self::Analyze { .. } => Kind::Analyze,
         }
     }
 
     pub fn export(&self) -> Option<&Selection> {
         match self {
             Self::Import(selection) => Some(selection),
-            Self::Update { .. } => None,
+            Self::Update { .. } | Self::Analyze { .. } => None,
         }
     }
 }
@@ -213,6 +221,21 @@ pub struct Progress {
     pub totals: Counts,
     /// Entries with an [`Issue::FAILED`](crate::import::Issue::FAILED) issue.
     pub failed: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AnalysisProgress {
+    pub total: u64,
+    pub succeeded: u64,
+    pub skipped: u64,
+    pub failed: u64,
+    pub triples: u64,
+}
+
+impl AnalysisProgress {
+    pub fn settled(self) -> u64 {
+        self.succeeded + self.skipped + self.failed
+    }
 }
 
 /// What the owner asked to run. The caller makes the ID, so repeating a
@@ -283,6 +306,7 @@ pub struct Job {
     /// Missing until the export has been checked.
     pub progress: Option<Progress>,
     pub checkpoint: Option<Box<UpdateCheckpoint>>,
+    pub analysis: Option<AnalysisProgress>,
     pub calls: Calls,
 }
 
@@ -330,6 +354,7 @@ impl Job {
             settled_ms: None,
             progress: None,
             checkpoint: None,
+            analysis: None,
             calls: Calls {
                 limit: Some(request.limit),
                 ..Calls::default()
@@ -431,6 +456,7 @@ pub enum Phase {
     Verifying,
     Describing,
     Updating,
+    Analyzing,
 }
 
 impl Phase {
@@ -441,6 +467,7 @@ impl Phase {
             Self::Verifying => "verifying",
             Self::Describing => "describing",
             Self::Updating => "updating",
+            Self::Analyzing => "analyzing",
         }
     }
 }

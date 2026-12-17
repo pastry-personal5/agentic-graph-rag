@@ -49,6 +49,16 @@ pub enum Command {
     /// A library check settled. `None` means the library cannot be used now.
     Library(Option<Ready>),
     Start(Request),
+    EstimateAnalysis {
+        request: u64,
+        account: Option<String>,
+    },
+    StartAnalysis {
+        id: String,
+        account: Option<String>,
+        all: bool,
+        limit: u32,
+    },
     StartUpdate {
         request: Request,
         resume: Option<String>,
@@ -180,6 +190,11 @@ pub enum Update {
         result: Result<Selection, Interruption>,
     },
     Started(Job),
+    AnalysisEstimate {
+        epoch: u64,
+        request: u64,
+        value: Option<serde_json::Value>,
+    },
     /// A command did not apply, or its outcome could not be confirmed.
     Playback {
         state: &'static str,
@@ -477,6 +492,7 @@ impl Service {
                 self.set_state("ready");
                 self.with_queue(Command::History(Kind::Import, None));
                 self.with_queue(Command::History(Kind::Update, None));
+                self.with_queue(Command::History(Kind::Analyze, None));
                 let _ = self.wake.try_send(());
             }
             Err(reason) => self.set_state(reason.code()),
@@ -666,7 +682,10 @@ impl Service {
 
     fn with_queue(&self, command: Command) {
         let Some(open) = self.current() else {
-            if matches!(command, Command::Start(_) | Command::Act { .. }) {
+            if matches!(
+                command,
+                Command::Start(_) | Command::StartAnalysis { .. } | Command::Act { .. }
+            ) {
                 self.send(Update::Refused("unavailable"));
             }
             return;
@@ -679,6 +698,27 @@ impl Service {
                     self.send(Update::Started(job));
                 })
             }
+            Command::EstimateAnalysis { request, account } => {
+                self.send(Update::AnalysisEstimate {
+                    epoch,
+                    request,
+                    value: queue.store().analysis_estimate(account.as_deref()).ok(),
+                });
+                Ok(())
+            }
+            Command::StartAnalysis {
+                id,
+                account,
+                all,
+                limit,
+            } => queue
+                .store()
+                .analysis_request(account, all, id, limit)
+                .and_then(|request| queue.start(&request))
+                .map(|job| {
+                    let _ = self.wake.try_send(());
+                    self.send(Update::Started(job));
+                }),
             Command::Act {
                 id,
                 generation,

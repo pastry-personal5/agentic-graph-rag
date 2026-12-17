@@ -35,6 +35,8 @@ fn main() {
         "qml/LibraryUpgrade.qml",
         "qml/ImportDuplicates.qml",
         "qml/ImportHistory.qml",
+        "qml/AnalyzeProgress.qml",
+        "qml/AnalyzeSetup.qml",
         "qml/ImportProgress.qml",
         "qml/ImportSetup.qml",
         "qml/UpdateSetup.qml",

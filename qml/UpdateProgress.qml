@@ -46,6 +46,7 @@ ScrollView {
             defaultLimit: root.defaultLimit
             available: root.available
             Layout.fillWidth: true
+            onAnalyzeRequested: root.commandRequested("new_analysis", null)
             onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
         }
 

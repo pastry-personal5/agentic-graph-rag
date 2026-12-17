@@ -15,7 +15,7 @@ pub const OMLX_ENDPOINT: &str = "http://127.0.0.1:8196";
 const ALIAS_LIMIT: usize = 32;
 
 /// Tasks whose workflow milestone has enabled dispatch.
-pub const ENABLED_TASKS: &[Task] = &[Task::PhotoTitle, Task::PhotoDescription];
+pub const ENABLED_TASKS: &[Task] = &[Task::PhotoTitle, Task::PhotoDescription, Task::BuildTriples];
 
 /// A backend type. To add one, add a variant, its entry in [`Kind::ALL`] and
 /// [`Kind::spec`], and its connector arms in the desktop adapter.
@@ -108,7 +108,7 @@ impl Kind {
                 endpoint: Some(OMLX_ENDPOINT),
                 pinned_model: None,
                 grants: GrantPolicy::None,
-                // alt-ai v5.1.0 refuses schema requests on oMLX.
+                // alt-ai refuses schema requests on oMLX.
                 schema: false,
                 metered: false,
             },
@@ -471,12 +471,6 @@ impl Task {
         let schema = kind.spec().schema;
         match self {
             Task::VideoTitle | Task::VideoDescription => None,
-            Task::PhotoTitle | Task::PhotoDescription if kind == Kind::Ollama => {
-                Some(Shape::Image {
-                    media_type: "image/jpeg",
-                    schema,
-                })
-            }
             Task::PhotoTitle | Task::PhotoDescription | Task::ReviewTriples => Some(Shape::Image {
                 media_type: "image/png",
                 schema,

@@ -42,6 +42,31 @@ NSDictionary* section(NSDictionary* values, CFStringRef key) {
     return [value isKindOfClass:[NSDictionary class]] ? value : @{};
 }
 
+void capture_metadata(NSDictionary* values, NSMutableDictionary* found) {
+    NSDictionary* exif = section(values, kCGImagePropertyExifDictionary);
+    found[@"time"] = text(exif, kCGImagePropertyExifDateTimeOriginal);
+    found[@"fraction"] = text(exif, kCGImagePropertyExifSubsecTimeOriginal);
+    found[@"offset"] = text(exif, kCGImagePropertyExifOffsetTimeOriginal);
+}
+
+void camera_metadata(NSDictionary* values, NSMutableDictionary* found) {
+    NSDictionary* gps = section(values, kCGImagePropertyGPSDictionary);
+    NSNumber* latitude = number(gps, kCGImagePropertyGPSLatitude);
+    NSNumber* longitude = number(gps, kCGImagePropertyGPSLongitude);
+    if (latitude && longitude && std::isfinite(latitude.doubleValue)
+        && std::isfinite(longitude.doubleValue)) {
+        const bool south = [text(gps, kCGImagePropertyGPSLatitudeRef) isEqualToString:@"S"];
+        const bool west = [text(gps, kCGImagePropertyGPSLongitudeRef) isEqualToString:@"W"];
+        found[@"latitude"] = @(latitude.doubleValue * (south ? -1 : 1));
+        found[@"longitude"] = @(longitude.doubleValue * (west ? -1 : 1));
+        NSNumber* altitude = number(gps, kCGImagePropertyGPSAltitude);
+        if (altitude && std::isfinite(altitude.doubleValue)) {
+            const bool below = number(gps, kCGImagePropertyGPSAltitudeRef).intValue == 1;
+            found[@"altitude"] = @(altitude.doubleValue * (below ? -1 : 1));
+        }
+    }
+}
+
 // Draws over white so transparent images stay readable, and drops all metadata.
 NSData* encode(CGImageRef image, bool png = false) {
     const size_t width = CGImageGetWidth(image);
@@ -92,29 +117,12 @@ int read_image(NSURL* url, uint64_t max_pixels, size_t max_frames, int side,
     found[@"width"] = @(turned ? height : width);
     found[@"height"] = @(turned ? width : height);
 
-    NSDictionary* exif = section(values, kCGImagePropertyExifDictionary);
-    found[@"time"] = text(exif, kCGImagePropertyExifDateTimeOriginal);
-    found[@"fraction"] = text(exif, kCGImagePropertyExifSubsecTimeOriginal);
-    found[@"offset"] = text(exif, kCGImagePropertyExifOffsetTimeOriginal);
+    capture_metadata(values, found);
     found[@"caption"] = text(section(values, kCGImagePropertyIPTCDictionary),
                             kCGImagePropertyIPTCCaptionAbstract)
         ?: text(section(values, kCGImagePropertyTIFFDictionary),
             kCGImagePropertyTIFFImageDescription);
-    NSDictionary* gps = section(values, kCGImagePropertyGPSDictionary);
-    NSNumber* latitude = number(gps, kCGImagePropertyGPSLatitude);
-    NSNumber* longitude = number(gps, kCGImagePropertyGPSLongitude);
-    if (latitude && longitude && std::isfinite(latitude.doubleValue)
-        && std::isfinite(longitude.doubleValue)) {
-        const bool south = [text(gps, kCGImagePropertyGPSLatitudeRef) isEqualToString:@"S"];
-        const bool west = [text(gps, kCGImagePropertyGPSLongitudeRef) isEqualToString:@"W"];
-        found[@"latitude"] = @(latitude.doubleValue * (south ? -1 : 1));
-        found[@"longitude"] = @(longitude.doubleValue * (west ? -1 : 1));
-        NSNumber* altitude = number(gps, kCGImagePropertyGPSAltitude);
-        if (altitude && std::isfinite(altitude.doubleValue)) {
-            const bool below = number(gps, kCGImagePropertyGPSAltitudeRef).intValue == 1;
-            found[@"altitude"] = @(altitude.doubleValue * (below ? -1 : 1));
-        }
-    }
+    camera_metadata(values, found);
 
     auto small = own(CGImageSourceCreateThumbnailAtIndex(source.get(), primary,
         (CFDictionaryRef) @{
@@ -284,7 +292,8 @@ extern "C" bool takeout_compose(const uint8_t* text, size_t length, uint8_t* out
 
 // Render only the primary still at its source resolution and omit source metadata.
 extern "C" bool takeout_render_original(const char* path, bool png, uint64_t max_pixels,
-    uint8_t* output, size_t capacity, size_t* length, size_t* dimensions) {
+    uint8_t* output, size_t capacity, size_t* length, size_t* dimensions,
+    uint8_t* metadata, size_t metadata_capacity, size_t* metadata_length) {
     @autoreleasepool {
         @try {
             NSURL* url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO
@@ -317,6 +326,12 @@ extern "C" bool takeout_render_original(const char* path, bool png, uint64_t max
             }
             dimensions[0] = CGImageGetWidth(oriented.get());
             dimensions[1] = CGImageGetHeight(oriented.get());
+            NSMutableDictionary* found = [NSMutableDictionary dictionary];
+            capture_metadata(values, found);
+            camera_metadata(values, found);
+            found[@"format"] = (NSString*)CGImageSourceGetType(source.get());
+            NSData* encoded = [NSJSONSerialization dataWithJSONObject:found options:0 error:nil];
+            copy(encoded, metadata, metadata_capacity, metadata_length);
             return copy(encode(oriented.get(), png), output, capacity, length);
         } @catch (NSException*) {
             return false;

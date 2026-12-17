@@ -336,7 +336,7 @@ impl Host {
         task: Task,
     ) -> alt_ai::Profile {
         let mut profile = self.profile(backend, model);
-        if backend.kind == Kind::Ollama && is_photo(task) {
+        if uses_local_ollama(backend, task) {
             profile.config = ConnectorConfig::OllamaLocal {
                 endpoint: backend.endpoint.clone(),
             };
@@ -492,8 +492,12 @@ fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> 
     }
 }
 
-fn is_photo(task: Task) -> bool {
-    matches!(task, Task::PhotoTitle | Task::PhotoDescription)
+fn uses_local_ollama(backend: &Backend, task: Task) -> bool {
+    backend.kind == Kind::Ollama
+        && matches!(
+            task,
+            Task::PhotoTitle | Task::PhotoDescription | Task::BuildTriples
+        )
 }
 
 pub(crate) fn task_options(
@@ -501,8 +505,25 @@ pub(crate) fn task_options(
     effort: Option<Effort>,
     task: Task,
 ) -> ProviderOptions {
-    if backend.kind == Kind::Ollama && is_photo(task) {
-        ProviderOptions::OllamaLocal(OllamaLocalOptions::new(4096, 300, backend.think, 1024, 0.0))
+    if uses_local_ollama(backend, task) {
+        // Ollama counts thinking tokens against the prediction limit.
+        let prediction_limit = match (task, backend.think) {
+            (Task::BuildTriples, true) => 4096,
+            (Task::BuildTriples, false) => 2048,
+            (_, true) => 3072,
+            (_, false) => 1024,
+        };
+        ProviderOptions::OllamaLocal(OllamaLocalOptions::new(
+            if task == Task::BuildTriples {
+                16384
+            } else {
+                4096
+            },
+            300,
+            backend.think,
+            prediction_limit,
+            0.0,
+        ))
     } else {
         options(backend, effort, 1024)
     }
@@ -565,7 +586,7 @@ pub(crate) async fn support_evidence(
         let Some(shape) = task.shape(backend.kind) else {
             continue;
         };
-        let slot = if backend.kind == Kind::Ollama && is_photo(task) {
+        let slot = if uses_local_ollama(backend, task) {
             if agentic_graph_rag_core::ai::endpoint_parts(&backend.endpoint).0 == "localhost" {
                 results.push((task, Support::Unknown(Unknown::LocalPhotoEndpoint), None));
                 continue;
@@ -583,6 +604,23 @@ pub(crate) async fn support_evidence(
         }
         let shape = request_shape(backend, shape, effort, task);
         let (answer, version) = match slot.as_ref().expect("capability report was requested") {
+            Ok(report)
+                if task == Task::BuildTriples
+                    && [
+                        report.check.configuration,
+                        report.check.transport,
+                        report.check.authentication,
+                        report.check.model,
+                    ]
+                    .contains(&alt_ai::StageStatus::Failed) =>
+            {
+                results.push((
+                    task,
+                    Support::Unknown(Unknown::ObservationFailed),
+                    report.check.provider_version.clone(),
+                ));
+                continue;
+            }
             Ok(report) => (
                 report.support(&shape),
                 report.check.provider_version.clone(),
@@ -704,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn ollama_photo_tasks_share_the_qualified_local_jpeg_route() {
+    fn ollama_photo_tasks_share_the_qualified_local_png_route() {
         let fixture = fixture();
         let mut row = Backend::new("local".into(), Kind::Ollama);
         let model = "qwen3.6:35b-a3b";
@@ -713,17 +751,21 @@ mod tests {
                 fixture.host.task_profile(&row, model, task).config,
                 ConnectorConfig::OllamaLocal { .. }
             ));
+            let shape = request_shape(&row, task.shape(Kind::Ollama).unwrap(), None, task);
             assert_eq!(
-                task.shape(Kind::Ollama),
-                Some(Shape::Image {
-                    media_type: "image/jpeg",
-                    schema: false
-                })
+                shape.messages,
+                [MessageShape::new(
+                    Role::User,
+                    vec![
+                        PartShape::Text,
+                        PartShape::Image {
+                            media_type: "image/png".into(),
+                        },
+                    ],
+                )]
             );
-            assert!(matches!(
-                task_options(&row, None, task),
-                ProviderOptions::OllamaLocal(_)
-            ));
+            assert!(!shape.json_schema);
+            assert!(matches!(shape.options, ProviderOptions::OllamaLocal(_)));
         }
         assert!(matches!(
             fixture.host.profile(&row, model).config,
@@ -1206,7 +1248,7 @@ done
     }
 
     #[test]
-    fn answers_task_support_for_qualified_and_other_codex_versions() {
+    fn answers_task_support_across_qualified_codex_versions() {
         let fixture = fixture();
         let client = fixture.host.client();
         let row = codex_row(&fixture);
@@ -1216,30 +1258,37 @@ done
             (Task::VideoTitle, Some(Effort::Low)),
             (Task::Answer, Some(Effort::Low)),
         ];
-        fake_codex(&fixture, "0.178.0");
-        let answers = block_on(support(
-            &client,
-            &fixture.host,
-            &row,
-            "gpt-5.6-luna",
-            &tasks,
-        ));
-        assert_eq!(
-            answers,
-            [
-                (Task::PhotoTitle, Support::Supported),
-                (
-                    Task::PhotoDescription,
-                    Support::Unknown(Unknown::Unqualified)
-                ),
-                (Task::Answer, Support::Supported),
-            ]
-        );
+        for (revision, version) in [(1, "0.178.0"), (2, "0.179.0")] {
+            fake_codex(&fixture, version);
+            let profile_row = Backend {
+                revision,
+                ..row.clone()
+            };
+            let answers = block_on(support(
+                &client,
+                &fixture.host,
+                &profile_row,
+                "gpt-5.6-luna",
+                &tasks,
+            ));
+            assert_eq!(
+                answers,
+                [
+                    (Task::PhotoTitle, Support::Supported),
+                    (
+                        Task::PhotoDescription,
+                        Support::Unknown(Unknown::Unqualified)
+                    ),
+                    (Task::Answer, Support::Supported),
+                ],
+                "{version}"
+            );
+        }
         let other = block_on(support(&client, &fixture.host, &row, "plain", &tasks));
         assert_eq!(other[0].1, Support::Unknown(Unknown::Unqualified));
 
-        fake_codex(&fixture, "0.179.0");
-        let unqualified = Backend { revision: 2, ..row };
+        fake_codex(&fixture, "1.0.0");
+        let unqualified = Backend { revision: 3, ..row };
         let answers = block_on(support(
             &client,
             &fixture.host,

@@ -124,6 +124,23 @@ Item {
             compare(shell.importActive, true)
         }
 
+        function test_completedResultsOpenAnalysisSetupWithoutQueuing_data() {
+            return [{tag: "import", kind: "import"}, {tag: "foreground update", kind: "update"}]
+        }
+
+        function test_completedResultsOpenAnalysisSetupWithoutQueuing(data) {
+            const done = jobs.row("done", "done", {
+                kind: data.kind, calls: {described: 1, waitingAnalysis: 1, used: 0, reserved: 0}
+            })
+            jobs.publish([done], [])
+            shell.runJob("view_progress", done)
+            click(control("goToAnalyzeButton"))
+            tryCompare(shell, "analysisActive", true)
+            verify(control("analyzeSetup").visible)
+            tryCompare(control("analysisAccount"), "activeFocus", true)
+            verify(!jobs.calls.some(call => call.startsWith("startAnalysis ")))
+        }
+
         function test_setupExplainsWhatIsMissing() {
             shell.run("open_import", null);
             const start = control("startImportButton");

@@ -55,6 +55,7 @@ FocusScope {
     property WebEngineProfile profile: null
     signal closeRequested()
     signal progressRequested(var session)
+    signal analyzeRequested()
 
     function openSavedItem(account: string, address: string, item: string): void {
         openItemMessage = qsTr("Open the Google Photos timeline for %1, then select Open Item again.").arg(address)
@@ -312,6 +313,7 @@ FocusScope {
             resumeSession: root.resumeSession
             slideshow: root.slideshow
             session: root.updateSession
+            onAnalyzeRequested: root.analyzeRequested()
             calls: root.calls
             onStartRequested: (seconds, resume, limit) => root.controller.startUpdate(JSON.stringify(root.status), seconds, resume, limit)
             onControlRequested: action => root.controller.controlUpdate(action)

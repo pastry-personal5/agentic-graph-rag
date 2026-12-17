@@ -10,6 +10,8 @@ Reuse [P1-M12 task assignments](milestone-12-settings-and-ai-backends-architectu
 
 ## Connector and request qualification
 
+P1-M15 switches the Ollama photo title and description requests to qualified PNG input. The table below records the P1-M14 request shapes. [Current photo input](milestone-15-analyze-architecture.md#photo-input-fallback)
+
 Keep the [P1-M32 alt-ai v5.1.0 pin](milestone-32-ai-connectors-and-settings-polish-architecture.md). Use one request specification for the Settings support check and production dispatch of each photo task. It defines the connector mode, one user message with text followed by one still image, image MIME type, output shape, and provider options. Freeze and recheck this same specification with each saved assignment.
 
 | Saved backend type | Photo request and qualification |

@@ -8,6 +8,8 @@ QtObject {
     property string active: JSON.stringify({jobs: [], problems: []})
     property string history: JSON.stringify({rows: [], more: false})
     property string opened: JSON.stringify({id: "", job: null, chooseError: null})
+    property string analysisSetup: JSON.stringify({account: "", estimate: {photos: 2, all: 2, waiting: 1, metered: false}})
+    property string analysisHistory: JSON.stringify({rows: [], more: false})
     property string updateHistory: JSON.stringify({rows: [], more: false})
     property string openedUpdate: JSON.stringify({id: "", job: null})
     property string issues: JSON.stringify({failed: {rows: [], more: false}, notices: {rows: [], more: false}})
@@ -17,6 +19,7 @@ QtObject {
     signal jobChanged(string job)
     signal started(string id)
     signal startedUpdate(string id)
+    signal startedAnalysis(string id)
     signal refused(string code)
 
     readonly property var none: ({stop: false, resume: false, cancel: false, choose: false})
@@ -50,6 +53,9 @@ QtObject {
     function resume(id: string, generation: int): void { call("resume", id, generation) }
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }
     function moreHistory(): void { call("moreHistory") }
+    function estimateAnalysis(account: string): void { call("estimateAnalysis", account) }
+    function startAnalysis(account: string, all: bool, limit: string): void { call("startAnalysis", account, all, limit) }
+    function moreAnalysisHistory(): void { call("moreAnalysisHistory") }
     function moreUpdateHistory(): void { call("moreUpdateHistory") }
     function moreUpdateCopies(likely: bool): void { call("moreUpdateCopies", likely) }
     function moreViewerIssues(failed: bool): void { call("moreViewerIssues", failed) }

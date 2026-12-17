@@ -3,6 +3,7 @@
 use agentic_graph_rag_core::import::{
     Issue, Observation, Origin, Place, exif_time, iso6709, quicktime_capture,
 };
+use agentic_graph_rag_core::jobs::tasks::OriginalPhotoMetadata;
 use serde_json::Value;
 use std::{
     borrow::Cow,
@@ -44,6 +45,9 @@ unsafe extern "C" {
         capacity: usize,
         length: *mut usize,
         dimensions: *mut usize,
+        metadata: *mut u8,
+        metadata_capacity: usize,
+        metadata_length: *mut usize,
     ) -> bool;
     fn takeout_compose(
         text: *const u8,
@@ -55,13 +59,18 @@ unsafe extern "C" {
 }
 
 /// Leave room for base64 framing and the prompt in the connector's 4 MiB limit.
-pub(crate) fn render_original(path: &Path, png: bool) -> Option<(Vec<u8>, [usize; 2])> {
+pub(crate) fn render_original(
+    path: &Path,
+    png: bool,
+) -> Option<(Vec<u8>, [usize; 2], OriginalPhotoMetadata)> {
     const BYTES: usize = 3 * 1024 * 1024 - 8192;
     const PIXELS: u64 = 64_000_000;
     let path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut output = vec![0; BYTES];
     let mut length = 0;
     let mut dimensions = [0; 2];
+    let mut metadata = [0; 4096];
+    let mut metadata_length = 0;
     // The adapter receives an owned path and only writes within the supplied buffer.
     let rendered = unsafe {
         takeout_render_original(
@@ -72,13 +81,49 @@ pub(crate) fn render_original(path: &Path, png: bool) -> Option<(Vec<u8>, [usize
             BYTES,
             &mut length,
             dimensions.as_mut_ptr(),
+            metadata.as_mut_ptr(),
+            metadata.len(),
+            &mut metadata_length,
         )
     };
     if !rendered || length == 0 || length > BYTES {
         return None;
     }
     output.truncate(length);
-    Some((output, dimensions))
+    Some((
+        output,
+        dimensions,
+        original_metadata(metadata.get(..metadata_length).unwrap_or_default()),
+    ))
+}
+
+fn original_metadata(bytes: &[u8]) -> OriginalPhotoMetadata {
+    let Ok(found) = serde_json::from_slice::<Value>(bytes) else {
+        return OriginalPhotoMetadata::default();
+    };
+    let text = |key| found.get(key).and_then(Value::as_str);
+    let time = text("time").unwrap_or_default();
+    let (capture_ms, capture_local_time) = exif_time(time, text("fraction"), text("offset"));
+    // Normalize the camera's local date without converting it to UTC.
+    let (_, local) = exif_time(time, None, None);
+    OriginalPhotoMetadata {
+        format: text("format").map(str::to_owned),
+        capture_date: local.and_then(|value| value.get(..10).map(str::to_owned)),
+        capture_ms,
+        capture_local_time,
+        camera_place: camera_place(&found),
+    }
+}
+
+fn camera_place(found: &Value) -> Option<Place> {
+    let number = |name| found.get(name).and_then(Value::as_f64);
+    match (number("latitude"), number("longitude")) {
+        (Some(latitude), Some(longitude)) => Place::new(latitude, longitude, number("altitude")),
+        _ => found
+            .get("iso6709")
+            .and_then(Value::as_str)
+            .and_then(iso6709),
+    }
 }
 
 /// Compose a name, because some file systems return it decomposed.
@@ -187,7 +232,6 @@ pub fn read(path: &Path) -> Result<Media, Issue> {
     let found: Value =
         serde_json::from_slice(&json[..json_length]).map_err(|_| Issue::UnsupportedMedia)?;
     let text = |name| found.get(name).and_then(Value::as_str);
-    let number = |name| found.get(name).and_then(Value::as_f64);
     let mut observation = Observation::new(Origin::Embedded);
     if let Some(time) = text("time") {
         (observation.instant_ms, observation.local_time) =
@@ -195,10 +239,7 @@ pub fn read(path: &Path) -> Result<Media, Issue> {
     } else if let Some(time) = text("quicktime_time") {
         (observation.instant_ms, observation.local_time) = quicktime_capture(time);
     }
-    observation.camera_place = match (number("latitude"), number("longitude")) {
-        (Some(latitude), Some(longitude)) => Place::new(latitude, longitude, number("altitude")),
-        _ => text("iso6709").and_then(iso6709),
-    };
+    observation.camera_place = camera_place(&found);
     observation.caption = text("caption")
         .filter(|caption| !caption.trim().is_empty())
         .map(str::to_owned);

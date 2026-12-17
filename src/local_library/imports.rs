@@ -492,10 +492,17 @@ impl Writable {
     ) -> Result<Vec<IssueRow>, Failure> {
         let (position, key) = after.map_or((-2, ""), |row| (row.position, row.key.as_str()));
         issue_rows(&self.store().select(
-            "MATCH (s:AGRImport {request_id: $id}) MATCH (i:AGRIssue {import_id: s.id})
+            "MATCH (j:AGRJob {id: $id})
+             OPTIONAL MATCH (s:AGRImport {request_id: $id})
+             WITH coalesce(s.id, CASE j.kind WHEN 'analyze' THEN j.id END) AS report
+             MATCH (i:AGRIssue {import_id: report})
              WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
-                 AND (i.code IN $codes OR i.code = 'photo_description_failed') = $failed
-             RETURN i.key, i.position, i.code, i.path ORDER BY i.position, i.key LIMIT $limit",
+                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'analysis_failed']) = $failed
+             WITH i ORDER BY i.position, i.key LIMIT $limit
+             OPTIONAL MATCH (m:AGRMedia {id: i.media_id})
+             OPTIONAL MATCH (t:AGRGeneratedText {id: m.current_title_id})
+             RETURN i.key, i.position, i.code, CASE i.code WHEN 'analysis_failed' THEN t.text ELSE i.path END
+             ORDER BY i.position, i.key",
             json!({
                 "id": job_id, "position": position, "key": key, "limit": limit.clamp(1, 100),
                 "failed": failed, "codes": Issue::FAILED.map(Issue::code),
@@ -1059,11 +1066,22 @@ fn merge_viewer_media(
     transaction: &Transaction<'_>,
     merges: &HashMap<String, (Digest, String)>,
 ) -> Result<(), Failure> {
+    for (media, (_, keep)) in merges {
+        let replaced = transaction.run(
+            "MATCH (old:AGRMedia {id: $old}), (keep:AGRMedia {id: $keep})
+             WHERE (keep.described_input IS NULL OR keep.described_input <> keep.digest)
+               AND old.described_input = keep.digest RETURN keep.id",
+            json!({"old": media, "keep": keep}),
+        )?;
+        if !replaced.is_empty() {
+            super::analysis::invalidate(transaction, keep)?;
+        }
+    }
     let changes: Vec<_> = merges
         .iter()
         .map(|(old, (_, keep))| json!({"from": old, "keep": keep}))
         .collect();
-    for statement in [
+    transaction.run(
         "UNWIND $changes AS row
          MATCH (from:AGRMedia {id: row.from}), (keep:AGRMedia {id: row.keep})
          FOREACH (_ IN CASE WHEN keep.thumbnail IS NULL AND from.thumbnail IS NOT NULL THEN [1] ELSE [] END |
@@ -1084,6 +1102,13 @@ fn merge_viewer_media(
                  keep.current_description_id = from.current_description_id,
                  keep.described_input = from.described_input)
          SET keep.photo_input = coalesce(keep.photo_input, keep.digest, from.photo_input)",
+        json!({"changes": changes}),
+    )?;
+    for (media, (_, keep)) in merges {
+        super::analysis::transfer(transaction, media, keep)?;
+        super::analysis::purge(transaction, media)?;
+    }
+    for statement in [
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
              (g:AGRGeneratedText)-[link:AGR_TEXT_OF]->(:AGRMedia {id: row.from})
          MERGE (g)-[:AGR_TEXT_OF]->(keep) DELETE link",
@@ -1132,6 +1157,19 @@ fn merge_viewer_media(
         transaction.run(statement, json!({"changes": changes}))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+impl Writable {
+    pub(crate) fn fixture_merge_viewer_media(&self, from: &str, keep: &str) -> Result<(), Failure> {
+        let _files = self.lock_files()?;
+        let store = self.store();
+        let transaction = store.lock(&self.library_id)?;
+        let merges = HashMap::from([(from.to_owned(), (Digest::of(b"fixture"), keep.to_owned()))]);
+        merge_viewer_media(&transaction, &merges)?;
+        super::writes::advance_visible(&transaction)?;
+        transaction.commit()
+    }
 }
 
 /// Record that the account holds these items, and give every copy of them the

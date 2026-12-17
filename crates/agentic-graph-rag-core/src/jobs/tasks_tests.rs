@@ -639,6 +639,36 @@ fn the_estimate_is_zero_without_metered_categories_and_unknown_without_items() {
     assert_eq!(ai::estimate(None, 1), None);
     assert_eq!(
         ai::ENABLED_TASKS,
-        [Task::PhotoTitle, Task::PhotoDescription]
+        [Task::PhotoTitle, Task::PhotoDescription, Task::BuildTriples]
     );
+}
+
+#[test]
+fn a_rejected_or_uncertain_photo_has_one_submission() {
+    for (reply, used) in [(Reply::UnsentPermanent, 0), (Reply::Unknown, 1)] {
+        let store = Memory::new(10, &["photo"]);
+        let script = Script::new(vec![reply], Reply::Answer("unwanted retry".into()));
+        let cancel = Cancel::default();
+        let end = Dispatcher {
+            store: &store,
+            provider: &script,
+            clock: &Steps::default(),
+            profile: &|_| Ok(profile(Kind::Codex)),
+            default_limit: 5,
+            cancel: &cancel,
+        }
+        .run_prepared(&store.claim(), |_, profile| {
+            Ok(Preparation::Send(Call::Photo {
+                profile,
+                bytes: vec![1],
+                dimensions: [1, 1],
+                metadata: Box::default(),
+                provider_version: None,
+            }))
+        });
+        assert_eq!(end, None);
+        assert_eq!(script.sent.lock().unwrap().len(), 1);
+        assert_eq!(store.states(), [TaskState::Failed]);
+        assert_eq!((store.calls().used, store.calls().reserved), (used, 0));
+    }
 }

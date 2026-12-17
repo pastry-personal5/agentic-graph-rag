@@ -164,6 +164,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "6-populated" => (6, true),
         "7-populated" => (7, true),
         "8-populated" => (8, true),
+        "9-populated" => (9, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -246,6 +247,14 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                      metered: true, revision: 'd', settled: 'used'})",
             );
         }
+        if from >= 9 {
+            fixture.query(
+                "MATCH (m:AGRMedia {id: 'm'})
+                 SET m.current_description_id = 'prior-description', m.described_input = m.digest
+                 CREATE (:AGRGeneratedText {id: 'prior-description', text: 'A red kayak', kind: 'photo_description'})
+                        -[:AGR_TEXT_OF]->(m)",
+            );
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
@@ -269,6 +278,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             6 => 529,
             7 => 531,
             8 => 533,
+            9 => 534,
             _ if populated => 5,
             _ => 0,
         }
@@ -300,6 +310,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_generated_text_id",
             "DROP CONSTRAINT agr_generated_text_id",
             "AGRGeneratedText",
+        ),
+        9 => (
+            "agr_analysis_work_key",
+            "DROP CONSTRAINT agr_analysis_work_key",
+            "AGRAnalysisWork",
         ),
         _ => (
             "agr_media_unknown",
@@ -516,7 +531,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             let job = jobs.job(id).unwrap().unwrap();
             assert_eq!((job.state, job.generation), (state, generation), "{id}");
             assert_eq!(job.checkpoint.is_some(), update, "{id}");
-            let expected = if from == 8 && id == "prior-import" {
+            let expected = if from >= 8 && id == "prior-import" {
                 Calls {
                     limit: Some(9),
                     used: 1,
@@ -529,13 +544,13 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         }
         assert_eq!(
             fixture.query("MATCH (n:AGRTask|AGRAttempt) RETURN count(n)"),
-            [[json!(if from == 8 { 2 } else { 0 })]]
+            [[json!(if from >= 8 { 2 } else { 0 })]]
         );
     }
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5 | 6 | 7 | 8 => 521,
+            3 | 5..=9 => 521,
             _ => 1,
         };
         assert_eq!(

@@ -20,6 +20,7 @@ Pane {
     signal startRequested(string seconds, string resume, string limit)
     signal controlRequested(string action)
     signal progressRequested(var session)
+    signal analyzeRequested()
 
     function playbackMessage(): string {
         switch (slideshow.state) {
@@ -109,6 +110,12 @@ Pane {
             visible: !root.running && root.session?.kind === "update"
             text: qsTr("View progress")
             onClicked: root.progressRequested(root.session)
+        }
+
+        ShellButton {
+            visible: !root.running && root.session?.state === "done" && (root.session?.calls?.waitingAnalysis ?? 0) > 0
+            text: qsTr("Go to Analyze")
+            onClicked: root.analyzeRequested()
         }
 
         Label {

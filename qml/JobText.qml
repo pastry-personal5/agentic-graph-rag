@@ -3,6 +3,8 @@ import QtQuick
 /// Words for job states, reasons and issues.
 QtObject {
     function title(job: var): string {
+        if (job.kind === "analyze")
+            return qsTr("Analyze · %1").arg(job.account || qsTr("All accounts"))
         return job.kind === "update" ? qsTr("Update library · %1").arg(job.account)
             : qsTr("Import · %1").arg(job.account)
     }
@@ -31,6 +33,7 @@ QtObject {
         case "importing": return qsTr("Importing")
         case "describing": return qsTr("Writing titles and descriptions")
         case "verifying": return qsTr("Verifying export")
+        case "analyzing": return qsTr("Analyzing photos")
         case "updating": return qsTr("Updating library")
         default: return ""
         }
@@ -109,7 +112,7 @@ QtObject {
         case "expired": return qsTr("Support unknown: the check expired. Reopen Settings.")
         case "unqualified": return qsTr("Support unknown: this backend version, model, and effort are not qualified for this task.")
         case "ambiguous": return qsTr("Support unknown: more than one qualification applies.")
-        case "local_photo_endpoint": return qsTr("Set the Ollama host to a loopback IP address such as 127.0.0.1 for photo tasks.")
+        case "local_photo_endpoint": return qsTr("Set the Ollama host to a loopback IP address such as 127.0.0.1.")
         case "invalid_profile": return qsTr("Support unknown: the backend's command or profile is unavailable.")
         case "invalid_request": return qsTr("Support unknown: the backend can't select this model or represent this request.")
         case "connector_unavailable": return qsTr("Support unknown: this app has no connector for the backend.")
@@ -184,6 +187,7 @@ QtObject {
     function issue(code: string): string {
         switch (code) {
         case "item_unreadable": return qsTr("Could not read Google Photos details")
+        case "analysis_failed": return qsTr("Could not analyze this photo")
         case "photo_description_failed": return qsTr("Could not write a title and description for this photo")
         case "image_unavailable": return qsTr("Google Photos image unavailable")
         case "damaged_entry": return qsTr("Damaged in the export")
@@ -208,6 +212,8 @@ QtObject {
     function problem(row: var): string {
         switch (row.kind) {
         case "entries": {
+            if (row.job.kind === "analyze")
+                return qsTr("Could not analyze %L1 photos.").arg(row.job.calls?.failed ?? 0)
             const files = row.job.progress?.failed ?? 0
             const tasks = row.job.calls?.failed ?? 0
             const parts = [row.job.kind === "update" ? outcome(row.job)
