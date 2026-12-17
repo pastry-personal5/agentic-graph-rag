@@ -1,6 +1,6 @@
 # Text-only graph extraction for Analyze (src/analysis.rs).
 # Raise version when the rendered prompt changes: it is part of each claim's signature.
-version: 4
+version: 7
 variables: [max_claims, max_evidence, pairs, data]
 template: >-
   Extract up to {max_claims} photo claims as one JSON object with only a claims key.
@@ -8,8 +8,11 @@ template: >-
   Example: {"claims":[{"predicate":"depicts","type":"thing","value":"kayak","evidence":[{"input":0,"quote":"a red kayak"}]}]}.
   Allowed predicate and type pairs: {pairs}.
   Use a short literal value from the primary photo, and copy a passage containing it
-  from every cited input. Preserve the source language, spelling and word form.
-  For example, use "bicycles" from "two bicycles", and "自行车" from "一辆自行车停在路边".
+  from every cited input. Accept evidence in any language. Preserve the source language,
+  spelling and word form.
+  For example, use "bicycles" from "two bicycles", "카약" from "카약을 탄다",
+  "自行车" from "一辆自行车停在路边", and "カヤック" from "赤いカヤックが浮かぶ".
+  In Korean, use the noun without its grammatical particle and quote it with the particle.
   A synonym, translation, or romanization can guide interpretation but may only
   be a value if it is written in every passage cited for that claim.
   For people use the generic value people, citing a passage that mentions them.
@@ -18,13 +21,21 @@ template: >-
   Use up to {max_evidence} supporting passages per claim. Prefer a short quote that
   occurs exactly once in its numbered input. If it repeats, extend the quote with
   surrounding text or add its zero-based UTF-8 byte start.
+  When a complete term appears next to other letters without a space, add value_prefix,
+  the exact text in the quote before the term. Use an empty string if the term starts
+  the quote. For example, use value "เรือ" with quote "เห็นเรือในแม่น้ำ" and
+  value_prefix "เห็น". Include only complete terms. Omit value_prefix for people
+  and captured_on.
   Cite other photos only if independently relevant. If a nearby photo uses a
   different word or language, keep the claim supported by the primary photo alone.
   Use candidate concepts as hints only. Never cite a candidate as evidence.
   Shared activities, things and themes are concepts. Associations with a particular
   event or place remain provisional. For took_place_at add a subject string that equals
-  the value of a taken_during claim in this reply. Cite the explicit phrase
-  'event at place', 'event in place', or 'event took place at place'.
+  the value of a taken_during claim in this reply. Quote the sentence or phrase where
+  the source explicitly says the event happened at the place. For an English phrase
+  'event at place', 'event in place', or 'event took place at place', omit value_prefix.
+  For other wording, add value_prefix to mark the place inside the same quote that
+  names the event. A quote that merely lists both names cannot support this claim.
   For insufficient evidence return {"claims":[]}. Evidence: {data}
 sections:
   # Appended on a new line when the last reply had claims whose value or quote
@@ -37,6 +48,9 @@ sections:
       in the numbered inputs and copy it exactly. Replace a synonym, translation,
       romanization, or inflected variant with the source wording. Keep at least one
       primary-photo citation and drop any other citation missing the corrected value.
+      For a complete term touching other letters, copy the quote and provide its
+      exact value_prefix. Keep attached particles in source quotes. For captured_on
+      use the entire capture_date field.
       If you rename an event, update its place claim's subject to the same value.
       Drop unsupported claims and return the full corrected JSON object.
       Reply: {reply}. Problems: {problems}.

@@ -1893,9 +1893,8 @@ fn disposable_neo4j_analyzes_photos() {
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
 fn disposable_neo4j_repairs_mismatched_claims() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    // Whether the model fixes its claims when it sees the feedback.
-    static REPAIRS: AtomicBool = AtomicBool::new(true);
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static REPAIR_MODE: AtomicUsize = AtomicUsize::new(0);
     let fixture = FixtureLibrary::new();
     fixture.initialize();
     seed_analysis(&fixture);
@@ -1917,16 +1916,23 @@ fn disposable_neo4j_repairs_mismatched_claims() {
             assert!(prompt.contains("the value is not in quote"));
             assert!(prompt.contains("kayaks"));
         }
-        let reply = if !prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"") {
-            json!({"claims": []})
-        } else if repair && REPAIRS.load(Ordering::SeqCst) {
-            json!({"claims": [kayak("red kayak"), date]})
+        let primary = prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"");
+        let mode = REPAIR_MODE.load(Ordering::SeqCst);
+        if mode == 3 {
+            assert!(!repair);
+            assert!(prompt.contains("A new nearby description"));
+        }
+        let reply = if primary && repair && mode == 2 {
+            "{\"claims\":[".to_owned()
+        } else if !primary {
+            json!({"claims": []}).to_string()
+        } else if (repair && mode == 0) || mode == 3 {
+            json!({"claims": [kayak("red kayak"), date]}).to_string()
         } else {
-            json!({"claims": [kayak("kayaks"), date]})
+            json!({"claims": [kayak("kayaks"), date]}).to_string()
         };
         Reply::Answer(
-            json!({"signature": signature, "reply": reply.to_string(), "model": "fixture-model"})
-                .to_string(),
+            json!({"signature": signature, "reply": reply, "model": "fixture-model"}).to_string(),
         )
     };
     let library = configured_analysis(&fixture, Some(mock));
@@ -1958,9 +1964,48 @@ fn disposable_neo4j_repairs_mismatched_claims() {
     );
 
     // When repairs never help, the last attempt keeps the facts that passed.
-    REPAIRS.store(false, Ordering::SeqCst);
+    REPAIR_MODE.store(1, Ordering::SeqCst);
     assert_eq!(run("kept", true), (State::Done, 4, 2));
     assert_eq!(values("kept"), [[json!("2026-05-04")]]);
+
+    // A malformed repair preserves previously verified claims and their producing attempt.
+    REPAIR_MODE.store(2, Ordering::SeqCst);
+    assert_eq!(run("malformed-repair", true), (State::Done, 3, 2));
+    assert_eq!(values("malformed-repair"), [[json!("2026-05-04")]]);
+    assert_eq!(
+        fixture.query(
+            "MATCH (w:AGRAnalysisWork {job_id: 'malformed-repair', item: 'first'}),
+                   (c:AGRClaim {job_id: w.job_id, media_id: w.item})
+             RETURN c.attempt <> w.receipt, c.effective"
+        ),
+        [[json!(true), json!(true)]]
+    );
+
+    // A nearby description can change while the metered repair waits for a higher limit.
+    REPAIR_MODE.store(1, Ordering::SeqCst);
+    let request = queue
+        .store()
+        .analysis_request(Some("b".into()), true, "changed-repair-input".into(), 1)
+        .unwrap();
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, &request.id);
+    assert_eq!(stopped.reason, Some(Reason::CallLimit));
+    fixture.query(
+        "MATCH (n:AGRMedia {id: 'second'})
+         CREATE (:AGRGeneratedText {id: 'second-new-text', text: 'A new nearby description'})
+                -[:AGR_TEXT_OF]->(n)
+         SET n.current_description_id = 'second-new-text'",
+    );
+    REPAIR_MODE.store(3, Ordering::SeqCst);
+    queue.limit(&request.id, stopped.generation, 2).unwrap();
+    queue.resume(&request.id, stopped.generation).unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(job(&queue, &request.id).calls.used, 2);
+    assert_eq!(
+        values(&request.id),
+        [[json!("2026-05-04")], [json!("red kayak")]]
+    );
     assert_eq!(
         fixture.query("MATCH (t:AGRTask) WHERE t.analysis_feedback IS NOT NULL RETURN count(t)"),
         [[json!(0)]]

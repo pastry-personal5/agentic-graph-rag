@@ -6,6 +6,10 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — Analyze accepts evidence in any language. Its reply schema can mark a literal term within a quotation even when language-specific word boundaries are unavailable. The same mechanism supports provisional event-to-place claims with localized wording. [Extraction and evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
+
+- 2026-12-18 — Analyze accepts literal terms in Korean, Chinese, and Japanese, including Korean nouns with common attached particles. The extraction and repair prompts preserve source wording for synonyms, translations, and romanizations. Repair checks the evidence signature before reusing feedback and can preserve verified claims when a subsequent response fails. [Extraction and evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
+
 - 2026-12-18 — Analyze now asks for up to 24 claims per photo and accepts replies up to 48 KiB. The graph claims prompt is now version 3. [Extraction and evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
 
 - 2026-12-18 — Analyze repairs mismatched claims. On a live oMLX run, every reply of five photos was rejected because a single claim's value differed from its quote, such as `tea leaves` against `tea leaf stems`, or because a people claim cited `pedestrians`. The owner chose to retry with feedback. The next attempt now carries the rejected reply and each problem, and the last attempt keeps the claims that passed. A people claim may cite any exact passage. The graph claims prompt is now version 2. [Owner decision](../product-behavior.md#owner-approved-constraints)

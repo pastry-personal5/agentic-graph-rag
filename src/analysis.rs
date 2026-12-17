@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub(crate) use crate::prompts::GRAPH_CLAIMS as PROMPT;
-pub(crate) const SCHEMA_VERSION: u64 = 1;
+pub(crate) const SCHEMA_VERSION: u64 = 2;
 pub(crate) const MAX_REPLY_BYTES: usize = 48 * 1024;
 const MAX_CLAIMS: usize = 24;
 const MAX_EVIDENCE: usize = 3;
@@ -30,7 +30,7 @@ pub(crate) struct Evidence {
 }
 
 /// `feedback` is the rejected reply and its problems, when the model is asked to repair it.
-pub(crate) fn prompt(inputs: &[Evidence], feedback: Option<&str>) -> String {
+pub(crate) fn prompt(inputs: &[Evidence], feedback: Option<&Value>) -> String {
     let data: Vec<_> = inputs.iter().enumerate().map(|(i, evidence)| {
         json!({"input": i, "field": evidence.field, "primary": evidence.media == inputs[0].media,
                "text": evidence.text})
@@ -44,13 +44,13 @@ pub(crate) fn prompt(inputs: &[Evidence], feedback: Option<&str>) -> String {
             ("data", &json!(data).to_string()),
         ],
     );
-    let Some(feedback) = feedback.and_then(|text| serde_json::from_str::<Value>(text).ok()) else {
+    let Some(feedback) = feedback else {
         return base;
     };
     let repair = crate::prompts::render(
         &PROMPT.sections["repair"].template,
         &[
-            ("reply", feedback["reply"].as_str().unwrap_or_default()),
+            ("reply", &feedback["reply"].to_string()),
             ("problems", &feedback["problems"].to_string()),
         ],
     );
@@ -70,7 +70,7 @@ pub(crate) fn schema() -> Value {
                 "evidence": {"type": "array", "items": {
                     "type": "object", "additionalProperties": false, "required": ["input", "quote"],
                     "properties": {"input": {"type": "integer"}, "quote": {"type": "string"},
-                        "start": {"type": "integer"}}
+                        "start": {"type": "integer"}, "value_prefix": {"type": "string"}}
                 }}
             }
         }}}
@@ -179,22 +179,34 @@ fn finding(
     }
     let mut evidence = Vec::new();
     let mut primary_support = Vec::new();
+    let mut cites_primary = false;
     let mut corroborated = false;
+    let mut mismatch = None;
     for cite in cites {
-        keys(cite, &["input", "quote"], &["start"])?;
+        keys(cite, &["input", "quote"], &["start", "value_prefix"])?;
         let number = cite["input"].as_u64()?;
         let input = inputs.get(usize::try_from(number).ok()?)?;
         let quote = cite["quote"].as_str()?;
         if quote.trim().is_empty() || quote.len() > 400 {
             return None;
         }
+        if input.field == "candidate" || (kind == "date") != (input.field == "capture_date") {
+            return None;
+        }
+        let value_prefix = match cite.get("value_prefix") {
+            Some(_) if matches!(kind, "date" | "people") => return None,
+            Some(prefix) => Some(prefix.as_str()?),
+            None => None,
+        };
+        cites_primary |= input.media == primary;
         let start = if let Some(start) = cite.get("start") {
             usize::try_from(start.as_u64()?).ok()?
         } else {
             let Some(start) = input.text.find(quote) else {
-                return Some(Err(format!(
-                    "quote \"{quote}\" is not copied word for word from input {number}"
-                )));
+                mismatch.get_or_insert_with(|| {
+                    format!("quote \"{quote}\" is not copied word for word from input {number}")
+                });
+                continue;
             };
             // Advance a single code point so overlapping quotes are ambiguous too.
             if input.text[start + quote.chars().next()?.len_utf8()..].contains(quote) {
@@ -203,22 +215,58 @@ fn finding(
             start
         };
         let end = start.checked_add(quote.len())?;
-        if input.field == "candidate" || (kind == "date") != (input.field == "capture_date") {
-            return None;
-        }
         if input.text.get(start..end) != Some(quote) {
-            return Some(Err(format!(
-                "quote \"{quote}\" is not at byte {start} of input {number}"
-            )));
+            mismatch.get_or_insert_with(|| {
+                format!("quote \"{quote}\" is not at byte {start} of input {number}")
+            });
+            continue;
         }
         let spans = if kind == "date" {
-            if quote != value || quote != input.text {
-                return None;
+            if quote != input.text || value != input.text {
+                mismatch
+                    .get_or_insert_with(|| format!("use the full capture date \"{}\"", input.text));
+                continue;
             }
             vec![(0, quote.len())]
         } else if kind == "people" {
             // The value is always the generic "people"; any exact passage may support it.
             vec![(0, quote.len())]
+        } else if let Some(prefix) = value_prefix {
+            // The supplied text selects one literal occurrence without a script-specific
+            // word break or a model-generated byte offset.
+            if quote
+                .strip_prefix(prefix)
+                .is_none_or(|rest| !rest.starts_with(value))
+            {
+                mismatch.get_or_insert_with(|| {
+                    format!(
+                        "the value does not immediately follow value_prefix in quote \"{quote}\""
+                    )
+                });
+                continue;
+            }
+            let value_end = prefix.len() + value.len();
+            if let Some(subject) = subject {
+                // A localized event–place citation needs a distinct mention of the event.
+                // Anchor its slot to the span containing both mentions.
+                prefix
+                    .match_indices(subject)
+                    .filter(|(from, _)| {
+                        prefix[from + subject.len()..].contains(char::is_alphabetic)
+                    })
+                    .map(|(from, _)| (from, value_end))
+                    .chain(
+                        quote[value_end..]
+                            .match_indices(subject)
+                            .filter(|(from, _)| {
+                                quote[value_end..value_end + from].contains(char::is_alphabetic)
+                            })
+                            .map(|(from, _)| (prefix.len(), value_end + from + subject.len())),
+                    )
+                    .collect()
+            } else {
+                vec![(prefix.len(), value_end)]
+            }
         } else if let Some(subject) = subject {
             [" at ", " in ", " took place at "]
                 .into_iter()
@@ -228,12 +276,16 @@ fn finding(
             occurrences(quote, value)
         };
         if spans.is_empty() {
-            return Some(Err(match subject {
+            mismatch.get_or_insert_with(|| match subject {
+                Some(subject) if value_prefix.is_some() => {
+                    format!("quote \"{quote}\" does not link the event \"{subject}\" to the place with explicit wording")
+                }
                 Some(subject) => format!(
                     "quote \"{quote}\" does not contain \"{subject} at {value}\" or \"{subject} in {value}\""
                 ),
                 None => format!("the value is not in quote \"{quote}\""),
-            }));
+            });
+            continue;
         }
         if input.media == primary {
             primary_support.extend(
@@ -250,8 +302,11 @@ fn finding(
             evidence.push(citation);
         }
     }
-    if primary_support.is_empty() {
+    if !cites_primary {
         return None;
+    }
+    if let Some(problem) = mismatch {
+        return Some(Err(problem));
     }
     primary_support.sort_unstable();
     primary_support.dedup();
@@ -277,19 +332,53 @@ fn occurrences(quote: &str, value: &str) -> Vec<(usize, usize)> {
     let characters = value.chars().count();
     quote
         .char_indices()
-        .filter_map(|(start, _)| {
-            if quote[..start].ends_with(char::is_alphanumeric) {
+        .filter_map(|(start, first)| {
+            if same_word(quote[..start].chars().next_back(), Some(first)) {
                 return None;
             }
             let end = quote[start..]
                 .char_indices()
                 .nth(characters)
                 .map_or(quote.len(), |(len, _)| start + len);
-            (!quote[end..].starts_with(char::is_alphanumeric)
+            let last = quote[..end].chars().next_back()?;
+            let tail = &quote[end..];
+            ((!same_word(Some(last), tail.chars().next()) || korean_particle(last, tail))
                 && quote[start..end].to_lowercase() == lower)
                 .then_some((start, end))
         })
         .collect()
+}
+
+fn korean_particle(last: char, tail: &str) -> bool {
+    if !('가'..='힣').contains(&last) {
+        return false;
+    }
+    // Each precomposed Hangul syllable has one of 28 final-consonant values.
+    let final_consonant = (last as u32 - '가' as u32) % 28;
+    let suffix = tail.split(|c: char| !c.is_alphanumeric()).next();
+    match suffix {
+        Some("가" | "는" | "를" | "와") => final_consonant == 0,
+        Some("이" | "은" | "을" | "과") => final_consonant != 0,
+        Some("로") => matches!(final_consonant, 0 | 8), // No final consonant or ㄹ.
+        Some("으로") => !matches!(final_consonant, 0 | 8),
+        Some(
+            "에" | "에서" | "에는" | "에서는" | "에게" | "께" | "의" | "도" | "만" | "부터"
+            | "까지",
+        ) => true,
+        _ => false,
+    }
+}
+
+fn same_word(left: Option<char>, right: Option<char>) -> bool {
+    // Han and kana commonly appear without spaces. Allow literal matches in
+    // those runs while retaining the boundary check within alphabetic words.
+    let word_char = |c: char| {
+        c.is_alphanumeric()
+            && !matches!(c, '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}'
+                | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+                | '\u{ff66}'..='\u{ff9f}' | '\u{20000}'..='\u{2ee5f}' | '\u{30000}'..='\u{3347f}')
+    };
+    left.is_some_and(word_char) && right.is_some_and(word_char)
 }
 
 fn keys(value: &Value, required: &[&str], optional: &[&str]) -> Option<()> {
@@ -420,5 +509,94 @@ mod tests {
         assert!(checked.mismatches[0].contains("not in quote"));
         assert!(checked.mismatches[1].contains("not copied word for word"));
         assert!(checked.mismatches[3].starts_with("took_place_at \"Lake Blue\""));
+    }
+
+    #[test]
+    fn matches_literal_korean_chinese_and_japanese_terms() {
+        let fields = [field(
+            "물가에서 카약을 탄다. 자전거는 세워져 있다. 카약용 노가 놓여 있다. 一辆自行车停着。赤いカヤックが浮かぶ。照片里有starfish和kayak。",
+        )];
+        let claim = |value, quote| {
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [{"input": 0, "quote": quote}]})
+        };
+        let checked = validated(
+            &json!({"claims": [
+                claim("카약", "물가에서 카약을 탄다"),
+                claim("자전거", "자전거는 세워져 있다"),
+                claim("카약", "카약용 노가 놓여 있다"),
+                claim("自行车", "一辆自行车停着"),
+                claim("カヤック", "赤いカヤックが浮かぶ"),
+                claim("kayak", "照片里有starfish和kayak"),
+                claim("fish", "照片里有starfish和kayak"),
+                claim("bicycle", "一辆自行车停着"),
+            ]})
+            .to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 5);
+        assert_eq!(checked.mismatches.len(), 3);
+        assert_eq!(occurrences("물가에서 카약을 탄다", "카약"), [(13, 19)]);
+        assert_eq!(occurrences("카약에서", "카약"), [(0, 6)]);
+        assert!(occurrences("카약를", "카약").is_empty());
+        assert_eq!(occurrences("一辆自行车停着", "自行车"), [(6, 15)]);
+    }
+
+    #[test]
+    fn a_text_mismatch_cannot_hide_an_invalid_citation() {
+        let mut candidate = field("kayak");
+        candidate.field = "candidate";
+        let reply = json!({"claims": [{"predicate": "depicts", "type": "thing", "value": "kayak",
+            "evidence": [{"input": 0, "quote": "red kayak"}, {"input": 1, "quote": "kayak"}]}]});
+        assert!(validated(&reply.to_string(), &[field("kayak"), candidate]).is_none());
+    }
+
+    #[test]
+    fn validates_literal_value_prefixes_without_a_language_allowlist() {
+        let fields = [field("เห็นเรือในแม่น้ำ. القارب على الماء. นกในสวน")];
+        let claim = |value, quote, prefix| {
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [{"input": 0, "quote": quote, "value_prefix": prefix}]})
+        };
+        let reply = json!({"claims": [
+            claim("เรือ", "เห็นเรือในแม่น้ำ", "เห็น"),
+            claim("قارب", "القارب على الماء", "ال"),
+            claim("นก", "นกในสวน", ""),
+            claim("قارب", "القارب على الماء", "ا"),
+            claim("boat", "เห็นเรือในแม่น้ำ", "เห็น"),
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        assert_eq!(checked.mismatches.len(), 2);
+        assert_eq!(checked.findings.len(), 3);
+        assert_eq!(checked.findings[0]["evidence"][0]["quote"], "เห็นเรือในแม่น้ำ");
+        assert_eq!(
+            checked.findings[1]["evidence"][0]["start"],
+            "เห็นเรือในแม่น้ำ. ".len()
+        );
+    }
+
+    #[test]
+    fn validates_localized_event_place_citations() {
+        let fields = [field("งานเทศกาลจัดขึ้นที่กรุงเทพฯ. งานเทศกาล, กรุงเทพฯ")];
+        let event = json!({"predicate": "taken_during", "type": "event", "value": "งานเทศกาล",
+            "evidence": [{"input": 0, "quote": "งานเทศกาลจัดขึ้นที่กรุงเทพฯ", "value_prefix": ""}]});
+        let place = |quote, prefix| {
+            json!({"predicate": "took_place_at", "type": "place", "subject": "งานเทศกาล",
+                "value": "กรุงเทพฯ", "evidence": [{"input": 0, "quote": quote, "value_prefix": prefix}]})
+        };
+        let checked = validated(
+            &json!({"claims": [
+                event,
+                place("งานเทศกาลจัดขึ้นที่กรุงเทพฯ", "งานเทศกาลจัดขึ้นที่"),
+                place("งานเทศกาล, กรุงเทพฯ", "งานเทศกาล, "),
+            ]})
+            .to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 2);
+        assert_eq!(checked.mismatches.len(), 1);
+        assert_eq!(checked.findings[1]["provisional"], true);
     }
 }

@@ -198,7 +198,7 @@ pub(crate) struct Input {
     pub signature: String,
     pub profile: String,
     /// The rejected reply and its problems, kept out of `signature`.
-    pub feedback: Option<String>,
+    pub feedback: Option<Value>,
 }
 
 fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> {
@@ -293,11 +293,15 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
         .as_bytes(),
     )
     .to_string();
+    let feedback = row[9]
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(|feedback| feedback["signature"].as_str() == Some(signature.as_str()));
     Ok(Some(Input {
         fields,
         signature,
         profile,
-        feedback: row[9].as_str().map(str::to_owned),
+        feedback,
     }))
 }
 
@@ -440,7 +444,7 @@ pub(super) fn publish(
         record_receipt(tx, &args)?;
         return Ok(true);
     };
-    let answer: Value =
+    let mut answer: Value =
         serde_json::from_str(attempt.result.as_deref().unwrap_or_default()).unwrap_or(Value::Null);
     if answer["signature"].as_str() != Some(input.signature.as_str()) {
         skip(tx, lease)?;
@@ -448,12 +452,24 @@ pub(super) fn publish(
         return Ok(true);
     }
     let reply = answer["reply"].as_str().unwrap_or_default();
-    let Some(checked) = analysis::validated(reply, &input.fields) else {
-        fail(tx, lease)?;
-        record_receipt(tx, &args)?;
-        return Ok(true);
-    };
-    if !checked.mismatches.is_empty() {
+    let mut checked = analysis::validated(reply, &input.fields);
+    let fallback = input.feedback.as_ref().and_then(|feedback| {
+        let saved = &feedback["fallback"];
+        let saved_answer = &saved["answer"];
+        let saved_attempt = saved["attempt"].as_str()?;
+        let previous = analysis::validated(saved_answer["reply"].as_str()?, &input.fields)?;
+        Some((saved_attempt, saved_answer, previous))
+    });
+    let needs_repair = checked
+        .as_ref()
+        .is_some_and(|result| !result.mismatches.is_empty());
+    let use_fallback = fallback.as_ref().is_some_and(|(_, _, previous)| {
+        checked.as_ref().is_none_or(|current| {
+            current.findings.is_empty()
+                || (needs_repair && current.findings.len() < previous.findings.len())
+        })
+    });
+    if let Some(result) = checked.as_ref().filter(|_| needs_repair) {
         // `reserve` counted this attempt, so the task's count includes it.
         let rows = tx.run(
             "MATCH (t:AGRTask {key: $key}) RETURN t.attempts",
@@ -464,24 +480,47 @@ pub(super) fn publish(
             .and_then(|row| row[0].as_u64())
             .ok_or(Failure::Protocol)?;
         if attempts < u64::from(ATTEMPTS) {
-            let feedback = json!({"reply": reply, "problems": checked.mismatches}).to_string();
+            let fallback = if use_fallback {
+                input
+                    .feedback
+                    .as_ref()
+                    .map(|feedback| feedback["fallback"].clone())
+            } else if !result.findings.is_empty() {
+                Some(json!({"attempt": attempt.id, "answer": answer}))
+            } else {
+                None
+            };
+            let feedback = json!({
+                "signature": input.signature, "reply": serde_json::from_str::<Value>(reply).ok(),
+                "problems": result.mismatches, "fallback": fallback
+            })
+            .to_string();
             request_repair(tx, lease, &feedback)?;
             record_receipt(tx, &args)?;
             return Ok(true);
         }
-        // Out of repairs: keep the facts that passed, unless none did.
-        if checked.findings.is_empty() {
-            fail(tx, lease)?;
-            record_receipt(tx, &args)?;
-            return Ok(true);
-        }
     }
+    let mut producing_attempt = attempt.id.as_str();
+    if let Some((saved_attempt, saved_answer, previous)) = fallback.filter(|_| use_fallback) {
+        producing_attempt = saved_attempt;
+        answer = saved_answer.clone();
+        checked = Some(previous);
+    }
+    let Some(checked) = checked.filter(|result| {
+        !result.findings.is_empty() || (input.feedback.is_none() && result.mismatches.is_empty())
+    }) else {
+        fail(tx, lease)?;
+        record_receipt(tx, &args)?;
+        return Ok(true);
+    };
+    args["receipt"] = json!(attempt.id);
+    args["attempt"] = json!(producing_attempt);
     let mut findings: Vec<_> = checked
         .findings
         .into_iter()
         .enumerate()
         .map(|(i, mut claim)| {
-            claim["id"] = json!(format!("{}:{i}", attempt.id));
+            claim["id"] = json!(format!("{producing_attempt}:{i}"));
             claim["value_key"] = if claim["shared"] == true {
                 let value = json!([
                     claim["kind"],
@@ -584,7 +623,7 @@ pub(super) fn publish(
     )?;
     tx.run(
         "MATCH (j:AGRJob {id: $job}), (w:AGRAnalysisWork {job_id: $job, item: $item}), (m:AGRMedia {id: $item})
-         SET w.state = 'done', w.receipt = $attempt, m.analyzed_description_id = $description,
+         SET w.state = 'done', w.receipt = $receipt, m.analyzed_description_id = $description,
              m.analysis_task = $key, j.analysis_succeeded = coalesce(j.analysis_succeeded, 0) + 1,
              j.analysis_triples = coalesce(j.analysis_triples, 0) + COUNT {
                  MATCH (m)<-[:AGR_CLAIM_OF]-(claim:AGRClaim {attempt: $attempt, effective: true})
@@ -646,14 +685,11 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
     invalidate(tx, media)?;
     let args = json!({"media": media});
     tx.run(
-        "MATCH (a:AGRAttempt) WHERE $media IN a.analysis_inputs AND a.result IS NOT NULL
-         OPTIONAL MATCH (t:AGRTask {key: a.task})
-         SET t.analysis_obsolete = true REMOVE a.result, a.analysis_inputs",
-        args.clone(),
-    )?;
-    tx.run(
         "MATCH (a:AGRAttempt) WHERE $media IN a.analysis_inputs
-         OPTIONAL MATCH (t:AGRTask {key: a.task}) REMOVE t.analysis_feedback, a.analysis_inputs",
+         OPTIONAL MATCH (t:AGRTask {key: a.task})
+         FOREACH (_ IN CASE WHEN a.result IS NOT NULL THEN [1] ELSE [] END |
+             SET t.analysis_obsolete = true)
+         REMOVE t.analysis_feedback, a.result, a.analysis_inputs",
         args.clone(),
     )?;
     tx.run(
