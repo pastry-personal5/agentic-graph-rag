@@ -18,6 +18,8 @@ Run `cargo run --quiet -- --search-preview` from the repository root. Press Comm
 
 The app qualifies the Homebrew Apple silicon installation at `/opt/homebrew/opt/neo4j/libexec`, the `neo4j` account and standard database, and the endpoint `http://127.0.0.1:7474` by default. It expects Homebrew’s data in `/opt/homebrew/var/neo4j/data`, logs in `/opt/homebrew/var/log/neo4j`, and the PID file in `run/neo4j.pid` under the installation. [Local library architecture](software-architecture.md#local-library) · [Neo4j macOS installation](https://neo4j.com/docs/operations-manual/current/installation/osx/)
 
+To back up the library, stop Neo4j and run `scripts/backup-neo4j.sh`. It dumps every database into a timestamped folder under `assets/neo4j-graph-backup/`, which Git ignores. Restore one with `neo4j-admin database load --from-path=<folder> <database> --overwrite-destination` while Neo4j is stopped.
+
 ### Use the main window
 
 - Choose a destination in the sidebar or the **Navigate** menu. The destinations show when their workflows are pending.

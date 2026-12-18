@@ -26,3 +26,6 @@ config/*
 
 # Local agent tool state
 /.qwen/
+
+# Local Neo4j backups
+/assets/neo4j-graph-backup/
