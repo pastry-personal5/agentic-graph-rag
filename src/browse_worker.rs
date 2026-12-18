@@ -85,6 +85,8 @@ pub enum RemovalData {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Removal,
+    /// Separate from removal commands, so neither supersedes the other.
+    Resolve,
     Window,
     Details,
     Count,
@@ -93,7 +95,7 @@ pub enum Lane {
     Tree,
 }
 
-pub const LANES: usize = 7;
+pub const LANES: usize = 8;
 
 impl Action {
     pub fn lane(&self) -> Lane {
@@ -106,7 +108,8 @@ impl Action {
             Self::ViewerPreview { .. } => Lane::Preview,
             Self::Count(_) | Self::ViewerCount(_) => Lane::Count,
             Self::Poll(_) => Lane::Poll,
-            Self::Removal(_) | Self::Resolve { .. } => Lane::Removal,
+            Self::Removal(_) => Lane::Removal,
+            Self::Resolve { .. } => Lane::Resolve,
             Self::DateTree(_) => Lane::Tree,
         }
     }

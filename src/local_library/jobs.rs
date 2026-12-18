@@ -492,6 +492,11 @@ impl JobStore for Jobs {
                 "MATCH (w:AGRPlaceWork {job_id:$id}) DETACH DELETE w",
                 json!({"id":id}),
             )?;
+            // A canceled removal keeps nothing of the items it did not remove.
+            transaction.run(
+                "MATCH (:AGRJob {id: $id})-[:AGR_REMOVES]->(t:AGRRemoveTask) DETACH DELETE t",
+                json!({"id": id}),
+            )?;
             // Keep settlements, never the content of results.
             transaction.run(
                 "MATCH (a:AGRAttempt {job_id: $id}) REMOVE a.result, a.analysis_inputs",

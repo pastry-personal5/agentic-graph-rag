@@ -445,6 +445,10 @@ fn disposable_neo4j_runs_bulk_removal() {
     jobs.apply("canceled", claimed.generation, &Event::Cancel)
         .unwrap();
     assert_eq!(
+        fixture.query("RETURN COUNT { (:AGRRemoveTask) }"),
+        [[json!(0)]]
+    );
+    assert_eq!(
         library.run_removal(&claimed, &Cancel::default(), &|_, _| {}),
         Outcome::Interrupted(Interruption::NotRunning)
     );

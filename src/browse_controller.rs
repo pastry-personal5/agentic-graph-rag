@@ -924,6 +924,9 @@ impl ffi::BrowseController {
             if lane == Lane::Removal {
                 state.removal_busy = false;
                 state.removal_notice = "unavailable";
+            } else if lane == Lane::Resolve {
+                state.bulk_resolving = false;
+                state.removal_notice = "unavailable";
             } else if lane != Lane::Preview {
                 state.error = Some(lane);
             }
@@ -969,6 +972,13 @@ impl ffi::BrowseController {
                 );
                 if lane == Lane::Removal {
                     self.as_mut().removal_error("unavailable");
+                } else if lane == Lane::Resolve {
+                    {
+                        let mut state = self.as_mut().rust_mut();
+                        state.bulk_resolving = false;
+                        state.removal_notice = "unavailable";
+                    }
+                    self.as_mut().view_changed();
                 } else if lane != Lane::Preview {
                     self.as_mut().rust_mut().error = Some(lane);
                     self.as_mut().view_changed();
@@ -1273,7 +1283,16 @@ impl BrowseControllerRust {
         self.clear_window();
         self.selection = Selection::default();
         self.selection_version += 1;
-        for lane in [Lane::Window, Lane::Details, Lane::Count, Lane::Poll] {
+        // A resolve reads the date filter when it is sent, so a scope change
+        // would resolve different items than the sheet's summary names.
+        self.bulk_resolving = false;
+        for lane in [
+            Lane::Window,
+            Lane::Details,
+            Lane::Count,
+            Lane::Poll,
+            Lane::Resolve,
+        ] {
             self.pending[lane as usize] = None;
             self.latest[lane as usize] = 0;
         }
