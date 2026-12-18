@@ -63,6 +63,16 @@ pub mod testing {
             fixture!("pixel.webp"),
             fixture!("readable-brand.jpg"),
             fixture!("blurred-brand.jpg"),
+            fixture!("xyz.mov"),
+            fixture!("frames/opening.mp4"),
+            fixture!("frames/short.mp4"),
+            fixture!("frames/lowrate.mp4"),
+            fixture!("frames/variable.mp4"),
+            fixture!("frames/delayed.mov"),
+            fixture!("frames/rotated.mov"),
+            fixture!("frames/dark.mp4"),
+            fixture!("frames/blank-start.mp4"),
+            fixture!("frames/blank.mp4"),
         ]
     }
 

@@ -358,7 +358,13 @@ mod tests {
     fn declares_one_shape_per_task_and_type() {
         assert_eq!(Task::ALL.len(), 5);
         for kind in Kind::ALL {
-            assert_eq!(Task::VideoDescription.shape(kind), None);
+            assert_eq!(
+                Task::VideoDescription.shape(kind),
+                (kind == Kind::Omlx).then_some(Shape::Image {
+                    media_type: "image/png",
+                    schema: false
+                })
+            );
             assert_eq!(Task::Answer.needs(), Grants::default());
         }
         assert_eq!(

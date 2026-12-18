@@ -23,6 +23,7 @@ mod viewer_browse;
 mod writable;
 mod writes;
 
+pub use describe::{PlannedFrame, VideoWork};
 pub use imports::{Batch, ImportError, IssueRow, Outcome, Prepared, Session};
 pub use jobs::Jobs;
 pub use updates::{UpdateWriter, ViewerIssue};
@@ -124,6 +125,7 @@ pub enum Fault {
     PartialSchema,
     CaptureBackfill,
     ViewerCountBackfill,
+    PlaceInputBackfill,
     CopiesCreated,
     DuplicatesMerged,
     SchemaPublished,
@@ -189,6 +191,13 @@ impl Connection {
                 .map(|home| home.join("Library/Application Support/Agentic Graph RAG Libraries")),
             confirmation: None,
         }
+    }
+
+    /// Bind the connection to a separate library asset directory, for an
+    /// isolated fixture app and its disposable library.
+    pub fn with_libraries(mut self, libraries: PathBuf) -> Self {
+        self.libraries = Some(libraries);
+        self
     }
 
     pub fn perform(&mut self, action: Action) -> Status {

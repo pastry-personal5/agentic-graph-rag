@@ -30,7 +30,7 @@ ColumnLayout {
 
     ShellCheckBox {
         objectName: "lookUpCapturePlaces"
-        text: qsTr("Look up photo capture places")
+        text: qsTr("Look up capture places")
         enabled: root.controller !== null && root.view.file !== "busy" && root.view.file !== "newer"
         checked: root.view.lookUpCapturePlaces ?? true
         onToggled: if (!root.controller.setLookUpCapturePlaces(checked))

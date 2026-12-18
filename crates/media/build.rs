@@ -17,6 +17,7 @@ fn main() {
         "CoreFoundation",
         "CoreGraphics",
         "CoreMedia",
+        "CoreVideo",
         "Foundation",
         "ImageIO",
     ] {

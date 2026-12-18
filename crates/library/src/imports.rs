@@ -5,7 +5,7 @@ use super::{
     Failure, Fault, interrupt, jobs, native, neo4j::Transaction, removal, writable::Writable,
     writes,
 };
-use agr_domain::import::AttachedSidecar;
+use agr_domain::import::{AttachedSidecar, PlaceOrigin};
 use agr_domain::media::Media;
 use agr_domain::{
     import::{
@@ -430,18 +430,38 @@ impl Writable {
         interrupt(Fault::ThumbnailsPublished)?;
         let (mut counts, failed, changed) = write_items(&transaction, &session, &items)?;
         if self.ai.is_some() {
-            let photos: Vec<_> = items.iter().filter_map(|item| {
-                let Outcome::Usable { digest, media, .. } = &item.outcome else { return None };
-                (media.kind == "photo").then(|| json!({
+            let verified: Vec<_> = items.iter().filter_map(|item| {
+                let Outcome::Usable { digest, media, sidecar, .. } = &item.outcome else { return None };
+                let sidecar = sidecar.as_deref();
+                let chosen = AttachedSidecar::lookup_place(sidecar, media.observation.camera_place);
+                let origin = chosen.map(|(_, origin)| origin);
+                Some(json!({
+                    "kind": media.kind,
                     "source": item.source_key, "digest": digest.to_string(), "position": item.position,
-                    "latitude": media.observation.camera_place.map(|point| point.latitude),
-                    "longitude": media.observation.camera_place.map(|point| point.longitude),
-                    "accuracy": media.gps_accuracy,
+                    "capture_date": media.original_capture_date,
+                    "place": AttachedSidecar::place_revision(sidecar, digest, origin),
+                    "origin": origin.map(PlaceOrigin::code),
+                    "latitude": chosen.map(|(point, _)| point.latitude),
+                    "longitude": chosen.map(|(point, _)| point.longitude),
+                    // Sidecar spans are not an accuracy.
+                    "accuracy": media.gps_accuracy.filter(|_| origin == Some(PlaceOrigin::Embedded)),
                 }))
             }).collect();
+            super::places::bind(&transaction, &verified)?;
+            let photos: Vec<_> = verified
+                .iter()
+                .filter(|item| item["kind"] == "photo")
+                .cloned()
+                .collect();
             super::describe::plan_photos(&transaction, batch.claim, &photos)?;
+            let videos: Vec<_> = verified
+                .iter()
+                .filter(|item| item["kind"] == "video")
+                .cloned()
+                .collect();
+            super::describe::plan_videos(&transaction, batch.claim, &videos)?;
             if self.places.is_some() && session.look_up_capture_places {
-                super::places::plan(&transaction, batch.claim, &photos)?;
+                super::places::plan(&transaction, batch.claim, &verified)?;
             }
         }
         counts.suppressed = (batch.items.len() - items.len()) as u64;
@@ -525,7 +545,7 @@ impl Writable {
              WITH coalesce(s.id, CASE j.kind WHEN 'analyze' THEN j.id END) AS report
              MATCH (i:AGRIssue {import_id: report})
              WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
-                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'analysis_failed']) = $failed
+                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'video_description_failed', 'analysis_failed']) = $failed
              WITH i ORDER BY i.position, i.key LIMIT $limit
              OPTIONAL MATCH (m:AGRMedia {id: i.media_id})
              OPTIONAL MATCH (t:AGRGeneratedText {id: m.current_title_id})
@@ -1141,8 +1161,9 @@ fn merge_viewer_media(
              SET keep.current_title_id = from.current_title_id,
                  keep.current_description_id = from.current_description_id,
                  keep.described_input = from.described_input)
-         SET keep.photo_input = coalesce(keep.photo_input, keep.digest, from.photo_input)
-         FOREACH (_ IN CASE WHEN from.capture_place_revision = keep.photo_input
+         SET keep.photo_input = coalesce(keep.photo_input, keep.digest, from.photo_input),
+             keep.place_input = coalesce(keep.place_input, from.place_input)
+         FOREACH (_ IN CASE WHEN from.capture_place_revision = keep.place_input
                      AND keep.capture_place_revision IS NULL THEN [1] ELSE [] END |
              SET keep.capture_place_revision = from.capture_place_revision,
                  keep.capture_place = from.capture_place, keep.capture_place_level = from.capture_place_level,
@@ -1150,7 +1171,8 @@ fn merge_viewer_media(
                  keep.capture_place_feature = from.capture_place_feature, keep.capture_place_cache = from.capture_place_cache,
                  keep.capture_place_source = from.capture_place_source,
                  keep.capture_place_lookup_ms = from.capture_place_lookup_ms,
-                 keep.capture_place_policy = from.capture_place_policy)
+                 keep.capture_place_policy = from.capture_place_policy,
+                 keep.capture_place_origin = from.capture_place_origin)
          FOREACH (_ IN CASE WHEN from.capture_place_cache IS NOT NULL
                AND (keep.capture_place_cache IS NULL OR keep.capture_place_cache <> from.capture_place_cache) THEN [1] ELSE [] END |
              MERGE (:AGRPlaceCacheRemoval {key:from.capture_place_cache}))",
@@ -1168,8 +1190,10 @@ fn merge_viewer_media(
             (s:AGRSource)-[link:AGR_SOURCE_OF]->(:AGRMedia {id: row.from})
          MERGE (s)-[:AGR_SOURCE_OF]->(keep) DELETE link",
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id:row.keep}), (w:AGRPlaceWork {item:row.from})
-         WHERE w.revision=keep.photo_input SET w.item=keep.id",
+         WHERE w.revision=keep.place_input SET w.item=keep.id",
         "UNWIND $changes AS row MATCH (w:AGRPlaceWork {item:row.from}) DETACH DELETE w",
+        // Frame evidence follows the texts that cite it.
+        "UNWIND $changes AS row MATCH (f:AGRVideoFrame {media_id: row.from}) SET f.media_id = row.keep",
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
             (from:AGRMedia {id: row.from})<-[:AGR_COPY_OF]-(old:AGRCopy)
          MERGE (c:AGRCopy {key: row.keep + ':' + old.account_id})
@@ -1185,8 +1209,12 @@ fn merge_viewer_media(
          SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",
         // Unfinished tasks move to the kept item unless it has the same task. The
         // attempt count carries over so the retry budget still holds.
+        // shortcut: video Describe work is fenced rather than moved, so a merged
+        // video is described on its next Import encounter; move frame manifests
+        // when Update library merges verified videos.
         "UNWIND $changes AS row MATCH (old:AGRTask {item: row.from})
-         WHERE old.state IN ['ready', 'leased', 'waiting'] OR old.photo_stage IS NOT NULL
+         WHERE (old.state IN ['ready', 'leased', 'waiting'] OR old.photo_stage IS NOT NULL)
+           AND old.category <> 'video_description'
          MERGE (t:AGRTask {key: old.job_id + '|' + row.keep + '|' + old.category})
          ON CREATE SET t.job_id = old.job_id, t.item = row.keep, t.category = old.category,
              t.state = 'ready', t.attempts = old.attempts, t.photo_revision = old.photo_revision,

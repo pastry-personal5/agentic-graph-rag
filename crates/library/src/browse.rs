@@ -1,11 +1,11 @@
 //! Indexed, side-effect-free reads against a verified library.
 
 use super::{Connection, Failure, Writable, settings};
-use agr_domain::media::{THUMBNAIL_BYTES, THUMBNAIL_RECIPE};
+use agr_domain::media::{Offset, THUMBNAIL_BYTES, THUMBNAIL_RECIPE};
 use agr_domain::{
     browse::{
-        AccountOption, Cursor, CursorOrder, DateCount, DateNode, Details, Direction, Located, Page,
-        Position, Row, Selection, SelectionBase, ThumbnailRef,
+        AccountOption, Cursor, CursorOrder, DateCount, DateNode, Details, Direction, Finding,
+        Located, Page, Position, Row, Selection, SelectionBase, ThumbnailRef,
     },
     import::{self, AccountValues, Digest, Observation, Origin, Place, Summary},
     library::SCHEMA_VERSION,
@@ -34,6 +34,15 @@ const TITLE: &str = "title: coalesce(m.owner_title, head(COLLECT {
 const DESCRIPTION: &str = "description: head(COLLECT {
     MATCH (g:AGRGeneratedText {id: m.current_description_id}) RETURN g.text
 })";
+/// A video's effective findings and the frames of its current rendition that
+/// each one cites, read with the details.
+const FINDINGS: &str = "findings: CASE WHEN m.kind = 'video' THEN COLLECT {
+    MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+    RETURN [c.predicate, v.text, COLLECT {
+        MATCH (c)-[:AGR_SUPPORTED_BY]->(f:AGRVideoFrame {media_id: m.id, rendition: m.described_input})
+        RETURN [f.offset_value, f.offset_timescale]
+    }] AS finding ORDER BY c.predicate, v.text
+} ELSE [] END";
 
 /// What `read_row` expects for item `m`.
 pub(super) fn row_fields() -> String {
@@ -357,7 +366,7 @@ impl Browse {
 
     pub fn details(&self, scope: Option<&str>, id: &str) -> Result<Located<Details>, Failure> {
         let rows = self.query(
-            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {TITLE}, {DESCRIPTION}, {ACCOUNTS}}} AS result"),
+            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {TITLE}, {DESCRIPTION}, {FINDINGS}, {ACCOUNTS}}} AS result"),
             json!({"id": id}),
         )?;
         locate(rows, scope, |value| {
@@ -417,7 +426,7 @@ impl Browse {
                 caption: optional_string(&value["caption"]),
                 description: optional_string(&value["description"]),
                 description_revision: optional_string(&value["current_description_id"]),
-                capture_place: if value["capture_place_revision"] == value["photo_input"] {
+                capture_place: if value["capture_place_revision"] == value["place_input"] {
                     optional_string(&value["capture_place"])
                 } else {
                     None
@@ -432,6 +441,7 @@ impl Browse {
                 dimensions: value["width"].as_u64().zip(value["height"].as_u64()),
                 duration_ms: value["duration_ms"].as_i64(),
                 poster_ms: value["thumbnail_frame_ms"].as_i64(),
+                findings: findings(&value["findings"])?,
             })
         })
     }
@@ -854,6 +864,29 @@ fn strings(value: &Value) -> Result<BTreeSet<String>, Failure> {
         .ok_or(Failure::Protocol)?
         .iter()
         .map(string)
+        .collect()
+}
+
+fn findings(value: &Value) -> Result<Vec<Finding>, Failure> {
+    let rows = value.as_array().ok_or(Failure::Protocol)?;
+    rows.iter()
+        .map(|row| {
+            let text = |i: usize| row[i].as_str().map(str::to_owned).ok_or(Failure::Protocol);
+            let offsets = row[2]
+                .as_array()
+                .ok_or(Failure::Protocol)?
+                .iter()
+                .map(|at| {
+                    let timescale = at[1].as_i64().and_then(|t| i32::try_from(t).ok());
+                    at[0]
+                        .as_i64()
+                        .zip(timescale)
+                        .and_then(|(value, timescale)| Offset::new(value, timescale))
+                        .ok_or(Failure::Protocol)
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Finding::new(text(0)?, text(1)?, offsets))
+        })
         .collect()
 }
 

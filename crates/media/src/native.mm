@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <chrono>
 #include <memory>
 #include <type_traits>
+#include <vector>
 
 namespace {
 
@@ -232,6 +234,10 @@ int read_video(NSURL* url, uint64_t max_pixels, double max_seconds, int side,
                        isEqualToString:AVMetadataIdentifierQuickTimeMetadataLocationISO6709]) {
             found[@"iso6709"] = value;
         } else if ([item.identifier
+                       isEqualToString:AVMetadataIdentifierQuickTimeUserDataLocationISO6709]) {
+            // The user-data `©xyz` location that many Android cameras write.
+            found[@"udta_iso6709"] = value;
+        } else if ([item.identifier
                        isEqualToString:AVMetadataIdentifierQuickTimeMetadataDescription]) {
             found[@"caption"] = value;
         }
@@ -425,6 +431,234 @@ extern "C" bool media_render_original(const char* path, uint8_t formats, bool al
             return false;
         } @catch (NSException*) {
             return false;
+        }
+    }
+}
+
+namespace {
+
+using frame_sink = bool (*)(void* context, uint32_t ordinal, int64_t value, int32_t timescale,
+    const uint8_t* bytes, size_t length, size_t width, size_t height);
+using stop_check = bool (*)(void* context);
+
+constexpr int sampled = 0;
+constexpr int unusable = 1;
+constexpr int stopped = 2;
+
+struct Limits {
+    void* context;
+    stop_check stop;
+    std::chrono::steady_clock::time_point deadline;
+
+    bool over() const { return stop(context) || std::chrono::steady_clock::now() >= deadline; }
+};
+
+// Wait for an asynchronous step while checking for a stop or the deadline.
+bool wait(dispatch_semaphore_t done, const Limits& limits) {
+    while (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC))) {
+        if (limits.over()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Sampling rule version 1: a frame is blank when its luma range over a 32 by
+// 32 grid is at most 6 of 255, so dark scenes with visible detail stay usable.
+bool blank(CVPixelBufferRef pixels) {
+    if (CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+        return true;
+    }
+    const auto* base = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddress(pixels));
+    const size_t width = CVPixelBufferGetWidth(pixels);
+    const size_t height = CVPixelBufferGetHeight(pixels);
+    const size_t row = CVPixelBufferGetBytesPerRow(pixels);
+    int low = 255;
+    int high = 0;
+    for (size_t y = 0; base && y < 32; ++y) {
+        for (size_t x = 0; x < 32; ++x) {
+            const uint8_t* bgra = base + (y * height / 32) * row + (x * width / 32) * 4;
+            const int luma = (bgra[2] * 299 + bgra[1] * 587 + bgra[0] * 114) / 1000;
+            low = std::min(low, luma);
+            high = std::max(high, luma);
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+    return !base || high - low <= 6;
+}
+
+// Render the exact frame upright as PNG, shrinking it until the sink accepts it.
+int render_frame(AVURLAsset* asset, CMTime time, uint32_t ordinal, size_t max_side,
+    size_t capacity, frame_sink sink, const Limits& limits) {
+    AVAssetImageGenerator* generator =
+        [[[AVAssetImageGenerator alloc] initWithAsset:asset] autorelease];
+    generator.appliesPreferredTrackTransform = YES;
+    generator.requestedTimeToleranceBefore = kCMTimeZero;
+    generator.requestedTimeToleranceAfter = kCMTimeZero;
+    for (size_t side = max_side; side >= 16; side = side * 3 / 4) {
+        @autoreleasepool {
+            if (limits.over()) {
+                return stopped;
+            }
+            generator.maximumSize = CGSizeMake(side, side);
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block CGImageRef frame = nullptr;
+            [generator generateCGImagesAsynchronouslyForTimes:@[ [NSValue valueWithCMTime:time] ]
+                                            completionHandler:^(CMTime, CGImageRef image, CMTime actual,
+                                                AVAssetImageGeneratorResult result, NSError*) {
+                                                if (image && result == AVAssetImageGeneratorSucceeded
+                                                    && CMTimeCompare(time, actual) == 0) {
+                                                    frame = CGImageRetain(image);
+                                                }
+                                                dispatch_semaphore_signal(done);
+                                            }];
+            const bool ready = wait(done, limits);
+            if (!ready) {
+                [generator cancelAllCGImageGeneration];
+                // The handler still runs, and owns the image until it does.
+                dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+            }
+            dispatch_release(done);
+            if (!frame) {
+                return ready ? unusable : stopped;
+            }
+            auto image = own(frame);
+            if (!ready || limits.over()) {
+                return stopped;
+            }
+            NSData* data = encode(image.get(), png);
+            if (!data) {
+                return unusable;
+            }
+            if (limits.over()) {
+                return stopped;
+            }
+            if (data.length <= capacity
+                && sink(limits.context, ordinal, time.value, time.timescale,
+                    static_cast<const uint8_t*>(data.bytes), data.length,
+                    CGImageGetWidth(image.get()), CGImageGetHeight(image.get()))) {
+                return sampled;
+            }
+        }
+    }
+    return unusable;
+}
+
+} // namespace
+
+// Sample the first usable frame of each one-second window of the opening, in
+// presentation order, and pass each rendered frame to `sink`.
+extern "C" int media_sample_frames(const char* path, uint32_t windows, size_t max_side,
+    size_t capacity, double seconds, void* context, frame_sink sink, stop_check stop) {
+    @autoreleasepool {
+        @try {
+            const Limits limits{context, stop, std::chrono::steady_clock::now()
+                + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(seconds))};
+            NSURL* url = [NSURL fileURLWithFileSystemRepresentation:path
+                                                        isDirectory:NO
+                                                      relativeToURL:nil];
+            AVURLAsset* asset = [AVURLAsset
+                URLAssetWithURL:url
+                        options:@{
+                            AVURLAssetReferenceRestrictionsKey : @(AVAssetReferenceRestrictionForbidAll),
+                            AVURLAssetPreferPreciseDurationAndTimingKey : @YES,
+                        }];
+            dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
+            [asset loadValuesAsynchronouslyForKeys:@[ @"tracks", @"duration" ]
+                                 completionHandler:^{
+                                     dispatch_semaphore_signal(loaded);
+                                 }];
+            const bool ready = wait(loaded, limits);
+            if (!ready) {
+                [asset cancelLoading];
+                dispatch_semaphore_wait(loaded, DISPATCH_TIME_FOREVER);
+            }
+            dispatch_release(loaded);
+            if (!ready) {
+                return stopped;
+            }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            if ([asset statusOfValueForKey:@"tracks" error:nil] != AVKeyValueStatusLoaded
+                || [asset statusOfValueForKey:@"duration" error:nil] != AVKeyValueStatusLoaded) {
+                return unusable;
+            }
+            AVAssetTrack* track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+#pragma clang diagnostic pop
+            if (!track || !CMTIME_IS_NUMERIC(asset.duration)) {
+                return unusable;
+            }
+            NSError* error = nil;
+            AVAssetReader* reader = [[[AVAssetReader alloc] initWithAsset:asset error:&error] autorelease];
+            if (!reader) {
+                return unusable;
+            }
+            const CMTime opening = CMTimeMake(windows, 1);
+            reader.timeRange = CMTimeRangeMake(kCMTimeZero, CMTimeMinimum(asset.duration, opening));
+            AVAssetReaderTrackOutput* output = [AVAssetReaderTrackOutput
+                assetReaderTrackOutputWithTrack:track
+                                 outputSettings:@{
+                                     (NSString*)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+                                 }];
+            output.alwaysCopiesSampleData = NO;
+            if (![reader canAddOutput:output]) {
+                return unusable;
+            }
+            [reader addOutput:output];
+            if (![reader startReading]) {
+                return unusable;
+            }
+            // The decoder returns frames in presentation order. Keep the time
+            // of each window's first usable frame.
+            std::vector<CMTime> chosen;
+            CMTime last = kCMTimeInvalid;
+            int64_t window = -1;
+            bool ended = false;
+            while (!ended) {
+                if (limits.over()) {
+                    [reader cancelReading];
+                    return stopped;
+                }
+                @autoreleasepool {
+                    CMSampleBufferRef sample = [output copyNextSampleBuffer];
+                    if (!sample) {
+                        ended = true;
+                        continue;
+                    }
+                    auto owned = own(sample);
+                    const CMTime time = CMSampleBufferGetPresentationTimeStamp(sample);
+                    CVImageBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
+                    if (!CMTIME_IS_NUMERIC(time) || !pixels
+                        || CMTimeCompare(time, kCMTimeZero) < 0
+                        || (CMTIME_IS_NUMERIC(last) && CMTimeCompare(time, last) <= 0)) {
+                        continue;
+                    }
+                    last = time;
+                    const auto at = time.value / time.timescale;
+                    if (at >= windows) {
+                        [reader cancelReading];
+                        break;
+                    }
+                    if (at > window && !blank(pixels)) {
+                        window = at;
+                        chosen.push_back(time);
+                    }
+                }
+            }
+            if (ended && reader.status != AVAssetReaderStatusCompleted) {
+                return limits.over() ? stopped : unusable;
+            }
+            for (const CMTime& time : chosen) {
+                const auto ordinal = static_cast<uint32_t>(time.value / time.timescale);
+                const int rendered = render_frame(asset, time, ordinal, max_side, capacity, sink, limits);
+                if (rendered != sampled) {
+                    return rendered;
+                }
+            }
+            return limits.over() ? stopped : chosen.empty() ? unusable : sampled;
+        } @catch (NSException*) {
+            return unusable;
         }
     }
 }

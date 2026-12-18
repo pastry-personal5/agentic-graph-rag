@@ -69,7 +69,7 @@ pub fn analyze(
             let Some(input) = store.analysis_input(lease)? else {
                 return Ok(Preparation::Fail);
             };
-            Ok(Preparation::Send(Call::Analysis {
+            Ok(Preparation::Send(Box::new(Call::Analysis {
                 profile,
                 prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref()),
                 signature: input.signature,
@@ -77,7 +77,7 @@ pub fn analyze(
                     .get()
                     .and_then(|result| result.as_ref().ok())
                     .and_then(|(_, version)| version.clone()),
-            }))
+            })))
         },
         settled,
     )

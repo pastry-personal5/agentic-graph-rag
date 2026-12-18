@@ -113,6 +113,9 @@ impl Connection {
             if from < 6 {
                 store.backfill_viewer_count(id, from)?;
             }
+            if from < 12 {
+                store.backfill_place_input(id, from)?;
+            }
             store.publish_upgrade(id, from)?;
             interrupt(Fault::SchemaPublished)?;
             if !upgraded()? {

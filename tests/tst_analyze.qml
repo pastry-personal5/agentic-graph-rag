@@ -51,7 +51,7 @@ Item {
 
         function test_emptyScopeShowsItsReason_data() {
             return [
-                {tag: "empty library", photos: 0, all: 0, reason: "no photos"},
+                {tag: "empty library", photos: 0, all: 0, reason: "no items"},
                 {tag: "missing descriptions", photos: 4, all: 0, reason: "need descriptions"},
                 {tag: "already analyzed", photos: 4, all: 3, reason: "have been analyzed"}
             ]

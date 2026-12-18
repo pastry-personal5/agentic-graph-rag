@@ -176,3 +176,122 @@ pub struct AttachedSidecar {
     pub viewer_item: Option<String>,
     pub observation: Observation,
 }
+
+/// Which location a capture place lookup uses for a verified Takeout file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceOrigin {
+    /// The sidecar `geoData`, which Google Photos may have estimated or the
+    /// owner edited.
+    SidecarGeoData,
+    /// The location embedded in the verified file.
+    Embedded,
+    /// The sidecar `geoDataExif`.
+    SidecarGeoDataExif,
+}
+
+impl PlaceOrigin {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::SidecarGeoData => "sidecar_geo_data",
+            Self::Embedded => "embedded",
+            Self::SidecarGeoDataExif => "sidecar_geo_data_exif",
+        }
+    }
+}
+
+impl AttachedSidecar {
+    /// The lookup location in the owner's order: sidecar `geoData`, the
+    /// verified file's own location, then sidecar `geoDataExif`.
+    pub fn lookup_place(
+        sidecar: Option<&Self>,
+        embedded: Option<Place>,
+    ) -> Option<(Place, PlaceOrigin)> {
+        let observed = sidecar.map(|sidecar| &sidecar.observation);
+        observed
+            .and_then(|observed| observed.place)
+            .map(|place| (place, PlaceOrigin::SidecarGeoData))
+            .or(embedded.map(|place| (place, PlaceOrigin::Embedded)))
+            .or(observed
+                .and_then(|observed| observed.camera_place)
+                .map(|place| (place, PlaceOrigin::SidecarGeoDataExif)))
+    }
+
+    /// The place input revision. Embedded or absent locations keep the media
+    /// digest that earlier libraries and **Update library** use, so a changed
+    /// sidecar supersedes only a place it supplied.
+    pub fn place_revision(
+        sidecar: Option<&Self>,
+        digest: &Digest,
+        origin: Option<PlaceOrigin>,
+    ) -> String {
+        match (origin, sidecar) {
+            (
+                Some(origin @ (PlaceOrigin::SidecarGeoData | PlaceOrigin::SidecarGeoDataExif)),
+                Some(sidecar),
+            ) => {
+                format!("{digest}|{}|{}", origin.code(), sidecar.digest)
+            }
+            _ => digest.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn sidecar(place: Option<Place>, camera_place: Option<Place>) -> AttachedSidecar {
+        let mut observation = Observation::new(Origin::Sidecar);
+        observation.place = place;
+        observation.camera_place = camera_place;
+        AttachedSidecar {
+            locator: "a.json".into(),
+            digest: Digest::of(b"sidecar"),
+            title: "a.jpg".into(),
+            viewer_item: None,
+            observation,
+        }
+    }
+
+    #[test]
+    fn chooses_geo_data_then_embedded_then_geo_data_exif() {
+        let [geo, embedded, exif] = [1.0, 2.0, 3.0].map(|value| Place::new(value, value, None));
+        let digest = Digest::of(b"media");
+        let all = sidecar(geo, exif);
+        let exif_only = sidecar(None, exif);
+        let cases = [
+            (Some(&all), embedded, geo, Some(PlaceOrigin::SidecarGeoData)),
+            (
+                Some(&exif_only),
+                embedded,
+                embedded,
+                Some(PlaceOrigin::Embedded),
+            ),
+            (
+                Some(&exif_only),
+                None,
+                exif,
+                Some(PlaceOrigin::SidecarGeoDataExif),
+            ),
+            (None, embedded, embedded, Some(PlaceOrigin::Embedded)),
+            (Some(&sidecar(None, None)), None, None, None),
+        ];
+        for (sidecar, embedded, place, origin) in cases {
+            let chosen = AttachedSidecar::lookup_place(sidecar, embedded);
+            assert_eq!(chosen.map(|(place, _)| place), place);
+            assert_eq!(chosen.map(|(_, origin)| origin), origin);
+        }
+        assert_eq!(
+            AttachedSidecar::place_revision(Some(&all), &digest, Some(PlaceOrigin::Embedded)),
+            digest.to_string()
+        );
+        assert_eq!(
+            AttachedSidecar::place_revision(Some(&all), &digest, None),
+            digest.to_string()
+        );
+        assert_eq!(
+            AttachedSidecar::place_revision(Some(&all), &digest, Some(PlaceOrigin::SidecarGeoData)),
+            format!("{digest}|sidecar_geo_data|{}", all.digest)
+        );
+    }
+}

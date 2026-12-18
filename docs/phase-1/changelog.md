@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Reviewed P1-M16 and corrected rendition supersession, per-frame evidence slots and evidence signatures, embedded video capture-date provenance, video failure classification, and mixed-media Analyze labels. Isolated fixture app thumbnails from the owner's library assets and expanded the synthetic recovery, place, and Browse acceptance checks. [P1-M16 evidence](milestone-16-video-descriptions-and-evidence-overview.md#implementation-evidence)
+
 - 2026-12-19 — At the owner's request, P1-M16 makes the GPS in Takeout sidecar metadata eligible for capture place lookup for photos and videos. The order is sidecar `geoData`, then the location embedded in the verified file, then sidecar `geoDataExif`. This replaces the P1-M34 rule that only embedded GPS is sent. **Update library** is unchanged. [P1-M16 owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
 
 - 2026-12-18 — At the owner's request, P1-M16 also looks up a capture place for each video from the location embedded in the verified Takeout file, under the P1-M34 lookup, cache, quota and stop rules. The plan now follows the P1-M37 crate layout and upgrades from schema 11. [P1-M16 owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)

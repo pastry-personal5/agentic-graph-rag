@@ -25,6 +25,9 @@ pub struct Evidence {
     pub version: String,
     pub field: &'static str,
     pub text: String,
+    /// Where `text` starts in its saved version, in UTF-8 bytes. A video
+    /// observation is one span of its description.
+    pub offset: usize,
 }
 
 /// A reply that passed the checks. A claim whose value or quote does not match
@@ -152,7 +155,10 @@ fn finding(
         if quote.trim().is_empty() || quote.len() > 400 {
             return None;
         }
-        if input.field == "candidate" || (kind == "date") != (input.field == "capture_date") {
+        // Candidates and a video's title are context only.
+        if matches!(input.field, "candidate" | "video_title")
+            || (kind == "date") != (input.field == "capture_date")
+        {
             return None;
         }
         // Dates and generic people use the entire quote as their value span.
@@ -282,16 +288,18 @@ fn finding(
             identity_media.push(input.media.as_str());
         }
         if input.media == primary {
-            primary_support.extend(
-                spans
-                    .into_iter()
-                    .map(|(from, to)| (input.field, start + from, start + to)),
-            );
+            primary_support.extend(spans.into_iter().map(|(from, to)| {
+                (
+                    input.field,
+                    input.offset + start + from,
+                    input.offset + start + to,
+                )
+            }));
         } else {
             corroborated = true;
         }
         let citation = json!({"media": input.media, "version": input.version,
-            "field": input.field, "start": start, "end": end, "quote": quote});
+            "field": input.field, "start": input.offset + start, "end": input.offset + end, "quote": quote});
         if !evidence.contains(&citation) {
             evidence.push(citation);
         }
@@ -421,7 +429,66 @@ mod tests {
             version: "text-1".into(),
             field: "description",
             text: text.into(),
+            offset: 0,
         }
+    }
+
+    #[test]
+    fn resolves_video_observations_to_their_description_spans() {
+        let description = "A red kayak.\n\nA red kayak.";
+        let observation = |offset: usize| Evidence {
+            field: "observation",
+            offset,
+            ..field("A red kayak.")
+        };
+        let mut title = field("Kayak day");
+        title.field = "video_title";
+        let fields = [observation(0), observation(14), title];
+        let cite = |input: u64, quote: &str| {
+            json!({"claims": [{"predicate": "depicts", "type": "thing", "value": "kayak",
+                "evidence": [{"input": input, "quote": quote}]}]})
+            .to_string()
+        };
+        // The same wording in a later frame resolves to that frame's span.
+        let checked = validated(&cite(1, "red kayak"), &fields).unwrap();
+        let evidence = &checked.findings[0]["evidence"][0];
+        assert_eq!(
+            (&evidence["start"], &evidence["end"]),
+            (&json!(16), &json!(25))
+        );
+        assert_eq!(&description[16..25], "red kayak");
+        // The same value at the same relative position in different frames
+        // must keep each occurrence's own evidence slot.
+        let mut claims = serde_json::from_str::<Value>(&cite(0, "red kayak")).unwrap();
+        claims["claims"].as_array_mut().unwrap().push(
+            serde_json::from_str::<Value>(&cite(1, "red kayak")).unwrap()["claims"][0].clone(),
+        );
+        let checked = validated(&claims.to_string(), &fields).unwrap();
+        assert_eq!(checked.findings.len(), 2);
+        assert_ne!(checked.findings[0]["slot"], checked.findings[1]["slot"]);
+        // A quote cannot cross into the next observation.
+        let crossing = validated(&cite(0, "kayak.\n\nA red"), &fields).unwrap();
+        assert!(crossing.findings.is_empty() && crossing.mismatches.len() == 1);
+        // The title is context, never evidence.
+        assert!(validated(&cite(2, "Kayak"), &fields).is_none());
+
+        // A multibyte quote in a later observation keeps UTF-8 byte offsets.
+        let korean = "물가의 카약.";
+        let later = Evidence {
+            field: "observation",
+            offset: 14,
+            ..field(korean)
+        };
+        let reply = json!({"claims": [{"predicate": "depicts", "type": "thing", "value": "카약",
+            "evidence": [{"input": 0, "quote": "카약"}]}]})
+        .to_string();
+        let checked = validated(&reply, &[later]).unwrap();
+        let evidence = &checked.findings[0]["evidence"][0];
+        let start = 14 + korean.find("카약").unwrap();
+        assert_eq!(
+            (&evidence["start"], &evidence["end"]),
+            (&json!(start), &json!(start + "카약".len()))
+        );
     }
 
     #[test]
@@ -774,7 +841,8 @@ mod prompt_tests {
             version: "text-1".into(),
             field: "description",
             text: "kayak".into(),
+            offset: 0,
         };
-        assert!(prompt(&[evidence], None).contains("Extract up to 24 photo claims"));
+        assert!(prompt(&[evidence], None).contains("Extract up to 24 media item claims"));
     }
 }

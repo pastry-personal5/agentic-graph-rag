@@ -101,15 +101,17 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
             Some(fixture) => {
                 let directory = std::path::PathBuf::from(fixture);
                 let config = directory.join("global_config.yaml");
-                Some((directory, config))
+                let libraries = directory.parent().map(|root| root.join("libraries"));
+                Some((directory, config, libraries))
             }
             None => std::env::home_dir()
                 .map(|home| home.join("Library/Application Support/Agentic Graph RAG"))
-                .zip(std::path::absolute("config/global_config.yaml").ok()),
+                .zip(std::path::absolute("config/global_config.yaml").ok())
+                .map(|(directory, config)| (directory, config, None)),
         };
-        let Some(workers) =
-            paths.and_then(|(directory, config)| start_workers(directory, config, log).ok())
-        else {
+        let Some(workers) = paths.and_then(|(directory, config, libraries)| {
+            start_workers(directory, config, libraries, log).ok()
+        }) else {
             eprintln!("Could not start the local library workers");
             return ExitCode::FAILURE;
         };
@@ -160,6 +162,7 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
 fn start_workers(
     directory: std::path::PathBuf,
     config: std::path::PathBuf,
+    libraries: Option<std::path::PathBuf>,
     log: Option<Arc<AppLog>>,
 ) -> io::Result<(
     library_controller::LibraryWorker,
@@ -175,9 +178,11 @@ fn start_workers(
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
     let ai = agr_ai::Service::new(directory.clone(), config.clone(), ai_log)?;
     let places = Arc::new(agr_places::Service::new(directory.clone(), config.clone()));
-    let connection = Arc::new(std::sync::Mutex::new(agr_library::Connection::new(
-        directory, config,
-    )));
+    let mut connection = agr_library::Connection::new(directory, config);
+    if let Some(libraries) = libraries {
+        connection = connection.with_libraries(libraries);
+    }
+    let connection = Arc::new(std::sync::Mutex::new(connection));
     let jobs = job_worker::JobWorker::start_with_services(
         connection.clone(),
         log.clone(),

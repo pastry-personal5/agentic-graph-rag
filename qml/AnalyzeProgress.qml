@@ -46,8 +46,8 @@ ScrollView {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: root.progress ? qsTr("%L1 of %L2 photos analyzed").arg(root.progress.succeeded).arg(root.progress.total)
-                : qsTr("Estimated photos: %L1").arg(root.job.analysisEstimate ?? 0)
+            text: root.progress ? qsTr("%L1 of %L2 items analyzed").arg(root.progress.succeeded).arg(root.progress.total)
+                : qsTr("Estimated items: %L1").arg(root.job.analysisEstimate ?? 0)
         }
         ProgressBar {
             Layout.fillWidth: true

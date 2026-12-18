@@ -2,7 +2,7 @@
 //! tests run without Qt. `agr-media` checks the recording against the native
 //! decoder; regenerate it with `cargo run -p agr-media --example record_media`.
 
-use super::{AcceptPhoto, Media, MediaDecoder, PhotoFormat, PreparedPhoto};
+use super::{AcceptPhoto, Frame, Media, MediaDecoder, Offset, PhotoFormat, PreparedPhoto, Sampled};
 use crate::{ai::Kind, import::Issue, jobs::tasks::OriginalPhotoMetadata};
 use std::path::Path;
 
@@ -24,6 +24,17 @@ pub struct Recording {
     pub renders: [[Render; 3]; 2],
     pub dimensions: [usize; 2],
     pub metadata: OriginalPhotoMetadata,
+    /// Sampled opening frames, or `None` when sampling finds none.
+    pub frames: Option<Vec<RecordedFrame>>,
+}
+
+#[derive(Clone)]
+pub struct RecordedFrame {
+    pub ordinal: u32,
+    pub value: i64,
+    pub timescale: i32,
+    pub png: &'static [u8],
+    pub dimensions: [usize; 2],
 }
 
 /// Recognizes the recorded fixtures, and any input that extends one of them.
@@ -51,6 +62,40 @@ impl RecordedMedia {
 }
 
 impl MediaDecoder for RecordedMedia {
+    fn sample_frames(
+        &self,
+        path: &Path,
+        stopped: &(dyn Fn() -> bool + Sync),
+        accept: &dyn Fn(&[u8]) -> bool,
+    ) -> Sampled {
+        if stopped() {
+            return Sampled::Stopped;
+        }
+        let Some(frames) = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| self.find(&bytes)?.frames.clone())
+        else {
+            return Sampled::Unusable;
+        };
+        // shortcut: a rejected frame fails the set instead of rendering smaller, as no
+        // recording is near the budget; record smaller renders if a test needs one.
+        frames
+            .into_iter()
+            .map(|frame| {
+                if !accept(frame.png) {
+                    return None;
+                }
+                Some(Frame {
+                    ordinal: frame.ordinal,
+                    offset: Offset::new(frame.value, frame.timescale)?,
+                    png: frame.png.to_vec(),
+                    dimensions: frame.dimensions,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .map_or(Sampled::Unusable, Sampled::Frames)
+    }
+
     fn read(&self, path: &Path) -> Result<Media, Issue> {
         let bytes = std::fs::read(path).map_err(|_| Issue::UnsupportedMedia)?;
         self.find(&bytes)

@@ -44,7 +44,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 55] = [
+const DEFINITIONS: [Definition; 57] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -164,6 +164,10 @@ const DEFINITIONS: [Definition; 55] = [
         "AGRPlaceCacheRemoval",
         &["key"],
     ),
+    // Version 12 adds sampled video frames, keyed by canonical video,
+    // rendition, sampling version, exact offset and window.
+    unique("agr_video_frame_key", "AGRVideoFrame", &["key"]),
+    index("agr_video_frame_media", "AGRVideoFrame", &["media_id"]),
 ];
 
 // Installed on library open so development libraries already at schema 7 can
@@ -452,6 +456,36 @@ impl Store<'_> {
             let visited = row[1].as_u64().ok_or(Failure::Protocol)?;
             interrupt(Fault::ViewerCountBackfill)?;
             if visited < BATCH as u64 {
+                return Ok(());
+            }
+            after = row[0].as_str().ok_or(Failure::Protocol)?.to_owned();
+        }
+    }
+
+    /// Version 12 binds capture places to a place input. Earlier places used
+    /// the photo input, so copy it where none is set.
+    pub fn backfill_place_input(&self, id: &str, from: u64) -> Result<(), Failure> {
+        const BATCH: u64 = 512;
+        let mut after = String::new();
+        loop {
+            let rows = self.select(
+                "MATCH (:AGRLibrary {key: 'library', id: $id, schema: $from})
+                 CALL () {
+                     MATCH (m:AGRMedia) USING RANGE INDEX SEEK m:AGRMedia(id)
+                     WHERE m.id > $after
+                     WITH m ORDER BY m.id LIMIT $limit
+                     SET m.place_input = coalesce(m.place_input, m.photo_input)
+                     RETURN max(m.id) AS last, count(*) AS visited
+                 }
+                 RETURN last, visited",
+                json!({"id": id, "from": from, "after": after, "limit": BATCH}),
+            )?;
+            let [row] = rows.as_slice() else {
+                return Err(Failure::WrongLibrary);
+            };
+            let visited = row[1].as_u64().ok_or(Failure::Protocol)?;
+            interrupt(Fault::PlaceInputBackfill)?;
+            if visited < BATCH {
                 return Ok(());
             }
             after = row[0].as_str().ok_or(Failure::Protocol)?.to_owned();

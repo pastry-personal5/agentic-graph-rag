@@ -1,4 +1,4 @@
-//! Plan and atomically publish original-photo title and description tasks.
+//! Plan and atomically publish photo and video titles and descriptions.
 use super::{
     Failure, analysis,
     jobs::{self, Jobs},
@@ -6,9 +6,14 @@ use super::{
     tasks::running,
     writes,
 };
-use agr_domain::jobs::{
-    Claim, Job, StoreError,
-    tasks::{Attempt, Lease},
+use agr_domain::{
+    ai::Task,
+    jobs::{
+        Claim, Job, StoreError,
+        tasks::{self, Attempt, Lease},
+    },
+    media::{Offset, SAMPLING_VERSION},
+    video_text,
 };
 use serde_json::{Value, json};
 
@@ -54,15 +59,6 @@ pub(super) fn plan_photos(
          MATCH (src:AGRSource {key: photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'photo'})
          WITH m, photo ORDER BY photo.position
          WITH m, head(collect(photo)) AS photo
-         FOREACH (_ IN CASE WHEN m.capture_place_revision IS NOT NULL AND m.capture_place_revision <> photo.digest THEN [1] ELSE [] END |
-             REMOVE m.capture_place, m.capture_place_level, m.capture_place_attribution, m.capture_place_feature,
-                 m.capture_place_revision, m.capture_place_source, m.capture_place_lookup_ms,
-                 m.capture_place_policy
-         )
-         FOREACH (_ IN CASE WHEN m.capture_place_revision IS NULL AND m.capture_place_cache IS NOT NULL THEN [1] ELSE [] END |
-             MERGE (:AGRPlaceCacheRemoval {key:m.capture_place_cache})
-             REMOVE m.capture_place_cache
-         )
          SET m.photo_input = photo.digest
          WITH m, photo
          WHERE (m.described_input IS NULL OR m.described_input <> photo.digest)
@@ -71,13 +67,6 @@ pub(super) fn plan_photos(
              t.attempts = 0, t.photo_revision = photo.digest, t.photo_source = photo.source,
              t.photo_position = photo.position",
         json!({"job": claim.job_id, "photos": photos}),
-    )?;
-    transaction.run(
-        "UNWIND $photos AS photo
-         MATCH (:AGRSource {key:photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia)
-         MATCH (w:AGRPlaceWork {item:m.id}) WHERE w.revision<>m.photo_input
-         DETACH DELETE w",
-        json!({"photos":photos}),
     )?;
     Ok(())
 }
@@ -88,6 +77,15 @@ impl Jobs {
         self.write(|transaction| {
             running(transaction, &claim.job_id, claim.generation)?;
             plan_photos(transaction, claim, photos)?;
+            Ok(())
+        })
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture_plan_videos(&self, claim: &Claim, videos: &[Value]) -> Result<(), StoreError> {
+        self.write(|transaction| {
+            running(transaction, &claim.job_id, claim.generation)?;
+            plan_videos(transaction, claim, videos)?;
             Ok(())
         })
     }
@@ -216,5 +214,361 @@ pub(super) fn retire_photo(
          WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result",
         json!({"job": lease.task.job_id, "item": lease.task.item, "revision": lease.revision, "state": state}),
     )?;
+    Ok(())
+}
+
+/// Bind each verified video's Describe task at the source commit. The video
+/// stays `sampling` until its opening is sampled and its frames are planned.
+pub(super) fn plan_videos(
+    transaction: &Transaction<'_>,
+    claim: &Claim,
+    videos: &[Value],
+) -> Result<(), Failure> {
+    if videos.is_empty() {
+        return Ok(());
+    }
+    // `photo_input` is the verified Describe input of either kind.
+    let changed = transaction.run(
+        "UNWIND $videos AS video
+         MATCH (:AGRSource {key: video.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'video'})
+         WITH m, video ORDER BY video.position
+         WITH m, head(collect(video)) AS video
+         WHERE (m.current_description_id IS NOT NULL AND coalesce(m.described_input, '') <> video.digest)
+            OR (m.described_input IS NOT NULL AND (m.current_title_id IS NULL OR m.current_description_id IS NULL))
+         REMOVE m.current_title_id, m.current_description_id, m.analyzed_description_id, m.described_input
+         RETURN m.id",
+        json!({"videos": videos}),
+    )?;
+    for row in changed {
+        analysis::invalidate(transaction, row[0].as_str().ok_or(Failure::Protocol)?)?;
+    }
+    transaction.run(
+        "UNWIND $videos AS video
+         MATCH (src:AGRSource {key: video.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'video'})
+         WITH m, video ORDER BY video.position
+         WITH m, head(collect(video)) AS video
+         SET m.photo_input = video.digest
+         WITH m, video
+         WHERE (m.described_input IS NULL OR m.described_input <> video.digest
+                OR m.current_title_id IS NULL OR m.current_description_id IS NULL)
+         MERGE (t:AGRTask {key: $job + '|' + m.id + '|video_description'})
+         ON CREATE SET t.job_id = $job, t.item = m.id, t.category = 'video_description', t.state = 'sampling',
+             t.attempts = 0, t.photo_revision = video.digest, t.photo_source = video.source,
+             t.photo_position = video.position, t.original_capture_date = video.capture_date",
+        json!({"job": claim.job_id, "videos": videos}),
+    )?;
+    Ok(())
+}
+
+/// One planned frame of a video manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannedFrame {
+    pub ordinal: u32,
+    pub offset: Offset,
+    /// The prepared PNG's digest.
+    pub digest: String,
+    pub dimensions: [usize; 2],
+}
+
+/// A video whose opening still needs sampling, or whose frames still need input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoWork {
+    pub item: String,
+    pub revision: String,
+    pub position: u64,
+    /// The frame manifest, once written.
+    pub frames: Vec<PlannedFrame>,
+}
+
+pub(super) fn describe_problem(
+    transaction: &Transaction<'_>,
+    job: &str,
+    item: &str,
+    category: Task,
+    position: u64,
+) -> Result<(), Failure> {
+    // Photo keys predate the category; a video Problem is keyed by it.
+    let (key, code) = match category {
+        Task::VideoDescription => (
+            format!("describe:{job}:{item}:{}", category.id()),
+            "video_description_failed",
+        ),
+        _ => (format!("describe:{job}:{item}"), "photo_description_failed"),
+    };
+    transaction.run(
+        "OPTIONAL MATCH (session:AGRImport {request_id: $job})
+         MERGE (i:AGRIssue {key: $key})
+         SET i.code = $code, i.import_id = coalesce(session.id, $job),
+             i.media_id = $item, i.position = $position",
+        json!({"key": key, "code": code, "job": job, "item": item, "position": position}),
+    )?;
+    Ok(())
+}
+
+fn frames(row: &Value) -> Option<Vec<PlannedFrame>> {
+    row.as_array()?
+        .iter()
+        .map(|frame| {
+            let number = |key: &str| frame.get(key)?.as_i64();
+            Some(PlannedFrame {
+                ordinal: u32::try_from(number("frame")?).ok()?,
+                offset: Offset::new(number("value")?, i32::try_from(number("timescale")?).ok()?)?,
+                digest: frame.get("digest")?.as_str()?.to_owned(),
+                dimensions: [
+                    usize::try_from(number("width")?).ok()?,
+                    usize::try_from(number("height")?).ok()?,
+                ],
+            })
+        })
+        .collect()
+}
+
+impl Jobs {
+    /// The job's current videos that still need sampled input, in inventory
+    /// order: those awaiting sampling, and those with unsent frames.
+    pub fn video_work(&self, claim: &Claim) -> Result<Vec<VideoWork>, StoreError> {
+        self.write(|transaction| {
+            running(transaction, &claim.job_id, claim.generation)?;
+            let rows = transaction.run(
+                "MATCH (t:AGRTask {job_id: $job, category: 'video_description'})
+                 WHERE t.parent IS NULL AND t.state IN ['sampling', 'framed']
+                 MATCH (m:AGRMedia {id: t.item, photo_input: t.photo_revision})
+                 WHERE m.described_input IS NULL OR m.described_input <> t.photo_revision
+                 WITH t, COLLECT {
+                     MATCH (f:AGRTask {parent: t.key}) WITH f ORDER BY f.frame
+                     RETURN {frame: f.frame, value: f.offset_value, timescale: f.offset_timescale,
+                         digest: f.frame_digest, width: f.width, height: f.height, state: f.state}
+                 } AS frames
+                 WHERE t.state = 'sampling' OR any(f IN frames WHERE f.state IN ['ready', 'leased', 'waiting'])
+                 RETURN t.item, t.photo_revision, t.photo_position, frames
+                 ORDER BY t.photo_position, t.key",
+                json!({"job": claim.job_id}),
+            )?;
+            rows.iter()
+                .map(|row| {
+                    Some(VideoWork {
+                        item: row[0].as_str()?.to_owned(),
+                        revision: row[1].as_str()?.to_owned(),
+                        position: row[2].as_u64()?,
+                        frames: frames(&row[3])?,
+                    })
+                })
+                .collect::<Option<_>>()
+                .ok_or(StoreError::Unavailable)
+        })
+    }
+
+    /// Persist the frame manifest before the first reservation. A replay
+    /// reuses the same children.
+    pub fn plan_frames(
+        &self,
+        claim: &Claim,
+        video: &VideoWork,
+        frames: &[PlannedFrame],
+    ) -> Result<(), StoreError> {
+        let parent = tasks::key(&claim.job_id, &video.item, Task::VideoDescription);
+        let frames: Vec<_> = frames
+            .iter()
+            .map(|frame| {
+                json!({"key": tasks::frame_key(&parent, frame.ordinal), "frame": frame.ordinal,
+                    "value": frame.offset.value, "timescale": frame.offset.timescale,
+                    "digest": frame.digest, "width": frame.dimensions[0], "height": frame.dimensions[1]})
+            })
+            .collect();
+        self.write(|transaction| {
+            running(transaction, &claim.job_id, claim.generation)?;
+            transaction.run(
+                "MATCH (p:AGRTask {key: $parent, state: 'sampling', photo_revision: $revision})
+                 SET p.state = 'framed', p.frames = size($frames),
+                     p.sampling_version = $sampling, p.preparation_version = $preparation
+                 WITH p UNWIND $frames AS frame
+                 MERGE (t:AGRTask {key: frame.key})
+                 ON CREATE SET t.job_id = p.job_id, t.item = p.item, t.category = p.category,
+                     t.state = 'ready', t.attempts = 0, t.parent = p.key, t.frame = frame.frame,
+                     t.offset_value = frame.value, t.offset_timescale = frame.timescale,
+                     t.frame_digest = frame.digest, t.width = frame.width, t.height = frame.height,
+                     t.photo_revision = p.photo_revision, t.photo_source = p.photo_source,
+                     t.photo_position = p.photo_position",
+                json!({"parent": parent, "revision": video.revision, "frames": frames,
+                    "sampling": SAMPLING_VERSION, "preparation": video_text::PREPARATION_VERSION}),
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Settle a video whose opening has no usable input: one Problem, no
+    /// provider attempt, and the Browse item stays.
+    pub fn video_unusable(&self, claim: &Claim, video: &VideoWork) -> Result<(), StoreError> {
+        self.write(|transaction| {
+            let mut job = running(transaction, &claim.job_id, claim.generation)?;
+            let rows = transaction.run(
+                "MATCH (t:AGRTask {job_id: $job, item: $item, category: 'video_description', photo_revision: $revision})
+                 WHERE t.parent IS NULL AND t.state IN ['sampling', 'framed']
+                 SET t.state = 'failed', t.lease = null
+                 WITH t OPTIONAL MATCH (f:AGRTask {parent: t.key})
+                 SET f.state = 'failed', f.lease = null, f.wait = null
+                 REMOVE f.photo_stage
+                 WITH t, f OPTIONAL MATCH (a:AGRAttempt {task: f.key})
+                 REMOVE a.result
+                 RETURN DISTINCT t.key",
+                json!({"job": claim.job_id, "item": video.item, "revision": video.revision}),
+            )?;
+            if !rows.is_empty() {
+                describe_problem(transaction, &claim.job_id, &video.item, Task::VideoDescription, video.position)?;
+                job.calls.failed += 1;
+                super::tasks::save_job(transaction, &job)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The manifest entry of a leased frame.
+    pub fn leased_frame(&self, lease: &Lease) -> Result<Option<(u64, PlannedFrame)>, StoreError> {
+        self.write(|transaction| {
+            let rows = transaction.run(
+                "MATCH (t:AGRTask {key: $key, lease: $generation, state: 'leased'}) WHERE t.frame IS NOT NULL
+                 RETURN t.photo_position, [{frame: t.frame, value: t.offset_value, timescale: t.offset_timescale,
+                     digest: t.frame_digest, width: t.width, height: t.height}]",
+                json!({"key": lease.task.key(), "generation": lease.generation}),
+            )?;
+            Ok(rows.first().and_then(|row| {
+                Some((row[0].as_u64()?, frames(&row[1])?.pop()?))
+            }))
+        })
+    }
+}
+
+/// Keep a frame's validated reply, and publish the video's pair atomically
+/// once every frame in its manifest has one.
+pub(super) fn stage_frame(
+    transaction: &Transaction<'_>,
+    job: &Job,
+    lease: &Lease,
+    attempt: &Attempt,
+) -> Result<(), Failure> {
+    transaction.run(
+        "MATCH (t:AGRTask {key: $key})
+         SET t.state = 'done', t.lease = null, t.photo_stage = $attempt",
+        json!({"key": lease.task.key(), "attempt": attempt.id}),
+    )?;
+    let parent = tasks::key(&job.id, &lease.task.item, Task::VideoDescription);
+    let rows = transaction.run(
+        "MATCH (p:AGRTask {key: $parent, state: 'framed', photo_revision: $digest})
+         MATCH (t:AGRTask {parent: p.key})
+         OPTIONAL MATCH (a:AGRAttempt {id: t.photo_stage, task: t.key, revision: $digest, settled: 'used'})
+         WITH p, t, a ORDER BY t.frame
+         WITH p, collect({frame: t.frame, value: t.offset_value, timescale: t.offset_timescale,
+             digest: t.frame_digest, width: t.width, height: t.height, done: t.state = 'done',
+             attempt: a.id, result: a.result}) AS frames
+         RETURN p.frames, p.photo_source, frames, p.original_capture_date",
+        json!({"parent": parent, "digest": lease.revision}),
+    )?;
+    let [row] = rows.as_slice() else {
+        return Ok(());
+    };
+    let frames = row[2].as_array().ok_or(Failure::Protocol)?;
+    let expected = row[0].as_u64().ok_or(Failure::Protocol)?;
+    if frames.len() as u64 != expected
+        || !frames
+            .iter()
+            .all(|frame| frame["done"] == true && frame["result"].is_string())
+    {
+        return Ok(());
+    }
+    let mut texts = Vec::with_capacity(frames.len());
+    let mut results = Vec::with_capacity(frames.len());
+    for frame in frames {
+        let result: Value =
+            serde_json::from_str(frame["result"].as_str().ok_or(Failure::Protocol)?)
+                .map_err(|_| Failure::Protocol)?;
+        let text = |key: &str| {
+            result[key]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(Failure::Protocol)
+        };
+        texts.push((text("title")?, text("observation")?));
+        results.push(result);
+    }
+    let (title, description, spans) = video_text::assemble(&texts).ok_or(Failure::Protocol)?;
+    let observations: Vec<_> = frames
+        .iter()
+        .zip(&results)
+        .zip(&spans)
+        .map(|((frame, result), span)| {
+            json!({
+                "frame": frame["frame"], "value": frame["value"], "timescale": frame["timescale"],
+                "start": span.start, "end": span.end, "attempt": frame["attempt"],
+                "image_digest": result.get("image_digest").cloned().unwrap_or(frame["digest"].clone()),
+                "width": frame["width"], "height": frame["height"], "mime": "image/png",
+                "title": result["title"],
+                "key": format!("{}|{}|{}|{}/{}|{}", lease.task.item, lease.revision, SAMPLING_VERSION,
+                    frame["value"], frame["timescale"], frame["frame"]),
+            })
+        })
+        .collect();
+    let first = &results[0];
+    let provenance = json!({
+        "job_id": job.id, "source_key": row[1], "source_digest": lease.revision,
+        "created_ms": jobs::now_ms(), "language": "en", "backend": first["backend"],
+        "model": first["model"], "backend_revision": first["backend_revision"],
+        "connector_version": first["connector_version"], "provider_version": first["provider_version"],
+        "prompt_version": first["prompt_version"], "schema_version": first["schema_version"],
+        "preparation_version": first["preparation_version"], "sampling_version": SAMPLING_VERSION,
+        "original_capture_date": row[3],
+        "frames": frames.len(),
+    });
+    let text = |id: &str, kind: &str, text: &str| {
+        let mut value = provenance.clone();
+        value["id"] = json!(id);
+        value["kind"] = json!(kind);
+        value["text"] = json!(text);
+        value
+    };
+    let texts = [
+        text(
+            &format!("{}|{}|video_title", job.id, lease.task.item),
+            "video_title",
+            &title,
+        ),
+        text(&parent, "video_description", &description),
+    ];
+    analysis::invalidate(transaction, &lease.task.item)?;
+    transaction.run(
+        "MATCH (m:AGRMedia {id: $item})
+         UNWIND $texts AS text
+         MERGE (g:AGRGeneratedText {id: text.id})
+         ON CREATE SET g += text
+         MERGE (g)-[:AGR_TEXT_OF]->(m)
+         WITH m, collect(g) AS texts
+         SET m.current_title_id = head([g IN texts WHERE g.kind = 'video_title' | g.id]),
+             m.current_description_id = head([g IN texts WHERE g.kind = 'video_description' | g.id]),
+             m.described_input = $digest
+         WITH m
+         MATCH (d:AGRGeneratedText {id: m.current_description_id})
+         UNWIND $observations AS observation
+         MERGE (f:AGRVideoFrame {key: observation.key})
+         ON CREATE SET f.media_id = m.id, f.rendition = $digest, f.sampling_version = $sampling,
+             f.offset_value = observation.value, f.offset_timescale = observation.timescale,
+             f.ordinal = observation.frame
+         MERGE (d)-[o:AGR_OBSERVES {field: 'observation_' + toString(observation.frame)}]->(f)
+         SET o.start = observation.start, o.end = observation.end, o.attempt_id = observation.attempt,
+             o.image_digest = observation.image_digest, o.width = observation.width,
+             o.height = observation.height, o.mime = observation.mime, o.title = observation.title",
+        json!({"item": lease.task.item, "digest": lease.revision, "texts": texts,
+            "observations": observations, "sampling": SAMPLING_VERSION}),
+    )?;
+    transaction.run(
+        "MATCH (p:AGRTask {key: $parent}) SET p.state = 'done', p.lease = null
+         WITH p MATCH (t:AGRTask {parent: p.key}) OPTIONAL MATCH (a:AGRAttempt {id: t.photo_stage})
+         REMOVE a.result, t.photo_stage",
+        json!({"parent": parent}),
+    )?;
+    transaction.run(
+        "MATCH (j:AGRJob|AGRUpdateSession {id: $job})
+         SET j.calls_described = coalesce(j.calls_described, 0) + 1",
+        json!({"job": job.id}),
+    )?;
+    writes::advance_visible(transaction)?;
     Ok(())
 }

@@ -166,3 +166,4 @@ mod history;
 mod places;
 mod queue;
 mod reimport;
+mod videos;

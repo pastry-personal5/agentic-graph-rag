@@ -313,7 +313,7 @@ impl Attempt {
         })
     }
 
-    fn copy_original(
+    pub(crate) fn copy_original(
         &mut self,
         library: &Writable,
         position: usize,
@@ -343,6 +343,12 @@ impl Attempt {
                 CopyError::Source(reason) => ImportError::Interrupted(reason),
                 CopyError::Destination => agr_library::Failure::Storage.into(),
             })?;
+        // The video reader selects its container by extension.
+        let mut head = vec![];
+        File::open(staged.path())
+            .and_then(|file| file.take(12).read_to_end(&mut head))
+            .map_err(|_| agr_library::Failure::Storage)?;
+        staged.rename(extension(&head))?;
         let staged = Arc::new(staged);
         self.originals.insert(position, staged.clone());
         Ok(staged)
@@ -375,7 +381,8 @@ impl Attempt {
             .map_err(|_| agr_library::Failure::Storage)?;
         staged.rename(extension(&head))?;
         let decoded = self.media.read(staged.path());
-        if retain_photo && decoded.as_ref().is_ok_and(|media| media.kind == "photo") {
+        // Photos and videos both wait for Describe within the batch allowance.
+        if retain_photo && decoded.is_ok() {
             self.originals.insert(position, Arc::new(staged));
         }
         Ok(decoded)

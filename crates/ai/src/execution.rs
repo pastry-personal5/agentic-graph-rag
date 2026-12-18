@@ -16,6 +16,7 @@ use agr_domain::{
     },
     media::PhotoFormat,
     photo_text::{self, PREPARATION_VERSION, PROMPT, SCHEMA_VERSION},
+    video_text,
 };
 use agr_platform::app_log::AppLog;
 use alt_ai::{Client, Diagnostic, Error, FinalStatus, OutputMode, Part, Request};
@@ -70,6 +71,7 @@ impl Service {
         if self.fixture.is_some() {
             let formats = match profile.task {
                 Task::PhotoDescription => PhotoFormat::ALL.to_vec(),
+                Task::VideoDescription => vec![PhotoFormat::Png],
                 _ => Vec::new(),
             };
             return TaskSupport {
@@ -245,6 +247,26 @@ impl Service {
                     "provider_version": provider_version}).to_string())
             });
         }
+        if let Call::Frame {
+            profile,
+            png,
+            dimensions,
+            ordinal,
+            offset,
+            provider_version,
+        } = call
+        {
+            return self.send_frame(
+                host,
+                profile,
+                png,
+                *dimensions,
+                *ordinal,
+                *offset,
+                provider_version,
+                cancel,
+            );
+        }
         let Call::Photo {
             profile,
             bytes,
@@ -298,6 +320,59 @@ impl Service {
                 result["provider_version"] = json!(version);
             }
             Reply::Answer(result.to_string())
+        })
+    }
+
+    /// One frame request: the prompt with the elapsed offset, then the PNG.
+    /// The worker binds the reply to the frame it sent.
+    #[allow(clippy::too_many_arguments)]
+    fn send_frame(
+        &self,
+        host: &Host,
+        profile: &Profile,
+        png: &[u8],
+        dimensions: [usize; 2],
+        ordinal: u32,
+        offset: agr_domain::media::Offset,
+        provider_version: &Option<String>,
+        cancel: &Cancel,
+    ) -> Reply {
+        let Some(Shape::Image {
+            media_type,
+            schema: false,
+        }) = profile.task.shape(profile.kind)
+        else {
+            return Reply::UnsentPermanent;
+        };
+        let backend = backend(profile);
+        let mut request = Request::text(video_text::prompt(offset));
+        request.messages[0].parts.push(Part::Image {
+            media_type: media_type.into(),
+            bytes: png.to_vec(),
+        });
+        request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
+        let digest = Digest::of(png).to_string();
+        self.request(host, profile, request, cancel, 300, |answer| {
+            let Some((title, observation)) = video_text::frame_texts(&answer.text) else {
+                return Reply::Failed { retry: true };
+            };
+            Reply::Answer(
+                json!({
+                    "title": title, "observation": observation, "ordinal": ordinal,
+                    "offset_value": offset.value, "offset_timescale": offset.timescale,
+                    "language": "en", "backend": profile.kind.code(),
+                    "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
+                    "backend_revision": profile.revision, "connector_version": "5.4.0",
+                    "provider_version": provider_version,
+                    "prompt_version": video_text::PROMPT.version,
+                    "schema_version": video_text::SCHEMA_VERSION,
+                    "preparation_version": video_text::PREPARATION_VERSION,
+                    "sampling_version": agr_domain::media::SAMPLING_VERSION,
+                    "image_digest": digest, "mime": media_type,
+                    "width": dimensions[0], "height": dimensions[1],
+                })
+                .to_string(),
+            )
         })
     }
 

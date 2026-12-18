@@ -104,6 +104,25 @@ fn reads_video_observations_and_records_the_frame_offset() {
         clip.observation.camera_place,
         Place::new(33.5, 126.5, Some(12.0))
     );
+
+    // Android cameras write the user-data `©xyz` location instead.
+    let clip = decode(include_bytes!("../../../tests/fixtures/xyz.mov")).unwrap();
+    assert_eq!(
+        clip.observation.camera_place,
+        Place::new(35.6812, 139.7671, None)
+    );
+}
+
+#[test]
+fn prefers_the_metadata_location_over_user_data() {
+    let found = serde_json::json!({"iso6709": "+33.5+126.5/", "udta_iso6709": "+35.0+139.0/"});
+    assert_eq!(camera_place(&found), Place::new(33.5, 126.5, None));
+    let found = serde_json::json!({"iso6709": "invalid", "udta_iso6709": "+35.0+139.0/"});
+    assert_eq!(camera_place(&found), Place::new(35.0, 139.0, None));
+    assert_eq!(
+        camera_place(&serde_json::json!({"udta_iso6709": "+95.0+139.0/"})),
+        None
+    );
 }
 
 #[test]
@@ -323,6 +342,11 @@ fn recorded_media_matches_native() {
             NativeMedia.read(&path),
             "input {index}"
         );
+        assert_eq!(
+            recorded.sample_frames(&path, &|| false, &|_| true),
+            NativeMedia.sample_frames(&path, &|| false, &|_| true),
+            "input {index}"
+        );
         for backend in [Kind::Ollama, Kind::Omlx] {
             for mask in 1..8 {
                 let formats: Vec<_> = PhotoFormat::ALL
@@ -339,4 +363,113 @@ fn recorded_media_matches_native() {
             }
         }
     }
+}
+
+fn sample(
+    name: &str,
+    stopped: &(dyn Fn() -> bool + Sync),
+    accept: &dyn Fn(&[u8]) -> bool,
+) -> Sampled {
+    let path = Path::new(&fixture(&format!("frames/{name}"))).to_path_buf();
+    NativeMedia.sample_frames(&path, stopped, accept)
+}
+
+fn offsets(sampled: &Sampled) -> Vec<(u32, String)> {
+    let Sampled::Frames(frames) = sampled else {
+        panic!("expected frames, got {sampled:?}")
+    };
+    frames
+        .iter()
+        .map(|frame| (frame.ordinal, frame.offset.label()))
+        .collect()
+}
+
+#[test]
+fn samples_the_first_usable_frame_of_each_opening_window() {
+    let labels = |pairs: &[(u32, &str)]| -> Vec<(u32, String)> {
+        pairs
+            .iter()
+            .map(|(ordinal, label)| (*ordinal, label.to_string()))
+            .collect()
+    };
+    let all = |ordinals: std::ops::Range<u32>| -> Vec<(u32, String)> {
+        ordinals
+            .map(|ordinal| (ordinal, format!("0:0{ordinal}")))
+            .collect()
+    };
+    // Eight windows; the footage after the eighth is never sampled.
+    assert_eq!(
+        offsets(&sample("opening.mp4", &|| false, &|_| true)),
+        all(0..8)
+    );
+    assert_eq!(
+        offsets(&sample("short.mp4", &|| false, &|_| true)),
+        all(0..3)
+    );
+    // A frame every two seconds leaves odd windows empty.
+    assert_eq!(
+        offsets(&sample("lowrate.mp4", &|| false, &|_| true)),
+        labels(&[(0, "0:00"), (2, "0:02"), (4, "0:04"), (6, "0:06")])
+    );
+    // Variable frame times keep each window's first frame at its exact offset.
+    assert_eq!(
+        offsets(&sample("variable.mp4", &|| false, &|_| true)),
+        labels(&[
+            (0, "0:00"),
+            (1, "0:01.400"),
+            (2, "0:02"),
+            (3, "0:03.600"),
+            (4, "0:04.600"),
+            (5, "0:05.600"),
+            (6, "0:06.800")
+        ])
+    );
+    // An edit list delays the track by a second and a half.
+    assert_eq!(
+        offsets(&sample("delayed.mov", &|| false, &|_| true))[..2],
+        labels(&[(1, "0:01.500"), (2, "0:02")])
+    );
+    // A partially blank opening starts at its first usable frame; a dark
+    // scene with detail stays usable.
+    assert_eq!(
+        offsets(&sample("blank-start.mp4", &|| false, &|_| true))[0],
+        (2, "0:02.500".into())
+    );
+    assert_eq!(
+        offsets(&sample("dark.mp4", &|| false, &|_| true)),
+        all(0..2)
+    );
+    assert_eq!(sample("blank.mp4", &|| false, &|_| true), Sampled::Unusable);
+    let Sampled::Frames(turned) = sample("rotated.mov", &|| false, &|_| true) else {
+        panic!("rotated clip")
+    };
+    assert!(turned.iter().all(|frame| frame.dimensions == [120, 160]));
+}
+
+#[test]
+fn shrinks_frames_to_the_budget_and_stops_on_request() {
+    let Sampled::Frames(frames) = sample("opening.mp4", &|| false, &|png| png.len() < 1500) else {
+        panic!("frames fit when smaller")
+    };
+    assert_eq!(frames.len(), 8);
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame.png.len() < 1500 && frame.dimensions[0] < 160)
+    );
+    assert_eq!(
+        sample("opening.mp4", &|| false, &|_| false),
+        Sampled::Unusable
+    );
+    assert_eq!(sample("opening.mp4", &|| true, &|_| true), Sampled::Stopped);
+    let accepted = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::SeqCst;
+    assert_eq!(
+        sample("opening.mp4", &|| accepted.load(SeqCst), &|_| {
+            accepted.store(true, SeqCst);
+            true
+        }),
+        Sampled::Stopped
+    );
+    assert!(accepted.load(SeqCst));
 }

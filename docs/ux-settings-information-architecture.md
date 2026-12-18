@@ -23,7 +23,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 | Category | Controls in the settings pane |
 |----------|------------------------------|
-| **Import** | **Look up photo capture places**, followed by **Geoapify usage** and the next eligible lookup time. |
+| **Import** | **Look up capture places**, followed by **Geoapify usage** and the next eligible lookup time. |
 | **AI Task** | **Default call limit** and **Task assignments**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
 | **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
 | **Web search** | Independent provider controls for text and visual web searches. |
@@ -31,7 +31,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 ## Import settings layout
 
-**Look up photo capture places** defaults to on. The setting applies when a new Takeout job starts and stays with the job on resume. Below it, **Geoapify usage** shows the app's rolling 24-hour credit estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
+**Look up capture places** defaults to on. The setting applies when a new Takeout job starts and stays with the job on resume. Below it, **Geoapify usage** shows the app's rolling 24-hour credit estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
 
 ## AI backends layout
 

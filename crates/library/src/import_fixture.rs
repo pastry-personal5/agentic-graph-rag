@@ -62,10 +62,7 @@ impl FixtureLibrary {
     }
 
     pub fn connection(&self, settings: &str) -> Connection {
-        Connection {
-            libraries: Some(self.root.join("libraries")),
-            ..fixture_connection(&self.root.join(settings))
-        }
+        fixture_connection(&self.root.join(settings)).with_libraries(self.root.join("libraries"))
     }
 
     pub fn with_store<T>(&self, run: impl FnOnce(&Store<'_>) -> T) -> T {
@@ -170,6 +167,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "8-populated" => (8, true),
         "9-populated" => (9, true),
         "10-populated" => (10, true),
+        "11-populated" => (11, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -260,13 +258,23 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                         -[:AGR_TEXT_OF]->(m)",
             );
         }
+        if from >= 11 {
+            // A photo place bound to its photo input, and an effective finding.
+            fixture.query(
+                "MATCH (m:AGRMedia {id: 'm'})
+                 SET m.photo_input = m.digest, m.capture_place = 'Prior place',
+                     m.capture_place_revision = m.digest, m.capture_place_policy = 1
+                 CREATE (:AGRClaim {id: 'prior-claim', media_id: 'm', effective: true, origin: 'ai',
+                         description: 'prior-description'})-[:AGR_CLAIM_OF]->(m)",
+            );
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
     let contents = || {
         fixture.query(
             "MATCH (n) WHERE NOT n:AGRLibrary AND NOT n:AGRCopy
-             RETURN labels(n)[0], n {.*, capture_unknown: null, account_id: null,
+             RETURN labels(n)[0], n {.*, capture_unknown: null, account_id: null, place_input: null,
                     caption: left(n.caption, 20), summary: size(n.summary)},
                 COUNT { (n)-[:AGR_SOURCE_OF|AGR_OBSERVED_IN]-() }
              ORDER BY labels(n)[0], coalesce(n.id, n.key)",
@@ -284,6 +292,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             7 => 531,
             8 => 533,
             9 | 10 => 534,
+            11 => 535,
             _ if populated => 5,
             _ => 0,
         }
@@ -325,6 +334,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_place_work_key",
             "DROP CONSTRAINT agr_place_work_key",
             "AGRPlaceWork",
+        ),
+        11 => (
+            "agr_video_frame_key",
+            "DROP CONSTRAINT agr_video_frame_key",
+            "AGRVideoFrame",
         ),
         _ => (
             "agr_media_unknown",
@@ -560,7 +574,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=10 => 521,
+            3 | 5..=11 => 521,
             _ => 1,
         };
         assert_eq!(
@@ -590,6 +604,20 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             page = browse.page(Some("a"), Some(&cursor)).unwrap();
         }
         assert_eq!(ids.len(), expected);
+    }
+    if from >= 11 {
+        // The photo place and text survive, bound to the backfilled place input.
+        let agr_domain::browse::Located::Found(details) =
+            fixture.browse(1).details(None, "m").unwrap()
+        else {
+            panic!("upgraded photo is missing")
+        };
+        assert_eq!(details.capture_place.as_deref(), Some("Prior place"));
+        assert_eq!(details.description.as_deref(), Some("A red kayak"));
+        assert_eq!(
+            fixture.query("MATCH (m:AGRMedia) WHERE m.place_input IS NOT NULL RETURN m.id, m.place_input = m.photo_input"),
+            [[json!("m"), json!(true)]]
+        );
     }
     fixture.upgrade("app", &backup).unwrap();
 

@@ -144,6 +144,38 @@ Item {
             verify(description.visible)
         }
 
+        function test_videoFindingsShowTimestampLines() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            app.stub.update({details: {
+                row: {id: "video", kind: "video", title: "A white box",
+                    accounts: ["fixture@example.invalid"], instant: null},
+                description: "Window 1 shows a white box.", duration: 8000, poster: 0,
+                findings: [
+                    {predicate: "depicts", value: "white box", timestamps: ["0:01", "0:02.340"]},
+                    {predicate: "captured_on", value: "2026-05-04", timestamps: []}
+                ]
+            }})
+            tryVerify(() => findChild(app.details, "browseFinding0") !== null)
+            const visual = findChild(app.details, "browseFinding0")
+            const metadata = findChild(app.details, "browseFinding1")
+            compare(findChild(visual, "browseFindingText").text, "Shows: white box")
+            const stamps = findChild(visual, "browseFindingTimestamps")
+            verify(stamps.visible)
+            compare(stamps.text, "Seen at 0:01, 0:02.340")
+            compare(stamps.textFormat, Text.PlainText)
+            compare(findChild(metadata, "browseFindingText").text, "Captured on: 2026-05-04")
+            verify(!findChild(metadata, "browseFindingTimestamps").visible)
+
+            app.details.width = 360
+            app.stub.update({details: Object.assign({}, app.stub.state.details, {
+                findings: [{predicate: "depicts", value: "white box",
+                    timestamps: ["0:00.340", "0:01.340", "0:02.340", "0:03.340",
+                        "0:04.340", "0:05.340", "0:06.340", "0:07.340"]}]
+            })})
+            tryVerify(() => findChild(app.details, "browseFindingTimestamps")?.lineCount > 1)
+        }
+
         function test_capturePlaceShowsServiceAndSourceAttribution() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)

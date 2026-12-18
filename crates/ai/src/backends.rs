@@ -399,6 +399,11 @@ pub async fn support_evidence(
             .contains(&alt_ai::StageStatus::Failed)
         {
             support = Support::Unknown(Unknown::ObservationFailed);
+        } else if task == Task::VideoDescription {
+            // Frames are always PNG.
+            if support == Support::Supported {
+                formats.push(PhotoFormat::Png);
+            }
         } else if let Shape::Image { media_type, schema } = shape
             && matches!(task, Task::PhotoDescription)
         {

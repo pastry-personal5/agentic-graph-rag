@@ -428,6 +428,7 @@ impl UpdateStore for UpdateWriter<'_> {
                     "longitude": camera_place.map(|point| point.longitude),
                     "accuracy": gps_accuracy,
                 })];
+                super::places::bind(&transaction, &photos)?;
                 super::describe::plan_photos(&transaction, request.claim, &photos)?;
                 if self.library.places.is_some() {
                     super::places::plan(&transaction, request.claim, &photos)?;

@@ -1,8 +1,9 @@
-//! Runs the original-photo title and description task through the shared dispatcher.
-//! One request returns both texts; `agr_domain::photo_text` holds the contract.
+//! Runs photo and video Describe through the shared task dispatcher.
+//! Photos return a text pair in one request; videos assemble frame observations.
 
 use crate::services::Services;
 use agr_ai::{Service, accept_photo, decode, encode};
+use agr_domain::media::{Frame, Sampled};
 use agr_domain::{
     ai::{self, Profile, Unknown, WaitReason},
     import::{Digest, Interruption},
@@ -12,8 +13,11 @@ use agr_domain::{
     },
     media::{MediaDecoder, PhotoFormat},
 };
-use agr_library::{Failure, Jobs, Writable};
-use std::sync::Arc;
+use agr_library::{Failure, Jobs, PlannedFrame, Staged, VideoWork, Writable};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 pub fn run(
     service: &Service,
@@ -82,14 +86,127 @@ pub fn run(
             .map(|entry| (entry.formats.clone(), entry.version.clone()))
             .ok_or(StoreError::Unavailable)?;
         let mut prepared = original(lease, &profile, &formats)?;
-        if let Preparation::Send(Call::Photo {
-            provider_version, ..
-        }) = &mut prepared
+        if let Preparation::Send(call) = &mut prepared
+            && let Call::Photo {
+                provider_version, ..
+            }
+            | Call::Frame {
+                provider_version, ..
+            } = &mut **call
         {
             *provider_version = version;
         }
         Ok(prepared)
     })
+}
+
+/// Sampled frames kept for the current run, by item and window.
+pub type FrameCache = Mutex<HashMap<(String, u32), Frame>>;
+
+/// Sample each pending video's opening before any profile is resolved, so an
+/// unusable opening settles locally with no provider attempt. Writes the frame
+/// manifest of a new video, and samples a resumed one again when a frame
+/// still needs input. `original` stages the verified rendition.
+pub fn sample_videos(
+    library: &Arc<Writable>,
+    media: &dyn MediaDecoder,
+    claim: &Claim,
+    cancel: &Cancel,
+    cache: &FrameCache,
+    mut original: impl FnMut(&VideoWork) -> Result<Arc<Staged>, Outcome>,
+) -> Option<Outcome> {
+    let store = Jobs(library.clone());
+    let ended = |error| match error {
+        StoreError::Unavailable => Some(Outcome::LibraryLost),
+        StoreError::Rejected => Some(Outcome::Interrupted(Interruption::NotRunning)),
+    };
+    let work = match store.video_work(claim) {
+        Ok(work) => work,
+        Err(error) => return ended(error),
+    };
+    for video in work {
+        let cached = {
+            let cache = cache.lock().unwrap();
+            !video.frames.is_empty()
+                && video.frames.iter().all(|frame| {
+                    cache
+                        .get(&(video.item.clone(), frame.ordinal))
+                        .is_some_and(|cached| planned(cached) == *frame)
+                })
+        };
+        if cached {
+            continue;
+        }
+        if cancel.is_set() {
+            return Some(Outcome::Interrupted(Interruption::NotRunning));
+        }
+        let staged = match original(&video) {
+            Ok(staged) => staged,
+            Err(outcome) => return Some(outcome),
+        };
+        let accept = |png: &[u8]| accept_photo(PhotoFormat::Png, png.to_vec()).is_some();
+        let frames = match media.sample_frames(staged.path(), &|| cancel.is_set(), &accept) {
+            Sampled::Stopped => return Some(Outcome::Interrupted(Interruption::NotRunning)),
+            Sampled::Unusable => None,
+            Sampled::Frames(frames) => Some(frames),
+        };
+        let manifest: Option<Vec<_>> = frames
+            .as_ref()
+            .map(|frames| frames.iter().map(planned).collect());
+        let result = match &manifest {
+            Some(manifest) if video.frames.is_empty() => store.plan_frames(claim, &video, manifest),
+            // A resumed manifest must match its frames exactly.
+            Some(manifest) if *manifest == video.frames => Ok(()),
+            _ => store.video_unusable(claim, &video),
+        };
+        if let Err(error) = result {
+            return ended(error);
+        }
+        if let Some(frames) = frames {
+            let mut cache = cache.lock().unwrap();
+            for frame in frames {
+                cache.insert((video.item.clone(), frame.ordinal), frame);
+            }
+        }
+    }
+    None
+}
+
+fn planned(frame: &Frame) -> PlannedFrame {
+    PlannedFrame {
+        ordinal: frame.ordinal,
+        offset: frame.offset,
+        digest: Digest::of(&frame.png).to_string(),
+        dimensions: frame.dimensions,
+    }
+}
+
+/// The request for a leased frame from the run's sampled set. A frame that
+/// is no longer the one in the manifest fails its video.
+pub fn prepare_frame(
+    jobs: &Jobs,
+    cache: &FrameCache,
+    lease: &Lease,
+    profile: &Profile,
+) -> Result<Preparation, StoreError> {
+    let Some((_, manifest)) = jobs.leased_frame(lease)? else {
+        return Ok(Preparation::Fail);
+    };
+    let cache = cache.lock().unwrap();
+    let Some(frame) = cache
+        .get(&(lease.task.item.clone(), manifest.ordinal))
+        .filter(|frame| planned(frame) == manifest)
+    else {
+        return Ok(Preparation::Fail);
+    };
+    Ok(Preparation::Send(Box::new(Call::Frame {
+        profile: profile.clone(),
+        png: frame.png.clone(),
+        dimensions: frame.dimensions,
+        ordinal: frame.ordinal,
+        offset: frame.offset,
+        provider_version: None,
+    })))
 }
 
 pub fn prepare(
@@ -100,14 +217,14 @@ pub fn prepare(
 ) -> Preparation {
     let photo = media.render_original(path, formats, profile.kind, &accept_photo);
     photo.map_or(Preparation::Fail, |photo| {
-        Preparation::Send(Call::Photo {
+        Preparation::Send(Box::new(Call::Photo {
             profile: profile.clone(),
             bytes: photo.bytes,
             media_type: photo.format.mime(),
             dimensions: photo.dimensions,
             metadata: Box::new(photo.metadata),
             provider_version: None,
-        })
+        }))
     })
 }
 
@@ -228,6 +345,15 @@ mod tests {
             unreachable!("Describe only renders originals")
         }
 
+        fn sample_frames(
+            &self,
+            _: &Path,
+            _: &(dyn Fn() -> bool + Sync),
+            _: &dyn Fn(&[u8]) -> bool,
+        ) -> agr_domain::media::Sampled {
+            unreachable!("photo Describe samples no frames")
+        }
+
         fn render_original(
             &self,
             _: &Path,
@@ -274,12 +400,15 @@ mod tests {
             &profile(),
             &[PhotoFormat::Jpeg],
         );
-        let Preparation::Send(Call::Photo {
+        let Preparation::Send(call) = prepared else {
+            panic!("expected a photo call");
+        };
+        let Call::Photo {
             bytes,
             media_type,
             dimensions,
             ..
-        }) = prepared
+        } = *call
         else {
             panic!("expected a photo call");
         };

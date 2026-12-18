@@ -1,6 +1,6 @@
 # P1-M16 — Video Descriptions and Evidence Architecture
 
-Status: Planned
+Status: In progress
 
 Use the Takeout worker to sample verified video input and the existing Describe task lifecycle to publish a versioned text pair with frame evidence. Analyze reads the saved text and resolves citations to actual presentation offsets. [Scope and completion checklist](milestone-16-video-descriptions-and-evidence-overview.md)
 
@@ -11,7 +11,7 @@ Module paths follow the P1-M37 crate layout. Attempt settlement is in `crates/li
 The app pins alt-ai v5.4.0 at `9c9c141`. Its oMLX image evidence covers one user message with text followed by one image. Use that shape once per usable sampled frame, in elapsed order. Eight usable frames produce eight requests and eight responses on a successful first pass. Shorter sequences produce one request and response per usable frame. [Current photo connector contract](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification)
 
 1. Reuse the pinned connector and qualify the precise frame request through the app with oMLX first. Use PNG, the image format the photo shape already sends, and plain-text JSON validated locally, since the pinned connector has no qualified oMLX image and schema combination. Record the model, connector revision, provider version, options, format, request limit, and reply mode. Verify a complete eight-frame run with distinguishable fixture content and a short clip.
-2. Keep one `VideoDescription` assignment in Settings. `Task::shape` in `crates/domain/src/ai/task.rs` returns `None` for `VideoDescription` today, so every video assignment waits with `WaitReason::VideoFrames`. Return the single-image shape for qualified backends only, starting with oMLX, and keep that wait for the others. Use the same shape for support in `crates/ai/src/backends.rs` and for frame dispatch. Resolve and freeze the qualified profile for video separately from photos. Recheck support against that profile before reserving each attempt and surface an unavailable assignment with the existing stopped reason. A text-only **Test Backend** checks connectivity.
+2. Keep one `VideoDescription` assignment in Settings. `Task::shape` in `crates/domain/src/ai/task.rs` returns the single-image shape for oMLX. Other backends wait with `WaitReason::VideoFrames` until their frame request is qualified. Use the same shape for support in `crates/ai/src/backends.rs` and for frame dispatch. Resolve and freeze the qualified profile for video separately from photos. Recheck support against that profile before reserving each attempt and surface an unavailable assignment with the existing stopped reason. A text-only **Test Backend** checks connectivity.
 
 ## Sample verified originals
 

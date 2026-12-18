@@ -34,9 +34,10 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              j.update_occurrence, j.update_added, j.update_matched, j.update_failed, i.suppressed, j.update_suppressed,
              j.calls_limit, j.calls_used, j.calls_reserved, j.calls_failed, j.calls_described,
              CASE WHEN j.state = 'done' AND j.calls_described > 0 THEN COUNT {{
-                 MATCH (t:AGRTask {{job_id: j.id, state: 'done', category: 'photo_description'}}),
-                       (:AGRGeneratedText {{id: t.key}})-[:AGR_TEXT_OF]->(m:AGRMedia)
-                 WHERE m.kind = 'photo' AND {waiting}
+                 MATCH (t:AGRTask {{job_id: j.id, state: 'done'}})
+                 WHERE t.category IN ['photo_description', 'video_description'] AND t.parent IS NULL
+                 MATCH (:AGRGeneratedText {{id: t.key}})-[:AGR_TEXT_OF]->(m:AGRMedia)
+                 WHERE {waiting}
                  RETURN DISTINCT m.id
              }} ELSE 0 END,
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
@@ -467,7 +468,7 @@ impl JobStore for Jobs {
             if let Some(mut event) = job.leftover(app_closed) {
                 let blocked = transaction.run(
                     "MATCH (w:AGRPlaceWork {job_id:$job}) WHERE w.block IS NOT NULL
-                     MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {photo_input:w.revision})
+                     MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {place_input:w.revision})
                      RETURN w.block ORDER BY w.position,w.key LIMIT 1",
                     json!({"job":job.id}),
                 )?;

@@ -12,12 +12,21 @@ use agr_domain::{
 };
 use serde_json::{Value, json};
 
-const SCOPE: &str = "m.kind = 'photo' AND ($account IS NULL OR EXISTS {
+const SCOPE: &str = "m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
     MATCH (:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m)
 })";
 pub(super) const WAITING: &str = "m.current_description_id IS NOT NULL
     AND coalesce(m.analyzed_description_id, '') <> m.current_description_id";
-const DESCRIBED: &str = "m.current_description_id IS NOT NULL";
+/// The one eligibility rule: a video's current pair must describe its current
+/// verified rendition and carry frame-linked observations.
+const DESCRIBED: &str = "m.current_description_id IS NOT NULL AND (m.kind = 'photo'
+    OR (m.described_input = m.photo_input AND EXISTS {
+        MATCH (title:AGRGeneratedText {id: m.current_title_id, source_digest: m.photo_input})-[:AGR_TEXT_OF]->(m),
+              (d:AGRGeneratedText {id: m.current_description_id, source_digest: m.photo_input})-[:AGR_TEXT_OF]->(m)
+        WHERE d.frames > 0 AND d.frames = COUNT {
+            MATCH (d)-[:AGR_OBSERVES]->(:AGRVideoFrame {media_id: m.id, rendition: m.photo_input})
+        }
+    }))";
 const REVISION: &str = "coalesce(m.photo_input, m.digest, '')";
 const PAGE: usize = 64;
 
@@ -64,8 +73,8 @@ impl Jobs {
         let rows = store.select(
             &format!(
                 "MATCH (m:AGRMedia) WHERE {SCOPE}
-              RETURN count(m), count(m.current_description_id),
-                     sum(CASE WHEN {WAITING} THEN 1 ELSE 0 END)"
+              RETURN count(m), sum(CASE WHEN {DESCRIBED} THEN 1 ELSE 0 END),
+                     sum(CASE WHEN {DESCRIBED} AND {WAITING} THEN 1 ELSE 0 END)"
             ),
             json!({"account": account}),
         )?;
@@ -185,7 +194,7 @@ pub(super) fn current(tx: &Transaction<'_>, lease: &Lease) -> Result<bool, Failu
         &format!("MATCH (j:AGRJob {{id: $job}}), (w:AGRAnalysisWork {{job_id: $job, item: $item, state: 'pending'}}),
               (m:AGRMedia {{id: $item}})
          WHERE w.revision = {REVISION} AND w.description = m.current_description_id
-           AND w.title = coalesce(m.current_title_id, '') AND (j.analysis_all OR ({WAITING}))
+           AND w.title = coalesce(m.current_title_id, '') AND {DESCRIBED} AND (j.analysis_all OR ({WAITING}))
            AND NOT EXISTS {{ MATCH (:AGRTask {{key: $key, analysis_obsolete: true}}) }}
          RETURN m.id"),
         params(lease),
@@ -216,7 +225,7 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                 d.original_capture_date, o.key, o.local_time, j.analysis_profile,
                 COLLECT {
                     MATCH (n:AGRMedia)
-                    WHERE n.kind = 'photo' AND n.id <> m.id
+                    WHERE m.kind = 'photo' AND n.kind = 'photo' AND n.id <> m.id
                       AND n.capture_ms >= m.capture_ms - 3600000 AND n.capture_ms <= m.capture_ms + 3600000
                       AND n.current_description_id IS NOT NULL
                     WITH n ORDER BY abs(n.capture_ms - m.capture_ms), n.id LIMIT 3
@@ -228,14 +237,19 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                             WITH c, value ORDER BY c.id LIMIT 2
                             RETURN [c.id, value.text]
                         }]
-                }, task.analysis_feedback",
+                }, task.analysis_feedback, m.kind,
+                COLLECT {
+                    MATCH (d)-[seen:AGR_OBSERVES]->(f:AGRVideoFrame {media_id: m.id, rendition: m.photo_input})
+                    RETURN [seen.start, seen.end, f.key, f.ordinal, f.offset_value, f.offset_timescale]
+                    ORDER BY seen.start, f.key
+                }",
         params(lease),
     )?;
     let Some(row) = rows.first() else {
         return Ok(None);
     };
     let mut fields = Vec::new();
-    let mut add = |media: &str, version: &Value, field, text: &Value| {
+    let mut add = |media: &str, version: &Value, field, text: &Value, offset: usize| {
         if let (Some(version), Some(text)) = (version.as_str(), text.as_str())
             && !text.trim().is_empty()
         {
@@ -244,34 +258,55 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                 version: version.into(),
                 field,
                 text: text[..text.floor_char_boundary(match field {
-                    "description" => 4000,
+                    "description" | "observation" => 4000,
                     "nearby_description" => 1000,
                     _ => 640,
                 })]
                     .into(),
+                offset,
             });
         }
     };
     let primary = &lease.task.item;
-    add(primary, &row[0], "description", &row[1]);
-    add(primary, &row[2], "title", &row[3]);
+    if row[10] == "video" {
+        // Each frame's observation is its own citable input, and the title is context.
+        let description = row[1].as_str().ok_or(Failure::Protocol)?;
+        for span in row[11].as_array().ok_or(Failure::Protocol)? {
+            let bound = |index: usize| {
+                span[index]
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+            };
+            let (Some(start), Some(end)) = (bound(0), bound(1)) else {
+                return Err(Failure::Protocol);
+            };
+            let Some(text) = description.get(start..end) else {
+                return Ok(None);
+            };
+            add(primary, &row[0], "observation", &json!(text), start);
+        }
+        add(primary, &row[2], "video_title", &row[3], 0);
+    } else {
+        add(primary, &row[0], "description", &row[1], 0);
+        add(primary, &row[2], "title", &row[3], 0);
+    }
     if let Some(date) = row[4].as_str().filter(|s| valid_date(s)) {
-        add(primary, &row[0], "capture_date", &json!(date));
+        add(primary, &row[0], "capture_date", &json!(date), 0);
     } else if let Some(date) = row[6]
         .as_str()
         .and_then(|s| s.get(..10))
         .filter(|s| valid_date(s))
     {
-        add(primary, &row[5], "capture_date", &json!(date));
+        add(primary, &row[5], "capture_date", &json!(date), 0);
     }
     for nearby in row[8].as_array().ok_or(Failure::Protocol)? {
         let media = nearby[0].as_str().ok_or(Failure::Protocol)?;
-        add(media, &nearby[1], "nearby_description", &nearby[2]);
+        add(media, &nearby[1], "nearby_description", &nearby[2], 0);
     }
     for nearby in row[8].as_array().ok_or(Failure::Protocol)? {
         let media = nearby[0].as_str().ok_or(Failure::Protocol)?;
         for candidate in nearby[3].as_array().ok_or(Failure::Protocol)? {
-            add(media, &candidate[0], "candidate", &candidate[1]);
+            add(media, &candidate[0], "candidate", &candidate[1], 0);
         }
     }
     if fields.first().is_none_or(|field| field.media != *primary) {
@@ -280,14 +315,15 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
     let profile = row[7].as_str().unwrap_or_default().to_owned();
     let content = fields
         .iter()
-        .map(|e| json!([e.media, e.version, e.field, e.text]))
+        .map(|e| json!([e.media, e.version, e.field, e.text, e.offset]))
         .collect::<Vec<_>>();
     let signature = Digest::of(
         json!([
             analysis::PROMPT.version,
             analysis::SCHEMA_VERSION,
             profile,
-            content
+            content,
+            row[11]
         ])
         .to_string()
         .as_bytes(),
@@ -408,6 +444,7 @@ pub(super) fn retain(
             category: Task::BuildTriples,
             state: TaskState::Ready,
             attempts: 0,
+            frame: None,
         },
         generation: 0,
         revision: attempt.revision.clone(),
@@ -632,6 +669,17 @@ fn publish_findings(
          OPTIONAL MATCH (text:AGRGeneratedText {id: e.version})
          FOREACH (_ IN CASE WHEN text IS NULL THEN [] ELSE [1] END |
              MERGE (c)-[:AGR_FROM_TEXT]->(text))",
+        args.clone(),
+    )?;
+    // Rust resolves each observation citation to its saved frame, checking
+    // the frame's owner and rendition again.
+    tx.run(
+        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(c:AGRClaim {attempt: $attempt})
+         MATCH (c)-[cite:AGR_CITES {field: 'observation'}]->(m)
+         MATCH (:AGRGeneratedText {id: cite.version})-[o:AGR_OBSERVES]->
+               (f:AGRVideoFrame {media_id: m.id, rendition: $revision})
+         WHERE o.start <= cite.start AND cite.end <= o.end
+         MERGE (c)-[:AGR_SUPPORTED_BY]->(f)",
         args.clone(),
     )?;
     tx.run(

@@ -3,7 +3,7 @@
 
 use super::{
     Failure, analysis,
-    describe::{photo_superseded, retire_photo, stage_photo},
+    describe::{describe_problem, photo_superseded, retire_photo, stage_frame, stage_photo},
     jobs::{self, Jobs},
     neo4j::Transaction,
 };
@@ -39,6 +39,7 @@ fn task(row: &[Value]) -> Option<AiTask> {
         category: Task::parse(text(2)?)?,
         state,
         attempts: u32::try_from(row.get(6)?.as_u64()?).ok()?,
+        frame: None,
     })
 }
 
@@ -82,7 +83,7 @@ fn save_attempt(transaction: &Transaction<'_>, attempt: &Attempt) -> Result<(), 
 }
 
 /// Jobs and update sessions keep their counts on their own node.
-fn save_job(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
+pub(super) fn save_job(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     transaction.run(
         "MATCH (j:AGRJob|AGRUpdateSession {id: $id}) SET j += $properties",
         json!({"id": job.id, "properties": jobs::properties(job)}),
@@ -157,6 +158,7 @@ impl Jobs {
             running(transaction, &claim.job_id, claim.generation)?;
             let property = match category {
                 Task::PhotoDescription => "photo_description_profile",
+                Task::VideoDescription => "video_description_profile",
                 Task::BuildTriples => "analysis_profile",
                 _ => return Err(StoreError::Rejected),
             };
@@ -211,7 +213,7 @@ impl TaskStore for Jobs {
                 } else {
                 transaction.run(
                 "MATCH (t:AGRTask {job_id: $job})
-                 WHERE t.photo_revision IS NOT NULL AND t.state IN ['ready','waiting','leased']
+                 WHERE t.photo_revision IS NOT NULL AND t.state IN ['ready','waiting','leased','sampling','framed']
                  OPTIONAL MATCH (m:AGRMedia {id: t.item})
                  WITH t, m
                  WHERE m.photo_input IS NULL OR m.photo_input <> t.photo_revision OR m.described_input = t.photo_revision
@@ -226,20 +228,31 @@ impl TaskStore for Jobs {
                 let rows = transaction.run(
                 &format!(
                     "MATCH (t:AGRTask {{job_id: $job}})
-                     WHERE t.state = 'ready' OR (t.state = 'leased' AND t.lease <> $generation)
+                     WHERE (t.state = 'ready' OR (t.state = 'leased' AND t.lease <> $generation))
+                       // One frame of a video at a time, in elapsed order.
+                       AND (t.parent IS NULL OR NOT EXISTS {{
+                           MATCH (s:AGRTask {{parent: t.parent}})
+                           WHERE s.frame < t.frame AND s.state IN ['ready', 'leased', 'waiting']
+                       }})
                      WITH t ORDER BY t.photo_position, t.key LIMIT $limit
                      SET t.state = 'leased', t.lease = $generation
                      WITH t OPTIONAL MATCH (m:AGRMedia {{id: t.item}})
                      RETURN {TASK}, coalesce(t.analysis_revision, t.photo_revision, m.digest, ''),
                          head(COLLECT {{ MATCH (a:AGRAttempt {{task: t.key}})
-                             WHERE a.result IS NOT NULL RETURN a.id ORDER BY a.id }})"
+                             WHERE a.result IS NOT NULL RETURN a.id ORDER BY a.id }}), t.frame"
                 ),
                 json!({"job": claim.job_id, "generation": claim.generation, "limit": limit}),
             )?;
                 let leases = rows.iter()
                 .map(|row| {
                     Some(Lease {
-                        task: task(row)?,
+                        task: AiTask {
+                            frame: match row.get(9)? {
+                                Value::Null => None,
+                                ordinal => Some(u32::try_from(ordinal.as_u64()?).ok()?),
+                            },
+                            ..task(row)?
+                        },
                         generation: claim.generation,
                         revision: row.get(7)?.as_str()?.into(),
                         held: row.get(8)?.as_str().map(str::to_owned),
@@ -426,6 +439,10 @@ impl TaskStore for Jobs {
                 }
                 return Ok(false);
             }
+            if lease.task.frame.is_some() {
+                stage_frame(transaction, &job, lease, &attempt)?;
+                return Ok(true);
+            }
             if photo.is_some() {
                 stage_photo(transaction, &job, lease, &attempt)?;
                 return Ok(true);
@@ -486,15 +503,14 @@ impl TaskStore for Jobs {
             )?;
             if let Some(row) = rows.first() {
                 if row[0].is_string() {
+                    // A failed frame retires its siblings and fails the video once.
                     retire_photo(transaction, lease, "failed")?;
-                    transaction.run(
-                        "OPTIONAL MATCH (session:AGRImport {request_id: $job})
-                         MERGE (i:AGRIssue {key: $key})
-                         SET i.code = 'photo_description_failed', i.import_id = coalesce(session.id, $job),
-                             i.media_id = $item, i.position = $position",
-                        json!({"key": format!("describe:{}:{}", lease.task.job_id, lease.task.item),
-                          "job": lease.task.job_id, "item": lease.task.item,
-                          "position": row[1].as_u64().unwrap_or_default()}),
+                    describe_problem(
+                        transaction,
+                        &lease.task.job_id,
+                        &lease.task.item,
+                        lease.task.category,
+                        row[1].as_u64().unwrap_or_default(),
                     )?;
                 }
                 job.calls.failed += 1;

@@ -88,15 +88,15 @@ database("db-import", "disposable_neo4j_imports_and_recovers", "crates/workflows
 database("db-receipts", "disposable_neo4j_import_interruptions disposable_neo4j_update_receipts disposable_neo4j_update_preserves_interrupted_order", "crates/library/src/imports crates/library/src/updates crates/library/src/writes")
 database("db-import-repair", "disposable_neo4j_import_duplicate_report disposable_neo4j_import_thumbnail_repair", "crates/library/src/duplicates crates/library/src/writable crates/workflows/src/tests/import/reports crates/workflows/src/tests/import/recovery")
 database("db-jobs", "disposable_neo4j_runs_the_job_queue disposable_neo4j_accounts_for_ai_tasks", "crates/workflows/src/runner src/job_worker crates/workflows/src/import/runner crates/library/src/jobs crates/library/src/tasks crates/library/src/describe crates/domain/src/jobs/")
-database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
-database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
-database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
+database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources disposable_neo4j_describes_takeout_videos disposable_neo4j_waits_for_a_video_assignment_without_holding_photos disposable_neo4j_meters_and_recovers_video_frames disposable_neo4j_fences_video_frames_on_removal_and_cancel disposable_neo4j_describes_videos_from_archives_once disposable_neo4j_stops_video_work_when_the_export_changes", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
+database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims disposable_neo4j_drops_video_evidence_from_a_superseded_rendition disposable_neo4j_reuses_verified_video_findings_after_repair", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
+database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resolves_sidecar_and_video_places disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
 database("db-browse", "disposable_neo4j_browses_capture_time", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
 database("db-update", "disposable_neo4j_updates_the_library", "crates/library/src/updates crates/library/src/sessions src/library_tests/update src/viewer_playback src/library_update crates/domain/src/update")
 database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
-database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx", "", "live-db")
+database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx", "", "live-db")
 database("live-ollama", "disposable_neo4j_checks_ollama_photo_input disposable_neo4j_describes_original_takeout_with_ollama disposable_neo4j_analyzes_with_ollama", "", "live-db")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
 SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")
@@ -312,7 +312,7 @@ class Run:
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "10-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "11-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

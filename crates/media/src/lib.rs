@@ -7,12 +7,13 @@ use agr_domain::import::{
 };
 use agr_domain::jobs::tasks::OriginalPhotoMetadata;
 use agr_domain::media::{
-    AcceptPhoto, Media, MediaDecoder, PHOTO_BYTES, PhotoFormat, PreparedPhoto, THUMBNAIL_BYTES,
-    THUMBNAIL_SIDE, Thumbnail, video_format,
+    AcceptPhoto, FRAME_BYTES, FRAME_SET_BYTES, FRAME_SIDE, FRAME_WINDOWS, Frame, Media,
+    MediaDecoder, Offset, PHOTO_BYTES, PhotoFormat, PreparedPhoto, SAMPLING_SECONDS, Sampled,
+    THUMBNAIL_BYTES, THUMBNAIL_SIDE, Thumbnail, video_format,
 };
 use serde_json::Value;
 use std::{
-    ffi::{CString, c_char, c_int},
+    ffi::{CString, c_char, c_int, c_void},
     fs::File,
     io::Read,
     os::unix::ffi::OsStrExt,
@@ -37,6 +38,25 @@ unsafe extern "C" {
         thumbnail: *mut u8,
         thumbnail_capacity: usize,
         thumbnail_length: *mut usize,
+    ) -> c_int;
+    fn media_sample_frames(
+        path: *const c_char,
+        windows: u32,
+        max_side: usize,
+        capacity: usize,
+        seconds: f64,
+        context: *mut c_void,
+        sink: unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            i64,
+            i32,
+            *const u8,
+            usize,
+            usize,
+            usize,
+        ) -> bool,
+        stop: unsafe extern "C" fn(*mut c_void) -> bool,
     ) -> c_int;
     fn media_render_original(
         path: *const c_char,
@@ -141,6 +161,92 @@ impl MediaDecoder for NativeMedia {
     ) -> Option<PreparedPhoto> {
         render_original(path, formats, backend, accept)
     }
+
+    fn sample_frames(
+        &self,
+        path: &Path,
+        stopped: &(dyn Fn() -> bool + Sync),
+        accept: &dyn Fn(&[u8]) -> bool,
+    ) -> Sampled {
+        sample_frames(path, stopped, accept)
+    }
+}
+
+struct Sink<'a> {
+    stopped: &'a (dyn Fn() -> bool + Sync),
+    accept: &'a dyn Fn(&[u8]) -> bool,
+    frames: Vec<Frame>,
+    bytes: usize,
+}
+
+unsafe extern "C" fn take_frame(
+    context: *mut c_void,
+    ordinal: u32,
+    value: i64,
+    timescale: i32,
+    bytes: *const u8,
+    length: usize,
+    width: usize,
+    height: usize,
+) -> bool {
+    // The adapter passes the sink it was given and a buffer valid for this call.
+    let sink = unsafe { &mut *context.cast::<Sink<'_>>() };
+    let png = unsafe { std::slice::from_raw_parts(bytes, length) };
+    let Some(offset) = Offset::new(value, timescale) else {
+        return false;
+    };
+    if length > FRAME_BYTES || sink.bytes + length > FRAME_SET_BYTES || !(sink.accept)(png) {
+        return false;
+    }
+    sink.bytes += length;
+    sink.frames.push(Frame {
+        ordinal,
+        offset,
+        png: png.to_vec(),
+        dimensions: [width, height],
+    });
+    true
+}
+
+unsafe extern "C" fn stop_requested(context: *mut c_void) -> bool {
+    // The adapter passes the sink it was given.
+    let sink = unsafe { &*context.cast::<Sink<'_>>() };
+    (sink.stopped)()
+}
+
+fn sample_frames(
+    path: &Path,
+    stopped: &(dyn Fn() -> bool + Sync),
+    accept: &dyn Fn(&[u8]) -> bool,
+) -> Sampled {
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return Sampled::Unusable;
+    };
+    let mut sink = Sink {
+        stopped,
+        accept,
+        frames: vec![],
+        bytes: 0,
+    };
+    // The adapter calls back on this thread only, before it returns.
+    let status = unsafe {
+        media_sample_frames(
+            path.as_ptr(),
+            FRAME_WINDOWS,
+            FRAME_SIDE,
+            FRAME_BYTES,
+            SAMPLING_SECONDS,
+            (&raw mut sink).cast(),
+            take_frame,
+            stop_requested,
+        )
+    };
+    match status {
+        0 if !sink.frames.is_empty() => Sampled::Frames(sink.frames),
+        2 if stopped() => Sampled::Stopped,
+        // A deadline is permanent for this input.
+        _ => Sampled::Unusable,
+    }
 }
 
 fn render_original(
@@ -242,10 +348,10 @@ fn camera_place(found: &Value) -> Option<Place> {
     let number = |name| found.get(name).and_then(Value::as_f64);
     match (number("latitude"), number("longitude")) {
         (Some(latitude), Some(longitude)) => Place::new(latitude, longitude, number("altitude")),
-        _ => found
-            .get("iso6709")
-            .and_then(Value::as_str)
-            .and_then(iso6709),
+        // The metadata key wins over the user-data `©xyz` value.
+        _ => ["iso6709", "udta_iso6709"]
+            .into_iter()
+            .find_map(|key| found.get(key).and_then(Value::as_str).and_then(iso6709)),
     }
 }
 
@@ -296,6 +402,10 @@ fn read(path: &Path) -> Result<Media, Issue> {
         .filter(|caption| !caption.trim().is_empty())
         .map(str::to_owned);
     let size = |name| found.get(name).and_then(Value::as_u64);
+    let original_capture_date = text("quicktime_time")
+        .filter(|_| observation.instant_ms.is_some() || observation.local_time.is_some())
+        .and_then(|time| time.trim().get(..10))
+        .map(str::to_owned);
     jpeg.truncate(jpeg_length);
     Ok(Media {
         kind: if video.is_some() { "video" } else { "photo" },
@@ -306,6 +416,7 @@ fn read(path: &Path) -> Result<Media, Issue> {
         width: size("width").ok_or(Issue::UnsupportedMedia)?,
         height: size("height").ok_or(Issue::UnsupportedMedia)?,
         duration_ms: found.get("duration_ms").and_then(Value::as_i64),
+        original_capture_date,
         observation,
         gps_accuracy: found["gps_accuracy"]
             .as_f64()

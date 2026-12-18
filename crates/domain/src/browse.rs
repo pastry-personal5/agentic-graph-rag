@@ -102,6 +102,34 @@ pub struct Details {
     pub dimensions: Option<(u64, u64)>,
     pub duration_ms: Option<i64>,
     pub poster_ms: Option<i64>,
+    /// Effective findings for a video, with their frame timestamps.
+    pub findings: Vec<Finding>,
+}
+
+/// One effective finding and the elapsed offsets of the frames it cites,
+/// in elapsed order without repeats.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub predicate: String,
+    pub value: String,
+    pub offsets: Vec<crate::media::Offset>,
+}
+
+impl Finding {
+    pub fn new(predicate: String, value: String, mut offsets: Vec<crate::media::Offset>) -> Self {
+        let elapsed = |o: &crate::media::Offset| (i128::from(o.value), i128::from(o.timescale));
+        offsets.sort_by(|a, b| {
+            let ((av, at), (bv, bt)) = (elapsed(a), elapsed(b));
+            (av * bt).cmp(&(bv * at))
+        });
+        // Offsets are normalized, so equal times are equal values.
+        offsets.dedup();
+        Self {
+            predicate,
+            value,
+            offsets,
+        }
+    }
 }
 
 /// An item that several accounts hold.
@@ -413,5 +441,23 @@ mod date_tests {
             rows.iter()
                 .all(|row| row.leaf == (row.node.day.is_some() || row.node.unknown))
         );
+    }
+}
+
+#[cfg(test)]
+mod finding_tests {
+    use super::Finding;
+    use crate::media::Offset;
+
+    #[test]
+    fn sorts_offsets_by_elapsed_time_without_repeats() {
+        let at = |value, timescale| Offset::new(value, timescale).unwrap();
+        let finding = Finding::new(
+            "depicts".into(),
+            "kayak".into(),
+            vec![at(7, 1), at(2340, 1000), at(600, 600), at(1, 1), at(30, 10)],
+        );
+        let labels: Vec<_> = finding.offsets.iter().map(|o| o.label()).collect();
+        assert_eq!(labels, ["0:01", "0:02.340", "0:03", "0:07"]);
     }
 }

@@ -250,13 +250,13 @@ Notes: Feature runners for Import, Analyze and Remove and a separate foreground 
 
 ### P1-M16 — Video Descriptions and Evidence
 
-Status: Planned
+Status: In progress
 
 Goal: Describe videos from verified Takeout files, keep each video as one timeline item, and show the timestamps supporting Analyze findings in Browse.
 
 Plan: [Overview](milestone-16-video-descriptions-and-evidence-overview.md) · [Architecture](milestone-16-video-descriptions-and-evidence-architecture.md)
 
-Notes: Use one oMLX request per usable opening frame through the pinned connector. Live Update library video descriptions follow once a viewer rendition can be acquired and verified. Videos also get a capture place through the P1-M34 path, and Takeout photos and videos use sidecar GPS in the owner's order. [Single-frame request](milestone-16-video-descriptions-and-evidence-architecture.md#qualify-the-single-frame-request) · [Owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
+Notes: Use one oMLX request per usable opening frame through the pinned connector. Live Update library video descriptions follow once a viewer rendition can be acquired and verified. Videos also get a capture place through the P1-M34 path, and Takeout photos and videos use sidecar GPS in the owner's order. The live walkthrough completed Import, Analyze and Browse on oMLX. Native acceptance remains open after reanalysis published a finding contradicted by its citations. [Live test evidence](milestone-16-video-descriptions-and-evidence-overview.md#implementation-evidence) [Single-frame request](milestone-16-video-descriptions-and-evidence-architecture.md#qualify-the-single-frame-request) · [Owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
 
 ### P1-M17 — Photo Search
 

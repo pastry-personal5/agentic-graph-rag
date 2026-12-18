@@ -27,7 +27,7 @@ impl Jobs {
             "MATCH (j:AGRUpdateSession) WHERE j.state IN ['running', 'queued']
              CALL (j) {
                  MATCH (w:AGRPlaceWork {job_id:j.id}) WHERE w.block IS NOT NULL
-                 MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {photo_input:w.revision})
+                 MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {place_input:w.revision})
                  WITH w ORDER BY w.position,w.key LIMIT 1
                  RETURN head(collect(w.block)) AS place_block
              }

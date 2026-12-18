@@ -66,7 +66,7 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Add shortcut button | Add shortcut | `addShortcutButton` | `add_shortcut_button` | Bitmap plus button immediately left of Reset. Starts recording another shortcut for the action. |
 | Reset shortcut button | Reset to Factory Default | `resetShortcutButton` | `reset_shortcut_button` | Restores the action's full list of factory shortcuts. |
 | Call limit settings | Default call limit | `callLimitSettings` | `call_limit_settings` | Control in AI Task for the default call limit of new jobs. |
-| Capture-place lookup checkbox | Look up photo capture places | `lookUpCapturePlaces` | — | Sets the lookup policy for new Takeout imports. |
+| Capture-place lookup checkbox | Look up capture places | `lookUpCapturePlaces` | — | Sets the lookup policy for new Takeout imports. |
 | Skip capture-place lookup action | Continue without capture places… | `continueWithoutCapturePlacesButton` | `continue_without_capture_places` | Offers to skip the pending and remaining lookups on a stopped Takeout job. |
 
 ## Bottom pane
@@ -107,6 +107,7 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos in Browse. The thumbnail list shows it. |
 | Filters | Filters | `filters` | `filters` | Controls for selecting an account or including historical records. |
 | Item details | Item details | `itemDetails` | `item_details` | Preview, metadata, findings and actions for the selected photo or video. |
+| Finding timestamps | Seen at | `browseFindingTimestamps` | `browse_finding_timestamps` | Secondary line below a video finding listing the elapsed times of the frames it cites. |
 | Remove from library command | Remove from library… | `removeFromLibraryAction` | `remove_from_library_action` | Opens a confirmation before removing an item and its local analysis and corrections. |
 | Remove job | Remove from library · *ranges* | `removeJob` | `remove_job` | Queued job that removes a confirmed, frozen set of items one at a time. |
 | Removed items | Removed items | `removedItems` | `removed_items` | Items excluded from the local library after removal. |

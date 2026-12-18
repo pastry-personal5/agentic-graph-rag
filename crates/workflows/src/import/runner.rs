@@ -79,13 +79,34 @@ fn import(
     if look_up_places && let Some(outcome) = library.retry_blocked_place(&claim, &cancel) {
         return Ok(outcome);
     }
+    let frames = crate::describe::FrameCache::default();
     loop {
         let mut text_outcome = None;
         if let Some(service) = &services.ai {
             let jobs = Jobs(library.clone());
-            let describing = jobs.pending_photos(&claim).unwrap_or_default();
+            let describing = jobs.pending_photos(&claim).unwrap_or_default()
+                || jobs.video_work(&claim).is_ok_and(|work| !work.is_empty());
             if describing {
                 report(Phase::Describing, progress(&attempt));
+            }
+            let sampled = crate::describe::sample_videos(
+                library,
+                &*services.media,
+                &claim,
+                &cancel,
+                &frames,
+                |video| {
+                    attempt
+                        .copy_original(library, video.position as usize, &video.revision)
+                        .map_err(|error| match error {
+                            ImportError::Interrupted(reason) => Outcome::Interrupted(reason),
+                            ImportError::Library(Failure::Storage) => Outcome::Storage,
+                            _ => Outcome::LibraryLost,
+                        })
+                },
+            );
+            if let Some(outcome) = sampled {
+                return Ok(outcome);
             }
             let source = std::sync::Mutex::new(&mut attempt);
             let next = crate::describe::run(
@@ -94,6 +115,9 @@ fn import(
                 &claim,
                 &cancel,
                 |lease, profile, formats| {
+                    if lease.task.frame.is_some() {
+                        return crate::describe::prepare_frame(&jobs, &frames, lease, profile);
+                    }
                     let Some(position) = jobs.photo_position(lease)? else {
                         return Ok(Preparation::Fail);
                     };
@@ -128,6 +152,7 @@ fn import(
                 report(Phase::Describing, progress(&attempt));
             }
             attempt.originals.clear();
+            frames.lock().unwrap().clear();
         }
         let place_outcome = look_up_places
             .then(|| library.settle_places(&claim, &cancel))

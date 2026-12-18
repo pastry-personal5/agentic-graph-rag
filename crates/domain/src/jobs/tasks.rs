@@ -56,12 +56,23 @@ pub struct AiTask {
     pub state: TaskState,
     /// Attempts made so far, which also numbers the next one.
     pub attempts: u32,
+    /// The sampled window of a video frame child, under its Describe task.
+    pub frame: Option<u32>,
 }
 
 impl AiTask {
     pub fn key(&self) -> String {
-        key(&self.job_id, &self.item, self.category)
+        let parent = key(&self.job_id, &self.item, self.category);
+        match self.frame {
+            Some(ordinal) => frame_key(&parent, ordinal),
+            None => parent,
+        }
     }
+}
+
+/// A video frame child's key: its parent Describe task and window ordinal.
+pub fn frame_key(parent: &str, ordinal: u32) -> String {
+    format!("{parent}/{ordinal}")
 }
 
 pub fn key(job_id: &str, item: &str, category: Task) -> String {
@@ -213,6 +224,15 @@ pub enum Call {
         metadata: Box<OriginalPhotoMetadata>,
         provider_version: Option<String>,
     },
+    /// One sampled video frame, sent with its elapsed offset.
+    Frame {
+        profile: Profile,
+        png: Vec<u8>,
+        dimensions: [usize; 2],
+        ordinal: u32,
+        offset: crate::media::Offset,
+        provider_version: Option<String>,
+    },
     /// Always metered, even when the provider is free.
     Search(String),
 }
@@ -220,9 +240,10 @@ pub enum Call {
 impl Call {
     pub fn metered(&self) -> bool {
         match self {
-            Self::Model(profile) | Self::Photo { profile, .. } | Self::Analysis { profile, .. } => {
-                profile.kind.spec().metered
-            }
+            Self::Model(profile)
+            | Self::Photo { profile, .. }
+            | Self::Frame { profile, .. }
+            | Self::Analysis { profile, .. } => profile.kind.spec().metered,
             Self::Search(_) => true,
         }
     }
@@ -276,7 +297,7 @@ pub enum Sent {
 pub type Resolve<'a> = dyn Fn(Task) -> Result<Profile, WaitReason> + Sync + 'a;
 
 pub enum Preparation {
-    Send(Call),
+    Send(Box<Call>),
     Fail,
     Stop(Outcome),
 }
@@ -327,7 +348,12 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 self.store.settle(&attempt.id, None)?;
                 Sent::Refused
             }
-            Reply::Unknown if matches!(call, Call::Photo { .. } | Call::Analysis { .. }) => {
+            Reply::Unknown
+                if matches!(
+                    call,
+                    Call::Photo { .. } | Call::Frame { .. } | Call::Analysis { .. }
+                ) =>
+            {
                 self.store.settle(&attempt.id, None)?;
                 Sent::Refused
             }
@@ -374,7 +400,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             return Ok(None);
         }
         let call = match prepare(lease, profile)? {
-            Preparation::Send(call) => call,
+            Preparation::Send(call) => *call,
             Preparation::Fail => {
                 self.store.fail(lease)?;
                 return Ok(None);
@@ -417,7 +443,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
     /// or `None` when every task is done or failed.
     pub fn run(&self, claim: &Claim) -> Option<Outcome> {
         self.run_prepared(claim, |_, profile| {
-            Ok(Preparation::Send(Call::Model(profile)))
+            Ok(Preparation::Send(Box::new(Call::Model(profile))))
         })
     }
 

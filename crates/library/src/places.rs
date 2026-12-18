@@ -30,35 +30,70 @@ pub(super) fn skip_import_places(
     Ok(())
 }
 
-pub(super) fn plan(
-    transaction: &Transaction<'_>,
-    claim: &Claim,
-    photos: &[Value],
-) -> Result<(), Failure> {
-    if photos.is_empty() {
+/// Bind each verified item's place input at its source commit. A changed
+/// input clears the earlier place and retires its pending work. `place` is
+/// the place revision, which defaults to the media digest.
+pub(super) fn bind(transaction: &Transaction<'_>, items: &[Value]) -> Result<(), Failure> {
+    if items.is_empty() {
         return Ok(());
     }
     transaction.run(
-        "UNWIND $photos AS photo
-         MATCH (:AGRSource {key: photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'photo', photo_input: photo.digest})
-         WHERE photo.latitude IS NULL OR photo.longitude IS NULL
-         SET m.capture_place_revision = photo.digest, m.capture_place_source = photo.source,
+        "UNWIND $items AS item
+         MATCH (src:AGRSource {key: item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia)
+         WITH m, item ORDER BY item.position
+         WITH m, head(collect(item)) AS item
+         WITH m, coalesce(item.place, item.digest) AS input
+         FOREACH (_ IN CASE WHEN m.capture_place_revision IS NOT NULL AND m.capture_place_revision <> input THEN [1] ELSE [] END |
+             REMOVE m.capture_place, m.capture_place_level, m.capture_place_attribution, m.capture_place_feature,
+                 m.capture_place_revision, m.capture_place_source, m.capture_place_lookup_ms,
+                 m.capture_place_policy, m.capture_place_origin
+         )
+         FOREACH (_ IN CASE WHEN m.capture_place_revision IS NULL AND m.capture_place_cache IS NOT NULL THEN [1] ELSE [] END |
+             MERGE (:AGRPlaceCacheRemoval {key:m.capture_place_cache})
+             REMOVE m.capture_place_cache
+         )
+         SET m.place_input = input
+         WITH m MATCH (w:AGRPlaceWork {item:m.id}) WHERE w.revision <> m.place_input
+         DETACH DELETE w",
+        json!({"items": items}),
+    )?;
+    Ok(())
+}
+
+pub(super) fn plan(
+    transaction: &Transaction<'_>,
+    claim: &Claim,
+    items: &[Value],
+) -> Result<(), Failure> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    // A verified absence settles once for its input, so a revisit does not
+    // reopen the bytes.
+    transaction.run(
+        "UNWIND $items AS item
+         WITH item, coalesce(item.place, item.digest) AS input
+         MATCH (:AGRSource {key: item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input: input})
+         WHERE item.latitude IS NULL OR item.longitude IS NULL
+         SET m.capture_place_revision = input, m.capture_place_source = item.source,
              m.capture_place_policy = 1",
-        json!({"photos":photos}),
+        json!({"items": items}),
     )?;
     transaction.run(
-        "UNWIND $photos AS photo
-         MATCH (:AGRSource {key: photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'photo', photo_input: photo.digest})
-         WITH m, photo ORDER BY photo.position
-         WITH m, head(collect(photo)) AS photo
-         WHERE photo.latitude IS NOT NULL AND photo.longitude IS NOT NULL
-           AND (coalesce(m.capture_place_revision, '') <> photo.digest
+        "UNWIND $items AS item
+         WITH item, coalesce(item.place, item.digest) AS input
+         MATCH (:AGRSource {key: item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input: input})
+         WITH m, item, input ORDER BY item.position
+         WITH m, head(collect(item)) AS item, head(collect(input)) AS input
+         WHERE item.latitude IS NOT NULL AND item.longitude IS NOT NULL
+           AND (coalesce(m.capture_place_revision, '') <> input
                 OR (m.capture_place IS NULL AND m.capture_place_lookup_ms <= timestamp() - 86400000))
-         AND NOT EXISTS { MATCH (:AGRPlaceWork {job_id:$job,item:m.id,revision:photo.digest}) }
-         MERGE (w:AGRPlaceWork {key: $job + '|' + m.id + '|' + photo.digest})
-         ON CREATE SET w.job_id = $job, w.item = m.id, w.source = photo.source, w.revision = photo.digest,
-           w.position = photo.position, w.latitude = photo.latitude, w.longitude = photo.longitude, w.accuracy = photo.accuracy",
-        json!({"job": claim.job_id, "photos": photos}),
+         AND NOT EXISTS { MATCH (:AGRPlaceWork {job_id:$job,item:m.id,revision:input}) }
+         MERGE (w:AGRPlaceWork {key: $job + '|' + m.id + '|' + input})
+         ON CREATE SET w.job_id = $job, w.item = m.id, w.source = item.source, w.revision = input,
+           w.origin = coalesce(item.origin, 'embedded'),
+           w.position = item.position, w.latitude = item.latitude, w.longitude = item.longitude, w.accuracy = item.accuracy",
+        json!({"job": claim.job_id, "items": items}),
     )?;
     Ok(())
 }
@@ -76,7 +111,7 @@ impl Writable {
         }
         let rows = self.store().select(
             "MATCH (w:AGRPlaceWork {job_id:$job})
-             MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {photo_input:w.revision})
+             MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input:w.revision})
              WHERE coalesce(m.capture_place_revision,'') <> w.revision
                 OR (m.capture_place IS NULL AND m.capture_place_lookup_ms <= timestamp() - 86400000)
              RETURN w.latitude,w.longitude,w.accuracy ORDER BY w.position,w.key LIMIT 1",
@@ -153,7 +188,7 @@ impl Writable {
             let rows = self.store().select(
                 "MATCH (j:AGRJob|AGRUpdateSession {id: $job, generation: $generation, state:'running'})
                  MATCH (w:AGRPlaceWork {job_id: j.id})
-                 MATCH (:AGRSource {key: w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {photo_input: w.revision})
+                 MATCH (:AGRSource {key: w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input: w.revision})
                  WHERE (coalesce(m.capture_place_revision, '') <> w.revision
                      OR (m.capture_place IS NULL AND m.capture_place_lookup_ms <= timestamp() - 86400000))
                  RETURN w.key, w.latitude, w.longitude, w.accuracy ORDER BY w.position, w.key LIMIT 1",
@@ -168,7 +203,7 @@ impl Writable {
                     "MATCH (j:AGRJob|AGRUpdateSession {id:$job,generation:$generation,state:'running'})
                      MATCH (w:AGRPlaceWork {job_id:j.id})
                      WHERE NOT EXISTS {
-                         MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {photo_input:w.revision})
+                         MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input:w.revision})
                          WHERE coalesce(m.capture_place_revision,'') <> w.revision
                              OR (m.capture_place IS NULL AND m.capture_place_lookup_ms <= timestamp() - 86400000)
                      }
@@ -212,7 +247,7 @@ impl Writable {
                 self.store().select(
                     "MATCH (j:AGRJob|AGRUpdateSession {id:$job,generation:$generation,state:'running'})
                      MATCH (w:AGRPlaceWork {key:$key,job_id:j.id})
-                     MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {photo_input:w.revision})
+                     MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {place_input:w.revision})
                      RETURN w.key",
                     json!({"job":claim.job_id,"generation":claim.generation,"key":key}),
                 ).is_ok_and(|rows| !rows.is_empty())
@@ -228,7 +263,7 @@ impl Writable {
                     let blocked = transaction.run(
                         "MATCH (j:AGRJob|AGRUpdateSession {id: $job, generation: $generation, state:'running'})
                          MATCH (w:AGRPlaceWork {key:$key,job_id:j.id})
-                         MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {photo_input:w.revision})
+                         MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {place_input:w.revision})
                          SET w.block=$reason RETURN w.key",
                         json!({"job":claim.job_id,"generation":claim.generation,"key":key,"reason":reason.code()}),
                     )?;
@@ -253,13 +288,14 @@ impl Writable {
             let rows = transaction.run(
                 "MATCH (j:AGRJob|AGRUpdateSession {id: $job, generation: $generation, state:'running'})
                  MATCH (w:AGRPlaceWork {key: $key, job_id: j.id})
-                 MATCH (:AGRSource {key: w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {photo_input: w.revision})
+                 MATCH (:AGRSource {key: w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input: w.revision})
                  WHERE (coalesce(m.capture_place_revision, '') <> w.revision
                      OR (m.capture_place IS NULL AND m.capture_place_lookup_ms <= timestamp() - 86400000))
                  SET m.capture_place = $label, m.capture_place_level = $level, m.capture_place_feature = $feature,
                      m.capture_place_attribution = $attribution, m.capture_place_cache = $cache,
                      m.capture_place_revision = w.revision, m.capture_place_source = w.source,
-                     m.capture_place_lookup_ms = $time, m.capture_place_policy = 1
+                     m.capture_place_lookup_ms = $time, m.capture_place_policy = 1,
+                     m.capture_place_origin = w.origin
                  DETACH DELETE w
                  RETURN m.id",
                 parameters,

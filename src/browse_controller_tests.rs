@@ -81,6 +81,7 @@ fn detail(row: Row) -> Data {
         dimensions: None,
         duration_ms: None,
         poster_ms: None,
+        findings: vec![],
     })))
 }
 

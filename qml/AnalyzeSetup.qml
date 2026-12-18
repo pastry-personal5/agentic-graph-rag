@@ -101,7 +101,7 @@ ScrollView {
         }
         Label {
             Layout.fillWidth: true
-            text: qsTr("Analyzes completed items again and may use more AI calls. Owner corrections are kept. Review fixes are kept while the photo and description are unchanged.")
+            text: qsTr("Analyzes completed items again and may use more AI calls. Owner corrections are kept. Review fixes are kept while the item and description are unchanged.")
             wrapMode: Text.WordWrap
             color: palette.placeholderText
         }
@@ -127,12 +127,12 @@ ScrollView {
             objectName: "analysisEstimate"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: root.setup.estimateFailed ? qsTr("The photo estimate is unavailable.")
-                : root.count < 0 ? qsTr("Checking photos…")
-                : root.count > 0 ? qsTr("Estimated photos: %L1").arg(root.count)
-                : root.estimate.photos === 0 ? qsTr("There are no photos in this account selection.")
-                : root.estimate.all === 0 ? qsTr("The photos in this selection need descriptions before analysis.")
-                : qsTr("All described photos in this selection have been analyzed. Choose All items to analyze them again.")
+            text: root.setup.estimateFailed ? qsTr("The item estimate is unavailable.")
+                : root.count < 0 ? qsTr("Checking items…")
+                : root.count > 0 ? qsTr("Estimated items: %L1").arg(root.count)
+                : root.estimate.photos === 0 ? qsTr("There are no items in this account selection.")
+                : root.estimate.all === 0 ? qsTr("The items in this selection need descriptions before analysis.")
+                : qsTr("All described items in this selection have been analyzed. Choose All items to analyze them again.")
         }
 
         RowLayout {

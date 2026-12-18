@@ -6,8 +6,8 @@ use serde_json::Value;
 pub use crate::prompts::PHOTO_TEXT as PROMPT;
 pub const SCHEMA_VERSION: u64 = 3;
 pub const PREPARATION_VERSION: u64 = 3;
-const TITLE_LIMIT: usize = 160;
-const DESCRIPTION_LIMIT: usize = 4000;
+pub(crate) const TITLE_LIMIT: usize = 160;
+pub(crate) const DESCRIPTION_LIMIT: usize = 4000;
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 
 pub fn prompt(metadata: &OriginalPhotoMetadata) -> String {
@@ -25,12 +25,21 @@ pub fn prompt(metadata: &OriginalPhotoMetadata) -> String {
 }
 
 fn validated(text: &str, title: bool) -> Option<&str> {
+    limited(
+        text,
+        if title {
+            TITLE_LIMIT
+        } else {
+            DESCRIPTION_LIMIT
+        },
+        title,
+    )
+}
+
+/// Trimmed text within `limit` characters, without controls other than line
+/// breaks and tabs, which a title may not contain either.
+pub(crate) fn limited(text: &str, limit: usize, title: bool) -> Option<&str> {
     let text = text.trim();
-    let limit = if title {
-        TITLE_LIMIT
-    } else {
-        DESCRIPTION_LIMIT
-    };
     if text.is_empty()
         || text.chars().count() > limit
         || (title && text.contains(['\u{2028}', '\u{2029}']))
@@ -66,6 +75,11 @@ struct PhotoTexts {
 }
 
 fn parse_photo_reply(reply: &str) -> Option<PhotoTexts> {
+    serde_json::from_str(reply_json(reply)?).ok()
+}
+
+/// The JSON object of a reply, which may be wrapped in a code fence.
+pub(crate) fn reply_json(reply: &str) -> Option<&str> {
     if reply.len() > MAX_REPLY_BYTES {
         return None;
     }
@@ -80,7 +94,7 @@ fn parse_photo_reply(reply: &str) -> Option<PhotoTexts> {
     } else {
         reply
     };
-    serde_json::from_str(json).ok()
+    Some(json)
 }
 
 #[cfg(test)]

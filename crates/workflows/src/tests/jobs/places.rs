@@ -718,3 +718,387 @@ fn disposable_neo4j_resumes_update_capture_place() {
     );
     assert_eq!(fixture.query("MATCH (m:AGRMedia {id:'canonical-place'}) RETURN m.capture_place,m.capture_place_revision"), [[json!(null),json!(Digest::of(changed.original).to_string())]]);
 }
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic photos and videos"]
+fn disposable_neo4j_resolves_sidecar_and_video_places() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static URLS: Mutex<Vec<String>> = Mutex::new(vec![]);
+    static BLOCK_VIDEO: AtomicBool = AtomicBool::new(true);
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let inputs = TempDirectory::new();
+    let prefs = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("fixture-place".into(), ai::Kind::Omlx);
+    backend.alias = "fixture-places".into();
+    backend.endpoint = "http://127.0.0.1:8196".into();
+    preferences.put_backend(backend);
+    for task in [Task::PhotoDescription, Task::VideoDescription] {
+        preferences.assign(task, "fixture-place");
+        preferences.set_model(task, "fixture-model", None);
+    }
+    agr_ai::preferences::save(&prefs, &preferences, agr_ai::preferences::FileState::Ready).unwrap();
+    assert_eq!(agr_ai::preferences::load(&prefs).0, preferences);
+    let services = || {
+        let mut library = fixture.open("app").unwrap();
+        let ai = Some(agr_ai::execution::Service::with_fixture(
+            prefs.clone(),
+            prefs.join("global_config.yaml"),
+            |_| {
+                Reply::Answer(
+                    json!({"title":"Item","description":"A synthetic item.","observation":"A synthetic frame."})
+                        .to_string(),
+                )
+            },
+        ));
+        library.places = Some(Arc::new(agr_places::Service::scripted(
+            prefs.clone(),
+            |url| {
+                URLS.lock().unwrap().push(url.to_owned());
+                if url.contains("lat=60&lon=61") && BLOCK_VIDEO.swap(false, Ordering::SeqCst) {
+                    return Err(jobs::PlaceBlock::Rejected);
+                }
+                let lat = url
+                    .split("lat=")
+                    .nth(1)
+                    .unwrap()
+                    .split('&')
+                    .next()
+                    .unwrap()
+                    .to_owned();
+                Ok(format!(r#"{{"results":[{{"city":"Near {lat}","country":"Fixture","result_type":"city","datasource":{{"attribution":"© OpenStreetMap contributors"}}}}]}}"#).into_bytes())
+            },
+        )));
+        crate::tests::services(library, ai)
+    };
+    let geo = |name: &str, field: &str, lat: f64, lon: f64| {
+        sidecar(
+            name,
+            1_777_863_600,
+            &format!(
+                r#", "{field}": {{"latitude": {lat}, "longitude": {lon}, "altitude": 0.0, "latitudeSpan": 0.0, "longitudeSpan": 0.0}}"#
+            ),
+        )
+    };
+    let import = |id: &str, sidecars: Vec<(&str, Vec<u8>)>| {
+        let root = inputs.0.join(id);
+        let mut files = vec![];
+        for (name, bytes) in [
+            (
+                "plain.jpg",
+                include_bytes!("../../../../../tests/fixtures/no-gps.jpg").to_vec(),
+            ),
+            (
+                "exif.heic",
+                include_bytes!("../../../../../tests/fixtures/local.heic").to_vec(),
+            ),
+            ("embedded.jpg", OFFSET_JPEG.to_vec()),
+            (
+                "xyz.mov",
+                include_bytes!("../../../../../tests/fixtures/xyz.mov").to_vec(),
+            ),
+            (
+                "zero.mov",
+                include_bytes!("../../../../../tests/fixtures/clip.mov").to_vec(),
+            ),
+            (
+                "invalid.mp4",
+                include_bytes!("../../../../../tests/fixtures/clip.mp4").to_vec(),
+            ),
+            (
+                "blank.mp4",
+                include_bytes!("../../../../../tests/fixtures/frames/blank.mp4").to_vec(),
+            ),
+        ] {
+            pair(&mut files, ENGLISH, name, bytes);
+        }
+        write_folder(&root, &files);
+        for (name, bytes) in sidecars {
+            fs::write(
+                root.join(ENGLISH)
+                    .join(format!("{name}.supplemental-metadata.json")),
+                bytes,
+            )
+            .unwrap();
+        }
+        let services = services();
+        let queue = open(&services, true);
+        let request = request(id, "places@example.invalid", &root);
+        queue.start(&request).unwrap();
+        queue.run_next().unwrap();
+        let stopped = job(&queue, id);
+        if id == "sidecar-places-second" {
+            assert_eq!(stopped.state, State::Stopped);
+            assert_eq!(
+                stopped.reason,
+                Some(Reason::Place(jobs::PlaceBlock::Rejected))
+            );
+            // The video's saved pair survived the blocked place lookup.
+            assert_eq!(fixture.query("MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE s.path ENDS WITH '/xyz.mov' WITH DISTINCT m RETURN m.current_description_id IS NOT NULL, m.capture_place IS NULL"), [[json!(true), json!(true)]]);
+            queue.resume(id, stopped.generation).unwrap();
+            queue.run_next().unwrap();
+        }
+        let done = job(&queue, id);
+        assert_eq!(done.state, State::Done, "{done:?}");
+        done
+    };
+    let place = |name: &str| {
+        fixture.query(&format!(
+            "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE s.path ENDS WITH '/{name}' WITH DISTINCT m
+             RETURN m.capture_place, m.capture_place_origin, m.capture_place_revision = m.place_input,
+                 m.current_description_id IS NOT NULL"
+        ))
+    };
+
+    // The first import has no sidecar location for the plain photo.
+    import(
+        "sidecar-places-first",
+        vec![
+            ("exif.heic", geo("exif.heic", "geoDataExif", 20.0, 21.0)),
+            ("embedded.jpg", geo("embedded.jpg", "geoData", 30.0, 31.0)),
+            (
+                "zero.mov",
+                sidecar(
+                    "zero.mov",
+                    1_777_863_600,
+                    r#", "geoData": {"latitude":0,"longitude":0,"altitude":0,"latitudeSpan":0,"longitudeSpan":0}, "geoDataExif": {"latitude":55,"longitude":56}"#,
+                ),
+            ),
+            ("invalid.mp4", geo("invalid.mp4", "geoData", 200.0, 10.0)),
+            ("blank.mp4", geo("blank.mp4", "geoData", 70.0, 71.0)),
+        ],
+    );
+    let urls = std::mem::take(&mut *URLS.lock().unwrap());
+    assert_eq!(urls.len(), 5, "{urls:?}");
+    for expected in [
+        "lat=20&lon=21",
+        "lat=30&lon=31",
+        "lat=35.6812&lon=139.7671",
+        "lat=33.5&lon=126.5",
+        "lat=70&lon=71",
+    ] {
+        assert!(
+            urls.iter().any(|url| url.contains(expected)),
+            "{expected} not in {urls:?}"
+        );
+    }
+    assert!(
+        urls.iter().all(|url| !url.contains("lat=-33.5")),
+        "geoData wins over embedded"
+    );
+    for (name, origin) in [
+        ("exif.heic", "sidecar_geo_data_exif"),
+        ("embedded.jpg", "sidecar_geo_data"),
+        ("xyz.mov", "embedded"),
+        ("zero.mov", "embedded"),
+    ] {
+        let row = &place(name)[0];
+        assert!(row[0].is_string(), "{name}: {row:?}");
+        assert_eq!((&row[1], &row[2]), (&json!(origin), &json!(true)), "{name}");
+    }
+    // A verified absence settles without a lookup.
+    assert_eq!(
+        place("invalid.mp4")[0][..3],
+        [json!(null), json!(null), json!(true)]
+    );
+    assert_eq!(
+        place("plain.jpg")[0][..3],
+        [json!(null), json!(null), json!(true)]
+    );
+    assert!(place("plain.jpg")[0][3] == true);
+    assert_eq!(
+        place("blank.mp4")[0],
+        [
+            json!("Near 70, Fixture"),
+            json!("sidecar_geo_data"),
+            json!(true),
+            json!(false)
+        ]
+    );
+
+    // A later import with a sidecar location gives the described photo a place
+    // without describing it again, and an edited geoData supersedes the earlier place.
+    let second = import(
+        "sidecar-places-second",
+        vec![
+            ("plain.jpg", geo("plain.jpg", "geoData", 40.0, 41.0)),
+            ("exif.heic", geo("exif.heic", "geoDataExif", 20.0, 21.0)),
+            ("embedded.jpg", geo("embedded.jpg", "geoData", 50.0, 51.0)),
+            (
+                "zero.mov",
+                sidecar(
+                    "zero.mov",
+                    1_777_863_600,
+                    r#", "geoData": {"latitude":0,"longitude":0,"altitude":0,"latitudeSpan":0,"longitudeSpan":0}, "geoDataExif": {"latitude":55,"longitude":56}"#,
+                ),
+            ),
+            (
+                "invalid.mp4",
+                sidecar(
+                    "invalid.mp4",
+                    1_777_863_600,
+                    r#", "geoData": {"latitude":200,"longitude":10}, "geoDataExif": {"latitude":80,"longitude":81}"#,
+                ),
+            ),
+            ("blank.mp4", geo("blank.mp4", "geoData", 70.0, 71.0)),
+            (
+                "xyz.mov",
+                sidecar(
+                    "xyz.mov",
+                    1_777_863_600,
+                    r#", "geoData": {"latitude":60,"longitude":61}, "geoDataExif": {"latitude":62,"longitude":63}"#,
+                ),
+            ),
+        ],
+    );
+    assert_eq!(second.calls.used, 0);
+    let urls = std::mem::take(&mut *URLS.lock().unwrap());
+    assert_eq!(urls.len(), 5, "{urls:?}");
+    assert!(urls.iter().any(|url| url.contains("lat=40&lon=41")));
+    assert!(urls.iter().any(|url| url.contains("lat=50&lon=51")));
+    assert_eq!(
+        urls.iter()
+            .filter(|url| url.contains("lat=60&lon=61"))
+            .count(),
+        2
+    );
+    assert_eq!(
+        place("xyz.mov")[0],
+        [
+            json!("Near 60, Fixture"),
+            json!("sidecar_geo_data"),
+            json!(true),
+            json!(true)
+        ]
+    );
+    assert_eq!(
+        place("invalid.mp4")[0][..3],
+        [
+            json!("Near 80, Fixture"),
+            json!("sidecar_geo_data_exif"),
+            json!(true)
+        ]
+    );
+    assert_eq!(
+        place("plain.jpg")[0],
+        [
+            json!("Near 40, Fixture"),
+            json!("sidecar_geo_data"),
+            json!(true),
+            json!(true)
+        ]
+    );
+    assert_eq!(
+        place("embedded.jpg")[0][..3],
+        [
+            json!("Near 50, Fixture"),
+            json!("sidecar_geo_data"),
+            json!(true)
+        ]
+    );
+    assert_eq!(
+        fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
+        [[json!(0)]]
+    );
+
+    let off_root = inputs.0.join("video-places-off");
+    let mut off_files = vec![];
+    pair(
+        &mut off_files,
+        ENGLISH,
+        "off.mp4",
+        include_bytes!("../../../../../tests/fixtures/frames/short.mp4").to_vec(),
+    );
+    write_folder(&off_root, &off_files);
+    fs::write(
+        off_root
+            .join(ENGLISH)
+            .join("off.mp4.supplemental-metadata.json"),
+        geo("off.mp4", "geoData", 10.0, 11.0),
+    )
+    .unwrap();
+    let off = Request {
+        payload: Payload::Import {
+            selection: selection(&off_root),
+            reimport: false,
+            look_up_capture_places: false,
+        },
+        ..request("video-places-off", "places@example.invalid", &off_root)
+    };
+    let services = services();
+    let queue = open(&services, true);
+    queue.start(&off).unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(job(&queue, &off.id).state, State::Done);
+    assert!(URLS.lock().unwrap().is_empty());
+    assert_eq!(
+        place("off.mp4")[0],
+        [json!(null), json!(null), json!(null), json!(true)]
+    );
+    // The embedded QuickTime creation date is citable without attaching a
+    // frame. Neither the embedded coordinates nor the chosen place are sent
+    // as Analyze evidence.
+    let video = fixture.query("MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE s.path ENDS WITH '/zero.mov' RETURN DISTINCT m.id")[0][0].as_str().unwrap().to_owned();
+    let jobs = Jobs(Arc::new(fixture.open("app").unwrap()));
+    jobs.add(
+        &jobs
+            .analysis_request(None, false, "metadata-video".into(), 10)
+            .unwrap(),
+    )
+    .unwrap();
+    let claim = jobs.claim().unwrap().unwrap().claim();
+    let lease = jobs
+        .lease(&claim, 64)
+        .unwrap()
+        .into_iter()
+        .find(|lease| lease.task.item == video)
+        .unwrap();
+    let input = jobs.analysis_input(&lease).unwrap().unwrap();
+    let (index, date) = input
+        .fields
+        .iter()
+        .enumerate()
+        .find(|(_, field)| field.field == "capture_date")
+        .expect("video capture date");
+    assert_eq!(date.text, "2026-05-04");
+    assert!(
+        input
+            .fields
+            .iter()
+            .all(|field| !field.text.contains("Near 33.5") && !field.text.contains("126.5"))
+    );
+    let reply = json!({"claims":[{"predicate":"captured_on", "type":"date", "value":date.text, "evidence":[{"input":index,"quote":date.text}]}]});
+    let attempt = jobs.reserve(&lease, false, 10).unwrap().unwrap();
+    jobs.settle(
+        &attempt.id,
+        Some(&json!({"signature":input.signature,"reply":reply.to_string()}).to_string()),
+    )
+    .unwrap();
+    assert!(jobs.publish(&lease, &attempt.id).unwrap());
+    let agr_domain::browse::Located::Found(details) =
+        fixture.browse(1).details(None, &video).unwrap()
+    else {
+        panic!("video missing")
+    };
+    assert_eq!(details.findings.len(), 1);
+    assert_eq!(details.findings[0].value, "2026-05-04");
+    assert!(details.findings[0].offsets.is_empty());
+
+    use agr_domain::removal::{RemovalStore, Remove};
+    let library = fixture.open("app").unwrap();
+    let revision = fixture.query("MATCH (l:AGRLibrary) RETURN l.revision")[0][0]
+        .as_u64()
+        .unwrap();
+    library
+        .remove(&Remove {
+            command_id: "remove-video-place".into(),
+            library_id: library.library_id.clone(),
+            media_id: video.clone(),
+            revision,
+        })
+        .unwrap();
+    assert_eq!(fixture.query(&format!("RETURN COUNT {{ (:AGRMedia {{id: '{video}'}}) }}, COUNT {{ (:AGRPlaceWork {{item: '{video}'}}) }}, COUNT {{ (:AGRVideoFrame {{media_id: '{video}'}}) }}")), [[json!(0), json!(0), json!(0)]]);
+}

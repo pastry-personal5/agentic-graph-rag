@@ -21,6 +21,20 @@ Item {
     property bool removedItemsNeedRefresh: false
     property var removalTarget: null
 
+    function findingText(finding: var): string {
+        const labels = {
+            depicts: qsTr("Shows"),
+            shows_activity: qsTr("Activity"),
+            taken_during: qsTr("Event"),
+            taken_at: qsTr("Place"),
+            took_place_at: qsTr("Place"),
+            captured_on: qsTr("Captured on"),
+            has_theme: qsTr("Theme")
+        }
+        const label = labels[finding.predicate]
+        return label ? qsTr("%1: %2").arg(label).arg(finding.value) : finding.value
+    }
+
     function refreshRemovedItems(): void {
         if (showingRemoved) {
             removedItemsNeedRefresh = true
@@ -263,6 +277,41 @@ Item {
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
+                }
+
+                Repeater {
+                    objectName: "browseFindings"
+                    model: root.detail?.findings ?? []
+
+                    delegate: ColumnLayout {
+                        id: finding
+                        required property var modelData
+                        required property int index
+                        objectName: "browseFinding" + index
+                        spacing: 2
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+
+                        Label {
+                            objectName: "browseFindingText"
+                            text: root.findingText(finding.modelData)
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                        }
+
+                        Label {
+                            objectName: "browseFindingTimestamps"
+                            visible: finding.modelData.timestamps.length > 0
+                            text: qsTr("Seen at %1").arg(finding.modelData.timestamps.join(", "))
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: palette.placeholderText
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                        }
+                    }
                 }
             }
 

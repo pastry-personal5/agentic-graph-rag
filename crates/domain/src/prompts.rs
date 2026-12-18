@@ -28,6 +28,8 @@ pub static GRAPH_CLAIMS: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/graph_claims.yaml")));
 pub static PHOTO_TEXT: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/photo_text.yaml")));
+pub static VIDEO_FRAME: LazyLock<Prompt> =
+    LazyLock::new(|| parse(include_str!("../../../assets/prompts/video_frame.yaml")));
 
 fn parse(yaml: &str) -> Prompt {
     // The files are embedded, so the tests below catch a bad one before it ships.
@@ -63,7 +65,7 @@ mod tests {
 
     #[test]
     fn every_prompt_parses_and_uses_its_declared_variables() {
-        for prompt in [&*BACKEND_TEST, &*GRAPH_CLAIMS, &*PHOTO_TEXT] {
+        for prompt in [&*BACKEND_TEST, &*GRAPH_CLAIMS, &*PHOTO_TEXT, &*VIDEO_FRAME] {
             let parts = std::iter::once((&prompt.variables, &prompt.template)).chain(
                 prompt
                     .sections

@@ -10,4 +10,5 @@ pub mod prompts;
 pub mod removal;
 pub mod search;
 pub mod update;
+pub mod video_text;
 pub mod viewer;

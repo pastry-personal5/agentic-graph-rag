@@ -183,6 +183,7 @@ impl RemovalStore for Writable {
             "MATCH (i:AGRIssue {media_id: $media}) DETACH DELETE i",
             "MATCH (:AGRMedia {id: $media})<-[:AGR_COPY_OF]-(c:AGRCopy) DETACH DELETE c",
             "MATCH (:AGRMedia {id: $media})<-[:AGR_TEXT_OF]-(g:AGRGeneratedText) DETACH DELETE g",
+            "MATCH (f:AGRVideoFrame {media_id: $media}) DETACH DELETE f",
             "MATCH (m:AGRMedia {id: $media}) DETACH DELETE m",
             // Fence the item's tasks. A later reply settles its attempt only.
             "MATCH (t:AGRTask {item: $media}) WHERE t.state <> 'done'

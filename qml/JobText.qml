@@ -50,7 +50,7 @@ QtObject {
         case "importing": return qsTr("Importing")
         case "describing": return qsTr("Writing titles and descriptions")
         case "verifying": return qsTr("Verifying export")
-        case "analyzing": return qsTr("Analyzing photos")
+        case "analyzing": return qsTr("Analyzing items")
         case "removing": return qsTr("Removing from library")
         case "updating": return qsTr("Updating library")
         default: return ""
@@ -119,7 +119,7 @@ QtObject {
         case "effort_not_listed": return qsTr("This model no longer offers this effort. Choose another effort.")
         case "list_unavailable": return qsTr("The backend did not list its models, so the saved choices can't be checked.")
         case "list_invalid_profile": return qsTr("The backend could not start. Check that its command is installed and the profile folder is readable.")
-        case "video_frames": return qsTr("Video tasks are available after P1-M16 defines video frames.")
+        case "video_frames": return qsTr("Video descriptions currently require a qualified oMLX Chat Completions - Local backend.")
         case "needs_grants": return qsTr("Turn on Read files and Run commands for this backend in Backend permissions.")
         case "no_connector_path": return qsTr("Not supported: this backend has no way to send this kind of request.")
         case "profile_policy": return qsTr("Not supported: the backend's settings do not allow this request.")
@@ -219,8 +219,9 @@ QtObject {
     function issue(code: string): string {
         switch (code) {
         case "item_unreadable": return qsTr("Could not read Google Photos details")
-        case "analysis_failed": return qsTr("Could not analyze this photo")
+        case "analysis_failed": return qsTr("Could not analyze this item")
         case "photo_description_failed": return qsTr("Could not write a title and description for this photo")
+        case "video_description_failed": return qsTr("Could not write a title and description for this video")
         case "image_unavailable": return qsTr("Google Photos image unavailable")
         case "damaged_entry": return qsTr("Damaged in the export")
         case "media_too_large": return qsTr("Too large to import")
@@ -245,7 +246,7 @@ QtObject {
         switch (row.kind) {
         case "entries": {
             if (row.job.kind === "analyze")
-                return qsTr("Could not analyze %L1 photos.").arg(row.job.calls?.failed ?? 0)
+                return qsTr("Could not analyze %L1 items.").arg(row.job.calls?.failed ?? 0)
             const files = row.job.progress?.failed ?? 0
             const tasks = row.job.calls?.failed ?? 0
             const parts = [row.job.kind === "update" ? outcome(row.job)
@@ -253,8 +254,8 @@ QtObject {
                 : files === 1 ? qsTr("1 file could not be imported.")
                 : qsTr("%L1 files could not be imported.").arg(files)]
             if (tasks > 0)
-                parts.push(tasks === 1 ? qsTr("Could not describe 1 photo.")
-                    : qsTr("Could not describe %L1 photos.").arg(tasks))
+                parts.push(tasks === 1 ? qsTr("Could not describe 1 item.")
+                    : qsTr("Could not describe %L1 items.").arg(tasks))
             return parts.filter(part => part !== "").join(" ")
         }
         case "thumbnails":

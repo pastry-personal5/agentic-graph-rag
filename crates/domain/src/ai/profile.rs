@@ -50,7 +50,7 @@ pub enum WaitReason {
     ModelNotListed,
     EffortNotListed,
     ModelList(ListError),
-    /// P1-M16 defines the video frame shape.
+    /// The selected backend has no qualified video frame request shape.
     VideoFrames,
     NeedsGrants,
     Unsupported(Unsupported),

@@ -99,6 +99,7 @@ impl TaskStore for Memory {
                 category,
                 state: TaskState::Ready,
                 attempts: 0,
+                frame: None,
             };
             inner.tasks.entry(task.key()).or_insert(task);
         }
@@ -672,7 +673,11 @@ fn the_estimate_is_zero_without_metered_categories_and_unknown_without_items() {
     assert_eq!(ai::estimate(None, 1), None);
     assert_eq!(
         ai::ENABLED_TASKS,
-        [Task::PhotoDescription, Task::BuildTriples]
+        [
+            Task::PhotoDescription,
+            Task::VideoDescription,
+            Task::BuildTriples
+        ]
     );
 }
 
@@ -692,14 +697,14 @@ fn a_rejected_or_uncertain_photo_has_one_submission() {
             cancel: &cancel,
         }
         .run_prepared(&store.claim(), |_, profile| {
-            Ok(Preparation::Send(Call::Photo {
+            Ok(Preparation::Send(Box::new(Call::Photo {
                 profile,
                 bytes: vec![1],
                 media_type: "image/png",
                 dimensions: [1, 1],
                 metadata: Box::default(),
                 provider_version: None,
-            }))
+            })))
         });
         assert_eq!(end, None);
         assert_eq!(script.sent.lock().unwrap().len(), 1);

@@ -43,5 +43,12 @@ pub(super) fn details_json(details: &Details, image_epoch: u64) -> Value {
         "size": details.dimensions,
         "duration": details.duration_ms,
         "poster": details.poster_ms,
+        "findings": details.findings.iter().map(|finding| {
+            let mut timestamps: Vec<_> = finding.offsets.iter().map(|o| o.label()).collect();
+            // Exact offsets on either side of a window edge can round to
+            // the same displayed millisecond.
+            timestamps.dedup();
+            json!({"predicate": finding.predicate, "value": finding.value, "timestamps": timestamps})
+        }).collect::<Vec<_>>(),
     })
 }
