@@ -37,7 +37,7 @@ ColumnLayout {
             objectName: "searchField"
             Layout.fillWidth: true
             text: root.draft
-            enabled: !root.upgradeRequired
+            enabled: !root.upgradeRequired && root.view.search?.status !== "unavailable"
             Accessible.name: qsTr("Search photos")
             Accessible.searchEdit: true
             onTextEdited: root.draftEdited(text)
@@ -82,10 +82,11 @@ ColumnLayout {
     }
 
     ShellButton {
+        objectName: "searchRetryDetails"
         visible: root.view.search?.detailFailed ?? false
         Layout.leftMargin: 24
         text: qsTr("Retry item details")
-        onClicked: root.controller.retrySearch()
+        onClicked: root.controller.retrySearch(true)
     }
 
     BulkRemovalSheet {

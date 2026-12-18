@@ -61,7 +61,7 @@ pub mod ffi {
         fn submit_search(self: Pin<&mut BrowseController>, query: &QString);
         #[qinvokable]
         #[cxx_name = "retrySearch"]
-        fn retry_search(self: Pin<&mut BrowseController>);
+        fn retry_search(self: Pin<&mut BrowseController>, details: bool);
         #[qinvokable]
         fn refresh(self: Pin<&mut BrowseController>);
         #[qinvokable]
@@ -233,6 +233,21 @@ struct Step {
     direction: Direction,
 }
 
+impl BrowseControllerRust {
+    fn read_failed(&mut self, lane: Lane) {
+        if let Some(search) = &mut self.search {
+            match lane {
+                Lane::Window => search.window_failed = true,
+                Lane::Details => search.detail_failed = true,
+                Lane::Poll => search.poll_failed = true,
+                _ => {}
+            }
+        } else {
+            self.error = Some(lane);
+        }
+    }
+}
+
 impl ffi::BrowseController {
     fn view(&self) -> QString {
         let state = self.rust();
@@ -359,6 +374,8 @@ impl ffi::BrowseController {
                 state.focus = None;
                 state.range_anchor = None;
                 state.selection = Selection::default();
+                state.accounts.clear();
+                state.scope = None;
             }
             if !state.library.is_empty() && state.library != state.saved_library {
                 state.saved_library = state.library.clone();
@@ -699,14 +716,20 @@ impl ffi::BrowseController {
     }
 
     fn load_more(mut self: Pin<&mut Self>, older: bool) {
-        if self.window_loading || self.error.is_some() {
+        if self.window_loading {
             return;
         }
         if let Some(search) = &self.search {
+            if search.window_failed || search.poll_failed {
+                return;
+            }
             if older && let Some(cursor) = search.cursor.clone() {
                 self.as_mut().read_search(Some(cursor));
                 self.view_changed();
             }
+            return;
+        }
+        if self.error.is_some() {
             return;
         }
         let cursor = if older { &self.earlier } else { &self.later };
@@ -999,6 +1022,13 @@ impl ffi::BrowseController {
             state.latest[lane] = id;
             state.pending[lane] = Some((id, action));
             state.window_loading |= lane == Lane::Window as usize;
+            if let Some(search) = &mut state.search {
+                if lane == Lane::Window as usize {
+                    search.window_failed = false;
+                } else if lane == Lane::Details as usize {
+                    search.detail_failed = false;
+                }
+            }
         }
         self.dispatch();
     }
@@ -1044,7 +1074,7 @@ impl ffi::BrowseController {
                 state.bulk_resolving = false;
                 state.removal_notice = "unavailable";
             } else if lane != Lane::Preview {
-                state.error = Some(lane);
+                state.read_failed(lane);
             }
         }
     }
@@ -1096,7 +1126,7 @@ impl ffi::BrowseController {
                     }
                     self.as_mut().view_changed();
                 } else if lane != Lane::Preview {
-                    self.as_mut().rust_mut().error = Some(lane);
+                    self.as_mut().rust_mut().read_failed(lane);
                     self.as_mut().view_changed();
                 }
                 if recover {
@@ -1110,7 +1140,11 @@ impl ffi::BrowseController {
             let mut state = self.as_mut().rust_mut();
             state.root = Some(reply.root);
             state.known_revision = state.known_revision.max(reply.observed);
-            if state.error == Some(lane) || lane == Lane::Window {
+            if let Some(search) = &mut state.search {
+                if matches!(lane, Lane::Poll | Lane::Window) {
+                    search.poll_failed = false;
+                }
+            } else if state.error == Some(lane) || lane == Lane::Window {
                 state.error = None;
             }
         }
@@ -1218,6 +1252,12 @@ impl ffi::BrowseController {
                 window_changed = true;
             }
             Data::StaleViewerPage => self.as_mut().reload(),
+            Data::Details(_)
+                if self.search.is_some() && self.view_revision != Some(reply.observed) =>
+            {
+                self.as_mut().restart_search(true);
+                window_changed = true;
+            }
             Data::Details(details) => match *details {
                 Located::Found(details) => {
                     let mut state = self.as_mut().rust_mut();
@@ -1395,6 +1435,9 @@ impl ffi::BrowseController {
         state.details = None;
         state.pending[Lane::Details as usize] = None;
         state.latest[Lane::Details as usize] = 0;
+        if let Some(search) = &mut state.search {
+            search.detail_failed = false;
+        }
     }
 
     fn publish(mut self: Pin<&mut Self>, rows_changed: bool) {

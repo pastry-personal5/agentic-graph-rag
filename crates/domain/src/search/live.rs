@@ -88,6 +88,12 @@ const IRREGULAR: &[(&str, &str)] = &[
     ("cookie", "cookies"),
     ("pie", "pies"),
     ("tie", "ties"),
+    ("shoe", "shoes"),
+    ("lens", "lenses"),
+    ("gas", "gases"),
+    ("canvas", "canvases"),
+    ("status", "statuses"),
+    ("quiz", "quizzes"),
 ];
 const INVARIANT: &[&str] = &["fish", "sheep", "deer", "species", "series", "news"];
 
@@ -101,6 +107,18 @@ fn forms(term: &str) -> Vec<String> {
     if let Some(&(singular, plural)) = IRREGULAR.iter().find(|&&(a, b)| term == a || term == b) {
         return vec![singular.into(), plural.into()];
     }
+    let mut variants = regular_forms(term);
+    // A regular rule must not invent a singular or plural for a word with
+    // an explicit exception (for example, len/lens or canva/canvas).
+    variants.retain(|word| {
+        word == term
+            || (!INVARIANT.contains(&word.as_str())
+                && !IRREGULAR.iter().any(|&(a, b)| word == a || word == b))
+    });
+    variants
+}
+
+fn regular_forms(term: &str) -> Vec<String> {
     if let Some(stem) = term
         .strip_suffix("ies")
         .filter(|stem| consonant_ending(stem))
@@ -191,10 +209,19 @@ mod tests {
             ("beach", "beaches"),
             ("house", "houses"),
             ("glass", "glasses"),
+            ("shoe", "shoes"),
+            ("lens", "lenses"),
+            ("gas", "gases"),
+            ("canvas", "canvases"),
+            ("status", "statuses"),
+            ("quiz", "quizzes"),
         ] {
             assert!(forms(a).contains(&b.into()), "{a} → {b}");
             assert!(forms(b).contains(&a.into()), "{b} → {a}");
         }
         assert_eq!(forms("五粮液"), ["五粮液"]);
+        assert_eq!(forms("len"), ["len"]);
+        assert_eq!(forms("canva"), ["canva"]);
+        assert_eq!(forms("new"), ["new"]);
     }
 }

@@ -75,6 +75,8 @@ ColumnLayout {
             case "libraryEmpty": return qsTr("The library has no photos or videos yet.")
             case "empty": return qsTr("No matching photos or videos.")
             case "failed": return root.rows.length ? qsTr("More results could not be loaded.") : qsTr("Search could not load results.")
+            case "refreshFailed": return qsTr("The library could not be checked for changes.")
+            case "unavailable": return qsTr("Search is unavailable until the library is ready.")
             case "invalid": return qsTr("Use up to 256 characters and 16 distinct words.")
             case "idle": return qsTr("Enter words from a photo or video’s saved details.")
             default: return root.search.loadingMore ? qsTr("Loading more results…") : ""
@@ -141,12 +143,12 @@ ColumnLayout {
         Layout.alignment: Qt.AlignRight
         Layout.rightMargin: 14
         Layout.bottomMargin: 12
-        visible: root.search.more || root.search.status === "failed"
+        visible: root.search.more || root.search.status === "failed" || root.search.status === "refreshFailed"
         enabled: !root.search.loadingMore
-        text: root.search.status === "failed" ? qsTr("Retry") : qsTr("Load more")
+        text: root.search.status === "failed" || root.search.status === "refreshFailed" ? qsTr("Retry") : qsTr("Load more")
         onClicked: {
-            if (root.search.status === "failed")
-                root.controller.retrySearch()
+            if (root.search.status === "failed" || root.search.status === "refreshFailed")
+                root.controller.retrySearch(false)
             else
                 root.controller.loadMore(true)
         }

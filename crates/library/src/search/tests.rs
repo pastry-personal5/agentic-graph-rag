@@ -38,7 +38,7 @@ fn disposable_neo4j_searches_current_library() {
                  <-[:AGR_OBSERVED_IN]-(:AGRObservation {key:'b-caption', origin:'sidecar', caption:'Wuliangye lantern'}))
          FOREACH (_ IN CASE WHEN i=0 THEN [1] ELSE [] END |
              CREATE (m)<-[:AGR_SOURCE_OF]-(:AGRSource {key:'a-source', account_id:'a'})
-                 <-[:AGR_OBSERVED_IN]-(:AGRObservation {key:'a-caption', origin:'sidecar', caption:'Jasmine'}))
+                 <-[:AGR_OBSERVED_IN]-(:AGRObservation {key:'a-caption', origin:'sidecar', caption:'Jasmine shoes lens canvas quiz'}))
          FOREACH (_ IN CASE WHEN i=1 THEN [1] ELSE [] END |
              SET m.current_description_id='current'
              CREATE (:AGRGeneratedText {id:'current', text:'Women pouring tea'}),
@@ -68,12 +68,24 @@ fn disposable_neo4j_searches_current_library() {
     );
     assert_eq!(ids(&read(&db, "粮液", Some("a"), None).unwrap()), ["00"]);
     assert_eq!(ids(&read(&db, "CAFE\u{301}", None, None).unwrap()), ["00"]);
+    assert_eq!(
+        ids(&read(&db, "shoe lenses canvases quizzes", Some("a"), None).unwrap()),
+        ["00"]
+    );
+    assert!(
+        read(&db, "shoe lenses", Some("b"), None)
+            .unwrap()
+            .rows
+            .is_empty()
+    );
     let video = read(&db, "midnight bamboo", None, None).unwrap();
     assert_eq!(ids(&video), ["02"]);
     assert_eq!(video.rows[0].kind, "video");
     assert_eq!(ids(&read(&db, "Jeju", None, None).unwrap()), ["03"]);
     for input in [
         "Wuli",
+        "len",
+        "canva",
         "retiredscript",
         "discarded",
         "Formerplace",

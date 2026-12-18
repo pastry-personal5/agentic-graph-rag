@@ -10,6 +10,9 @@ use std::{collections::HashSet, pin::Pin};
 pub(super) struct State {
     query: Option<Query>,
     invalid: bool,
+    pub(super) window_failed: bool,
+    pub(super) detail_failed: bool,
+    pub(super) poll_failed: bool,
     pub(super) cursor: Option<Cursor>,
     pub(super) restore: HashSet<String>,
     pub(super) restore_current: Option<String>,
@@ -22,10 +25,12 @@ impl super::BrowseControllerRust {
             "unavailable"
         } else if state.invalid {
             "invalid"
-        } else if self.error == Some(Lane::Window) {
+        } else if state.window_failed {
             "failed"
         } else if self.window_loading && self.rows.is_empty() {
             "loading"
+        } else if state.poll_failed {
+            "refreshFailed"
         } else if self.view_revision.is_some() && self.accounts.is_empty() {
             "libraryEmpty"
         } else if state.query.is_none() {
@@ -39,7 +44,7 @@ impl super::BrowseControllerRust {
             "status": status,
             "more": state.cursor.is_some(),
             "loadingMore": self.window_loading && !self.rows.is_empty(),
-            "detailFailed": self.error == Some(Lane::Details),
+            "detailFailed": state.detail_failed,
         }))
     }
 }
@@ -67,17 +72,23 @@ impl ffi::BrowseController {
         self.publish(false);
     }
 
-    pub(super) fn retry_search(mut self: Pin<&mut Self>) {
-        if self.window_loading {
+    pub(super) fn retry_search(mut self: Pin<&mut Self>, details: bool) {
+        let Some(search) = &self.search else {
             return;
-        }
-        if self.error == Some(Lane::Details) {
-            if let Some(current) = self.current.clone() {
+        };
+        if details {
+            if search.detail_failed
+                && let Some(current) = self.current.clone()
+            {
                 self.as_mut().open_details(current);
             }
-        } else if let Some(search) = &self.search {
-            let cursor = search.cursor.clone();
-            self.as_mut().read_search(cursor);
+        } else if !self.window_loading {
+            if search.window_failed {
+                let cursor = search.cursor.clone();
+                self.as_mut().read_search(cursor);
+            } else if search.poll_failed {
+                self.as_mut().restart_search(true);
+            }
         }
         self.view_changed();
     }
@@ -100,6 +111,9 @@ impl ffi::BrowseController {
             });
             let search = state.search.as_mut().expect("Search mode");
             search.cursor = None;
+            search.window_failed = false;
+            search.detail_failed = false;
+            search.poll_failed = false;
             if let Some(selected) = selected {
                 search.restore.extend(selected);
                 if current.is_some() {
@@ -120,6 +134,8 @@ impl ffi::BrowseController {
             state.range_anchor = None;
             state.selection = Selection::default();
             state.count = Some(0);
+            state.count_revision = None;
+            state.notice = "";
             state.view_revision = None;
             state.error = None;
             state.bump_images();
@@ -128,7 +144,7 @@ impl ffi::BrowseController {
         self.rows_changed();
     }
 
-    pub(super) fn read_search(mut self: Pin<&mut Self>, cursor: Option<Cursor>) {
+    pub(super) fn read_search(self: Pin<&mut Self>, cursor: Option<Cursor>) {
         if self.library.is_empty() {
             return;
         }
@@ -137,7 +153,6 @@ impl ffi::BrowseController {
             .as_ref()
             .and_then(|search| search.query.clone())
             .unwrap_or_default();
-        self.as_mut().rust_mut().error = None;
         self.enqueue(Action::Search { query, cursor });
     }
 
@@ -155,7 +170,7 @@ impl ffi::BrowseController {
             if cursor.is_some() {
                 self.restart_search(true);
             } else {
-                self.as_mut().rust_mut().error = Some(Lane::Window);
+                self.as_mut().rust_mut().read_failed(Lane::Window);
             }
             return true;
         };
@@ -193,11 +208,19 @@ impl ffi::BrowseController {
                 search.restore.clear();
                 search.restore_current = None;
             }
+            let awaiting_current = search.restore_current.is_some();
             state
                 .selection
                 .overrides
                 .extend(restored.into_iter().map(|id| (id, true)));
             state.rows.extend(page.rows);
+            if current.is_none() && state.current.is_none() && !awaiting_current {
+                current = state
+                    .rows
+                    .iter()
+                    .find(|row| state.selection.contains(&row.position))
+                    .map(|row| row.position.clone());
+            }
             if current.is_some() {
                 state.focus.clone_from(&current);
             }
@@ -250,6 +273,7 @@ impl ffi::BrowseController {
                 state.range_anchor = Some(key.clone());
             }
             state.focus = Some(key.clone());
+            state.notice = "";
             let current = if state.selection.contains(&key) {
                 Some(key)
             } else {

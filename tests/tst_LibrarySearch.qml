@@ -25,7 +25,7 @@ Item {
             }
             function submitSearch(text) { invocation = "submit " + text }
             function loadMore(older) { invocation = "next " + older }
-            function retrySearch() { invocation = "retry" }
+            function retrySearch(details) { invocation = details ? "retry details" : "retry" }
             function setAccount(account) { invocation = "scope " + account }
             function prepareRemoval(tree, summary) {
                 invocation = "prepare " + tree
@@ -78,11 +78,14 @@ Item {
             const next = findChild(shell.contentItem, "searchNextPage")
             mouseClick(next)
             compare(search.invocation, "next true")
-            search.update({search: {status: "failed", more: true}})
+            search.update({search: {status: "failed", more: true, detailFailed: true}})
             tryCompare(next, "text", "Retry")
             tryCompare(findChild(shell.contentItem, "liveSearchResults"), "count", 1)
             mouseClick(next)
             compare(search.invocation, "retry")
+            const retryDetails = findChild(shell.contentItem, "searchRetryDetails")
+            mouseClick(retryDetails)
+            compare(search.invocation, "retry details")
             shell.run("open_browse", null)
             shell.run("find_photos", null)
             tryCompare(findChild(shell.contentItem, "searchField"), "text", "tea")

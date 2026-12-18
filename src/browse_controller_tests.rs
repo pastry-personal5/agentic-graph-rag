@@ -105,7 +105,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     };
     let (sender, requests) = mpsc::channel();
     browse_worker::fixture_sender(Some(sender));
-    let deliver = |request: Request, data| {
+    let deliver_result = |request: Request, result: Result<Reply, Failure>| {
         let Request {
             id,
             receiver,
@@ -114,24 +114,24 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         } = request;
         thread::spawn(move || {
             receiver
-                .queue(move |controller| {
-                    controller.complete(
-                        id,
-                        action,
-                        Ok(Reply {
-                            root: PathBuf::new(),
-                            baseline: 4,
-                            started: 4,
-                            observed: 4,
-                            data,
-                        }),
-                    )
-                })
+                .queue(move |controller| controller.complete(id, action, result))
                 .unwrap();
         })
         .join()
         .unwrap();
         app.process_events();
+    };
+    let deliver = |request: Request, data| {
+        deliver_result(
+            request,
+            Ok(Reply {
+                root: PathBuf::new(),
+                baseline: 4,
+                started: 4,
+                observed: 4,
+                data,
+            }),
+        );
     };
     // Answer date tree loads, which take the one request slot, with no dates.
     let receive = || loop {
@@ -477,6 +477,34 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
             ..
         }
     ));
+    // A continuation failure survives an unrelated detail failure and poll.
+    deliver_result(more, Err(Failure::Protocol));
+    with_controller(&mut |controller| controller.select(&QString::from("kept"), true, false));
+    with_controller(&mut |controller| controller.select(&QString::from("kept"), false, false));
+    deliver_result(receive(), Err(Failure::Protocol));
+    with_controller(&mut |controller| controller.poll());
+    deliver_result(receive(), Err(Failure::Protocol));
+    with_controller(&mut |controller| controller.poll());
+    deliver(receive(), Data::Polled(None));
+    with_controller(&mut |controller| {
+        let state = controller.search_view().unwrap();
+        assert_eq!(state["status"], "failed");
+        assert_eq!(state["detailFailed"], true);
+        assert_eq!(controller.rows.len(), 1);
+        controller.retry_search(true);
+    });
+    let detail_retry = receive();
+    assert!(matches!(&detail_retry.action, Action::Details(id) if id == "kept"));
+    deliver(detail_retry, detail(row("kept", 10)));
+    with_controller(&mut |controller| controller.retry_search(false));
+    let more = receive();
+    assert!(matches!(
+        &more.action,
+        Action::Search {
+            cursor: Some(_),
+            ..
+        }
+    ));
     deliver(more, Data::Searched(None));
     let restarted = receive();
     assert!(matches!(
@@ -493,6 +521,61 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     with_controller(&mut |controller| {
         assert_eq!(controller.count, Some(1));
         assert_eq!(controller.current_media.as_deref(), Some("kept"));
+    });
+    // A newer detail revision must refresh the result set before displaying it.
+    with_controller(&mut |controller| controller.select(&QString::from("new"), true, false));
+    deliver_result(
+        receive(),
+        Ok(Reply {
+            root: PathBuf::new(),
+            baseline: 5,
+            started: 5,
+            observed: 5,
+            data: detail(row("new", 11)),
+        }),
+    );
+    let refreshed = receive();
+    assert!(matches!(
+        &refreshed.action,
+        Action::Search { cursor: None, .. }
+    ));
+    with_controller(&mut |controller| {
+        assert!(controller.rows.is_empty());
+        assert!(controller.details.is_none());
+    });
+    let at_new_revision = |request, data| {
+        deliver_result(
+            request,
+            Ok(Reply {
+                root: PathBuf::new(),
+                baseline: 5,
+                started: 5,
+                observed: 5,
+                data,
+            }),
+        );
+    };
+    // The removed current item must not strand the surviving selection.
+    at_new_revision(
+        refreshed,
+        Data::Searched(Some(SearchPage {
+            rows: vec![row("kept", 10)],
+            accounts: row("kept", 10).accounts,
+            next: None,
+            revision: 5,
+        })),
+    );
+    let surviving = receive();
+    assert!(matches!(&surviving.action, Action::Details(id) if id == "kept"));
+    at_new_revision(surviving, detail(row("kept", 10)));
+    with_controller(&mut |mut controller| {
+        assert_eq!(controller.count, Some(1));
+        assert_eq!(controller.current_media.as_deref(), Some("kept"));
+        controller.as_mut().bind_search(&QString::from(""));
+        assert!(controller.accounts.is_empty());
+        assert!(controller.rows.is_empty());
+        assert!(controller.current_media.is_none());
+        assert_eq!(controller.search_view().unwrap()["status"], "unavailable");
     });
     browse_worker::fixture_sender(None);
 }

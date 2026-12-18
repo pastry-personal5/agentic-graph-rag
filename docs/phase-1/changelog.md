@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Reviewed P1-M17 and corrected independent Search read retries, selection restoration after revision changes, account clearing when the library binding changes, and common English inflections. [Review evidence](milestone-17-photo-search-overview.md#implementation-evidence)
+
 - 2026-12-19 — Completed P1-M17 after the native synthetic Search walkthrough, including Command–F, ranked paging, account filtering, private previews, video findings, and single and queued bulk removal. [Acceptance evidence](milestone-17-photo-search-overview.md#implementation-evidence)
 
 - 2026-12-19 — The owner deferred the P1-M17 Google Photos comparison for Wuliangye, Woman, and Tea to P1-M64. [Acceptance procedure](milestone-17-photo-search-overview.md#google-photos-comparison)
