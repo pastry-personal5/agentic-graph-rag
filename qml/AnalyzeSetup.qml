@@ -152,6 +152,7 @@ ScrollView {
             }
 
             ShellButton {
+                objectName: "goToImportButton"
                 visible: root.count === 0 && root.estimate.all === 0
                 text: qsTr("Go to Import")
                 onClicked: root.importRequested()

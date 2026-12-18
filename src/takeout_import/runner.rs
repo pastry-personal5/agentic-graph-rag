@@ -78,7 +78,8 @@ fn import(
         })
     };
     let total = attempt.session.total;
-    if let Some(outcome) = library.retry_blocked_place(&claim, &cancel) {
+    let look_up_places = attempt.session.look_up_capture_places;
+    if look_up_places && let Some(outcome) = library.retry_blocked_place(&claim, &cancel) {
         return Ok(outcome);
     }
     loop {
@@ -120,7 +121,10 @@ fn import(
             }
             attempt.originals.clear();
         }
-        if let Some(outcome) = library.settle_places(&claim, &cancel).or(text_outcome) {
+        let place_outcome = look_up_places
+            .then(|| library.settle_places(&claim, &cancel))
+            .flatten();
+        if let Some(outcome) = place_outcome.or(text_outcome) {
             return Ok(outcome);
         }
         if attempt.session.progress.cursor == total {

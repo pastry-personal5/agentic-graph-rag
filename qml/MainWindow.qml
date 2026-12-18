@@ -51,6 +51,7 @@ ScaffoldWindow {
     property string importJobId: ""
     property string importView: "photos"
     property var importLimitDraft: null
+    property bool importReimportDraft: true
     property string analysisJobId: ""
     property bool showingAnalysisJob: false
     readonly property var importIssues: JSON.parse(jobController.issues)
@@ -78,6 +79,7 @@ ScaffoldWindow {
     property alias bottomTab: bottom.selectedTab
     property alias listWidths: workspace.widths
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
+        || capturePlaceSheet.visible
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
@@ -195,6 +197,8 @@ ScaffoldWindow {
             jobController.stop(job.id, job.generation)
         else if (command === "resume_job")
             jobController.resume(job.id, job.generation)
+        else if (command === "continue_without_capture_places")
+            capturePlaceSheet.ask(job)
         else if (command === "cancel_job")
             cancelSheet.ask(job)
         else if (command === "open_update_item" && job.kind === "update" && job.state === "stopped"
@@ -363,6 +367,7 @@ ScaffoldWindow {
         function onStarted(id: string): void {
             root.importAccount = ""
             root.importLimitDraft = null
+            root.importReimportDraft = true
             if (root.importActive)
                 root.showImport(id)
         }
@@ -389,6 +394,13 @@ ScaffoldWindow {
         id: cancelSheet
         job: root.activeJobs.jobs.find(job => job.id === jobId) ?? null
         onCancelConfirmed: job => root.jobController.cancel(job.id, job.generation)
+        onClosed: Qt.callLater(root.focusSelectedJob)
+    }
+
+    CapturePlaceSheet {
+        id: capturePlaceSheet
+        currentJob: root.openedImport.job
+        onSkipConfirmed: job => root.jobController.continueWithoutCapturePlaces(job.id, job.generation)
         onClosed: Qt.callLater(root.focusSelectedJob)
     }
 
@@ -486,7 +498,7 @@ ScaffoldWindow {
             defaultLimit: root.importSelection.callLimit ?? 10000
             onEstimateRequested: account => root.jobController.estimateAnalysis(account)
             onStartRequested: (account, all, limit) => root.jobController.startAnalysis(account, all, limit)
-            onImportRequested: root.showImport(root.importJobId)
+            onImportRequested: root.showImport("")
         }
     }
 
@@ -586,9 +598,11 @@ ScaffoldWindow {
             queueBusy: root.activeJobs.jobs.some(job => job.state === "running" || job.state === "queued")
             available: root.jobsAvailable
             limitDraft: root.importLimitDraft
+            reimportDraft: root.importReimportDraft
             onExportRequested: Qt.callLater(root.chooseImportExport)
-            onStartRequested: (account, limit) => root.jobController.start(account, limit)
+            onStartRequested: (account, limit, reimport) => root.jobController.start(account, limit, reimport)
             onLimitEdited: value => root.importLimitDraft = value
+            onReimportEdited: value => root.importReimportDraft = value
             onAccountChanged: root.importAccount = account
             Component.onCompleted: account = root.importAccount
         }

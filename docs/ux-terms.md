@@ -64,7 +64,9 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Remove shortcut button | Remove shortcut | `removeShortcutButton` | `remove_shortcut_button` | Bitmap minus button beside each current shortcut. Removes that shortcut alone. |
 | Add shortcut button | Add shortcut | `addShortcutButton` | `add_shortcut_button` | Bitmap plus button immediately left of Reset. Starts recording another shortcut for the action. |
 | Reset shortcut button | Reset to Factory Default | `resetShortcutButton` | `reset_shortcut_button` | Restores the action's full list of factory shortcuts. |
-| Call limit settings | Call limit | `callLimitSettings` | `call_limit_settings` | Control in General for the default call limit of new jobs. |
+| Call limit settings | Default call limit | `callLimitSettings` | `call_limit_settings` | Control in AI Task for the default call limit of new jobs. |
+| Capture-place lookup checkbox | Look up photo capture places | `lookUpCapturePlaces` | — | Sets the lookup policy for new Takeout imports. |
+| Skip capture-place lookup action | Continue without capture places… | `continueWithoutCapturePlacesButton` | `continue_without_capture_places` | Offers to skip the pending and remaining lookups on a stopped Takeout job. |
 
 ## Bottom pane
 
@@ -113,6 +115,7 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph that focuses the selected or supporting photo or video in Browse. |
 | Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |
 | Import setup | Import Photos | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
+| Reimport checkbox | Reimport previously removed photos | `reimportRemovedPhotos` | — | Lets the selected Takeout job import eligible photos removed before the job was accepted. |
 | Import account field | Google account | `importAccountField` | `import_account_field` | Text field for the Google account email address that the export came from. |
 | Takeout export button | Choose Export… | `chooseTakeoutExportButton` | `choose_takeout_export_button` | Opens the system picker for one Takeout export as an extracted folder or archive parts. |
 | Replace export button | Choose Export… | `replaceExportButton` | `replace_export_button` | Opens the same picker for a job that stopped because of its export. |

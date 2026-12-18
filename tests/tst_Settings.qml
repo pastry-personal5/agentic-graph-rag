@@ -94,6 +94,12 @@ Item {
         function test_geoapifyUsageShowsCreditsAndRetryTime() {
             compare(settings.selectedCategory, "importSettings")
             compare(count("callLimitField"), 0)
+            const lookup = named("lookUpCapturePlaces")
+            verify(lookup.checked)
+            mouseClick(lookup)
+            compare(lastCall().name, "setLookUpCapturePlaces")
+            compare(lastCall().args, [false])
+            verify(!lookup.checked)
             compare(named("geoapifyCredits").text, "Geoapify usage is unavailable.")
             stub.usage = {available: 0, next: Date.now() + 60000, providerRetryUnknown: false}
             tryVerify(() => named("geoapifyCredits").text.startsWith("0 of 3,000 credits available"))

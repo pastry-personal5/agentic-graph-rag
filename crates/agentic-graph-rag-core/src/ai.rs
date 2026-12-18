@@ -539,6 +539,7 @@ pub struct Preferences {
     pub assignments: BTreeMap<Task, Assignment>,
     pub call_limit: u32,
     pub throttle: Throttle,
+    pub look_up_capture_places: bool,
 }
 
 impl Default for Preferences {
@@ -548,6 +549,7 @@ impl Default for Preferences {
             assignments: BTreeMap::new(),
             call_limit: DEFAULT_CALL_LIMIT,
             throttle: Throttle::Off,
+            look_up_capture_places: true,
         }
     }
 }
@@ -648,6 +650,10 @@ impl Preferences {
         let mut preferences = Preferences {
             call_limit,
             throttle: Throttle::parse(value.get("throttle")?.as_str()?)?,
+            look_up_capture_places: match value.get("look_up_capture_places") {
+                Some(value) => value.as_bool()?,
+                None => true,
+            },
             ..Preferences::default()
         };
         for row in value.get("backends")?.as_array()? {

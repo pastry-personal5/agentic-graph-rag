@@ -14,13 +14,15 @@ ScrollView {
     property bool available: true
     property alias account: accountField.text
     property var limitDraft: null
+    property bool reimportDraft: true
     readonly property bool accountValid: validAccount(account)
     readonly property bool exportValid: setup.names.length > 0 && !setup.error && !setup.checking
     readonly property bool canStart: available && accountValid && exportValid && limit.valid
     readonly property bool startPending: (setup.pendingLimit ?? null) !== null
     signal exportRequested()
-    signal startRequested(string account, string limit)
+    signal startRequested(string account, string limit, bool reimport)
     signal limitEdited(var value)
+    signal reimportEdited(bool value)
 
     function focusFirst(): void {
         accountField.forceActiveFocus()
@@ -28,7 +30,7 @@ ScrollView {
 
     function start(): void {
         if (canStart)
-            startRequested(account, limit.text)
+            startRequested(account, limit.text, reimportPhotos.checked)
     }
 
     objectName: "importSetup"
@@ -133,6 +135,15 @@ ScrollView {
                         wrapMode: Text.Wrap
                         color: card.palette.placeholderText
                         font.pixelSize: 12
+                    }
+                    ShellCheckBox {
+                        id: reimportPhotos
+                        objectName: "reimportRemovedPhotos"
+                        Layout.topMargin: 8
+                        text: qsTr("Reimport previously removed photos")
+                        checked: root.setup.pendingReimport ?? root.reimportDraft
+                        enabled: root.available && !root.startPending
+                        onToggled: root.reimportEdited(checked)
                     }
                 }
             }

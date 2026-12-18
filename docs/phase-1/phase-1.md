@@ -230,13 +230,13 @@ Notes: Live extraction passed on Ollama. Analyze uses saved text and local evide
 
 ### P1-M36 — GUI and Import Pipeline Polish
 
-Status: Active
+Status: Done
 
 Theme: Polish the GUI and Import pipeline as the owner requests.
 
 Plan: [Overview](milestone-36-gui-and-import-pipeline-polish-overview.md) · [Architecture](milestone-36-gui-and-import-pipeline-polish-architecture.md)
 
-Notes: The owner approved implementation on 2026-12-18. Keep this milestone open until the owner explicitly requests closure.
+Notes: Import has separate setup and history views, saved reimport and capture-place choices, and a continuation action for blocked capture-place lookups. Settings has Import and AI Task categories, and Browse has a dedicated removal row. [Acceptance evidence](milestone-36-gui-and-import-pipeline-polish-overview.md#completion-validation)
 
 ### P1-M16 — Video Descriptions and Evidence
 

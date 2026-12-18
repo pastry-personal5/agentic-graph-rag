@@ -3,9 +3,32 @@
 use super::{Failure, Writable, neo4j::Transaction, settings, writes};
 use agentic_graph_rag_core::{
     import::{Interruption, Place},
-    jobs::{Cancel, Claim, Job, Outcome, Reason},
+    jobs::{Cancel, Claim, Job, Outcome, Reason, StoreError},
 };
 use serde_json::{Value, json};
+
+/// Settle pending work and save the owner's decision in the transaction that
+/// puts the stopped import back in the queue.
+pub(super) fn skip_import_places(
+    transaction: &Transaction<'_>,
+    job: &Job,
+) -> Result<(), StoreError> {
+    let Some(Reason::Place(_)) = job.reason else {
+        return Err(StoreError::Rejected);
+    };
+    // The stopped job and generation have already been validated under the
+    // write lock. Its blocked photo may have been removed in the meantime.
+    transaction.run(
+        "MATCH (j:AGRJob {id:$job})
+         SET j.capture_places_skipped = true",
+        json!({"job":job.id}),
+    )?;
+    transaction.run(
+        "MATCH (w:AGRPlaceWork {job_id:$job}) DETACH DELETE w",
+        json!({"job":job.id}),
+    )?;
+    Ok(())
+}
 
 pub(super) fn plan(
     transaction: &Transaction<'_>,

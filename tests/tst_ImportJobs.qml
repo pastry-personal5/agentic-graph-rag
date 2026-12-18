@@ -221,18 +221,24 @@ Item {
             jobs.publish([jobs.row("other", "running", {phase: "checking"})]);
             tryCompare(hint, "visible", true);
             compare(start.enabled, true);
-            // The entered account survives a visit to another destination.
+            const reimport = control("reimportRemovedPhotos");
+            verify(reimport.checked);
+            click(reimport);
+            verify(!reimport.checked);
+            // The draft survives a visit to another destination.
             shell.run("open_browse", null);
             shell.run("open_import", null);
             compare(control("importAccountField").text, "me@example.com");
+            compare(control("reimportRemovedPhotos").checked, false);
             click(control("startImportButton"));
-            compare(lastCall(), "start me@example.com 10000");
+            compare(lastCall(), "start me@example.com 10000 false");
 
             jobs.history = JSON.stringify({rows: [jobs.row("new", "queued", {position: 1})], more: false});
             jobs.started("new");
             tryCompare(control("importAccount"), "text", "new@example.com");
             click(control("importPhotosView"));
             tryCompare(control("importAccountField"), "text", "");
+            verify(control("reimportRemovedPhotos").checked);
         }
 
         function test_setupCallLimitWarnsAndUsesTheDefault() {
@@ -259,25 +265,76 @@ Item {
             tryCompare(error, "visible", true);
             compare(start.enabled, true);
             click(start);
-            compare(lastCall(), "start me@example.com 25");
+            compare(lastCall(), "start me@example.com 25 true");
             jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {estimate: null}));
             compare(control("callEstimate").text, "The calls needed can’t be estimated until the items are known.");
             click(useDefault);
             compare(limit.text, "10000");
             tryCompare(useDefault, "visible", false);
             // An unconfirmed start keeps its limit until it is confirmed.
-            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: 25}));
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
+                pendingLimit: 25, pendingReimport: false
+            }));
             tryCompare(limit, "text", "25");
             verify(limit.readOnly);
             verify(field.readOnly);
+            verify(!control("reimportRemovedPhotos").enabled);
+            verify(!control("reimportRemovedPhotos").checked);
             compare(control("chooseTakeoutExportButton").enabled, false);
             verify(control("callLimitLocked").visible);
             compare(useDefault.visible, false);
-            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: null}));
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
+                pendingLimit: null, pendingReimport: null
+            }));
             tryCompare(limit, "readOnly", false);
             compare(field.readOnly, false);
+            verify(control("reimportRemovedPhotos").enabled);
+            verify(control("reimportRemovedPhotos").checked);
             compare(control("chooseTakeoutExportButton").enabled, true);
             compare(control("callLimitLocked").visible, false);
+
+            // The saved default reaches a new setup. An earlier job displays
+            // the limit it accepted before the preference changed.
+            const saved = jobs.row("saved-limit", "stopped", {calls: {limit: 25, reserved: 0, used: 0}});
+            jobs.publish([saved]);
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {callLimit: 350}));
+            tryCompare(limit, "text", "350");
+            click(control("startImportButton"));
+            compare(lastCall(), "start me@example.com 350 true");
+            jobs.show(saved);
+            shell.runJob("view_progress", saved);
+            tryCompare(control("callLimitField"), "text", "25");
+        }
+
+        function test_blockedCapturePlacesOfferAnExplicitSkip() {
+            const blocked = jobs.row("blocked", "stopped", {generation: 4, reason: "place_credits",
+                actions: {resume: false, cancel: true}});
+            jobs.publish([blocked]);
+            jobs.show(blocked);
+            shell.runJob("view_progress", blocked);
+            const skip = control("continueWithoutCapturePlacesButton");
+            const previous = lastCall();
+            click(skip);
+            const keepStopped = control("stopAndResumeLaterButton");
+            tryCompare(keepStopped, "activeFocus", true);
+            click(keepStopped);
+            compare(lastCall(), previous);
+            click(skip);
+            const newer = Object.assign({}, blocked, {generation: 5});
+            jobs.show(newer);
+            tryCompare(keepStopped, "visible", false);
+            compare(lastCall(), previous);
+            jobs.show(blocked);
+            click(skip);
+            click(control("confirmContinueWithoutCapturePlaces"));
+            compare(lastCall(), "continueWithoutCapturePlaces blocked 4");
+
+            const readyToRetry = Object.assign({}, blocked, {actions: {resume: true, cancel: true}});
+            jobs.show(readyToRetry);
+            click(control("resumeButton"));
+            compare(lastCall(), "resume blocked 4");
+            jobs.show(jobs.row("blocked", "queued"));
+            tryCompare(skip, "visible", false);
         }
 
         function test_aStoppedJobAtItsLimitTakesAHigherLimit() {
@@ -590,6 +647,14 @@ Item {
             compare(shell.selectedJob, null)
             click(control("importHistoryView"))
             tryCompare(shell, "importJobId", saved.id)
+            tryCompare(control("history-saved"), "highlighted", true)
+
+            jobs.analysisSetup = JSON.stringify({account: "", estimate: {all: 0, waiting: 0}})
+            shell.run("open_analyze", null)
+            click(control("goToImportButton"))
+            tryCompare(control("importPhotosView"), "checked", true)
+            compare(control("importAccountField").text, "draft@example.com")
+            click(control("importHistoryView"))
             tryCompare(control("history-saved"), "highlighted", true)
         }
 

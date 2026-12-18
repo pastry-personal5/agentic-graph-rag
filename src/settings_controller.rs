@@ -136,6 +136,9 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "setCallLimit"]
         fn set_call_limit(self: Pin<&mut SettingsController>, text: &QString);
+        #[qinvokable]
+        #[cxx_name = "setLookUpCapturePlaces"]
+        fn set_look_up_capture_places(self: Pin<&mut SettingsController>, enabled: bool) -> bool;
 
         /// `auto`, or whole seconds.
         #[qinvokable]
@@ -175,10 +178,8 @@ pub fn connect(directory: PathBuf, config: PathBuf, log: Weak<AppLog>) {
     });
 }
 
-/// The saved default call limit for new jobs and the calls a new job needs,
-/// `None` when they cannot be estimated before the items are known.
-pub fn call_setup() -> (u32, Option<u64>) {
-    let preferences = SAVED.with(|saved| {
+fn saved_preferences() -> Preferences {
+    SAVED.with(|saved| {
         saved
             .borrow_mut()
             .get_or_insert_with(|| {
@@ -188,7 +189,17 @@ pub fn call_setup() -> (u32, Option<u64>) {
                     .unwrap_or_default()
             })
             .clone()
-    });
+    })
+}
+
+pub fn look_up_capture_places() -> bool {
+    saved_preferences().look_up_capture_places
+}
+
+/// The saved default call limit for new jobs and the calls a new job needs,
+/// `None` when they cannot be estimated before the items are known.
+pub fn call_setup() -> (u32, Option<u64>) {
+    let preferences = saved_preferences();
     let metered =
         agentic_graph_rag_core::ai::metered_categories(&preferences, &[Task::PhotoDescription]);
     (
@@ -640,6 +651,15 @@ impl ffi::SettingsController {
         }
         self.view_changed();
     }
+
+    fn set_look_up_capture_places(mut self: Pin<&mut Self>, enabled: bool) -> bool {
+        let mut state = self.as_mut().rust_mut();
+        let previous = state.preferences.clone();
+        state.preferences.look_up_capture_places = enabled;
+        let saved = state.save(previous);
+        self.view_changed();
+        saved
+    }
 }
 
 impl SettingsControllerRust {
@@ -811,6 +831,7 @@ impl SettingsControllerRust {
                 })
             }),
             "callLimit": limit_text,
+            "lookUpCapturePlaces": self.preferences.look_up_capture_places,
             "callLimitError": limit_error,
             "throttle": throttle_text,
             "throttleError": throttle_error,

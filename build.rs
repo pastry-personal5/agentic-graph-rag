@@ -49,6 +49,7 @@ fn main() {
         "qml/UpdateProgress.qml",
         "qml/ViewerIssues.qml",
         "qml/JobCancelSheet.qml",
+        "qml/CapturePlaceSheet.qml",
         "qml/JobControls.qml",
         "qml/JobList.qml",
         "qml/JobRows.qml",

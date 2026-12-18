@@ -10,7 +10,7 @@ fn request(id: &str) -> Request {
     Request {
         id: id.into(),
         account: Account::new(&format!("{id}@example.com")).unwrap(),
-        payload: Payload::Import(Selection::Folder(format!("/exports/{id}"))),
+        payload: Payload::import(Selection::Folder(format!("/exports/{id}"))),
         limit: crate::ai::DEFAULT_CALL_LIMIT,
     }
 }
@@ -450,7 +450,13 @@ fn a_source_problem_blocks_resume_until_the_source_opens() {
     let missing = Outcome::Interrupted(Interruption::SourceUnavailable);
     let script = Script::new(&store, [Step::End(missing), Step::End(Outcome::Storage)]);
     let queue = open(&store, &script, true);
-    queue.start(&request("a")).unwrap();
+    let mut request = request("a");
+    request.payload = Payload::Import {
+        selection: request.payload.export().unwrap().clone(),
+        reimport: true,
+        look_up_capture_places: false,
+    };
+    queue.start(&request).unwrap();
     queue.run_next().unwrap();
     script.ready.store(false, Ordering::Relaxed);
     let actions = || queue.view("a").unwrap().unwrap().actions;
@@ -465,7 +471,11 @@ fn a_source_problem_blocks_resume_until_the_source_opens() {
     let other = Selection::Folder("/moved".into());
     assert_eq!(
         queue.choose("a", 1, other.clone()).unwrap().payload,
-        Payload::Import(other.clone())
+        Payload::Import {
+            selection: other.clone(),
+            reimport: true,
+            look_up_capture_places: false,
+        }
     );
     script.ready.store(true, Ordering::Relaxed);
     expected.resume = true;

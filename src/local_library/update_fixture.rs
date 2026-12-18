@@ -696,7 +696,7 @@ fn reconciles_a_qualified_id_during_reimport(fixture: &FixtureLibrary, library: 
             .add(&JobRequest {
                 id: id.into(),
                 account: account.clone(),
-                payload: Payload::Import(Selection::Folder(
+                payload: Payload::import(Selection::Folder(
                     export.0.to_string_lossy().into_owned(),
                 )),
                 limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
@@ -1116,7 +1116,7 @@ fn places_viewer_metadata_on_the_capture_timeline(
         .add(&JobRequest {
             id: "metadata-takeout".into(),
             account,
-            payload: Payload::Import(Selection::Folder(export.0.to_string_lossy().into_owned())),
+            payload: Payload::import(Selection::Folder(export.0.to_string_lossy().into_owned())),
             limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         })
         .unwrap();
@@ -2311,7 +2311,7 @@ fn recovers_when_desktop_worker_closes(fixture: &FixtureLibrary, library: &Arc<W
         .send(Command::Start(JobRequest {
             id: "worker-import".into(),
             account,
-            payload: Payload::Import(Selection::Folder(directory.0.to_str().unwrap().into())),
+            payload: Payload::import(Selection::Folder(directory.0.to_str().unwrap().into())),
             limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         }))
         .unwrap();
@@ -2950,7 +2950,7 @@ fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc<Writable>)
             .add(&JobRequest {
                 id: name.into(),
                 account: Account::new(owner).unwrap(),
-                payload: Payload::Import(Selection::Folder(
+                payload: Payload::import(Selection::Folder(
                     directory.0.to_string_lossy().into_owned(),
                 )),
                 limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,

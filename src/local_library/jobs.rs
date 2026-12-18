@@ -3,7 +3,7 @@
 
 use super::{Failure, Fault, imports::receipt, interrupt, neo4j::Transaction, writable::Writable};
 use agentic_graph_rag_core::{
-    import::{Account, Interruption, Issue},
+    import::{Account, Hasher, Interruption, Issue},
     jobs::{
         AnalysisProgress, Calls, Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued,
         Reason, Request, Selection, State, StoreError, UpdateCheckpoint,
@@ -40,7 +40,8 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
                  RETURN DISTINCT m.id
              }} ELSE 0 END,
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
-             j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary"
+             j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary, j.reimport_through,
+             j.look_up_capture_places"
     )
 });
 
@@ -82,7 +83,11 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 } else {
                     Selection::Archives(paths)
                 };
-                Payload::Import(selection)
+                Payload::Import {
+                    selection,
+                    reimport: row.get(43)?.as_u64().is_some(),
+                    look_up_capture_places: row.get(44)?.as_bool().unwrap_or(true),
+                }
             }
             _ => return None,
         };
@@ -198,7 +203,12 @@ pub(super) fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failu
 }
 
 fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
-    transaction.run("CREATE (:AGRJob {id: $id})", json!({"id": job.id}))?;
+    transaction.run(
+        "MATCH (l:AGRLibrary {key: 'library'})
+         CREATE (j:AGRJob {id: $id})
+         SET j.reimport_through = CASE WHEN $reimport THEN l.suppression_revision END",
+        json!({"id": job.id, "reimport": job.payload.reimports_removed_photos()}),
+    )?;
     save(transaction, job)?;
     if let Payload::Analyze {
         account_id,
@@ -226,6 +236,27 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The submitted import's identity survives later edits to its export and limit.
+fn import_start_binding(request: &Request) -> Option<String> {
+    let selection = match request.payload.export()? {
+        Selection::Folder(path) => json!(["folder", path]),
+        Selection::Archives(paths) => json!(["archives", paths]),
+    };
+    let identity = json!([
+        request.account.address,
+        selection,
+        request.limit,
+        request.payload.reimports_removed_photos(),
+        request.payload.capture_place_preference(),
+    ]);
+    Some(
+        Hasher::new("agr-import-start-v1")
+            .field(identity.to_string().as_bytes())
+            .finish()
+            .to_string(),
+    )
+}
+
 pub(super) fn seed_photo_profiles(
     transaction: &Transaction<'_>,
     id: &str,
@@ -243,12 +274,14 @@ pub(super) fn seed_photo_profiles(
 
 pub(super) fn properties(job: &Job) -> Value {
     let (folder, paths, account, start) = match &job.payload {
-        Payload::Import(Selection::Folder(path)) => {
-            (Some(true), Some(std::slice::from_ref(path)), None, None)
-        }
-        Payload::Import(Selection::Archives(paths)) => {
-            (Some(false), Some(paths.as_slice()), None, None)
-        }
+        Payload::Import {
+            selection: Selection::Folder(path),
+            ..
+        } => (Some(true), Some(std::slice::from_ref(path)), None, None),
+        Payload::Import {
+            selection: Selection::Archives(paths),
+            ..
+        } => (Some(false), Some(paths.as_slice()), None, None),
         Payload::Update {
             account_id,
             start_item,
@@ -258,6 +291,7 @@ pub(super) fn properties(job: &Job) -> Value {
     json!({
         "kind": job.payload.kind().code(), "address": job.account.address, "account_key": job.account.key,
         "folder": folder, "paths": paths, "update_account": account, "update_start": start,
+        "look_up_capture_places": job.payload.capture_place_preference(),
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
         "sequence": job.sequence, "generation": job.generation,
         "created_ms": job.created_ms, "started_ms": job.started_ms, "settled_ms": job.settled_ms,
@@ -439,9 +473,7 @@ impl JobStore for Jobs {
     }
 
     fn add(&self, request: &Request) -> Result<Job, StoreError> {
-        if let Some(job) = self.job(&request.id)? {
-            return Ok(job);
-        }
+        let binding = import_start_binding(request);
         let photos = self.0.photos.as_ref();
         let profiles = (request.payload.kind() == Kind::Import)
             .then(|| photos.map(|service| service.snapshot()))
@@ -452,10 +484,34 @@ impl JobStore for Jobs {
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
         if let Some(job) = load(&transaction, &request.id)? {
-            return Ok(job);
+            let rows = transaction.run(
+                "MATCH (j:AGRJob|AGRUpdateSession {id: $id}) RETURN j.import_start_binding",
+                json!({"id": request.id}),
+            )?;
+            let saved = rows.first().and_then(|row| row[0].as_str());
+            let same = if let Some(saved) = saved {
+                binding.as_deref() == Some(saved)
+            } else {
+                job.payload.kind() == request.payload.kind()
+                    && job.payload.reimports_removed_photos()
+                        == request.payload.reimports_removed_photos()
+                    && job.payload.capture_place_preference()
+                        == request.payload.capture_place_preference()
+            };
+            return if same {
+                Ok(job)
+            } else {
+                Err(StoreError::Rejected)
+            };
         }
         let job = Job::new(request.clone(), queued(&transaction)?, now_ms());
         create(&transaction, &job)?;
+        if let Some(binding) = binding {
+            transaction.run(
+                "MATCH (j:AGRJob {id: $id}) SET j.import_start_binding = $binding",
+                json!({"id": job.id, "binding": binding}),
+            )?;
+        }
         seed_photo_profiles(&transaction, &job.id, profiles)?;
         if let Some(profile) = extraction {
             transaction.run(
@@ -485,6 +541,9 @@ impl JobStore for Jobs {
         job.apply(generation, event, queued(&transaction)?, now_ms())?;
         if job == before {
             return Ok(job);
+        }
+        if *event == Event::ContinueWithoutCapturePlaces {
+            super::places::skip_import_places(&transaction, &before)?;
         }
         save(&transaction, &job)?;
         if *event == Event::Cancel {
@@ -605,7 +664,7 @@ impl Writable {
         let request = Request {
             id: job_id.into(),
             account: Account::new("fixture@example.com").unwrap(),
-            payload: Payload::Import(Selection::Folder("/fixture".into())),
+            payload: Payload::import(Selection::Folder("/fixture".into())),
             limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         };
         let store = self.store();

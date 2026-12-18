@@ -51,6 +51,8 @@ pub struct Session {
     pub total: u64,
     pub finished: bool,
     pub progress: Receipt,
+    reimport_through: Option<u64>,
+    pub look_up_capture_places: bool,
 }
 
 /// One verified work position, ready to commit.
@@ -101,8 +103,11 @@ pub struct IssueRow {
     pub path: Option<String>,
 }
 
-const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id}) RETURN i.id, i.account_id, a.key, i.kind, i.fingerprint, i.inventory_version, i.total, i.state = 'finished', i.cursor, i.created, i.reused, i.skipped, i.issues,
-    i.suppressed, coalesce(i.failed, COUNT { MATCH (x:AGRIssue {import_id: i.id}) WHERE x.code IN $failed_codes })";
+const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id})
+    OPTIONAL MATCH (j:AGRJob {id: i.request_id})
+    RETURN i.id, i.account_id, a.key, i.kind, i.fingerprint, i.inventory_version, i.total, i.state = 'finished', i.cursor, i.created, i.reused, i.skipped, i.issues,
+    i.suppressed, coalesce(i.failed, COUNT { MATCH (x:AGRIssue {import_id: i.id}) WHERE x.code IN $failed_codes }),
+    i.reimport_through, coalesce(j.look_up_capture_places, true) AND NOT coalesce(j.capture_places_skipped, false)";
 
 fn session(rows: &[Vec<Value>]) -> Result<Option<Session>, Failure> {
     let [row] = rows else {
@@ -125,6 +130,8 @@ fn session(rows: &[Vec<Value>]) -> Result<Option<Session>, Failure> {
             total: number(6)?,
             finished: row[7].as_bool()?,
             progress: receipt(&row[8..])?,
+            reimport_through: number(15),
+            look_up_capture_places: row.get(16)?.as_bool()?,
         })
     })()
     .map(Some)
@@ -271,11 +278,13 @@ impl Writable {
         jobs::require_running(&transaction, claim)?;
         let id = native::new_id()?;
         transaction.run(
-            "MERGE (a:AGRAccount {key: $key})
+            "MATCH (j:AGRJob {id: $request})
+             MERGE (a:AGRAccount {key: $key})
              ON CREATE SET a.id = $account_id, a.address = $address, a.lookup_version = $lookup, a.imported = false
              CREATE (i:AGRImport {id: $id, request_id: $request, account_id: a.id, kind: $kind, fingerprint: $fingerprint,
                  inventory_version: $version, total: $total, state: 'open', cursor: 0,
                  created: 0, reused: 0, skipped: 0, issues: 1})
+             SET i.reimport_through = j.reimport_through
              CREATE (:AGRIssue {key: $id + ':session', import_id: $id, position: -1, code: $unknown, resolved: false})",
             json!({
                 "key": account.key, "account_id": native::new_id()?, "address": account.address,
@@ -354,13 +363,19 @@ impl Writable {
             }
         }
         let marked = removal::marked(&transaction, &session.account_id, &lookup)?;
+        let blocked = |item: &Prepared, key: &str| {
+            marked.get(key).is_some_and(|revision| {
+                !matches!(&item.outcome, Outcome::Usable { media, .. }
+                    if media.kind == "photo" && session.reimport_through.is_some_and(|cutoff| *revision <= cutoff))
+            })
+        };
         let candidates: Vec<&str> = batch
             .items
             .iter()
             .zip(&aliases)
             .filter(|(item, alias)| {
-                !marked.contains(item.source_key.as_str())
-                    && alias.as_ref().is_some_and(|alias| marked.contains(alias))
+                !blocked(item, &item.source_key)
+                    && alias.as_ref().is_some_and(|alias| blocked(item, alias))
             })
             .map(|(item, _)| item.source_key.as_str())
             .collect();
@@ -382,9 +397,9 @@ impl Writable {
             .iter()
             .zip(&aliases)
             .filter(|(item, alias)| {
-                !marked.contains(item.source_key.as_str())
+                !blocked(item, &item.source_key)
                     && !alias.as_ref().is_some_and(|alias| {
-                        marked.contains(alias) && !bound.contains(&item.source_key)
+                        blocked(item, alias) && !bound.contains(&item.source_key)
                     })
             })
             .map(|(item, _)| item)
@@ -418,7 +433,7 @@ impl Writable {
                 }))
             }).collect();
             super::tasks::plan_photos(&transaction, batch.claim, &photos)?;
-            if self.places.is_some() {
+            if self.places.is_some() && session.look_up_capture_places {
                 super::places::plan(&transaction, batch.claim, &photos)?;
             }
         }
@@ -568,10 +583,15 @@ impl Writable {
             .select(
                 "MATCH (i:AGRIssue {code: $code, resolved: false})
                  MATCH (m:AGRMedia {id: i.media_id})<-[:AGR_SOURCE_OF]-(s:AGRSource {account_id: $account, fingerprint: $fingerprint})
+                 WHERE NOT EXISTS {
+                     MATCH (marker:AGRRemovalMarker {key: s.key, account_id: $account})
+                     WHERE m.kind <> 'photo' OR $cutoff IS NULL OR coalesce(marker.revision, 0) > $cutoff
+                 }
                  RETURN m.id, min(s.locator) LIMIT 500",
                 json!({
                     "code": Issue::ThumbnailMissing.code(), "account": session.account_id,
                     "fingerprint": session.fingerprint,
+                    "cutoff": session.reimport_through,
                 }),
             )?
             .iter()
@@ -606,9 +626,15 @@ impl Writable {
         let Some(key) = source.first().and_then(|row| row[0].as_str()) else {
             return Ok(false);
         };
-        if !removal::marked(&transaction, &session.account_id, &[key])?.is_empty()
-            || writes::suppression(&transaction, &self.library_id)? != revision
-        {
+        let blocked = removal::marked(&transaction, &session.account_id, &[key])?
+            .get(key)
+            .is_some_and(|removed| {
+                media.kind != "photo"
+                    || session
+                        .reimport_through
+                        .is_none_or(|cutoff| *removed > cutoff)
+            });
+        if blocked || writes::suppression(&transaction, &self.library_id)? != revision {
             return Ok(false);
         }
         self.publish_thumbnail(&digest, &thumbnail.jpeg)?;

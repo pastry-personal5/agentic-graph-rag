@@ -44,7 +44,7 @@ The **Settings** button opens a separate window described in the [Settings infor
 | Browse · Capture time | Side bar: Browse view bar. Side panel: capture date tree. List pane: thumbnail list of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Traverse | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
-| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | Google account and Takeout export setup. |
+| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | Google account, Takeout export, and the reimport checkbox. |
 | Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
 | Update | Update history | Update setup or progress for the selected update. |
 | Analyze | Analysis history | Analysis setup or progress for the selected analysis. |

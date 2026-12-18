@@ -30,7 +30,7 @@ impl Memory {
         let request = Request {
             id: "job".into(),
             account: Account::new("owner@example.com").unwrap(),
-            payload: Payload::Import(Selection::Folder("/export".into())),
+            payload: Payload::import(Selection::Folder("/export".into())),
             limit,
         };
         let mut job = Job::new(request, None, 1);

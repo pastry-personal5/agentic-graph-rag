@@ -218,7 +218,11 @@ pub enum Payload {
         all: bool,
         estimated_items: u64,
     },
-    Import(Selection),
+    Import {
+        selection: Selection,
+        reimport: bool,
+        look_up_capture_places: bool,
+    },
     Update {
         account_id: String,
         start_item: String,
@@ -234,9 +238,31 @@ pub enum Payload {
 }
 
 impl Payload {
+    pub fn import(selection: Selection) -> Self {
+        Self::Import {
+            selection,
+            reimport: false,
+            look_up_capture_places: true,
+        }
+    }
+
+    pub fn reimports_removed_photos(&self) -> bool {
+        matches!(self, Self::Import { reimport: true, .. })
+    }
+
+    pub fn capture_place_preference(&self) -> Option<bool> {
+        match self {
+            Self::Import {
+                look_up_capture_places,
+                ..
+            } => Some(*look_up_capture_places),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self) -> Kind {
         match self {
-            Self::Import(_) => Kind::Import,
+            Self::Import { .. } => Kind::Import,
             Self::Update { .. } => Kind::Update,
             Self::Analyze { .. } => Kind::Analyze,
             Self::Remove { .. } => Kind::Remove,
@@ -245,7 +271,7 @@ impl Payload {
 
     pub fn export(&self) -> Option<&Selection> {
         match self {
-            Self::Import(selection) => Some(selection),
+            Self::Import { selection, .. } => Some(selection),
             Self::Update { .. } | Self::Analyze { .. } | Self::Remove { .. } => None,
         }
     }
@@ -373,6 +399,7 @@ pub enum Event {
     /// Stop, or a condition that the owner must resolve.
     Interrupt(Reason),
     Resume,
+    ContinueWithoutCapturePlaces,
     Cancel,
     Finish,
     Fail(Reason),
@@ -437,13 +464,25 @@ impl Job {
                 (State::Stopped, Some(Reason::AppClosed))
             }
             (State::Stopped, Event::Resume) if self.has_room() => (State::Queued, None),
+            (State::Stopped, Event::ContinueWithoutCapturePlaces)
+                if self.payload.kind() == Kind::Import
+                    && matches!(self.reason, Some(Reason::Place(_))) =>
+            {
+                (State::Queued, None)
+            }
             (State::Queued | State::Running | State::Stopped, Event::Cancel) => {
                 (State::Canceled, None)
             }
             (State::Running, Event::Finish) => (State::Done, None),
             (State::Running, Event::Fail(reason)) => (State::Failed, Some(*reason)),
             (State::Stopped, Event::Choose(selection)) if self.needs_source() => {
-                self.payload = Payload::Import(selection.clone());
+                let Payload::Import {
+                    selection: export, ..
+                } = &mut self.payload
+                else {
+                    return Err(Rejected);
+                };
+                *export = selection.clone();
                 return Ok(());
             }
             // Settlements that arrive during an edit are already counted.

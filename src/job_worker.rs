@@ -38,6 +38,7 @@ pub type Sink = Box<dyn Fn(Update) + Send + Sync>;
 pub enum Act {
     Stop,
     Resume,
+    ContinueWithoutCapturePlaces,
     Cancel,
     Choose(Selection),
     Limit(u32),
@@ -756,6 +757,9 @@ impl Service {
             } => match act {
                 Act::Stop => queue.stop(&id, generation),
                 Act::Resume => queue.resume(&id, generation),
+                Act::ContinueWithoutCapturePlaces => {
+                    queue.continue_without_capture_places(&id, generation)
+                }
                 Act::Cancel => queue.cancel(&id, generation),
                 Act::Choose(selection) => queue.choose(&id, generation, selection),
                 Act::Limit(limit) => queue.limit(&id, generation, limit),

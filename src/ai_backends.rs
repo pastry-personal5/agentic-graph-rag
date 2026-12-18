@@ -76,6 +76,8 @@ UPDATE OR IGNORE assignments SET task = 'photo_description' WHERE task = 'photo_
 UPDATE OR IGNORE assignments SET task = 'video_description' WHERE task = 'video_title';
 DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
 ",
+    "ALTER TABLE settings ADD COLUMN look_up_capture_places INTEGER NOT NULL DEFAULT 1
+        CHECK (look_up_capture_places IN (0, 1));",
 ];
 
 /// What the app found in `preferences.sqlite3`.
@@ -191,10 +193,12 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
     }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     migrate(&transaction, migrations)?;
-    let (call_limit, throttle): (i64, String) =
-        transaction.query_row("SELECT call_limit, throttle FROM settings", [], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
+    let (call_limit, throttle, look_up_capture_places): (i64, String, bool) = transaction
+        .query_row(
+            "SELECT call_limit, throttle, look_up_capture_places FROM settings",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
     let backends = transaction
         .prepare(
             "SELECT id, alias, type, revision, profile_home, endpoint, think, read_files,
@@ -229,7 +233,7 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
         .collect::<Result<Map<_, _>, _>>()?;
     transaction.commit()?;
     let value = json!({"call_limit": call_limit, "throttle": throttle, "backends": backends,
-        "assignments": assignments});
+        "assignments": assignments, "look_up_capture_places": look_up_capture_places});
     Preferences::from_value(&value).ok_or(FileState::Unreadable)
 }
 
@@ -253,8 +257,8 @@ fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<
     transaction
         .execute_batch("DELETE FROM settings; DELETE FROM backends; DELETE FROM assignments;")?;
     transaction.execute(
-        "INSERT INTO settings (id, call_limit, throttle) VALUES (1, ?1, ?2)",
-        params![preferences.call_limit, preferences.throttle.code()],
+        "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places) VALUES (1, ?1, ?2, ?3)",
+        params![preferences.call_limit, preferences.throttle.code(), preferences.look_up_capture_places],
     )?;
     for (position, backend) in preferences.backends.iter().enumerate() {
         transaction.execute(
@@ -1024,6 +1028,7 @@ done
         let mut preferences = Preferences {
             call_limit: 7,
             throttle: agentic_graph_rag_core::ai::Throttle::Auto,
+            look_up_capture_places: false,
             ..Preferences::default()
         };
         preferences.put_backend(codex_row(fixture));
@@ -1169,19 +1174,17 @@ done
         let path = fixture.root.join(FILE);
         let preferences = full_preferences(&fixture);
         // The last step counts rows that only exist after the earlier ones.
-        let steps = [
-            MIGRATIONS[0],
-            MIGRATIONS[1],
-            MIGRATIONS[2],
+        let mut steps = MIGRATIONS.to_vec();
+        steps.push(
             "CREATE TABLE steps (backends INTEGER NOT NULL) STRICT;
              INSERT INTO steps SELECT count(*) FROM backends;",
-        ];
-        write(&path, &preferences, &steps[..3]).unwrap();
+        );
+        write(&path, &preferences, MIGRATIONS).unwrap();
         for _ in 0..2 {
             assert_eq!(read(&path, &steps), Ok(preferences.clone()));
         }
         let connection = Connection::open(&path).unwrap();
-        assert_eq!(version(&connection), Ok(4));
+        assert_eq!(version(&connection), Ok(steps.len()));
         let counts: Vec<i64> = connection
             .prepare("SELECT backends FROM steps")
             .unwrap()
@@ -1203,13 +1206,15 @@ done
         // Back to version 1, which had no throttle.
         sql(
             &path,
-            "ALTER TABLE settings DROP COLUMN throttle;
+            "ALTER TABLE settings DROP COLUMN look_up_capture_places;
+             ALTER TABLE settings DROP COLUMN throttle;
              INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
              INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');
              PRAGMA user_version = 1;",
         );
         let mut expected = preferences.clone();
         expected.throttle = agentic_graph_rag_core::ai::Throttle::Off;
+        expected.look_up_capture_places = true;
         expected.assignments.insert(
             Task::ReviewTriples,
             agentic_graph_rag_core::ai::Assignment {
@@ -1232,12 +1237,14 @@ done
         // Version 3 kept separate title rows. The description row wins.
         sql(
             &path,
-            "UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
+            "ALTER TABLE settings DROP COLUMN look_up_capture_places;
+             UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
              INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
              INSERT INTO assignments VALUES ('video_description', 'o', 'y', NULL);
              PRAGMA user_version = 3;",
         );
         let mut expected = preferences.clone();
+        expected.look_up_capture_places = true;
         expected.assignments.insert(
             Task::VideoDescription,
             agentic_graph_rag_core::ai::Assignment {

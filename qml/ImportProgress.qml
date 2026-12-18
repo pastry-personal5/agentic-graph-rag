@@ -193,6 +193,13 @@ ScrollView {
                         onCommandRequested: (command, job) => root.commandRequested(command, job)
                         onFocusLeft: heading.forceActiveFocus()
                     }
+                    ShellButton {
+                        objectName: "continueWithoutCapturePlacesButton"
+                        visible: root.job.state === "stopped" && (root.job.reason?.startsWith("place_") ?? false)
+                        enabled: root.available
+                        text: qsTr("Continue without capture places…")
+                        onClicked: root.commandRequested("continue_without_capture_places", root.job)
+                    }
                     Label {
                         Layout.fillWidth: true
                         visible: root.running

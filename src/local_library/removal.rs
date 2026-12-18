@@ -8,7 +8,7 @@ use agentic_graph_rag_core::{
     update,
 };
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 impl From<Failure> for Problem {
     fn from(failure: Failure) -> Self {
@@ -63,11 +63,20 @@ pub(super) fn marked(
     transaction: &Transaction<'_>,
     account: &str,
     keys: &[&str],
-) -> Result<HashSet<String>, Failure> {
-    transaction.run(
-        "UNWIND $keys AS key MATCH (m:AGRRemovalMarker {key: key, account_id: $account}) RETURN m.key",
-        json!({"keys": keys, "account": account}),
-    )?.iter().map(|row| row[0].as_str().map(str::to_owned).ok_or(Failure::Protocol)).collect()
+) -> Result<HashMap<String, u64>, Failure> {
+    transaction
+        .run(
+            "UNWIND $keys AS key MATCH (m:AGRRemovalMarker {key: key, account_id: $account})
+         RETURN m.key, coalesce(m.revision, 0)",
+            json!({"keys": keys, "account": account}),
+        )?
+        .iter()
+        .map(|row| {
+            let key = row[0].as_str().ok_or(Failure::Protocol)?;
+            let revision = row[1].as_u64().ok_or(Failure::Protocol)?;
+            Ok((key.to_owned(), revision))
+        })
+        .collect()
 }
 
 impl RemovalStore for Writable {
@@ -105,11 +114,12 @@ impl RemovalStore for Writable {
         let accounts = row[3].as_array().ok_or(Failure::Protocol)?;
         let sources = transaction.run(
             "MATCH (m:AGRMedia {id: $media})<-[:AGR_SOURCE_OF]-(s:AGRSource)
+             OPTIONAL MATCH (i:AGRImport {id: s.import_id})
              RETURN s.key, s.account_id, coalesce(s.kind, 'takeout'), s.viewer_item,
                 s.viewer_item IS NOT NULL AND NOT EXISTS {
                     MATCH (same:AGRSource {account_id: s.account_id, viewer_item: s.viewer_item})-[:AGR_SOURCE_OF]->(other:AGRMedia)
                     WHERE other <> m
-                }",
+                }, CASE WHEN m.kind = 'photo' THEN i.reimport_through END",
             json!({"media": request.media_id}),
         )?;
         let mut markers = BTreeMap::new();
@@ -121,30 +131,42 @@ impl RemovalStore for Writable {
                 continue;
             };
             let kind = row[2].as_str().ok_or(Failure::Protocol)?;
-            markers.insert(source.to_owned(), (account, kind));
+            let cutoff = row[5].as_u64();
+            markers.insert(source.to_owned(), (account, kind, cutoff));
             if kind == "takeout"
                 && row[4] == true
                 && let Some(viewer) = row[3].as_str()
             {
-                markers.insert(update::source_key(account, viewer), (account, "viewer"));
+                markers
+                    .entry(update::source_key(account, viewer))
+                    .and_modify(|marker| marker.2 = marker.2.max(cutoff))
+                    .or_insert((account, "viewer", cutoff));
             }
         }
         let markers: Vec<_> = markers
             .into_iter()
-            .map(|(key, (account, kind))| json!({"key": key, "account": account, "kind": kind}))
+            .map(|(key, (account, kind, cutoff))| json!({"key": key, "account": account, "kind": kind, "cutoff": cutoff}))
             .collect();
         let position = Position {
             group_id: request.command_id.clone(),
             removed_ms: jobs::now_ms(),
         };
-        // A conflicting viewer binding may have been removed first. Its marker
-        // still belongs to that group even if only this Takeout source remains.
+        // A marker bypassed by a previous reimport now belongs to this removal.
+        // Conflicting viewer aliases keep their original group ownership.
         transaction.run(
-            "CREATE (g:AGRRemoval {id: $group, removed_ms: $now, accounts: $accounts})
+            "MATCH (l:AGRLibrary {key: 'library'})
+             CREATE (g:AGRRemoval {id: $group, removed_ms: $now, accounts: $accounts})
              CREATE (:AGRReceipt {key: $receipt, operation: 'remove', binding: $binding, group_id: $group, removed_ms: $now})
-             WITH g UNWIND $markers AS row
-             WITH g, row WHERE NOT EXISTS { (:AGRRemovalMarker {key: row.key}) }
-             CREATE (:AGRRemovalMarker {key: row.key, account_id: row.account, kind: row.kind})-[:AGR_MARKED_IN]->(g)",
+             WITH g, l.suppression_revision + 1 AS revision UNWIND $markers AS row
+             MERGE (m:AGRRemovalMarker {key: row.key})
+             ON CREATE SET m.account_id = row.account, m.kind = row.kind
+             WITH g, m, row, revision
+             OPTIONAL MATCH (m)-[previous:AGR_MARKED_IN]->(:AGRRemoval)
+             WHERE row.cutoff >= coalesce(m.revision, 0)
+             DELETE previous
+             SET m.revision = revision
+             WITH g, m WHERE NOT EXISTS { (m)-[:AGR_MARKED_IN]->(:AGRRemoval) }
+             CREATE (m)-[:AGR_MARKED_IN]->(g)",
             json!({"group": position.group_id, "now": position.removed_ms, "accounts": accounts,
                 "receipt": key, "binding": binding, "markers": markers}),
         )?;

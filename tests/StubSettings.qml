@@ -12,6 +12,12 @@ QtObject {
     property var usage: null
 
     function geoapifyUsage(): string { return JSON.stringify(usage) }
+    function setLookUpCapturePlaces(enabled: bool): bool {
+        calls = [...calls, {name: "setLookUpCapturePlaces", args: [enabled]}]
+        state.lookUpCapturePlaces = enabled
+        publish()
+        return true
+    }
 
     function fresh(): var {
         const tasks = ["photo_description", "video_description",
@@ -28,7 +34,8 @@ QtObject {
             {value: "omlx", label: "oMLX Chat Completions - Local", homeHint: null, grants: "none",
                 defaultHost: "127.0.0.1", defaultPort: "8196"}
         ]
-        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", types: types, backends: [], tasks: tasks}
+        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", lookUpCapturePlaces: true,
+            types: types, backends: [], tasks: tasks}
     }
 
     function reset(): void {

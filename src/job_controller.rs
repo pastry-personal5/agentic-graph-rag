@@ -109,7 +109,7 @@ mod ffi {
             paths: &QString,
         );
         #[qinvokable]
-        fn start(self: Pin<&mut JobController>, address: &QString, limit: &QString);
+        fn start(self: Pin<&mut JobController>, address: &QString, limit: &QString, reimport: bool);
         /// Change a queued or stopped job's call limit.
         #[qinvokable]
         #[cxx_name = "setLimit"]
@@ -118,6 +118,13 @@ mod ffi {
         fn stop(self: Pin<&mut JobController>, id: &QString, generation: i32);
         #[qinvokable]
         fn resume(self: Pin<&mut JobController>, id: &QString, generation: i32);
+        #[qinvokable]
+        #[cxx_name = "continueWithoutCapturePlaces"]
+        fn continue_without_capture_places(
+            self: Pin<&mut JobController>,
+            id: &QString,
+            generation: i32,
+        );
 
         #[qinvokable]
         #[cxx_name = "geoapifyUsage"]
@@ -471,7 +478,7 @@ fn view_row(view: &View) -> Value {
             "start": start_item,
             "saved": job.checkpoint.as_ref().map(|checkpoint| checkpoint.anchor.as_str()),
         })),
-        Payload::Import(_) | Payload::Analyze { .. } | Payload::Remove { .. } => None,
+        Payload::Import { .. } | Payload::Analyze { .. } | Payload::Remove { .. } => None,
     };
     json!({
         "id": job.id, "generation": job.generation, "account": job.account.address,
@@ -876,6 +883,7 @@ impl ffi::JobController {
             "folder": matches!(selection, Some(Selection::Folder(_))),
             "names": selection.map(names).unwrap_or_default(),
             "pendingLimit": self.pending.as_ref().map(|request| request.limit),
+            "pendingReimport": self.pending.as_ref().map(|request| request.payload.reimports_removed_photos()),
         }))
     }
 
@@ -937,7 +945,7 @@ impl ffi::JobController {
         }
     }
 
-    fn start(mut self: Pin<&mut Self>, address: &QString, limit: &QString) {
+    fn start(mut self: Pin<&mut Self>, address: &QString, limit: &QString, reimport: bool) {
         // A retry must use the original request even if the first reply was lost.
         if let Some(request) = &self.pending {
             self.send(Command::Start(request.clone()));
@@ -958,7 +966,11 @@ impl ffi::JobController {
             Ok(id) => Request {
                 id,
                 account,
-                payload: Payload::Import(selection),
+                payload: Payload::Import {
+                    selection,
+                    reimport,
+                    look_up_capture_places: crate::settings_controller::look_up_capture_places(),
+                },
                 limit,
             },
             Err(_) => return self.refused(QString::from("unavailable")),
@@ -1004,6 +1016,10 @@ impl ffi::JobController {
 
     fn resume(self: Pin<&mut Self>, id: &QString, generation: i32) {
         self.act(id, generation, Act::Resume);
+    }
+
+    fn continue_without_capture_places(self: Pin<&mut Self>, id: &QString, generation: i32) {
+        self.act(id, generation, Act::ContinueWithoutCapturePlaces);
     }
 
     fn cancel(self: Pin<&mut Self>, id: &QString, generation: i32) {
@@ -1593,7 +1609,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let request = Request {
             id: id.into(),
             account: Account::new("owner@example.com").unwrap(),
-            payload: Payload::Import(Selection::Folder("/private/export".into())),
+            payload: Payload::import(Selection::Folder("/private/export".into())),
             limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
         };
         Job::new(request, None, created)
@@ -1657,15 +1673,22 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         assert_eq!(setup["callLimit"], json!(10_000));
         assert_eq!(setup["estimate"], Value::Null);
         let limit = QString::from("25");
-        controller.as_mut().start(&owner, &QString::from("0"));
-        controller.as_mut().start(&owner, &limit);
+        controller
+            .as_mut()
+            .start(&owner, &QString::from("0"), false);
+        controller.as_mut().start(&owner, &limit, true);
         assert_eq!(parse(controller.setup())["pendingLimit"], json!(25));
-        controller.as_mut().start(&owner, &limit);
-        // A delayed reply must leave the original account, export and limit intact.
+        assert_eq!(parse(controller.setup())["pendingReimport"], json!(true));
+        controller.as_mut().start(&owner, &limit, false);
+        // A delayed reply must leave the original import request intact.
         controller
             .as_mut()
             .choose_export(&paths("/private/another"));
-        controller.start(&QString::from("another@example.com"), &QString::from("500"));
+        controller.start(
+            &QString::from("another@example.com"),
+            &QString::from("500"),
+            false,
+        );
     });
     // Repeating an unconfirmed start names the same job.
     let mut started = vec![];
@@ -1674,6 +1697,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             panic!("expected a start");
         };
         assert_eq!(request.limit, 25);
+        assert!(request.payload.reimports_removed_photos());
         assert_eq!(request.account.address, "owner@example.com");
         assert_eq!(
             request.payload.export(),

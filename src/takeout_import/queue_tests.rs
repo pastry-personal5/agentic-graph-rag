@@ -44,7 +44,7 @@ fn request(id: &str, owner: &str, folder: &Path) -> Request {
     Request {
         id: id.into(),
         account: Account::new(owner).unwrap(),
-        payload: Payload::Import(selection(folder)),
+        payload: Payload::import(selection(folder)),
         limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
     }
 }
@@ -74,6 +74,278 @@ fn state(queue: &Queue, id: &str) -> (State, Option<Reason>) {
 
 fn troubles(queue: &Queue) -> Vec<Trouble> {
     queue.snapshot().unwrap().troubles
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_reimports_removed_photos() {
+    use agentic_graph_rag_core::removal::{AllowReimport, RemovalStore, Remove};
+
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let mut library = Arc::new(fixture.open("app").unwrap());
+    let inputs = TempDirectory::new();
+    let folder = export(&inputs.0, "reimport", 1..3);
+    let owner = "reimport@example.invalid";
+    let mut queue = open(&library, true);
+    let run = |queue: &Queue, id: &str| {
+        assert!(queue.run_next().unwrap());
+        let job = job(queue, id);
+        assert_eq!(job.state, State::Done);
+        job.progress.unwrap().totals
+    };
+    let remove = |library: &Writable, command: &str, media: &str| {
+        let rows = fixture.query("MATCH (l:AGRLibrary) RETURN l.revision");
+        library
+            .remove(&Remove {
+                command_id: command.into(),
+                media_id: media.into(),
+                library_id: library.library_id.clone(),
+                revision: rows[0][0].as_u64().unwrap(),
+            })
+            .unwrap();
+    };
+    let media = || {
+        fixture.query(
+            "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia)
+         RETURN s.locator, m.id ORDER BY s.locator",
+        )
+    };
+    queue.start(&request("original", owner, &folder)).unwrap();
+    assert_eq!(run(&queue, "original").created, 2);
+    let original = media();
+    let first = original[0][1].as_str().unwrap();
+    let second = original[1][1].as_str().unwrap();
+    remove(&library, "first-removal", first);
+
+    queue.start(&request("unchecked", owner, &folder)).unwrap();
+    let counts = run(&queue, "unchecked");
+    assert_eq!(
+        (counts.created, counts.reused, counts.suppressed),
+        (0, 1, 1)
+    );
+
+    let checked = Request {
+        payload: Payload::Import {
+            selection: selection(&folder),
+            reimport: true,
+            look_up_capture_places: true,
+        },
+        ..request("checked", owner, &folder)
+    };
+    queue.start(&checked).unwrap();
+    assert_eq!(
+        queue.start(&request("checked", owner, &folder)),
+        Err(StoreError::Rejected)
+    );
+    for conflicting in [
+        Request {
+            limit: checked.limit + 1,
+            ..checked.clone()
+        },
+        Request {
+            account: Account::new("different@example.invalid").unwrap(),
+            ..checked.clone()
+        },
+        Request {
+            payload: Payload::Import {
+                selection: selection(&inputs.0),
+                reimport: true,
+                look_up_capture_places: true,
+            },
+            ..checked.clone()
+        },
+    ] {
+        assert_eq!(queue.start(&conflicting), Err(StoreError::Rejected));
+    }
+    let accepted = job(&queue, "checked");
+    queue
+        .limit("checked", accepted.generation, checked.limit + 1)
+        .unwrap();
+    assert_eq!(
+        queue.start(&checked).unwrap().calls.limit,
+        Some(checked.limit + 1)
+    );
+    remove(&library, "late-removal", second);
+    drop(queue);
+    drop(library);
+
+    library = Arc::new(fixture.open("app").unwrap());
+    queue = open(&library, true);
+    let stopped = job(&queue, "checked");
+    assert!(stopped.payload.reimports_removed_photos());
+    queue.resume("checked", stopped.generation).unwrap();
+    let counts = run(&queue, "checked");
+    assert_eq!(
+        (counts.created, counts.reused, counts.suppressed),
+        (1, 0, 1)
+    );
+    let restored = media();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0][0], original[0][0]);
+    assert_ne!(restored[0][1], original[0][1]);
+
+    let repeat = Request {
+        id: "checked-again".into(),
+        ..checked
+    };
+    queue.start(&repeat).unwrap();
+    let claimed = queue.store().claim().unwrap().unwrap();
+    assert_eq!(claimed.id, repeat.id);
+    let claim = claimed.claim();
+    let Opened::Ready(mut attempt) = start(
+        &library,
+        &claim,
+        &claimed.account,
+        Selection::from(claimed.payload.export().unwrap()),
+        Limits::default(),
+    )
+    .unwrap() else {
+        panic!("expected an open reimport");
+    };
+    let revision = library.suppression_revision().unwrap();
+    let items = vec![
+        attempt.prepare(&library, 0).unwrap(),
+        attempt.prepare(&library, 1).unwrap(),
+    ];
+    let work = attempt
+        .source
+        .work
+        .iter()
+        .fold(Hasher::new("agr-batch-v1"), |hasher, item| {
+            item.identify(hasher)
+        })
+        .finish();
+    remove(&library, "removed-again", restored[0][1].as_str().unwrap());
+    let stale = Batch {
+        claim: &claim,
+        session: &attempt.session,
+        key: "batch-0",
+        from: 0,
+        to: 2,
+        work,
+        items: &items,
+        suppression_revision: revision,
+    };
+    assert_eq!(
+        library.commit_batch(&stale),
+        Err(ImportError::SuppressionChanged)
+    );
+    assert_eq!(library.batch_receipt(&stale), Ok(None));
+    attempt.prepared = Some((0, 2, revision, items));
+    let counts = attempt.run_batch(&library, 0, "batch-0", 2).unwrap().totals;
+    assert_eq!(
+        (counts.created, counts.reused, counts.suppressed),
+        (1, 0, 1)
+    );
+    attempt.finish(&library, 2, "finish").unwrap();
+
+    // Allowing the earlier removal must never clear the later removal.
+    let allow = |group: &str| {
+        library
+            .allow_reimport(&AllowReimport {
+                command_id: format!("allow-{group}"),
+                library_id: library.library_id.clone(),
+                group_id: group.into(),
+            })
+            .unwrap();
+    };
+    allow("first-removal");
+    queue
+        .start(&request("after-old-allow", owner, &folder))
+        .unwrap();
+    assert_eq!(run(&queue, "after-old-allow").suppressed, 2);
+
+    let other = request("other-account", "other@example.invalid", &folder);
+    queue.start(&other).unwrap();
+    let counts = run(&queue, "other-account");
+    assert_eq!(
+        (counts.created, counts.reused, counts.suppressed),
+        (1, 1, 0)
+    );
+
+    // A different export has new exact keys. Only the account-scoped
+    // qualified viewer ID connects its entries to the removal.
+    let alias_export = |name: &str, filename: &str, bytes: Vec<u8>| {
+        let root = inputs.0.join(name);
+        let files = vec![
+            (format!("{ENGLISH}/{filename}"), bytes),
+            (
+                format!("{ENGLISH}/{filename}.supplemental-metadata.json"),
+                sidecar(
+                    filename,
+                    1_777_863_600,
+                    r#","url":"https://photos.google.com/photo/reimport-qualified""#,
+                ),
+            ),
+        ];
+        write_folder(&root, &files);
+        root
+    };
+    let alias_original = alias_export("alias-original", "original.jpg", jpeg(73));
+    let alias_owner = "alias@example.invalid";
+    queue
+        .start(&request("alias-original", alias_owner, &alias_original))
+        .unwrap();
+    assert_eq!(run(&queue, "alias-original").created, 1);
+    let alias_media = fixture.query(
+        "MATCH (:AGRSource {viewer_item:'reimport-qualified'})-[:AGR_SOURCE_OF]->(m:AGRMedia) RETURN m.id",
+    );
+    remove(
+        &library,
+        "remove-alias",
+        alias_media[0][0].as_str().unwrap(),
+    );
+    let renamed = alias_export("alias-renamed", "renamed.jpg", jpeg(73));
+    queue
+        .start(&request("alias-unchecked", alias_owner, &renamed))
+        .unwrap();
+    assert_eq!(run(&queue, "alias-unchecked").suppressed, 1);
+    let checked_alias = |id: &str, root: &Path| Request {
+        payload: Payload::Import {
+            selection: selection(root),
+            reimport: true,
+            look_up_capture_places: true,
+        },
+        ..request(id, alias_owner, root)
+    };
+    let broken = alias_export("alias-broken", "broken.jpg", b"invalid JPEG".to_vec());
+    queue
+        .start(&checked_alias("alias-broken", &broken))
+        .unwrap();
+    let counts = run(&queue, "alias-broken");
+    assert_eq!((counts.created, counts.suppressed), (0, 1));
+    queue
+        .start(&checked_alias("alias-checked", &renamed))
+        .unwrap();
+    let counts = run(&queue, "alias-checked");
+    assert_eq!((counts.created, counts.suppressed), (1, 0));
+    let alias_media = fixture.query(
+        "MATCH (:AGRSource {viewer_item:'reimport-qualified'})-[:AGR_SOURCE_OF]->(m:AGRMedia) RETURN m.id",
+    );
+    remove(
+        &library,
+        "remove-alias-again",
+        alias_media[0][0].as_str().unwrap(),
+    );
+    allow("remove-alias");
+    queue
+        .start(&request(
+            "alias-after-old-allow",
+            alias_owner,
+            &alias_original,
+        ))
+        .unwrap();
+    assert_eq!(run(&queue, "alias-after-old-allow").suppressed, 1);
+    allow("remove-alias-again");
+    queue
+        .start(&request(
+            "alias-after-new-allow",
+            alias_owner,
+            &alias_original,
+        ))
+        .unwrap();
+    assert_eq!(run(&queue, "alias-after-new-allow").created, 1);
 }
 
 #[test]
@@ -2752,6 +3024,193 @@ fn disposable_neo4j_resumes_capture_place() {
         fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
         [[json!(0)]]
     );
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic photos"]
+fn disposable_neo4j_skips_import_capture_places() {
+    use agentic_graph_rag_core::removal::{RemovalStore, Remove};
+    use jobs::PlaceBlock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let inputs = TempDirectory::new();
+    let prefs = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("fixture-place".into(), ai::Kind::Codex);
+    backend.alias = "fixture-describe".into();
+    preferences.put_backend(backend);
+    let task = Task::PhotoDescription;
+    preferences.assign(task, "fixture-place");
+    preferences.set_model(task, task.id(), None);
+    preferences.set_effort(task, ai::Effort::Low);
+    crate::ai_backends::save(&prefs, &preferences, crate::ai_backends::FileState::Ready).unwrap();
+
+    static REQUESTS: AtomicUsize = AtomicUsize::new(0);
+    let gps_zero = include_bytes!("../../tests/fixtures/gps-zero.heic").to_vec();
+    let open_library = || {
+        let mut library = fixture.open("app").unwrap();
+        library.photos = Some(crate::photo_text::Service::with_fixture(
+            prefs.clone(),
+            prefs.join("global_config.yaml"),
+            |_| {
+                Reply::Answer(
+                    json!({"title":"Photo","description":"A synthetic photo."}).to_string(),
+                )
+            },
+        ));
+        library.places = Some(Arc::new(crate::local_library::geoapify::Service::scripted(
+            prefs.clone(),
+            |url| {
+                let call = REQUESTS.fetch_add(1, Ordering::SeqCst);
+                match call {
+                    0 => {
+                        assert!(url.contains("lat=-33.5&lon=126.5"));
+                        Ok(
+                            br#"{"results":[{"city":"Fixture locality","result_type":"city"}]}"#
+                                .to_vec(),
+                        )
+                    }
+                    1 | 2 => {
+                        assert!(url.contains("lat=0&lon=0"));
+                        Err(PlaceBlock::Rejected)
+                    }
+                    _ => panic!("unexpected Geoapify request"),
+                }
+            },
+        )));
+        Arc::new(library)
+    };
+    let owner = "skip-place@example.invalid";
+    let off_root = inputs.0.join("off");
+    let mut off_files = vec![];
+    pair(&mut off_files, ENGLISH, "off.heic", gps_zero.clone());
+    write_folder(&off_root, &off_files);
+    let off = Request {
+        payload: Payload::Import {
+            selection: selection(&off_root),
+            reimport: false,
+            look_up_capture_places: false,
+        },
+        ..request("lookup-off", owner, &off_root)
+    };
+    let library = open_library();
+    let queue = open(&library, true);
+    queue.start(&off).unwrap();
+    assert_eq!(
+        queue.start(&request("lookup-off", owner, &off_root)),
+        Err(StoreError::Rejected)
+    );
+    queue.run_next().unwrap();
+    let done = job(&queue, &off.id);
+    assert_eq!(done.state, State::Done);
+    assert_eq!(done.calls.described, 1);
+    assert_eq!(REQUESTS.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
+        [[json!(0)]]
+    );
+
+    let root = inputs.0.join("blocked");
+    let mut files = vec![];
+    pair(&mut files, ENGLISH, "00.jpg", jpeg(100));
+    pair(&mut files, ENGLISH, "01.heic", gps_zero);
+    let no_gps = include_bytes!("../../tests/fixtures/no-gps.jpg");
+    for index in 2..MAX_BATCH_ENTRIES {
+        pair(
+            &mut files,
+            ENGLISH,
+            &format!("{index:02}.jpg"),
+            no_gps.to_vec(),
+        );
+    }
+    pair(&mut files, ENGLISH, "zz.jpg", jpeg(101));
+    write_folder(&root, &files);
+    let import = request("lookup-blocked", owner, &root);
+    queue.start(&import).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, &import.id);
+    assert_eq!(stopped.reason, Some(Reason::Place(PlaceBlock::Rejected)));
+    assert_eq!(stopped.progress.unwrap().cursor, MAX_BATCH_ENTRIES);
+    assert_eq!(REQUESTS.load(Ordering::SeqCst), 2);
+    let published = || {
+        fixture.query(
+            "MATCH (m:AGRMedia) WHERE m.capture_place IS NOT NULL
+         RETURN m.id,m.capture_place,m.current_description_id",
+        )
+    };
+    let before = published();
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0][1], "Fixture locality");
+    assert_eq!(
+        queue.continue_without_capture_places(&import.id, stopped.generation - 1),
+        Err(StoreError::Rejected)
+    );
+    FAULT.set(Some(Fault::CommitReplyLost));
+    let resumed = queue
+        .continue_without_capture_places(&import.id, stopped.generation)
+        .unwrap();
+    assert_eq!(resumed.state, State::Queued);
+    assert_eq!(resumed.calls, stopped.calls);
+    assert_eq!(
+        queue.continue_without_capture_places(&import.id, stopped.generation),
+        Err(StoreError::Rejected)
+    );
+    assert_eq!(
+        fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
+        [[json!(0)]]
+    );
+    drop(queue);
+    drop(library);
+
+    let library = open_library();
+    let queue = open(&library, true);
+    let recovered = job(&queue, &import.id);
+    assert_eq!(recovered.state, State::Stopped);
+    queue.resume(&import.id, recovered.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, &import.id);
+    assert_eq!(done.state, State::Done);
+    assert_eq!(done.progress.unwrap().cursor, MAX_BATCH_ENTRIES + 1);
+    assert_eq!(done.calls.described, stopped.calls.described + 1);
+    assert_eq!(REQUESTS.load(Ordering::SeqCst), 2);
+    assert_eq!(published(), before);
+    assert_eq!(
+        fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
+        [[json!(0)]]
+    );
+
+    // If the blocked photo is removed while the job is stopped, the owner
+    // can still skip the remaining lookups for the export.
+    let removed = request("lookup-removed", owner, &off_root);
+    queue.start(&removed).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, &removed.id);
+    assert_eq!(stopped.reason, Some(Reason::Place(PlaceBlock::Rejected)));
+    let rows = fixture.query(
+        "MATCH (l:AGRLibrary), (w:AGRPlaceWork {job_id:'lookup-removed'})
+         MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(m:AGRMedia)
+         RETURN l.revision,m.id",
+    );
+    library
+        .remove(&Remove {
+            command_id: "remove-blocked-photo".into(),
+            library_id: library.library_id.clone(),
+            media_id: rows[0][1].as_str().unwrap().into(),
+            revision: rows[0][0].as_u64().unwrap(),
+        })
+        .unwrap();
+    assert_eq!(
+        fixture.query("MATCH (w:AGRPlaceWork {job_id:'lookup-removed'}) RETURN count(w)"),
+        [[json!(0)]]
+    );
+    queue
+        .continue_without_capture_places(&removed.id, stopped.generation)
+        .unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(job(&queue, &removed.id).state, State::Done);
+    assert_eq!(REQUESTS.load(Ordering::SeqCst), 3);
 }
 
 #[test]

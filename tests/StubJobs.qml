@@ -48,10 +48,11 @@ QtObject {
     function validAccount(address: string): bool { return /^\S+@\S+\.\S+$/.test(address) }
     function chooseExport(paths: string): void { call("chooseExport", paths) }
     function replaceExport(id: string, generation: int, paths: string): void { call("replaceExport", id, generation, paths) }
-    function start(address: string, limit: string): void { call("start", address, limit) }
+    function start(address: string, limit: string, reimport: bool): void { call("start", address, limit, reimport) }
     function setLimit(id: string, generation: int, limit: string): void { call("setLimit", id, generation, limit) }
     function stop(id: string, generation: int): void { call("stop", id, generation) }
     function resume(id: string, generation: int): void { call("resume", id, generation) }
+    function continueWithoutCapturePlaces(id: string, generation: int): void { call("continueWithoutCapturePlaces", id, generation) }
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }
     function moreHistory(): void { call("moreHistory") }
     function deleteImportHistory(id: string): void { call("deleteImportHistory", id) }

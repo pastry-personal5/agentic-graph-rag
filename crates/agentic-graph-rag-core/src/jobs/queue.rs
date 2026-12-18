@@ -165,6 +165,14 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         self.command(id, generation, &Event::Resume)
     }
 
+    pub fn continue_without_capture_places(
+        &self,
+        id: &str,
+        generation: u64,
+    ) -> Result<Job, StoreError> {
+        self.command(id, generation, &Event::ContinueWithoutCapturePlaces)
+    }
+
     /// Change a queued or stopped job's call limit.
     pub fn limit(&self, id: &str, generation: u64, limit: u32) -> Result<Job, StoreError> {
         self.command(id, generation, &Event::Limit(limit))

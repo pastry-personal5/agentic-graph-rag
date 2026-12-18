@@ -69,7 +69,9 @@ In **Settings → AI backends**, select **Add Backend**, choose its **Type**, an
 
 Configure a [Geoapify Free](https://www.geoapify.com/pricing/) API key in the app's `GEOAPIFY_API_KEY` environment variable or under `config.backend.geoapify.api_key` in the [private global config](../config/global_config.example.yaml). A nonblank environment key takes precedence. Restart the app after changing its environment. A YAML change takes effect on the next lookup.
 
-Import and Update library use GPS embedded in verified photos. A cache miss sends the coordinates to Geoapify over HTTPS. Browse shows a resolved place with attribution. If Geoapify blocks a required lookup, the job saves any valid texts and stops. **Resume** retries the pending lookup from the saved photo. In **Settings → Import**, check the app's rolling credit estimate or open MyProjects for Geoapify's usage figures.
+**Settings → Import → Look up photo capture places** is on by default. Turn it off before starting a Takeout import to skip place lookups and keep that job from sending photo GPS coordinates to Geoapify. **Geoapify usage**, below the setting, shows the app's rolling credit estimate and the next eligible lookup time when known.
+
+Browse shows resolved places with attribution. If Geoapify blocks a required lookup, the app saves any valid texts and stops the job. **Resume** retries the pending lookup when eligible. In **Import History**, open the stopped import and select **Continue without capture places…** to skip its pending and remaining lookups. **Stop and resume later** is the default. Places and descriptions already saved stay in the library.
 
 ## Import and update Google Photos
 
@@ -77,6 +79,8 @@ Import and Update library use GPS embedded in verified photos. A cache miss send
 2. For later changes, select **Open Google Photos**, sign in to the account you already imported, and open the photo where you want to start. In the browser bar, confirm the account and starting photo, set **Slideshow interval** in seconds, and select **Start slideshow** when available. The field defaults to 15 seconds. For each photo, the app downloads the file at the quality Google Photos has stored and advances after the selected interval, the library save, and the current photo’s description work are complete. Photos backed up with Storage saver can have reduced quality. If a download fails, the slideshow stops and you can resume to retry. Use **Pause slideshow**, **Resume slideshow**, or **Stop slideshow** in the browser bar.
 
 Reimporting the same Takeout export can fill in source titles and matching fields that older imports did not save. This can improve matching during later updates while keeping the existing library records for unchanged originals.
+
+Below **Choose Export…**, **Reimport previously removed photos** is checked by default. It lets this job import eligible photos from the selected export that were removed before the job was accepted. Clear the checkbox to skip previously removed photos. The choice stays with the job if you stop and resume it.
 
 To delete an entry from **Import History**, click its trash icon and select **Delete**. Imported photos and videos stay in the library. Unfinished imports remain available in **Jobs**.
 
@@ -132,7 +136,7 @@ In **Browse**, select an item and choose **Remove from library…** in **Item de
 
 To remove many items at once, select nodes in the capture date tree and click **Remove…** below the **Capture date** heading, or select items in the list and choose **Remove selected from library…** from the **More** menu. In Google Photos order, the trash icon sits above the list. The confirmation shows how many items will go and how many of them are also in other accounts, which lose them too. **Cancel** is the default. Confirming starts a removal job in **Jobs**, where you can stop, resume or cancel it between items. It removes only the items counted in the confirmation, so items imported later stay. Browse refreshes automatically when the job completes with committed removals. Each removed item appears in **Removed items** on its own. Removal clears the local data for those accounts. The item stays in Google Photos, and older backups may still contain it.
 
-The library skips known source keys for removed items on later imports and updates. It may miss a new source it has never linked to the item. Open **Removed items** and select **Allow reimport** to make the item eligible for a future import or update. [Import and timeline order](product-behavior.md#import-and-timeline-order)
+In **Browse → Item details → Removed items**, select **Allow reimport** beside an entry to clear its removal markers for future imports and updates. Takeout jobs can also use **Reimport previously removed photos** for their selected export. The library may miss a new source it has never linked to the item. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
 ## Manage jobs
 

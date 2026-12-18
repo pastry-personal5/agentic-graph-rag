@@ -8,6 +8,7 @@ ColumnLayout {
     id: root
 
     required property var controller
+    required property var view
 
     spacing: 6
 
@@ -27,7 +28,17 @@ ColumnLayout {
         onTriggered: root.refreshGeoapify()
     }
 
+    ShellCheckBox {
+        objectName: "lookUpCapturePlaces"
+        text: qsTr("Look up photo capture places")
+        enabled: root.controller !== null && root.view.file !== "busy" && root.view.file !== "newer"
+        checked: root.view.lookUpCapturePlaces ?? true
+        onToggled: if (!root.controller.setLookUpCapturePlaces(checked))
+            checked = Qt.binding(() => root.view.lookUpCapturePlaces ?? true)
+    }
+
     Label {
+        Layout.topMargin: 12
         text: qsTr("Geoapify usage")
         font.bold: true
         Accessible.role: Accessible.Heading

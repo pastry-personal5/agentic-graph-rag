@@ -115,6 +115,7 @@ ScaffoldWindow {
                     Layout.fillWidth: true
                     visible: root.selectedCategory === "importSettings"
                     controller: root.controller
+                    view: root.view
                 }
 
                 ColumnLayout {

@@ -65,7 +65,7 @@ fn disposable_neo4j_removes_shared_items() {
     jobs.add(&Request {
         id: "ai".into(),
         account: agentic_graph_rag_core::import::Account::new("a@example.invalid").unwrap(),
-        payload: Payload::Import(Selection::Folder("/synthetic".into())),
+        payload: Payload::import(Selection::Folder("/synthetic".into())),
         limit: 5,
     })
     .unwrap();
