@@ -15,6 +15,8 @@ Native.MenuBar {
             shell.browser.edit(command)
         else if (command === "selectAll" && shell.timelineHasFocus)
             shell.browseController.selectAll()
+        else if (command === "selectAll" && shell.searchHasFocus)
+            shell.searchController.selectAll()
         else if (field)
             field[command]()
     }
@@ -74,7 +76,7 @@ Native.MenuBar {
         Native.MenuItem {
             text: qsTr("Select All")
             shortcut: StandardKey.SelectAll
-            enabled: root.inPage || root.field !== null || root.shell.timelineHasFocus
+            enabled: root.inPage || root.field !== null || root.shell.timelineHasFocus || root.shell.searchHasFocus
             onTriggered: root.edit("selectAll")
         }
     }
@@ -97,6 +99,14 @@ Native.MenuBar {
         }
 
         Native.MenuSeparator {}
+
+        Native.MenuItem {
+            text: qsTr("Find photos")
+            role: Native.MenuItem.NoRole
+            shortcut: StandardKey.Find
+            enabled: root.shell.findAvailable
+            onTriggered: root.shell.run("find_photos", null)
+        }
 
         Native.MenuItem {
             text: qsTr("Open Google Photos")

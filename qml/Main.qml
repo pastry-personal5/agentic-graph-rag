@@ -11,6 +11,7 @@ MainWindow {
     onSetupCanceled: controller.cancel()
     jobController: jobs
     browseController: browse
+    searchController: search
     openPanel: panel
     viewerController: viewer
     settingsController: settingsController
@@ -19,6 +20,8 @@ MainWindow {
     readonly property string browseLibrary: controller.browseLibrary
     onBrowseLibraryChanged: {
         browse.bind(browseLibrary)
+        search.bindSearch(browseLibrary)
+        searchDraft = ""
         viewer.setLibrary(browseLibrary, browseAccounts)
     }
     onImportUpgradeChanged: {
@@ -36,6 +39,11 @@ MainWindow {
 
     BrowseController {
         id: browse
+        onRecoveryRequested: controller.checkReady()
+    }
+
+    BrowseController {
+        id: search
         onRecoveryRequested: controller.checkReady()
     }
 
@@ -75,6 +83,14 @@ MainWindow {
         onTriggered: browse.poll()
     }
 
+    Timer {
+        interval: 1500
+        repeat: true
+        triggeredOnStart: true
+        running: root.searchActive && !root.browserOpen && root.browseLibrary !== "" && !root.shuttingDown
+        onTriggered: search.poll()
+    }
+
     Component.onCompleted: {
         jobs.attach()
         controller.retry()
@@ -82,6 +98,7 @@ MainWindow {
     onShuttingDownChanged: {
         if (shuttingDown) {
             browse.bind("")
+            search.bindSearch("")
             controller.close()
             jobs.close()
         }

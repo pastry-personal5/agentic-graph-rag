@@ -425,6 +425,75 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
             "group-tail"
         );
     });
+    // The live search instance drops superseded rows and uses the matched
+    // canonical ID to restore the selected preview after invalidating a page.
+    use agr_domain::search::live::{Cursor as SearchCursor, Page as SearchPage, Query, Rank};
+    let submit = |controller: Pin<&mut ffi::BrowseController>, value: &str| {
+        controller.submit_search(&QString::from(value));
+    };
+    let searched = |rows: Vec<Row>, next| {
+        Data::Searched(Some(SearchPage {
+            accounts: row("example", 0).accounts,
+            rows,
+            next,
+            revision: 4,
+        }))
+    };
+    with_controller(&mut |controller| controller.bind_search(&QString::from("search-library")));
+    deliver(receive(), searched(vec![], None));
+    with_controller(&mut |controller| submit(controller, "old"));
+    let old = receive();
+    with_controller(&mut |controller| submit(controller, "tea"));
+    deliver(old, searched(vec![row("superseded", 1)], None));
+    let first = receive();
+    assert!(
+        matches!(&first.action, Action::Search { query, cursor: None } if query == &Query::parse("tea").unwrap())
+    );
+    let cursor = SearchCursor {
+        query: Query::parse("tea").unwrap(),
+        account: None,
+        library: first.library.clone(),
+        session: first.session,
+        revision: 4,
+        after: Rank {
+            title: 1,
+            description: 0,
+            capture_ms: Some(10),
+            id: "kept".into(),
+        },
+    };
+    deliver(first, searched(vec![row("kept", 10)], Some(cursor)));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.rows.len(), 1);
+        controller.select(&QString::from("kept"), false, false);
+    });
+    deliver(receive(), detail(row("kept", 10)));
+    with_controller(&mut |controller| controller.load_more(true));
+    let more = receive();
+    assert!(matches!(
+        more.action,
+        Action::Search {
+            cursor: Some(_),
+            ..
+        }
+    ));
+    deliver(more, Data::Searched(None));
+    let restarted = receive();
+    assert!(matches!(
+        restarted.action,
+        Action::Search { cursor: None, .. }
+    ));
+    deliver(
+        restarted,
+        searched(vec![row("new", 11), row("kept", 10)], None),
+    );
+    let restored = receive();
+    assert!(matches!(&restored.action, Action::Details(id) if id == "kept"));
+    deliver(restored, detail(row("kept", 10)));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.count, Some(1));
+        assert_eq!(controller.current_media.as_deref(), Some("kept"));
+    });
     browse_worker::fixture_sender(None);
 }
 

@@ -13,6 +13,14 @@ ScaffoldWindow {
     required property var jobController
     required property var openPanel
     property var browseController: null
+    property var searchController: null
+    property string searchDraft: ""
+    readonly property var searchView: searchController ? JSON.parse(searchController.view) : ({})
+    readonly property bool searchActive: destinations[selectedDestination].id === "open_search"
+    readonly property bool findAvailable: mainCommandsAvailable && libraryState === "ready"
+        && searchController !== null && !importUpgrade
+    readonly property bool searchHasFocus: mainCommandsAvailable && searchActive && !browserOpen
+        && (workspace.listItem as SearchResults)?.resultsHaveFocus === true
     readonly property var browseView: browseController ? JSON.parse(browseController.view) : ({})
     property var viewerController: null
     property var settingsController: null
@@ -93,6 +101,7 @@ ScaffoldWindow {
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
+        || ((workspace.contentItem as SearchContent)?.confirmationOpen ?? false)
         || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
@@ -132,6 +141,11 @@ ScaffoldWindow {
             (workspace.listItem as BrowseTimeline)?.focusTimeline()
     }
 
+    function focusSearch(): void {
+        if (searchActive && findAvailable && !browserOpen)
+            (workspace.contentItem as SearchContent)?.focusQuery()
+    }
+
     function run(command: string, source: Item): void {
         if (command === "open_settings" && settingsAvailable) {
             if (mainWindowActive)
@@ -140,7 +154,11 @@ ScaffoldWindow {
         } else if (mainCommandsAvailable) {
             const destination = destinations.findIndex(entry => entry.id === command)
             const tab = bottom.tabs.findIndex(entry => entry.show === command)
-            if (command === "open_google_photos") {
+            if (command === "find_photos" && findAvailable) {
+                browserOpen = false
+                selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
+                Qt.callLater(focusSearch)
+            } else if (command === "open_google_photos") {
                 openBrowser()
             } else if (command === "close_google_photos") {
                 closeBrowser()
@@ -367,6 +385,7 @@ ScaffoldWindow {
             if (saved.kind === "remove" && saved.state === "done"
                     && (saved.analysisProgress?.succeeded ?? 0) > 0) {
                 root.browseController?.refresh()
+                root.searchController?.poll()
                 root.jobController.refreshReports()
                 if (root.browseActive)
                     (workspace.contentItem as BrowseDetails)?.refreshRemovedItems()
@@ -429,6 +448,26 @@ ScaffoldWindow {
             onCloseRequested: root.run("close_google_photos", null)
             onProgressRequested: session => root.runJob("view_progress", session)
             onAnalyzeRequested: root.runJob("new_analysis", null)
+        }
+    }
+
+    Component {
+        id: searchResultsPane
+        SearchResults {
+            controller: root.searchController
+            view: root.searchView
+        }
+    }
+
+    Component {
+        id: searchContentPane
+        SearchContent {
+            controller: root.searchController
+            view: root.searchView
+            draft: root.searchDraft
+            upgradeRequired: root.importUpgrade
+            canRemove: root.jobsAvailable && !root.importUpgrade
+            onDraftEdited: value => root.searchDraft = value
         }
     }
 
@@ -732,12 +771,14 @@ ScaffoldWindow {
                         sidePanel: visible && root.browseActive && root.browseController
                             && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
                         listContent: !visible ? null
+                            : root.searchActive && root.searchController ? searchResultsPane
                             : root.browseActive && root.browseController ? browsePanes.browseListPane
                             : root.updateActive && root.jobsAvailable ? updatePanes.updateListPane
                             : root.analysisActive && root.jobsAvailable ? analyzePanes.analysisListPane
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
                             : root.destinationList
-                        destinationContent: root.browseActive && root.browseController ? browsePanes.browseDetailsPane
+                        destinationContent: root.searchActive && root.searchController ? searchContentPane
+                            : root.browseActive && root.browseController ? browsePanes.browseDetailsPane
                             : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateSetupPane)
                             : root.analysisActive && root.jobsAvailable
                                 ? (root.analysisJobId === "" ? analyzePanes.analysisSetupPane

@@ -15,6 +15,7 @@ mod native;
 mod neo4j;
 mod places;
 mod removal;
+pub mod search;
 mod sessions;
 mod settings;
 mod tasks;

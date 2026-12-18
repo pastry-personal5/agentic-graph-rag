@@ -103,6 +103,8 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-analysis` | Frozen work, publication, invalidation, quote repair and corroborated people. |
 | `db-places` | Scripted Geoapify lookups, quota stop/resume and continuation without places. |
 | `db-browse` | Capture order, account filters, date tree, snapshot isolation and query plans. |
+| `db-search`, `search-scale` | Saved-text matching, ranked paging, and the explicit 100,000-item synthetic Search benchmark. |
+
 | `db-update`, `db-restart` | Viewer reconciliation, timeline edges, foreground worker and service restart. |
 | `db-removal` | Item and bulk removal, suppression, reimport, and private asset cleanup. |
 | `live-ollama`, `live-omlx`, `live-geoapify` | Explicit live connector/provider qualification. |

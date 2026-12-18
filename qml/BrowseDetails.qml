@@ -11,7 +11,8 @@ Item {
     required property var controller
     required property bool upgradeRequired
     readonly property var view: JSON.parse(controller.view)
-    readonly property var detail: view.details
+    property bool searchMode: false
+    readonly property var detail: searchMode && (view.count ?? 0) > 1 ? null : view.details
     readonly property var photo: detail?.row
     readonly property string captureText: capture.detailText
     readonly property RemoveItemSheet confirmation: removeSheetLoader.item as RemoveItemSheet
@@ -138,6 +139,7 @@ Item {
             spacing: 14
 
             Label {
+                visible: !root.searchMode
                 text: qsTr("Item details")
                 font.pixelSize: 24
                 font.weight: Font.DemiBold
@@ -146,7 +148,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: !root.upgradeRequired && root.view.status !== "unavailable"
+                visible: !root.upgradeRequired && root.view.status !== "unavailable" && (!root.searchMode || Boolean(root.photo))
                 spacing: 12
 
                 ShellButton {
@@ -166,6 +168,7 @@ Item {
                 ShellButton {
                     id: removedButton
                     objectName: "removedItemsAction"
+                    visible: !root.searchMode
                     enabled: !root.view.removal?.busy
                     text: qsTr("Removed items")
                     onClicked: {
@@ -186,11 +189,14 @@ Item {
             }
 
             Label {
-                visible: !root.photo
+                visible: !root.photo && (!root.searchMode || Boolean(root.view.current) && (root.view.count ?? 0) <= 1)
                 Layout.fillWidth: true
                 color: palette.placeholderText
                 wrapMode: Text.WordWrap
                 text: {
+                    if (root.searchMode)
+                        return root.view.search?.detailFailed ? qsTr("Item details could not be loaded.")
+                            : qsTr("Loading item details…")
                     if (root.upgradeRequired)
                         return qsTr("Upgrade the local library in Import to browse your photos and videos.")
                     if (root.view.notice === "outside")
@@ -207,187 +213,225 @@ Item {
                 }
             }
 
-            Rectangle {
+            GridLayout {
                 visible: Boolean(root.photo)
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(220, Math.min(520, scroll.height * 0.58))
-                color: palette.base
-                border.color: palette.mid
-                radius: 8
-                clip: true
+                columns: root.searchMode ? 2 : 1
+                columnSpacing: 18
+                rowSpacing: 14
 
-                Image {
-                    id: preview
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    source: root.photo?.image ?? ""
-                    cache: false
-                    asynchronous: true
-                    sourceSize: Qt.size(512, 512)
-                    fillMode: Image.PreserveAspectFit
-                    Accessible.name: capture.kindText
-                }
-
-                Label {
-                    objectName: "browsePreviewPlaceholder"
-                    anchors.centerIn: parent
-                    visible: preview.status !== Image.Ready
-                    color: palette.placeholderText
-                    text: preview.status === Image.Loading ? qsTr("Loading preview…") : qsTr("Preview unavailable")
-                }
-
-                Label {
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.margins: 10
-                    visible: root.photo?.kind === "video"
-                    padding: 6
-                    text: qsTr("Video poster")
-                    background: Rectangle {
-                        radius: 4
-                        color: palette.alternateBase
-                    }
-                }
-            }
-
-            ColumnLayout {
-                visible: Boolean(root.detail?.description)
-                spacing: 6
-                Layout.fillWidth: true
-
-                Label {
-                    text: qsTr("Findings")
-                    font.weight: Font.DemiBold
-                    Accessible.role: Accessible.Heading
-                }
-
-                Label {
-                    objectName: "browseGeneratedTitle"
-                    text: capture.title
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    font.weight: Font.DemiBold
+                Rectangle {
+                    visible: Boolean(root.photo)
                     Layout.fillWidth: true
-                }
+                    Layout.minimumWidth: root.searchMode ? 200 : 0
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredHeight: Math.max(220, Math.min(520, scroll.height * 0.58))
+                    color: palette.base
+                    border.color: palette.mid
+                    radius: 8
+                    clip: true
 
-                Label {
-                    objectName: "browseGeneratedDescription"
-                    text: root.detail?.description ?? ""
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                }
-
-                Repeater {
-                    objectName: "browseFindings"
-                    model: root.detail?.findings ?? []
-
-                    delegate: ColumnLayout {
-                        id: finding
-                        required property var modelData
-                        required property int index
-                        objectName: "browseFinding" + index
-                        spacing: 2
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-
-                        Label {
-                            objectName: "browseFindingText"
-                            text: root.findingText(finding.modelData)
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                        }
-
-                        Label {
-                            objectName: "browseFindingTimestamps"
-                            visible: finding.modelData.timestamps.length > 0
-                            text: qsTr("Seen at %1").arg(finding.modelData.timestamps.join(", "))
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            color: palette.placeholderText
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                        }
+                    Image {
+                        id: preview
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        source: root.photo?.image ?? ""
+                        cache: false
+                        asynchronous: true
+                        sourceSize: Qt.size(512, 512)
+                        fillMode: Image.PreserveAspectFit
+                        Accessible.name: capture.kindText
                     }
-                }
-            }
-
-            ColumnLayout {
-                visible: Boolean(root.photo)
-                Layout.fillWidth: true
-                spacing: 8
-
-                Repeater {
-                    model: root.detailRows(root.detail, root.captureText)
-
-                    delegate: RowLayout {
-                        id: metadata
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 18
-
-                        Label {
-                            Layout.preferredWidth: 160
-                            Layout.alignment: Qt.AlignTop
-                            text: metadata.modelData.name
-                            wrapMode: Text.WordWrap
-                            color: palette.placeholderText
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: metadata.modelData.value
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-
-                RowLayout {
-                    visible: Boolean(root.detail?.capturePlace)
-                    Layout.fillWidth: true
-                    spacing: 18
 
                     Label {
-                        Layout.preferredWidth: 160
-                        Layout.alignment: Qt.AlignTop
-                        text: qsTr("Capture place")
-                        wrapMode: Text.WordWrap
+                        objectName: "browsePreviewPlaceholder"
+                        anchors.centerIn: parent
+                        visible: preview.status !== Image.Ready
                         color: palette.placeholderText
+                        text: preview.status === Image.Loading ? qsTr("Loading preview…") : qsTr("Preview unavailable")
                     }
 
                     Label {
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        anchors.margins: 10
+                        visible: root.photo?.kind === "video"
+                        padding: 6
+                        text: qsTr("Video poster")
+                        background: Rectangle {
+                            radius: 4
+                            color: palette.alternateBase
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: root.searchMode ? 200 : 0
+                    Layout.preferredWidth: root.searchMode ? 290 : -1
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 14
+
+                    Label {
+                        visible: root.searchMode
                         Layout.fillWidth: true
-                        text: root.detail?.capturePlace ?? ""
+                        text: capture.title
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                    }
-                }
-
-                Flow {
-                    visible: Boolean(root.detail?.capturePlace)
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    ShellButton {
-                        objectName: "capturePlaceProviderCredit"
-                        text: qsTr("Powered by Geoapify")
-                        onClicked: Qt.openUrlExternally("https://www.geoapify.com/")
+                        font.pixelSize: 22
+                        font.weight: Font.DemiBold
+                        Accessible.role: Accessible.Heading
                     }
 
-                    ShellButton {
-                        objectName: "capturePlaceSourceCredit"
-                        text: qsTr("© OpenStreetMap contributors")
-                        onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
+                    ColumnLayout {
+                        visible: Boolean(root.detail?.description) || (root.detail?.findings?.length ?? 0) > 0
+                        spacing: 6
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Findings")
+                            font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
+                        }
+
+                        Label {
+                            objectName: "browseGeneratedTitle"
+                            visible: !root.searchMode
+                            text: capture.title
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.weight: Font.DemiBold
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            objectName: "browseGeneratedDescription"
+                            visible: text !== ""
+                            text: root.detail?.description ?? ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                        }
+
+                        Repeater {
+                            objectName: "browseFindings"
+                            model: root.detail?.findings ?? []
+
+                            delegate: ColumnLayout {
+                                id: finding
+                                required property var modelData
+                                required property int index
+                                objectName: "browseFinding" + index
+                                spacing: 2
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+
+                                Label {
+                                    objectName: "browseFindingText"
+                                    text: root.findingText(finding.modelData)
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                }
+
+                                Label {
+                                    objectName: "browseFindingTimestamps"
+                                    visible: finding.modelData.timestamps.length > 0
+                                    text: qsTr("Seen at %1").arg(finding.modelData.timestamps.join(", "))
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: palette.placeholderText
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                }
+                            }
+                        }
                     }
 
-                    Label {
-                        visible: text !== "" && !text.toLowerCase().includes("openstreetmap")
-                        text: root.detail?.capturePlaceAttribution ?? ""
-                        textFormat: Text.PlainText
+                    ColumnLayout {
+                        visible: Boolean(root.photo)
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Label {
+                            visible: root.searchMode
+                            text: qsTr("Metadata")
+                            font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
+                        }
+
+                        Repeater {
+                            model: root.detailRows(root.detail, root.captureText)
+
+                            delegate: RowLayout {
+                                id: metadata
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 18
+
+                                Label {
+                                    Layout.preferredWidth: root.searchMode ? 104 : 160
+                                    Layout.alignment: Qt.AlignTop
+                                    text: metadata.modelData.name
+                                    wrapMode: Text.WordWrap
+                                    color: palette.placeholderText
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: metadata.modelData.value
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            visible: Boolean(root.detail?.capturePlace)
+                            Layout.fillWidth: true
+                            spacing: 18
+
+                            Label {
+                                Layout.preferredWidth: root.searchMode ? 104 : 160
+                                Layout.alignment: Qt.AlignTop
+                                text: qsTr("Capture place")
+                                wrapMode: Text.WordWrap
+                                color: palette.placeholderText
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: root.detail?.capturePlace ?? ""
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        Flow {
+                            visible: Boolean(root.detail?.capturePlace)
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            ShellButton {
+                                objectName: "capturePlaceProviderCredit"
+                                text: qsTr("Powered by Geoapify")
+                                onClicked: Qt.openUrlExternally("https://www.geoapify.com/")
+                            }
+
+                            ShellButton {
+                                objectName: "capturePlaceSourceCredit"
+                                text: qsTr("© OpenStreetMap contributors")
+                                onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
+                            }
+
+                            Label {
+                                visible: text !== "" && !text.toLowerCase().includes("openstreetmap")
+                                text: root.detail?.capturePlaceAttribution ?? ""
+                                textFormat: Text.PlainText
+                            }
+                        }
                     }
                 }
             }

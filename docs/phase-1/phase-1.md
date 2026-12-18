@@ -260,13 +260,13 @@ Notes: Use one oMLX request per usable opening frame through the pinned connecto
 
 ### P1-M17 — Photo Search
 
-Status: Planned
+Status: Done
 
 Goal: Find library items by text and filters, including saved titles and descriptions before Analyze runs.
 
 Plan: [Overview](milestone-17-photo-search-overview.md) · [Architecture](milestone-17-photo-search-architecture.md)
 
-Notes: The owner will compare **Wuliangye**, **Woman**, and **Tea** with Google Photos. The expected photo can appear anywhere in the app's results. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions)
+Notes: The owner deferred the **Wuliangye**, **Woman**, and **Tea** Google Photos comparison to P1-M64. The expected photo can appear anywhere in the app's results. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions)
 
 ### P1-M18 — Visual Similarity and Themes
 
@@ -359,3 +359,4 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - Live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings for every screen.
 - Automated and live checks of keyboard navigation for every screen.
 - Long-running live tests deferred by earlier milestones, as recorded in their evidence.
+- The owner’s [three-query Google Photos comparison](milestone-17-photo-search-overview.md#google-photos-comparison) deferred from P1-M17.

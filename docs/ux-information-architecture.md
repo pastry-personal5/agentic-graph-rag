@@ -37,7 +37,7 @@ The **Settings** button opens a separate window described in the [Settings infor
 
 ## Destination layouts
 
-Browse, Import, Update and Analyze are implemented. Search, Traverse and Review describe planned capabilities, and their later workflow actions and filters are also planned.
+Find photos, Browse, Import, Update and Analyze are implemented. Ask, Traverse, Review and historical-record controls are planned.
 
 | Destination or mode | List pane | Content pane |
 |---------------------|-----------|--------------|

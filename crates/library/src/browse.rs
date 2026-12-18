@@ -28,21 +28,20 @@ const ACCOUNTS: &str = "accounts: COLLECT {
     RETURN a {.id, .address, .imported}
 }";
 
-const TITLE: &str = "title: coalesce(m.owner_title, head(COLLECT {
+pub(super) const TITLE: &str = "title: coalesce(m.owner_title, head(COLLECT {
     MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text
 }))";
-const DESCRIPTION: &str = "description: head(COLLECT {
+pub(super) const DESCRIPTION: &str = "description: head(COLLECT {
     MATCH (g:AGRGeneratedText {id: m.current_description_id}) RETURN g.text
 })";
-/// A video's effective findings and the frames of its current rendition that
-/// each one cites, read with the details.
-const FINDINGS: &str = "findings: CASE WHEN m.kind = 'video' THEN COLLECT {
+/// Effective findings and any supporting frames of the current rendition.
+const FINDINGS: &str = "findings: COLLECT {
     MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
     RETURN [c.predicate, v.text, COLLECT {
         MATCH (c)-[:AGR_SUPPORTED_BY]->(f:AGRVideoFrame {media_id: m.id, rendition: m.described_input})
         RETURN [f.offset_value, f.offset_timescale]
     }] AS finding ORDER BY c.predicate, v.text
-} ELSE [] END";
+}";
 
 /// What `read_row` expects for item `m`.
 pub(super) fn row_fields() -> String {

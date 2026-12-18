@@ -285,6 +285,8 @@ Persist a lease with the task's expected input revisions. A worker can fetch evi
 
 ## Search, exploration and answers
 
+Find photos reads current saved text, effective findings, and verified capture place from the local graph. Filter by canonical account copies and include only that account’s imported captions when a scope is selected. Require every term and rank by title coverage, description coverage, capture instant, and canonical ID. Continuation keys bind the rank, normalized query, account, library session, and visible revision. [Photo Search architecture](phase-1/milestone-17-photo-search-architecture.md)
+
 Use the [Neo4j vector index](https://neo4j.com/docs/cypher-manual/current/indexes/search-indexes/vector-indexes/) for approximate cosine search. Query it with the [`SEARCH` clause](https://neo4j.com/docs/cypher-manual/current/clauses/search/), which requires Cypher 25, so select that version explicitly in each query. Its filter accepts only properties declared in the index. Store the source account ID and a current flag on each embedding and declare both. Apply other filters after the search. Give each encoder version its own embedding label and index. Reject non-finite, zero or wrong-dimension inputs. Build a replacement population before switching versions. Query only after commit and index readiness. Show partial coverage during backfill. A failed index can be rebuilt from stored vectors.
 
 | Intent | Retrieval and evidence |

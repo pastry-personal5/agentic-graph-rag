@@ -6,6 +6,14 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Completed P1-M17 after the native synthetic Search walkthrough, including Command–F, ranked paging, account filtering, private previews, video findings, and single and queued bulk removal. [Acceptance evidence](milestone-17-photo-search-overview.md#implementation-evidence)
+
+- 2026-12-19 — The owner deferred the P1-M17 Google Photos comparison for Wuliangye, Woman, and Tea to P1-M64. [Acceptance procedure](milestone-17-photo-search-overview.md#google-photos-comparison)
+
+- 2026-12-19 — Implemented P1-M17 Find photos with local saved-text search, account filtering, ranked pages, private previews, and single and queued bulk removal. The existing schema met the warm response target on 100,000 synthetic items. [Implementation evidence](milestone-17-photo-search-overview.md#implementation-evidence)
+
+- 2026-12-19 — Reviewed P1-M17 with the owner. Proceed while the M16 native rerun remains open. Keep whole Latin words and saved spellings with English inflections and Han substring matching. Reuse Browse’s queued bulk removal, and add an index if the 100,000-item synthetic benchmark shows a need. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions)
+
 - 2026-12-19 — Reviewed P1-M16 and corrected rendition supersession, per-frame evidence slots and evidence signatures, embedded video capture-date provenance, video failure classification, and mixed-media Analyze labels. Isolated fixture app thumbnails from the owner's library assets and expanded the synthetic recovery, place, and Browse acceptance checks. [P1-M16 evidence](milestone-16-video-descriptions-and-evidence-overview.md#implementation-evidence)
 
 - 2026-12-19 — At the owner's request, P1-M16 makes the GPS in Takeout sidecar metadata eligible for capture place lookup for photos and videos. The order is sidecar `geoData`, then the location embedded in the verified file, then sidecar `geoDataExif`. This replaces the P1-M34 rule that only embedded GPS is sent. **Update library** is unchanged. [P1-M16 owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)

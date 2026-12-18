@@ -16,7 +16,7 @@ Item {
     readonly property bool viewerOrder: view.order === "viewer"
     readonly property bool hasSelection: (view.count ?? 0) > 0
     readonly property RemoveItemSheet bulkSheet: bulkSheetLoader.item as RemoveItemSheet
-    readonly property bool confirmationOpen: bulkSheet?.visible ?? false
+    readonly property bool confirmationOpen: bulkSheetLoader.confirmationOpen
     property var rows: []
     property bool restoring: false
     property int lastScroll: 0
@@ -377,20 +377,9 @@ Item {
 
     }
 
-    // Opens once the controller has resolved what a bulk removal would remove.
-    Loader {
+    BulkRemovalSheet {
         id: bulkSheetLoader
-        active: root.view.bulk?.count !== null && root.view.bulk?.count !== undefined
-        onLoaded: (item as RemoveItemSheet).open()
-        sourceComponent: RemoveItemSheet {
-            target: ({
-                bulk: true,
-                count: root.view.bulk?.count ?? 0,
-                elsewhere: root.view.bulk?.elsewhere ?? 0,
-                description: root.view.bulk?.summary ?? "",
-            })
-            onAccepted: root.controller.confirmRemoval()
-            onRejected: root.controller.cancelRemoval()
-        }
+        bulk: root.view.bulk
+        controller: root.controller
     }
 }

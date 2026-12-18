@@ -7,6 +7,7 @@ use agr_domain::{
         Selection, SelectionBase, date_rows,
     },
     removal::{self, RemovalStore},
+    search::live::{Cursor as SearchCursor, Page as SearchPage, Query},
 };
 use agr_library::{
     Connection, Failure,
@@ -25,6 +26,10 @@ use std::{
 };
 
 pub enum Action {
+    Search {
+        query: Query,
+        cursor: Option<SearchCursor>,
+    },
     Reload {
         viewport: Option<Position>,
         current: Option<String>,
@@ -58,6 +63,7 @@ pub enum Action {
         selection: Selection,
         viewer: bool,
         accounts: Vec<String>,
+        revision: Option<u64>,
     },
 }
 
@@ -101,6 +107,7 @@ impl Action {
             Self::Reload { .. }
             | Self::ViewerReload { .. }
             | Self::Reveal { .. }
+            | Self::Search { .. }
             | Self::Extend(_) => Lane::Window,
             Self::Details(_) => Lane::Details,
             Self::ViewerPreview { .. } => Lane::Preview,
@@ -132,6 +139,8 @@ pub struct Reply {
 }
 
 pub enum Data {
+    Searched(Option<SearchPage>),
+    StaleSelection,
     Reloaded {
         page: Page,
         accounts: Vec<AccountOption>,
@@ -159,6 +168,16 @@ pub enum Data {
 
 impl Action {
     fn read(&self, db: &Browse, scope: Option<&str>) -> Result<Reply, Failure> {
+        if let Self::Search { query, cursor } = self {
+            let read = db.search(query, scope, cursor.as_ref())?;
+            return Ok(Reply {
+                root: db.root().to_owned(),
+                baseline: read.baseline,
+                started: read.started,
+                observed: read.observed,
+                data: Data::Searched(read.value),
+            });
+        }
         if let Self::Poll(known) = self {
             let revision = db.revision()?;
             let accounts = if *known == Some(revision) {
@@ -303,7 +322,13 @@ impl Action {
                     selection,
                     viewer,
                     accounts,
+                    revision,
                 } => {
+                    if let Some(revision) = revision
+                        && db.revision()? != *revision
+                    {
+                        return Ok(Data::StaleSelection);
+                    }
                     let ids = match (viewer, scope) {
                         (true, Some(account)) => db.viewer_resolve(account, selection)?,
                         (true, None) => vec![],
@@ -316,7 +341,7 @@ impl Action {
                     };
                     Data::Resolved { ids, elsewhere }
                 }
-                Self::Poll(_) => unreachable!(),
+                Self::Poll(_) | Self::Search { .. } => unreachable!(),
                 Self::Removal(_) => unreachable!(),
             })
         })?;
@@ -483,8 +508,9 @@ impl BrowseWorker {
                         receiver,
                         action,
                     } = request;
-                    if epoch != Some(session) {
-                        epoch = Some(session);
+                    let binding = (library.clone(), session);
+                    if epoch.as_ref() != Some(&binding) {
+                        epoch = Some(binding);
                         opened = None;
                     }
                     let result = (|| {
