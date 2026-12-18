@@ -256,7 +256,7 @@ Goal: Describe videos from verified Takeout files, keep each video as one timeli
 
 Plan: [Overview](milestone-16-video-descriptions-and-evidence-overview.md) · [Architecture](milestone-16-video-descriptions-and-evidence-architecture.md)
 
-Notes: Use one oMLX request per usable opening frame through the pinned connector. Live Update library video descriptions follow once a viewer rendition can be acquired and verified. Videos also get a capture place from verified embedded location through the P1-M34 path. [Single-frame request](milestone-16-video-descriptions-and-evidence-architecture.md#qualify-the-single-frame-request) · [Owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
+Notes: Use one oMLX request per usable opening frame through the pinned connector. Live Update library video descriptions follow once a viewer rendition can be acquired and verified. Videos also get a capture place through the P1-M34 path, and Takeout photos and videos use sidecar GPS in the owner's order. [Single-frame request](milestone-16-video-descriptions-and-evidence-architecture.md#qualify-the-single-frame-request) · [Owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
 
 ### P1-M17 — Photo Search
 

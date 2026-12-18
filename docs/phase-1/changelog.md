@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — At the owner's request, P1-M16 makes the GPS in Takeout sidecar metadata eligible for capture place lookup for photos and videos. The order is sidecar `geoData`, then the location embedded in the verified file, then sidecar `geoDataExif`. This replaces the P1-M34 rule that only embedded GPS is sent. **Update library** is unchanged. [P1-M16 owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
+
 - 2026-12-18 — At the owner's request, P1-M16 also looks up a capture place for each video from the location embedded in the verified Takeout file, under the P1-M34 lookup, cache, quota and stop rules. The plan now follows the P1-M37 crate layout and upgrades from schema 11. [P1-M16 owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
 
 - 2026-12-18 — Completed P1-M14 and P1-M15 at the owner's request. Their reopened acceptance had already passed. On the code after P1-M37, `make check` (192 passed, 50 skipped) and `make test-full` (324 passed, 51 skipped, including `db-describe`, `db-analysis` and `db-upgrade` on fresh disposable Neo4j) passed. Live provider suites were not rerun. [P1-M14 evidence](milestone-14-photo-titles-and-descriptions-overview.md#acceptance-evidence) · [P1-M15 evidence](milestone-15-analyze-overview.md#acceptance-evidence)
