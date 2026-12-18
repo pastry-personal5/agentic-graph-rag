@@ -190,7 +190,7 @@ Notes: Completed with schema version 8, one attempt path for metered calls and p
 
 ### P1-M14 — Photo Titles and Descriptions
 
-Status: Active
+Status: Done
 
 Goal: Generate and store versioned photo titles and descriptions during Import and Update library. Make described photos available before Analyze runs.
 
@@ -220,7 +220,7 @@ Notes: Reuses single-item removal for each item. [Owner decisions](milestone-35-
 
 ### P1-M15 — Analyze
 
-Status: Active
+Status: Done
 
 Goal: Run Analyze on waiting or all described items for one or all accounts, publishing validated, connected triples with evidence and replacing prior AI findings after successful reanalysis.
 

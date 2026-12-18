@@ -1,6 +1,6 @@
 # P1-M14 — Photo Titles and Descriptions
 
-Status: Active
+Status: Done
 
 Generate a title and description from the original file for each eligible photo during Import and Update library. Show the saved pair in Browse and expose the current description revision for Analyze.
 

@@ -1,6 +1,6 @@
 # P1-M15 — Analyze Architecture
 
-Status: Active
+Status: Done
 
 Analyze reads committed photo descriptions and publishes versioned claims with evidence. Rust owns eligibility, dispatch policy, validation, and publication. Neo4j stores the frozen work set, task state, evidence, and receipts.
 

@@ -1,6 +1,6 @@
 # P1-M15 — Analyze
 
-Status: Active
+Status: Done
 
 Let the owner analyze waiting or all described photos for one or all accounts. Publish connected triples with evidence and replace an item's earlier AI findings only after a successful analysis.
 

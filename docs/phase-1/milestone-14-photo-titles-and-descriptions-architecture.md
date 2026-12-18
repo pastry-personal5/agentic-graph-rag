@@ -1,6 +1,6 @@
 # P1-M14 — Photo Titles and Descriptions Architecture
 
-Status: Active
+Status: Done
 
 Import and Update library commit photo description work with their source checkpoints. A shared dispatcher uses the saved photo title and description assignment, then publishes the title and description together for Browse and the P1-M15 Analyze handoff.
 
