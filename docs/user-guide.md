@@ -101,11 +101,11 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 ## Browse by capture time
 
-Open **Browse** and choose **All accounts** or a source account. The timeline starts with the newest capture time. **Unknown capture time** holds items with date-only values, times without a known timezone, or no recorded capture time. Select a row to see its retained image or video poster and source metadata in **Item details**. A described photo shows its saved title and description in **Findings**.
+Open **Browse** and select **Browse by capture time**, the calendar icon in the narrow bar beside the navigation sidebar. The capture date tree lists **All accounts** and each account, with years, months and days inside. Select one or more nodes to list their items, newest first. Command-click adds or removes a node, and Shift-click selects a range. Option-click a triangle to open or close everything inside it. A day comes from the item's local capture time, or from its capture time in your Mac's time zone. **Unknown capture time** holds items without a capture date, and in the list also items with date-only values or times without a known timezone. Select a row to see its retained image or video poster and source metadata in **Item details**. A described photo shows its saved title and description in **Findings**.
 
-Choose a single account and select **Google Photos order** to see positions observed during updates. A gap separates sequences whose relative order is unknown. **Unverified position** holds items without an observed link. When an item appears more than once in the timeline, each position opens the same item details.
+Select **Browse by Google Photos order**, the list icon, and choose an account to see positions observed during updates. A gap separates sequences whose relative order is unknown. **Unverified position** holds items without an observed link. When an item appears more than once in the timeline, each position opens the same item details.
 
-- Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline selects matching items throughout the account filter. Escape or **Clear selection** returns to the current item.
+- Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline selects matching items throughout the account filter. Escape or **Clear selection** in the **More** menu (•••) returns to the current item.
 - Committed items can appear while an import runs. When **Library changes available** appears, select **Refresh** to reload around your current position and keep the current item if it still matches.
 
 ## Analyze
@@ -128,7 +128,9 @@ In **Search**, use **Find photos** for a text query or **Ask** for a natural-lan
 
 Use **Confirm moves and copies** to check possible transfers between accounts. Confirmed moves keep the source record as history, which you can show with a filter. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
-In **Browse**, select an item and choose **Remove from library…** in **Item details**. The confirmation lists every affected account. Removal clears the local data for those accounts. The item stays in Google Photos, and older backups may still contain it.
+In **Browse**, select an item and choose **Remove from library…** in **Item details**. The confirmation lists every affected account.
+
+To remove many items at once, select nodes in the capture date tree and click its trash icon, or select items in the list and choose **Remove selected from library…** from the **More** menu. In Google Photos order, the trash icon sits above the list. The confirmation shows how many items will go and how many of them are also in other accounts, which lose them too. **Cancel** is the default. Confirming starts a removal job in **Jobs**, where you can stop, resume or cancel it between items. It removes only the items counted in the confirmation, so items imported later stay. Select **Refresh** in Browse to see the items it has removed. Each removed item appears in **Removed items** on its own. Removal clears the local data for those accounts. The item stays in Google Photos, and older backups may still contain it.
 
 The library skips known source keys for removed items on later imports and updates. It may miss a new source it has never linked to the item. Open **Removed items** and select **Allow reimport** to make the item eligible for a future import or update. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 

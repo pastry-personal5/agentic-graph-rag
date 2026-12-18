@@ -208,6 +208,16 @@ Plan: [Overview](milestone-34-photo-capture-place-overview.md) · [Architecture]
 
 Notes: Follows M14 Describe. Reads `GEOAPIFY_API_KEY` before the private YAML fallback and uses a persistent geography-aware cache capped at 128 GB per library. M15 Analyze can run while place lookup is pending. [Acceptance evidence](milestone-34-photo-capture-place-overview.md#acceptance-evidence)
 
+### P1-M35 — Browse Layout and Bulk Removal
+
+Status: Done
+
+Goal: Narrow the navigation sidebar, split Browse into capture time with a date tree and Google Photos order, and remove selected ranges or items in one queued job.
+
+Plan: [Overview](milestone-35-browse-layout-and-bulk-removal-overview.md) · [Architecture](milestone-35-browse-layout-and-bulk-removal-architecture.md)
+
+Notes: Reuses single-item removal for each item. [Owner decisions](milestone-35-browse-layout-and-bulk-removal-overview.md#owner-decisions) · [Acceptance evidence](milestone-35-browse-layout-and-bulk-removal-overview.md#acceptance-evidence)
+
 ### P1-M15 — Analyze
 
 Status: Active

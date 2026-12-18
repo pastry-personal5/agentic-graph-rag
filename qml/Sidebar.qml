@@ -37,8 +37,8 @@ FocusScope {
 
                 Layout.fillWidth: true
                 implicitHeight: 40
-                leftPadding: 11
-                rightPadding: 11
+                leftPadding: 8
+                rightPadding: 8
                 objectName: row.modelData.id
                 text: row.modelData.label
                 checkState: index === root.selectedIndex ? Qt.Checked : Qt.Unchecked

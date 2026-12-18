@@ -93,10 +93,11 @@ Run only the tests [related to the milestone](#test-scope-by-milestone).
 | `disposable_neo4j_repairs_mismatched_claims` | Analyze claim validation, repair feedback, or the attempt bound |
 | `disposable_neo4j_analyzes_with_ollama` | Live extraction through Ollama from seeded text and a synthetic HEIC import |
 | `disposable_neo4j_upgrades_a_previous_library` | The schema, library upgrade or backup checks |
-| `disposable_neo4j_browses_capture_time` | Capture order, account filters, read isolation, or the Browse indexes |
+| `disposable_neo4j_browses_capture_time` | Capture order, account filters, the capture date tree, read isolation, or the Browse indexes |
 | `disposable_neo4j_updates_the_library` | Viewer matching, Next links, step receipts, or update suppression |
 | `disposable_neo4j_recovers_foreground_update_after_restart` | Foreground update recovery across a Neo4j service restart |
 | `disposable_neo4j_removes_shared_items` | Removal, Allow reimport, thumbnail cleanup, or tasks of removed items |
+| `disposable_neo4j_runs_bulk_removal` | Remove jobs, their frozen items, stop and resume, or Google Photos order selection |
 | `disposable_neo4j_imports_a_private_export` | Nothing before P1-M64, where it is an acceptance check |
 
 Run `cargo test --quiet disposable_neo4j_recovers_planned_initialization -- --ignored`. Set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema`, or `lost_commit` to exercise recovery at that point. For the running app, `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` selects the private settings directory. The app then reads `global_config.yaml` from that directory and ignores the one in `config/`.

@@ -13,6 +13,11 @@ Item {
         Item {}
     }
 
+    Component {
+        id: fixtureBar
+        Item { implicitWidth: 44 }
+    }
+
     StubJobs { id: jobs }
     StubViewer { id: viewer }
 
@@ -94,6 +99,34 @@ Item {
             compare(workspace.listWidth, workspace.listMaximum);
             shell.width = 1750;
             tryCompare(workspace, "listWidth", desired);
+        }
+
+        function test_sidePanesKeepTheContentPaneUsable() {
+            compare(control("navigationSidebar").width, 160);
+            const workspace = control("workspace");
+            shell.width = 1500;
+            tryCompare(shell, "width", 1500);
+            shell.destinationList = fixtureList;
+            workspace.sideBar = fixtureBar;
+            workspace.sidePanel = fixtureList;
+            const side = control("sideDivider");
+            tryCompare(side, "visible", true);
+            compare(workspace.sideBarWidth, 44);
+            tryCompare(workspace, "sideWidth", 200);
+            const content = control("contentPane");
+            tryVerify(() => content.width >= 520);
+            side.forceActiveFocus();
+            for (let index = 0; index < 8; ++index)
+                keyClick(Qt.Key_Right);
+            tryCompare(workspace, "sideWidth", 320);
+            compare(JSON.parse(workspace.widths)[workspace.destination + ".side"], 320);
+            const list = control("listDivider");
+            list.forceActiveFocus();
+            for (let index = 0; index < 40; ++index)
+                keyClick(Qt.Key_Right);
+            tryCompare(workspace, "listWidth", workspace.listMaximum);
+            tryVerify(() => content.width >= 519);
+            verify(workspace.sideWidth >= workspace.sideMinimum);
         }
 
         function test_browserCoversTheWorkspaceAndRestoresFocus() {

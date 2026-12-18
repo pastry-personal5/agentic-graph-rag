@@ -2,12 +2,15 @@
 
 use crate::{
     browse_controller::ffi::BrowseController,
-    local_library::{Connection, Failure, browse::Browse},
+    local_library::{
+        Connection, Failure,
+        browse::{Browse, DateFilter},
+    },
 };
 use agentic_graph_rag_core::{
     browse::{
-        AccountOption, Cursor, CursorOrder, Details, Located, Page, Position, Row, Selection,
-        SelectionBase,
+        AccountOption, Cursor, CursorOrder, DateRow, Details, Located, Page, Position, Row,
+        Selection, SelectionBase, date_rows,
     },
     removal::{self, RemovalStore},
 };
@@ -49,6 +52,15 @@ pub enum Action {
     ViewerCount(Selection),
     Poll(Option<u64>),
     Removal(RemovalAction),
+    /// The capture date tree, dated in this time zone.
+    DateTree(String),
+    /// The items a bulk removal would remove. `accounts` names the selected
+    /// accounts; empty means every account.
+    Resolve {
+        selection: Selection,
+        viewer: bool,
+        accounts: Vec<String>,
+    },
 }
 
 pub const REMOVED_PAGE: usize = 48;
@@ -78,7 +90,10 @@ pub enum Lane {
     Count,
     Preview,
     Poll,
+    Tree,
 }
+
+pub const LANES: usize = 7;
 
 impl Action {
     pub fn lane(&self) -> Lane {
@@ -91,7 +106,8 @@ impl Action {
             Self::ViewerPreview { .. } => Lane::Preview,
             Self::Count(_) | Self::ViewerCount(_) => Lane::Count,
             Self::Poll(_) => Lane::Poll,
-            Self::Removal(_) => Lane::Removal,
+            Self::Removal(_) | Self::Resolve { .. } => Lane::Removal,
+            Self::DateTree(_) => Lane::Tree,
         }
     }
 }
@@ -101,6 +117,7 @@ pub struct Request {
     pub session: u64,
     pub id: u64,
     pub scope: Option<String>,
+    pub filter: Option<DateFilter>,
     pub receiver: CxxQtThread<BrowseController>,
     pub action: Action,
 }
@@ -131,6 +148,12 @@ pub enum Data {
     Count(u64),
     Polled(Option<Vec<AccountOption>>),
     Removal(Result<RemovalData, removal::Problem>),
+    DateTree(Vec<DateRow>),
+    Resolved {
+        ids: Vec<String>,
+        /// Items that also have a copy in an account outside the selection.
+        elsewhere: u64,
+    },
 }
 
 impl Action {
@@ -162,11 +185,12 @@ impl Action {
                     selection,
                 } => {
                     let current = match current {
-                        Some(id) => position(db, scope, id)?,
-                        None => Located::Missing,
+                        Some(id) if db.in_filter(id)? => position(db, scope, id)?,
+                        _ => Located::Missing,
                     };
                     let mut page = None;
                     if let Some(key) = viewport
+                        && db.in_filter(&key.id)?
                         && let Located::Found(around) = db.around(scope, &key.id)?
                     {
                         page = Some(around);
@@ -211,8 +235,10 @@ impl Action {
                         range,
                     }
                 }
-                Self::Reveal { id, account } => Data::Revealed {
-                    found: db.around(account.as_deref().or(scope), id)?,
+                // Capture order reads every account; the account only picks
+                // the Google Photos order scope afterward.
+                Self::Reveal { id, .. } => Data::Revealed {
+                    found: db.around(scope, id)?,
                     accounts: db.accounts()?,
                 },
                 Self::ViewerReload {
@@ -268,6 +294,27 @@ impl Action {
                     Some(account) => db.viewer_count(account, selection)?,
                     None => 0,
                 }),
+                Self::DateTree(zone) => {
+                    let accounts: Vec<_> = db.accounts()?.into_iter().map(|a| a.id).collect();
+                    Data::DateTree(date_rows(&db.date_counts(zone)?, &accounts))
+                }
+                Self::Resolve {
+                    selection,
+                    viewer,
+                    accounts,
+                } => {
+                    let ids = match (viewer, scope) {
+                        (true, Some(account)) => db.viewer_resolve(account, selection)?,
+                        (true, None) => vec![],
+                        (false, _) => db.resolve(scope, selection)?,
+                    };
+                    let elsewhere = if accounts.is_empty() || ids.is_empty() {
+                        0
+                    } else {
+                        db.held_elsewhere(&ids, accounts)?
+                    };
+                    Data::Resolved { ids, elsewhere }
+                }
                 Self::Poll(_) => unreachable!(),
                 Self::Removal(_) => unreachable!(),
             })
@@ -431,6 +478,7 @@ impl BrowseWorker {
                         session,
                         id,
                         scope,
+                        filter,
                         receiver,
                         action,
                     } = request;
@@ -447,7 +495,9 @@ impl BrowseWorker {
                                     .open_for_browse(&library, session)?,
                             );
                         }
-                        let db = opened.as_ref().ok_or(Failure::Unavailable)?;
+                        let db = opened.as_mut().ok_or(Failure::Unavailable)?;
+                        db.filter = filter;
+                        let db = &*db;
                         match &action {
                             Action::Removal(action) => action.run(&connection, &library, db),
                             _ => action.read(db, scope.as_deref()),

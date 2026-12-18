@@ -58,6 +58,8 @@ pub enum Reason {
     LibraryUnavailable,
     Owner,
     Storage,
+    /// Other writes kept changing the library under a removal.
+    LibraryChanged,
     Source(Interruption),
     Update(UpdateReason),
     /// Metered tasks wait for a higher call limit.
@@ -75,6 +77,7 @@ impl Reason {
             Self::LibraryUnavailable => "library_unavailable",
             Self::Owner => "owner",
             Self::Storage => "storage",
+            Self::LibraryChanged => "library_changed",
             Self::Source(reason) => reason.code(),
             Self::Update(reason) => reason.code(),
             Self::CallLimit => "call_limit",
@@ -95,6 +98,7 @@ impl Reason {
             Self::LibraryUnavailable,
             Self::Owner,
             Self::Storage,
+            Self::LibraryChanged,
             Self::CallLimit,
         ]
         .into_iter()
@@ -193,6 +197,7 @@ pub enum Kind {
     Import,
     Update,
     Analyze,
+    Remove,
 }
 
 impl Kind {
@@ -201,6 +206,7 @@ impl Kind {
             Self::Import => "import",
             Self::Update => "update",
             Self::Analyze => "analyze",
+            Self::Remove => "remove",
         }
     }
 }
@@ -217,6 +223,14 @@ pub enum Payload {
         account_id: String,
         start_item: String,
     },
+    /// Remove whole items from the library, as single removal does.
+    Remove {
+        /// The ranges the owner confirmed, as the sheet showed them.
+        summary: String,
+        /// The frozen items. Only a request carries them: the store keeps one
+        /// task for each, so a loaded job has none here.
+        media_ids: Vec<String>,
+    },
 }
 
 impl Payload {
@@ -225,13 +239,14 @@ impl Payload {
             Self::Import(_) => Kind::Import,
             Self::Update { .. } => Kind::Update,
             Self::Analyze { .. } => Kind::Analyze,
+            Self::Remove { .. } => Kind::Remove,
         }
     }
 
     pub fn export(&self) -> Option<&Selection> {
         match self {
             Self::Import(selection) => Some(selection),
-            Self::Update { .. } | Self::Analyze { .. } => None,
+            Self::Update { .. } | Self::Analyze { .. } | Self::Remove { .. } => None,
         }
     }
 }
@@ -492,6 +507,7 @@ pub enum Phase {
     Describing,
     Updating,
     Analyzing,
+    Removing,
 }
 
 impl Phase {
@@ -503,6 +519,7 @@ impl Phase {
             Self::Describing => "describing",
             Self::Updating => "updating",
             Self::Analyzing => "analyzing",
+            Self::Removing => "removing",
         }
     }
 }

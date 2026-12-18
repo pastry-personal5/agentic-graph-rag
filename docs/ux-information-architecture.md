@@ -20,6 +20,8 @@ Main window
 │   │   ├── Analyze
 │   │   ├── Review
 │   │   └── Settings button (opens the Settings window)
+│   ├── Side bar (optional, such as the Browse view bar)
+│   ├── Side panel (optional, such as the capture date tree)
 │   ├── List pane (optional)
 │   └── Content pane
 └── Bottom pane (full window width, below the entire middle row)
@@ -29,7 +31,7 @@ Main window
     └── Problems (unresolved failures and blocks)
 ```
 
-The middle row contains the navigation sidebar, optional list pane and content pane from left to right. The [bottom pane](ux-gui.md#bottom-pane) sits at the bottom of the main window, beneath the entire middle row. Both the expanded pane and the collapsed tab strip span the full window width. A horizontal divider at the top of the expanded pane adjusts its height and the height available to the middle row. The toolbar, navigation sidebar and bottom pane stay available across destinations. Where a list pane is present, its divider lets the owner redistribute space between the list and content. Otherwise the content pane fills the available space beside the navigation sidebar.
+The middle row contains the navigation sidebar, optional side bar, optional side panel, optional list pane and content pane from left to right. The side panel has its own divider, and the content pane keeps at least 520 points. The [bottom pane](ux-gui.md#bottom-pane) sits at the bottom of the main window, beneath the entire middle row. Both the expanded pane and the collapsed tab strip span the full window width. A horizontal divider at the top of the expanded pane adjusts its height and the height available to the middle row. The toolbar, navigation sidebar and bottom pane stay available across destinations. Where a list pane is present, its divider lets the owner redistribute space between the list and content. Otherwise the content pane fills the available space beside the navigation sidebar.
 
 The **Settings** button opens a separate window described in the [Settings information architecture](ux-settings-information-architecture.md).
 
@@ -39,14 +41,15 @@ The **Settings** button opens a separate window described in the [Settings infor
 |---------------------|-----------|--------------|
 | Search · Find photos | Search results and filters | Search mode control, search field and photo actions above a two-column view. The photo is on the left. The title, Findings, Metadata and any confirmed move history form a vertical column on the right. |
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
-| Browse | Timeline | Details for the selected photo or video. |
+| Browse · Capture time | Side bar: Browse view bar. Side panel: capture date tree. List pane: thumbnail list of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
+| Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Graph | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
 | Import history | Import history | Import setup or progress for the selected import. |
 | Update library | Update history | Update setup or progress for the selected update. |
 | Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
 | Review | Review history | Review setup, or progress and changes for the selected review. |
 
-Filters near the photo search results, question field and timeline let the owner select an account and include historical records. The timeline contains the order control. Browse also opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
+Filters near the photo search results, question field and timeline let the owner select an account and include historical records. The Browse view bar chooses the timeline's order. Browse also opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 
 Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
 

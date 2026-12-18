@@ -16,6 +16,7 @@ Item {
             width: 1500
             height: 900
             property alias timelineOpen: timelineLoader.active
+            property alias timeline: timelineLoader.item
             property alias stub: controller
             property alias details: detailsPane
 
@@ -32,12 +33,17 @@ Item {
                     viewport: "", offset: 0, focus: "", current: "", scroll: "", scrollEpoch: 0,
                     revealEpoch: 0, selected: {}, count: 0, bulkSelection: false, details: null,
                     removeRevision: "42", libraryEpoch: "1",
-                    removal: {busy: false, notice: "", rows: []}
+                    removal: {busy: false, notice: "", rows: []},
+                    order: "capture", dateNodes: [],
+                    bulk: {resolving: false, count: null, elsewhere: 0, summary: ""},
+                    dateTree: []
                 })
                 property string view: JSON.stringify(state)
                 property string selectionCommand: ""
                 property string keyboardCommand: ""
                 property string removalCommand: ""
+                property var dateCommands: []
+                property string bulkCommand: ""
 
                 function rememberViewport(id, offset) {
                     state.viewport = id
@@ -75,6 +81,22 @@ Item {
                     removalCommand = "allow " + id
                     const rows = state.removal.rows.filter(row => row.id !== id)
                     update({removal: {busy: false, notice: "", rows: rows}})
+                }
+                function selectDateNodes(keys) {
+                    dateCommands = dateCommands.concat([keys])
+                    update({dateNodes: JSON.parse(keys)})
+                }
+                function prepareRemoval(fromTree, summary) {
+                    bulkCommand = ["prepare", fromTree, summary].join(" ")
+                    update({bulk: {resolving: false, count: 1240, elsewhere: 312, summary: summary}})
+                }
+                function confirmRemoval() {
+                    bulkCommand = "confirm"
+                    update({bulk: {resolving: false, count: null, elsewhere: 0, summary: ""}})
+                }
+                function cancelRemoval() {
+                    bulkCommand = "cancel"
+                    update({bulk: {resolving: false, count: null, elsewhere: 0, summary: ""}})
                 }
                 function update(changes) {
                     state = Object.assign({}, state, changes)
@@ -144,12 +166,11 @@ Item {
         function test_googlePhotosOrderLabelsGapsAndUnverifiedItems() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)
-            const order = findChild(app, "browseOrder")
-            tryCompare(order, "currentIndex", 0)
-            order.currentIndex = 1
-            order.activated(1)
-            compare(app.stub.state.order, "viewer")
-            app.stub.update({account: "a"})
+            const account = findChild(app, "browseAccount")
+            compare(account.visible, false)
+            app.stub.update({order: "viewer", account: "a"})
+            tryCompare(account, "visible", true)
+            compare(findChild(app, "removeSelectedButton").visible, true)
             const photo = {kind: "photo", instant: null, localTime: null, accounts: ["fixture@example.invalid"], image: ""}
             app.stub.rows = JSON.stringify(["first", "second", "unverified"].map((group, index) =>
                 Object.assign({}, photo, {id: "v:" + index, group: group})))
@@ -245,6 +266,7 @@ Item {
         function test_pointerAndKeyboardCommandsAreScoped() {
             const app = createTemporaryObject(browseFixture, root)
             verify(!!app, "Component exists")
+            app.stub.update({order: "viewer"})
             const list = findChild(app, "browseTimeline")
             verify(!!list, "Object exists")
             tryCompare(list, "count", 48)
@@ -275,10 +297,13 @@ Item {
             keyClick(Qt.Key_A, Qt.ControlModifier)
             compare(app.stub.state.account, "a")
             compare(app.stub.keyboardCommand, "clear")
-            app.stub.update({bulkSelection: true, count: 2})
-            const clear = findChild(app, "browseClearSelection")
-            verify(!!clear, "Object exists")
-            mouseClick(clear)
+            app.stub.update({count: 2})
+            const clear = findChild(app, "browseMoreMenu").itemAt(1)
+            compare(clear.objectName, "browseMenuClearSelection")
+            tryCompare(clear, "enabled", true)
+            app.stub.keyboardCommand = ""
+            clear.triggered()
+            compare(app.stub.keyboardCommand, "clear")
             tryCompare(list, "activeFocus", true)
         }
 
@@ -309,7 +334,7 @@ Item {
             const list = findChild(app, "browseTimeline")
             tryCompare(list, "count", 1)
             tryVerify(() => list.itemAtIndex(0))
-            compare(findChild(list.itemAtIndex(0), "browseRowAccounts").text, "a@example.invalid, b@example.invalid")
+            compare(list.itemAtIndex(0).accounts, "a@example.invalid, b@example.invalid")
             const details = {row: photo, duration: null, poster: null, accountValues: [
                 {account: "a@example.invalid", instant: 0, localTime: null, caption: "First"},
                 {account: "b@example.invalid", instant: null, localTime: "2026-12-12", caption: null}]}
@@ -323,6 +348,7 @@ Item {
         function test_windowReplacementRestoresViewportAndFocus() {
             const app = createTemporaryObject(browseFixture, root)
             verify(!!app, "Component exists")
+            app.stub.update({order: "viewer"})
             const list = findChild(app, "browseTimeline")
             const filter = findChild(app, "browseAccount")
             verify(!!list, "Object exists")
@@ -368,5 +394,173 @@ Item {
             app.stub.update({details: {row: photo, origin: "sidecar", duration: null, poster: null}})
             tryVerify(() => app.details.captureText === "1970-01-01 00:00:00 UTC")
         }
+
+        function test_dateTreeSelectsTheUnionOfNodes() {
+            const tree = createTemporaryObject(dateTreeFixture, root)
+            verify(!!tree, "Component exists")
+            const stub = tree.stub
+            const list = findChild(tree, "captureDateTree")
+            // Every node starts expanded under All accounts.
+            tryCompare(list, "count", 5)
+            const row = key => findChild(list, "dateNode:" + key)
+            tryVerify(() => row("//2019///"))
+            compare(tree.tree.label(stub.state.dateTree[5]), Qt.locale().standaloneMonthName(2, Locale.LongFormat))
+            verify(row("////").selected)
+            mouseClick(row("//2019///"))
+            compare(stub.dateCommands.pop(), JSON.stringify(["//2019///"]))
+            mouseClick(row("//2021///"), 20, 10, Qt.LeftButton, Qt.ControlModifier)
+            compare(stub.dateCommands.pop(), JSON.stringify(["//2019///", "//2021///"]))
+            tryVerify(() => row("//2021///").selected && row("//2019///").selected)
+            // Command-click deselects again, and Shift-click selects the shown range.
+            mouseClick(row("//2021///"), 20, 10, Qt.LeftButton, Qt.ControlModifier)
+            compare(stub.dateCommands.pop(), JSON.stringify(["//2019///"]))
+            mouseClick(row("////unknown"), 20, 10, Qt.LeftButton, Qt.ShiftModifier)
+            compare(stub.dateCommands.pop(), JSON.stringify(["//2021///", "//2019///", "////unknown"]))
+            // Option-clicking a disclosure triangle opens every node inside it.
+            mouseClick(findChild(row("//2019///"), "disclosure"), 5, 5, Qt.LeftButton, Qt.AltModifier)
+            tryCompare(list, "count", 7)
+            compare(stub.dateCommands.length, 0)
+            mouseClick(findChild(row("//2019///"), "disclosure"))
+            tryCompare(list, "count", 5)
+            // Selecting All accounts again shows the whole library.
+            mouseClick(row("////"))
+            compare(stub.dateCommands.pop(), "[]")
+
+            stub.update({dateNodes: ["//2019/3//", "a////unknown"]})
+            const remove = findChild(tree, "removeSelectedButton")
+            tryCompare(remove, "enabled", true)
+            mouseClick(remove)
+            compare(stub.bulkCommand, "prepare true March 2019, fixture@example.invalid · Unknown capture time"
+                .replace("March", Qt.locale().standaloneMonthName(2, Locale.LongFormat)))
+        }
+
+        function test_moreMenuAndBulkConfirmation() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(!!app, "Component exists")
+            const menu = findChild(app, "browseMoreMenu")
+            verify(!!menu, "Menu exists")
+            const all = menu.itemAt(0)
+            const remove = menu.itemAt(3)
+            compare(remove.objectName, "browseMenuRemoveSelected")
+            compare(remove.enabled, false)
+            tryCompare(all, "enabled", true)
+            all.triggered()
+            compare(app.stub.keyboardCommand, "all")
+            app.stub.update({count: 2})
+            tryCompare(remove, "enabled", true)
+            remove.triggered()
+            compare(app.stub.bulkCommand, "prepare false ")
+            const timeline = app.timeline
+            tryVerify(() => timeline.confirmationOpen)
+            const sheet = timeline.bulkSheet
+            compare(sheet.title, "Remove 1,240 items from library?".replace("1,240", Number(1240).toLocaleString(Qt.locale(), "f", 0)))
+            const elsewhere = findChild(sheet, "removeElsewhere")
+            verify(elsewhere.visible)
+            verify(elsewhere.text.includes("also in other accounts"))
+            const cancel = findChild(sheet.footer, "keepLibraryItem")
+            tryCompare(cancel, "activeFocus", true)
+            // Return chooses Cancel, the default button.
+            keyClick(Qt.Key_Return)
+            tryCompare(app.stub, "bulkCommand", "cancel")
+            app.stub.bulkCommand = ""
+            remove.triggered()
+            tryVerify(() => timeline.confirmationOpen)
+            mouseClick(findChild(timeline.bulkSheet.footer, "keepLibraryItem"))
+            tryCompare(app.stub, "bulkCommand", "cancel")
+            remove.triggered()
+            tryVerify(() => timeline.confirmationOpen)
+            const confirm = findChild(timeline.bulkSheet.footer, "confirmRemoveLibraryItem")
+            mouseClick(confirm)
+            tryCompare(app.stub, "bulkCommand", "confirm")
+            tryVerify(() => !timeline.confirmationOpen)
+        }
+
+        function test_viewBarSwitchesViews() {
+            const bar = createTemporaryObject(viewBarFixture, root)
+            verify(!!bar, "Component exists")
+            const capture = findChild(bar, "browseByCaptureTime")
+            const viewer = findChild(bar, "browseByGooglePhotosOrder")
+            verify(capture.checked)
+            compare(viewer.Accessible.name, "Browse by Google Photos order")
+            mouseClick(viewer)
+            compare(bar.chosenOrder, "viewer")
+            // The checked view follows the controller, not the click.
+            verify(capture.checked && !viewer.checked)
+            bar.order = "viewer"
+            verify(viewer.checked && !capture.checked)
+        }
+
+        function test_removalJobsAreNamedByTheirRanges() {
+            const words = createTemporaryObject(jobWordsFixture, root)
+            compare(words.title({kind: "remove", removeSummary: "2019", analysisProgress: {total: 5}}),
+                "Remove from library · 2019")
+            compare(words.title({kind: "remove", removeSummary: "", analysisProgress: {total: 5}}),
+                "Remove from library · 5 items")
+            compare(words.title({kind: "remove", removeSummary: ""}), "Remove from library")
+            compare(words.status({kind: "remove", state: "running", phase: "removing",
+                analysisProgress: {total: 5, succeeded: 2, skipped: 1}}), "Running · Removing from library · 3 of 5 done")
+            compare(words.reason({reason: "library_changed"}).length > 0, true)
+        }
+    }
+
+    Component {
+        id: dateTreeFixture
+
+        Item {
+            width: 260
+            height: 600
+            property alias stub: tree.stubController
+            property alias tree: tree
+
+            App.CaptureDateTree {
+                id: tree
+                property QtObject stubController: QtObject {
+                    property var state: ({})
+                    property var dateCommands: []
+                    property string bulkCommand: ""
+                    function selectDateNodes(keys) {
+                        dateCommands = dateCommands.concat([keys])
+                        update({dateNodes: JSON.parse(keys)})
+                    }
+                    function prepareRemoval(fromTree, summary) { bulkCommand = ["prepare", fromTree, summary].join(" ") }
+                    function update(changes) { state = Object.assign({}, state, changes) }
+                    Component.onCompleted: state = {status: "ready", dateNodes: [], bulk: {resolving: false},
+                        dateTree: root.browseDateRows}
+                }
+                anchors.fill: parent
+                controller: stubController
+                view: stubController.state
+            }
+        }
+    }
+
+    readonly property var browseDateRows: [
+        {key: "////", depth: 0, count: 6, leaf: false, account: null, address: null},
+        {key: "//2021///", depth: 1, count: 1, leaf: false, account: null, year: 2021},
+        {key: "//2021/3//", depth: 2, count: 1, leaf: false, account: null, year: 2021, month: 3},
+        {key: "//2021/3/1/", depth: 3, count: 1, leaf: true, account: null, year: 2021, month: 3, day: 1},
+        {key: "//2019///", depth: 1, count: 3, leaf: false, account: null, year: 2019},
+        {key: "//2019/3//", depth: 2, count: 3, leaf: false, account: null, year: 2019, month: 3},
+        {key: "//2019/3/14/", depth: 3, count: 3, leaf: true, account: null, year: 2019, month: 3, day: 14},
+        {key: "////unknown", depth: 1, count: 2, leaf: true, account: null, unknown: true},
+        {key: "a////", depth: 0, count: 2, leaf: false, account: "a", address: "fixture@example.invalid"},
+        {key: "a////unknown", depth: 1, count: 2, leaf: true, account: "a", address: "fixture@example.invalid", unknown: true}
+    ]
+
+    Component {
+        id: viewBarFixture
+
+        App.BrowseViewBar {
+            property string chosenOrder: ""
+            height: 200
+            order: "capture"
+            onChosen: order => chosenOrder = order
+        }
+    }
+
+    Component {
+        id: jobWordsFixture
+
+        App.JobText {}
     }
 }

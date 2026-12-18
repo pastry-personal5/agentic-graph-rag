@@ -658,6 +658,7 @@ impl Service {
                 Outcome::Interrupted(_) => Some(Reason::Internal),
                 Outcome::UpdateInterrupted(reason) => Some(Reason::Update(reason)),
                 Outcome::Storage => Some(Reason::Storage),
+                Outcome::LibraryChanged => Some(Reason::LibraryChanged),
                 Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
                 Outcome::CallLimit => Some(Reason::CallLimit),
                 Outcome::Waiting(reason) => Some(Reason::Wait(reason)),
@@ -719,7 +720,9 @@ impl Service {
         };
         let (epoch, queue) = (open.epoch, &open.queue);
         let result = match command {
-            Command::Start(request) if request.payload.kind() == Kind::Import => {
+            Command::Start(request)
+                if matches!(request.payload.kind(), Kind::Import | Kind::Remove) =>
+            {
                 queue.start(&request).map(|job| {
                     let _ = self.wake.try_send(());
                     self.send(Update::Started(job));

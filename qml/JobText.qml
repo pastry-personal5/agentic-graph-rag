@@ -11,6 +11,11 @@ QtObject {
     }
 
     function title(job: var): string {
+        if (job.kind === "remove")
+            // A job that was just queued has no counts yet.
+            return job.removeSummary ? qsTr("Remove from library · %1").arg(job.removeSummary)
+                : job.analysisProgress?.total ? qsTr("Remove from library · %L1 items").arg(job.analysisProgress.total)
+                : qsTr("Remove from library")
         if (job.kind === "analyze")
             return qsTr("Analyze · %1").arg(job.account || qsTr("All accounts"))
         return job.kind === "update" ? qsTr("Update library · %1").arg(job.account)
@@ -30,6 +35,9 @@ QtObject {
     }
 
     function percent(job: var): string {
+        const removal = job.kind === "remove" ? job.analysisProgress : null
+        if (removal)
+            return qsTr("%L1 of %L2 done").arg(removal.succeeded + removal.skipped).arg(removal.total)
         const progress = job.progress
         return job.phase === "importing" && progress && progress.total > 0
             ? qsTr("%1%").arg(Math.floor(100 * progress.cursor / progress.total)) : ""
@@ -42,6 +50,7 @@ QtObject {
         case "describing": return qsTr("Writing titles and descriptions")
         case "verifying": return qsTr("Verifying export")
         case "analyzing": return qsTr("Analyzing photos")
+        case "removing": return qsTr("Removing from library")
         case "updating": return qsTr("Updating library")
         default: return ""
         }
@@ -150,6 +159,8 @@ QtObject {
             return qsTr("The library was unavailable while this job ran. Resume it to continue from its checkpoint.")
         case "storage":
             return qsTr("The app could not save files. Free some disk space and check folder access, then resume.")
+        case "library_changed":
+            return qsTr("Other changes to the library kept interrupting the removal. Resume when they finish.")
         case "import_incomplete":
             return qsTr("Finish the account’s initial import, then start a new update.")
         case "viewer_account":

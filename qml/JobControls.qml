@@ -45,6 +45,8 @@ GridLayout {
     }
 
     function label(action: string): string {
+        if (job?.kind === "remove")
+            return qsTr("%1, removal from library").arg(action)
         if (job?.kind === "analyze")
             return qsTr("%1, analysis for %2").arg(action).arg(job.account || qsTr("All accounts"))
         return job?.kind === "update" ? qsTr("%1, update for %2").arg(action).arg(job.account)

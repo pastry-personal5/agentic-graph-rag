@@ -128,7 +128,7 @@ Only analyzed items can be reviewed. Show how many selected items are left out b
 
 ## Jobs and the job queue
 
-Each import, analysis and review is a **job**. Jobs run one at a time and enter the queue at the end when started or at the front when resumed. **Update library** uses a separate foreground session.
+Each import, analysis, review and bulk removal is a **job**. Jobs run one at a time and enter the queue at the end when started or at the front when resumed. **Update library** uses a separate foreground session.
 
 ```text
 Start ──▶ Queued ──▶ Running ──▶ Done or Failed
@@ -180,10 +180,10 @@ After an account's initial import, open a photo in its main Google Photos timeli
 
 Offer both orders over the same library.
 
-- **Capture date and time** follows the effective capture timestamps across all accounts or within a selected account. Show items with missing or incomparable timestamps separately.
+- **Capture date and time** follows the effective capture timestamps across all accounts. A capture date tree selects accounts, years, months, days and items without a capture time, and the timeline shows the union of the selected nodes. An item's date is its local capture time, or its capture instant in the Mac's time zone. Show items with missing or incomparable timestamps separately.
 - **Google Photos order** follows each account's verified Next relationships from its main viewer timeline. Show gaps and items whose order is still unverified. Keep each account's timeline independent. Takeout archive order, album order and capture time provide no evidence of viewer adjacency. [Takeout and viewing order](archive/research/p1-m1/timeline-and-scale.md#google-takeout-and-viewing-order)
 
-If a later pass observes A → C where the viewer previously showed A → B → C, replace the old sequence with A → C. Keep B and its information in the graph until the owner removes it. Later imports and updates skip a removed item until the owner selects **Allow reimport** in **Removed items**. A later run can then add the item again without its earlier corrections. A capture-time correction can change chronological placement and leaves observed viewer links intact.
+If a later pass observes A → C where the viewer previously showed A → B → C, replace the old sequence with A → C. Keep B and its information in the graph until the owner removes it. Later imports and updates skip a removed item until the owner selects **Allow reimport** in **Removed items**. The owner can also remove selected date tree nodes or selected items in one **Remove** job. The job removes each whole item, as **Remove from library…** does, including its copies from other accounts and its analysis and corrections. It removes only the items counted when the owner confirmed, one at a time, so **Stop**, **Resume** and **Cancel** apply between items and each removed item appears in **Removed items** on its own. A later run can then add the item again without its earlier corrections. A capture-time correction can change chronological placement and leaves observed viewer links intact.
 
 ### Bulk movement between accounts
 

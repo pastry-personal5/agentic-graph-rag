@@ -12,6 +12,10 @@ Item {
     readonly property string accountData: JSON.stringify(view.accounts)
     readonly property var accounts: [{id: "", address: qsTr("All accounts")}].concat(JSON.parse(accountData))
     readonly property bool timelineHasFocus: timeline.activeFocus
+    readonly property bool viewerOrder: view.order === "viewer"
+    readonly property bool hasSelection: (view.count ?? 0) > 0
+    readonly property RemoveItemSheet bulkSheet: bulkSheetLoader.item as RemoveItemSheet
+    readonly property bool confirmationOpen: bulkSheet?.visible ?? false
     property var rows: []
     property bool restoring: false
     property int lastScroll: 0
@@ -19,6 +23,10 @@ Item {
 
     function focusTimeline(): void {
         timeline.forceActiveFocus()
+    }
+
+    function removeSelected(): void {
+        controller.prepareRemoval(false, "")
     }
 
     function indexFor(id: string): int {
@@ -110,24 +118,96 @@ Item {
             Layout.margins: 14
             spacing: 7
 
-            ComboBox {
-                objectName: "browseOrder"
+            RowLayout {
                 Layout.fillWidth: true
-                Accessible.name: qsTr("Timeline order")
-                model: [qsTr("Capture date and time"), qsTr("Google Photos order")]
-                currentIndex: root.view.order === "viewer" ? 1 : 0
-                enabled: root.view.status !== "unavailable"
-                onActivated: root.controller.setOrder(currentIndex === 1 ? "viewer" : "capture")
-            }
+                spacing: 6
 
-            Label {
-                text: qsTr("Account")
-                color: palette.placeholderText
+                Label {
+                    objectName: "browseSelectedCount"
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    color: palette.placeholderText
+                    text: root.view.count === null ? qsTr("Counting selection…")
+                        : root.view.count > 0 ? qsTr("%L1 selected").arg(root.view.count)
+                        : root.viewerOrder ? qsTr("Google Photos order") : qsTr("Capture time")
+                }
+
+                ToolButton {
+                    id: removeSelectedButton
+                    objectName: "removeSelectedButton"
+                    visible: root.viewerOrder
+                    display: AbstractButton.IconOnly
+                    icon.source: "icons/trash.png"
+                    icon.color: "transparent"
+                    icon.width: 16
+                    icon.height: 16
+                    text: qsTr("Remove selected from library…")
+                    enabled: root.hasSelection && !root.view.bulk?.resolving
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: text
+                    Accessible.name: text
+                    onClicked: root.removeSelected()
+                }
+
+                ToolButton {
+                    id: moreButton
+                    objectName: "browseMoreButton"
+                    text: qsTr("More")
+                    display: AbstractButton.TextOnly
+                    contentItem: Label {
+                        text: "•••"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        Accessible.ignored: true
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: text
+                    Accessible.name: text
+                    enabled: root.view.status !== "unavailable"
+                    onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
+
+                    Menu {
+                        id: moreMenu
+                        objectName: "browseMoreMenu"
+
+                        MenuItem {
+                            objectName: "browseSelectAll"
+                            text: qsTr("Select all")
+                            enabled: root.rows.length > 0
+                            onTriggered: {
+                                root.focusTimeline()
+                                root.controller.selectAll()
+                            }
+                        }
+
+                        MenuItem {
+                            objectName: "browseMenuClearSelection"
+                            text: qsTr("Clear selection")
+                            enabled: root.hasSelection
+                            onTriggered: {
+                                root.focusTimeline()
+                                root.controller.clearSelection()
+                            }
+                        }
+
+                        MenuSeparator {}
+
+                        MenuItem {
+                            objectName: "browseMenuRemoveSelected"
+                            text: qsTr("Remove selected from library…")
+                            enabled: root.hasSelection && !root.view.bulk?.resolving
+                            onTriggered: root.removeSelected()
+                        }
+                    }
+                }
             }
 
             ComboBox {
                 id: account
                 objectName: "browseAccount"
+                visible: root.viewerOrder
                 Layout.fillWidth: true
                 implicitHeight: 36
                 leftPadding: 12
@@ -139,6 +219,7 @@ Item {
                 enabled: root.view.status !== "unavailable"
                 Accessible.name: qsTr("Account")
                 onActivated: root.controller.setAccount(currentValue)
+                Accessible.description: qsTr("Google Photos order shows one account at a time.")
                 Keys.onPressed: event => {
                     // Keep the combo box's type-ahead from treating Command–A as "A".
                     if (event.matches(StandardKey.SelectAll))
@@ -293,27 +374,22 @@ Item {
             color: palette.placeholderText
         }
 
-        RowLayout {
-            visible: root.view.bulkSelection
-            Layout.fillWidth: true
-            Layout.margins: 10
+    }
 
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: root.view.count === null ? qsTr("Counting selection…")
-                    : qsTr("%L1 selected").arg(root.view.count)
-                color: palette.placeholderText
-            }
-
-            ShellButton {
-                objectName: "browseClearSelection"
-                text: qsTr("Clear selection")
-                onClicked: {
-                    root.focusTimeline()
-                    root.controller.clearSelection()
-                }
-            }
+    // Opens once the controller has resolved what a bulk removal would remove.
+    Loader {
+        id: bulkSheetLoader
+        active: root.view.bulk?.count !== null && root.view.bulk?.count !== undefined
+        onLoaded: (item as RemoveItemSheet).open()
+        sourceComponent: RemoveItemSheet {
+            target: ({
+                bulk: true,
+                count: root.view.bulk?.count ?? 0,
+                elsewhere: root.view.bulk?.elsewhere ?? 0,
+                description: root.view.bulk?.summary ?? "",
+            })
+            onAccepted: root.controller.confirmRemoval()
+            onRejected: root.controller.cancelRemoval()
         }
     }
 }

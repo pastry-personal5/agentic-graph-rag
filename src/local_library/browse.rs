@@ -4,14 +4,20 @@ use super::{Connection, Failure, Writable, settings};
 use crate::takeout_import::{THUMBNAIL_RECIPE, media::THUMBNAIL_BYTES};
 use agentic_graph_rag_core::{
     browse::{
-        AccountOption, Cursor, CursorOrder, Details, Direction, Located, Page, Position, Row,
-        Selection, SelectionBase, ThumbnailRef,
+        AccountOption, Cursor, CursorOrder, DateCount, DateNode, Details, Direction, Located, Page,
+        Position, Row, Selection, SelectionBase, ThumbnailRef,
     },
     import::{self, AccountValues, Digest, Observation, Origin, Place, Summary},
     library::SCHEMA_VERSION,
 };
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs::File,
+    io::Read,
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+};
 
 pub const PAGE_SIZE: usize = 48;
 
@@ -40,6 +46,47 @@ pub(super) fn row_fields() -> String {
 pub struct Browse {
     pub(super) binding: Writable,
     pub(super) session: u64,
+    /// Capture-order reads return only items in these date tree nodes.
+    pub filter: Option<DateFilter>,
+}
+
+/// Selected capture date tree nodes and the time zone that dates items
+/// without a local capture time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DateFilter {
+    pub nodes: Vec<DateNode>,
+    pub zone: String,
+}
+
+/// An item's capture date as `YYYY-MM-DD`: its local capture time, else its
+/// instant in `$zone`.
+fn date(m: &str) -> String {
+    format!(
+        "coalesce(left({m}.local_time, 10), CASE WHEN {m}.capture_ms IS NULL THEN null
+            ELSE toString(date(datetime({{epochMillis: {m}.capture_ms, timezone: $zone}}))) END)"
+    )
+}
+
+/// Whether an item falls in any node of `$nodes`.
+fn in_nodes(m: &str) -> String {
+    let date = date(m);
+    format!(
+        "ANY(node IN $nodes WHERE
+            (node.account IS NULL OR node.account IN [({m})<-[:AGR_COPY_OF]-(c:AGRCopy) | c.account_id])
+            AND CASE WHEN node.unknown THEN {date} IS NULL
+                ELSE node.prefix = '' OR {date} STARTS WITH node.prefix END)"
+    )
+}
+
+impl DateFilter {
+    fn params(&self, params: &mut Value) {
+        params["zone"] = json!(self.zone);
+        params["nodes"] = self
+            .nodes
+            .iter()
+            .map(|node| json!({"account": node.account, "prefix": node.prefix(), "unknown": node.unknown}))
+            .collect();
+    }
 }
 
 pub struct Observed<T> {
@@ -59,7 +106,11 @@ impl Connection {
         if opened.upgrade_required || binding.upgrade_intent()?.is_some() {
             return Err(Failure::UpgradeRequired);
         }
-        Ok(Browse { binding, session })
+        Ok(Browse {
+            binding,
+            session,
+            filter: None,
+        })
     }
 }
 
@@ -264,17 +315,23 @@ impl Browse {
                 break;
             }
             let bound = from.filter(|key| key.instant_ms.is_none() || *segment != Unknown);
-            let statement = segment.statement(scope.is_some(), direction, bound.is_some());
+            let statement = segment.statement(
+                scope.is_some(),
+                direction,
+                bound.is_some(),
+                self.filter.is_some(),
+            );
+            let mut params = json!({
+                "account": scope,
+                "instant": from.and_then(|from| from.instant_ms),
+                "after": bound.map(|key| key.id.as_str()),
+                "limit": remaining,
+            });
+            if let Some(filter) = &self.filter {
+                filter.params(&mut params);
+            }
             let mut found = self
-                .query(
-                    &statement,
-                    json!({
-                        "account": scope,
-                        "instant": from.and_then(|from| from.instant_ms),
-                        "after": bound.map(|key| key.id.as_str()),
-                        "limit": remaining,
-                    }),
-                )?
+                .query(&statement, params)?
                 .iter()
                 .map(|value| read_row(&value[0]))
                 .collect::<Result<Vec<_>, _>>()?;
@@ -385,8 +442,10 @@ impl Browse {
             SelectionBase::Single(id) => {
                 u64::from(matches!(self.find_row(scope, id)?, Located::Found(_)))
             }
-            SelectionBase::All => self.count_base(scope, None)?,
-            SelectionBase::Range { low, high } => self.count_base(scope, Some((low, high)))?,
+            SelectionBase::All => number(&self.base(scope, None, false)?)?,
+            SelectionBase::Range { low, high } => {
+                number(&self.base(scope, Some((low, high)), false)?)?
+            }
         };
         // Overrides are looked up by unique ID. They never expand the scope.
         for ids in selection.overrides.keys().collect::<Vec<_>>().chunks(256) {
@@ -415,11 +474,93 @@ impl Browse {
         Ok(count)
     }
 
-    fn count_base(
+    /// The items in a selection, as media IDs. Overrides add or drop IDs
+    /// without checking the filter, since they come from visible rows.
+    pub fn resolve(
+        &self,
+        scope: Option<&str>,
+        selection: &Selection,
+    ) -> Result<Vec<String>, Failure> {
+        let mut ids: BTreeSet<String> = match &selection.base {
+            SelectionBase::Explicit => BTreeSet::new(),
+            SelectionBase::Single(id) => BTreeSet::from([id.clone()]),
+            SelectionBase::All => strings(&self.base(scope, None, true)?)?,
+            SelectionBase::Range { low, high } => {
+                strings(&self.base(scope, Some((low, high)), true)?)?
+            }
+        };
+        for (id, &included) in &selection.overrides {
+            if included {
+                ids.insert(id.clone());
+            } else {
+                ids.remove(id);
+            }
+        }
+        Ok(ids.into_iter().collect())
+    }
+
+    /// How many of these items also have a copy in an account outside
+    /// `accounts`.
+    pub fn held_elsewhere(&self, ids: &[String], accounts: &[String]) -> Result<u64, Failure> {
+        let rows = self.query(
+            "MATCH (c:AGRCopy) WHERE c.media_id IN $ids AND NOT c.account_id IN $accounts
+             RETURN count(DISTINCT c.media_id) AS result",
+            json!({"ids": ids, "accounts": accounts}),
+        )?;
+        number(&rows.first().ok_or(Failure::Protocol)?[0])
+    }
+
+    /// Whether the filter, if any, holds item `id`.
+    pub fn in_filter(&self, id: &str) -> Result<bool, Failure> {
+        let Some(filter) = &self.filter else {
+            return Ok(true);
+        };
+        let mut params = json!({"id": id});
+        filter.params(&mut params);
+        let rows = self.query(
+            &format!(
+                "MATCH (m:AGRMedia {{id: $id}}) RETURN {} AS result",
+                in_nodes("m")
+            ),
+            params,
+        )?;
+        Ok(rows.first().is_some_and(|row| row[0] == true))
+    }
+
+    /// Items with a copy in each account, and every item once, by capture
+    /// date in `zone`.
+    pub fn date_counts(&self, zone: &str) -> Result<Vec<DateCount>, Failure> {
+        let rows = self.query(
+            &format!(
+                "MATCH (m:AGRMedia)
+                 WITH m, {} AS date
+                 UNWIND [null] + [(m)<-[:AGR_COPY_OF]-(c:AGRCopy) | c.account_id] AS account
+                 WITH account, date, count(*) AS items
+                 RETURN {{account: account, date: date, count: items}} AS result",
+                date("m")
+            ),
+            json!({"zone": zone}),
+        )?;
+        rows.iter()
+            .map(|row| {
+                let value = &row[0];
+                Ok(DateCount {
+                    account: optional_string(&value["account"]),
+                    date: optional_string(&value["date"]),
+                    count: number(&value["count"])?,
+                })
+            })
+            .collect()
+    }
+
+    /// The count, or with `ids` the media IDs, of items in the scope, the
+    /// filter and the range.
+    fn base(
         &self,
         scope: Option<&str>,
         range: Option<(&Position, &Position)>,
-    ) -> Result<u64, Failure> {
+        ids: bool,
+    ) -> Result<Value, Failure> {
         // A copy carries the same capture time as its item.
         let (label, id, account) = if scope.is_some() {
             ("AGRCopy", "m.media_id", "m.account_id = $account")
@@ -441,18 +582,33 @@ impl Browse {
         } else {
             String::new()
         };
+        let dated = match (&self.filter, scope) {
+            (Some(_), None) => format!("AND {}", in_nodes("m")),
+            _ => String::new(),
+        };
+        let result = if ids {
+            format!("collect({id})")
+        } else {
+            "count(m)".to_owned()
+        };
+        let mut params = json!({
+            "account": scope,
+            "loTime": range.and_then(|(lo, _)| lo.instant_ms),
+            "hiTime": range.and_then(|(_, hi)| hi.instant_ms),
+            "loId": range.map(|(lo, _)| &lo.id),
+            "hiId": range.map(|(_, hi)| &hi.id),
+        });
+        if let Some(filter) = &self.filter {
+            filter.params(&mut params);
+        }
         let rows = self.query(
-            &format!("MATCH (m:{label}) WHERE {account} {bounds} RETURN count(m) AS result"),
-            json!({
-                "account": scope,
-                "loTime": range.and_then(|(lo, _)| lo.instant_ms),
-                "hiTime": range.and_then(|(_, hi)| hi.instant_ms),
-                "loId": range.map(|(lo, _)| &lo.id),
-                "hiId": range.map(|(_, hi)| &hi.id),
-            }),
+            &format!(
+                "MATCH (m:{label}) WHERE {account} {bounds} {dated} RETURN {result} AS result"
+            ),
+            params,
         )?;
         rows.first()
-            .and_then(|row| row[0].as_u64())
+            .map(|row| row[0].clone())
             .ok_or(Failure::WrongLibrary)
     }
 }
@@ -466,7 +622,7 @@ enum Segment {
 }
 
 impl Segment {
-    fn statement(self, scoped: bool, direction: Direction, bound: bool) -> String {
+    fn statement(self, scoped: bool, direction: Direction, bound: bool, filtered: bool) -> String {
         let (cmp, order) = match direction {
             Direction::Earlier => ("<", "DESC"),
             Direction::Later => (">", "ASC"),
@@ -516,6 +672,15 @@ impl Segment {
         });
         properties.push(key);
         filter.extend([time.as_str(), id.as_str()]);
+        // shortcut: the date test filters the index scan, so a page of old
+        // dates reads every newer item first. Bound capture_ms by the nodes'
+        // dates if large libraries make that slow.
+        // Capture order filters all accounts only: account nodes do the
+        // scoping.
+        let dated = in_nodes("n");
+        if filtered && !scoped {
+            filter.push(dated.as_str());
+        }
         let sort = properties
             .iter()
             .map(|name| format!("n.{name} {order}"))
@@ -679,6 +844,19 @@ pub fn thumbnail_bytes(root: &Path, asset: &ThumbnailRef) -> Option<Vec<u8>> {
         .then_some(bytes)
 }
 
+fn number(value: &Value) -> Result<u64, Failure> {
+    value.as_u64().ok_or(Failure::Protocol)
+}
+
+fn strings(value: &Value) -> Result<BTreeSet<String>, Failure> {
+    value
+        .as_array()
+        .ok_or(Failure::Protocol)?
+        .iter()
+        .map(string)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -730,7 +908,9 @@ mod tests {
             ["a", "b"],
         );
 
-        for account in [None, Some("a")] {
+        // A filtered page still reads the capture index in order, without a
+        // sort, though the date test may skip index rows.
+        for (account, filtered) in [(None, false), (Some("a"), false), (None, true)] {
             for direction in [Direction::Earlier, Direction::Later] {
                 for segment in [
                     Segment::Dated,
@@ -754,8 +934,18 @@ mod tests {
                         },
                         "after": if segment == Segment::Unknown { "168" } else { "060" },
                     });
+                    if filtered {
+                        DateFilter {
+                            nodes: vec![DateNode {
+                                year: Some(1970),
+                                ..DateNode::default()
+                            }],
+                            zone: "UTC".into(),
+                        }
+                        .params(&mut params);
+                    }
                     let statement = browse.guarded(
-                        &segment.statement(account.is_some(), direction, true),
+                        &segment.statement(account.is_some(), direction, true, filtered),
                         &mut params,
                     );
                     let plan = browse.binding.store().profile_fixture(&statement, params);
@@ -783,10 +973,12 @@ mod tests {
                         );
                     }
                     assert!(
-                        rows <= (PAGE_SIZE + 1) as u64,
+                        filtered || rows <= (PAGE_SIZE + 1) as u64,
                         "{segment:?} {direction:?} {index}: {rows}"
                     );
-                    println!("{segment:?} {direction:?} {index}: {operator}, {rows} index rows");
+                    println!(
+                        "{segment:?} {direction:?} {index} filtered={filtered}: {operator}, {rows} index rows"
+                    );
                 }
             }
         }
@@ -880,6 +1072,129 @@ mod tests {
         );
         assert_eq!(browse.count(None, &selection), Ok(53));
         assert_eq!(browse.count(Some("a"), &selection), Ok(35));
+
+        // The date tree counts each account's items and every item once, and
+        // dates items without local time in the given zone.
+        let held = |i: i64, account: Option<&str>| match account {
+            Some("a") => i % 3 == 0 || i % 2 == 0,
+            Some(_) => i % 3 == 0 || i % 2 == 1,
+            None => true,
+        };
+        let expected_counts = |account: Option<&str>, dated: &str| {
+            let count = |range: &mut dyn Iterator<Item = i64>| {
+                range.filter(|&i| held(i, account)).count() as u64
+            };
+            let mut counts = vec![
+                (dated.to_owned(), count(&mut (0..132))),
+                ("2026-12-12".to_owned(), count(&mut (197..199))),
+                (String::new(), count(&mut (132..197).chain(199..200))),
+            ];
+            counts.sort();
+            counts
+        };
+        for (zone, dated) in [("UTC", "1970-01-01"), ("Pacific/Honolulu", "1969-12-31")] {
+            let counts = browse.date_counts(zone).unwrap();
+            for account in [None, Some("a"), Some("b")] {
+                let mut found: Vec<_> = counts
+                    .iter()
+                    .filter(|entry| entry.account.as_deref() == account)
+                    .map(|entry| (entry.date.clone().unwrap_or_default(), entry.count))
+                    .collect();
+                found.sort();
+                assert_eq!(found, expected_counts(account, dated), "{zone} {account:?}");
+            }
+        }
+        let node = |account: Option<&str>, year, month, day, unknown| DateNode {
+            account: account.map(str::to_owned),
+            year,
+            month,
+            day,
+            unknown,
+        };
+        let all = Selection {
+            base: SelectionBase::All,
+            ..Selection::default()
+        };
+        let mut dated = fixture.browse(1);
+        let mut filtered = |nodes: Vec<DateNode>, zone: &str| {
+            dated.filter = Some(DateFilter {
+                nodes,
+                zone: zone.into(),
+            });
+            (
+                dated.count(None, &all).unwrap(),
+                dated.resolve(None, &all).unwrap(),
+            )
+        };
+        let ids = |range: std::ops::Range<i64>, account: Option<&str>| {
+            range
+                .filter(|&i| held(i, account))
+                .map(|i| format!("{i:03}"))
+                .collect::<Vec<_>>()
+        };
+        // Items with only a local date sort among unknown times yet belong to
+        // their day.
+        assert_eq!(
+            filtered(
+                vec![node(None, Some(2026), Some(12), Some(12), false)],
+                "UTC"
+            ),
+            (2, ids(197..199, None))
+        );
+        // Overlapping nodes count each item once.
+        let day = node(Some("b"), Some(1970), Some(1), Some(1), false);
+        let union = vec![day.clone(), node(None, Some(1970), None, None, false)];
+        assert_eq!(filtered(union, "UTC"), (132, ids(0..132, None)));
+        assert_eq!(
+            filtered(vec![day.clone()], "UTC"),
+            (ids(0..132, Some("b")).len() as u64, ids(0..132, Some("b")))
+        );
+        assert_eq!(filtered(vec![day.clone()], "Pacific/Honolulu").0, 0);
+        assert_eq!(
+            filtered(
+                vec![node(None, Some(1969), None, None, false)],
+                "Pacific/Honolulu"
+            )
+            .0,
+            132
+        );
+        let unknown = ids(132..197, None)
+            .into_iter()
+            .chain(ids(199..200, None))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            filtered(vec![node(None, None, None, None, true)], "UTC"),
+            (66, unknown)
+        );
+        assert_eq!(
+            filtered(vec![node(Some("a"), None, None, None, false)], "UTC").1,
+            ids(0..200, Some("a"))
+        );
+        // Pages of a filtered view keep capture order in both directions.
+        dated.filter = Some(DateFilter {
+            nodes: vec![day, node(None, None, None, None, true)],
+            zone: "UTC".into(),
+        });
+        let expected = (0..200)
+            .filter(|&i| (i < 132 && held(i, Some("b"))) || (132..197).contains(&i) || i == 199)
+            .map(|i| Position {
+                instant_ms: match i {
+                    0..120 => Some(12000),
+                    120..132 => Some(i * 1000),
+                    _ => None,
+                },
+                id: format!("{i:03}"),
+            })
+            .collect();
+        verify_traversal(&dated, None, expected);
+        assert!(dated.in_filter("001").unwrap());
+        assert!(!dated.in_filter("002").unwrap());
+        // Selected items that also have a copy in an account outside the
+        // selection.
+        assert_eq!(
+            browse.held_elsewhere(&["003".into(), "004".into(), "005".into()], &["a".into()]),
+            Ok(2)
+        );
 
         let read = browse.consistent(|db| db.page(None, None)).unwrap();
         assert_eq!(

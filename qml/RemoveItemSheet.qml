@@ -8,6 +8,7 @@ Dialog {
     id: root
 
     required property var target
+    readonly property bool bulk: target?.bulk === true
     objectName: "removeItemSheet"
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)
@@ -18,7 +19,8 @@ Dialog {
     popupType: Popup.Item
     focus: true
     closePolicy: Popup.CloseOnEscape
-    title: qsTr("Remove from library?")
+    title: bulk ? (target.count === 1 ? qsTr("Remove 1 item from library?")
+        : qsTr("Remove %L1 items from library?").arg(target.count)) : qsTr("Remove from library?")
 
     onOpened: cancelButton.forceActiveFocus()
 
@@ -27,6 +29,7 @@ Dialog {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: (root.target?.description ?? "") !== ""
             spacing: 12
 
             Image {
@@ -52,6 +55,7 @@ Dialog {
 
         Label {
             Layout.fillWidth: true
+            visible: !root.bulk
             text: root.target?.accounts?.join(", ") ?? ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
@@ -59,14 +63,29 @@ Dialog {
         }
 
         Label {
+            objectName: "removeElsewhere"
+            Layout.fillWidth: true
+            visible: root.bulk && root.target.elsewhere > 0
+            wrapMode: Text.WordWrap
+            text: root.target?.elsewhere === 1
+                ? qsTr("1 of these items is also in other accounts and will be removed from them too.")
+                : qsTr("%L1 of these items are also in other accounts and will be removed from them too.").arg(root.target?.elsewhere ?? 0)
+        }
+
+        Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: qsTr("Remove the item and its local information for all listed accounts. The item stays in Google Photos. Older backups can still contain it.")
+            text: root.bulk
+                ? qsTr("Remove these items and their local information, including analysis and corrections, for every account. They stay in Google Photos. Older backups can still contain them. Removal runs as a job in Jobs, where you can stop it.")
+                : qsTr("Remove the item and its local information for all listed accounts. The item stays in Google Photos. Older backups can still contain it.")
         }
     }
 
     footer: DialogButtonBox {
         padding: 12
+        // Return chooses the default button, Cancel, as in a macOS sheet.
+        Keys.onReturnPressed: root.reject()
+        Keys.onEnterPressed: root.reject()
 
         ShellButton {
             id: cancelButton

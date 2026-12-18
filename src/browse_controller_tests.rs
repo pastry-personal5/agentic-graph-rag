@@ -104,7 +104,6 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     };
     let (sender, requests) = mpsc::channel();
     browse_worker::fixture_sender(Some(sender));
-    let receive = || requests.recv_timeout(Duration::from_secs(2)).unwrap();
     let deliver = |request: Request, data| {
         let Request {
             id,
@@ -133,6 +132,24 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         .unwrap();
         app.process_events();
     };
+    // Answer date tree loads, which take the one request slot, with no dates.
+    let receive = || loop {
+        let request = requests.recv_timeout(Duration::from_secs(2)).unwrap();
+        if !matches!(request.action, Action::DateTree(_)) {
+            break request;
+        }
+        deliver(request, Data::DateTree(vec![]));
+    };
+    // Nothing but date tree loads is waiting.
+    let idle = || {
+        while let Ok(request) = requests.try_recv() {
+            if !matches!(request.action, Action::DateTree(_)) {
+                return false;
+            }
+            deliver(request, Data::DateTree(vec![]));
+        }
+        true
+    };
 
     with_controller(&mut |mut controller| {
         controller.as_mut().bind(&QString::from("first"));
@@ -140,7 +157,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     });
     let old = receive();
     assert_eq!(old.library, "first");
-    assert!(requests.try_recv().is_err());
+    assert!(idle());
     deliver(old, reload(vec![row("stale", 0)], Located::Missing));
     with_controller(&mut |controller| assert!(controller.rows.is_empty()));
     let request = receive();
@@ -161,9 +178,12 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
             controller.as_mut().select(&a, false, false);
             controller.as_mut().select(&b, false, false);
         }
-        assert_eq!(controller.pending.iter().flatten().count(), 2);
+        let waiting = controller.pending.iter().enumerate();
+        let waiting =
+            waiting.filter(|(lane, action)| *lane != Lane::Tree as usize && action.is_some());
+        assert_eq!(waiting.count(), 2);
     });
-    assert!(requests.try_recv().is_err());
+    assert!(idle());
     deliver(first, detail(row("a", 2)));
     with_controller(&mut |controller| {
         assert!(controller.details.is_none());
@@ -329,7 +349,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
             &QString::from("4"),
         );
     });
-    assert!(requests.try_recv().is_err());
+    assert!(idle());
     deliver(
         request,
         Data::Removal(Ok(RemovalData::Erased { id: "far".into() })),

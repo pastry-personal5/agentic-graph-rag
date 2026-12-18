@@ -471,7 +471,7 @@ fn view_row(view: &View) -> Value {
             "start": start_item,
             "saved": job.checkpoint.as_ref().map(|checkpoint| checkpoint.anchor.as_str()),
         })),
-        Payload::Import(_) | Payload::Analyze { .. } => None,
+        Payload::Import(_) | Payload::Analyze { .. } | Payload::Remove { .. } => None,
     };
     json!({
         "id": job.id, "generation": job.generation, "account": job.account.address,
@@ -493,6 +493,10 @@ fn view_row(view: &View) -> Value {
         "analysisAll": matches!(job.payload, Payload::Analyze { all: true, .. }),
         "analysisEstimate": match job.payload {
             Payload::Analyze { estimated_items, .. } => Some(estimated_items),
+            _ => None,
+        },
+        "removeSummary": match &job.payload {
+            Payload::Remove { summary, .. } => Some(summary),
             _ => None,
         },
         "analysisProgress": job.analysis.map(|p| json!({"total": p.total, "succeeded": p.succeeded,
@@ -1132,6 +1136,10 @@ impl ffi::JobController {
                 rows,
                 first,
             } if epoch == current => {
+                // Removal jobs have no history list of their own.
+                if kind == Kind::Remove {
+                    return;
+                }
                 {
                     let mut state = self.as_mut().rust_mut();
                     let history = match kind {
@@ -1143,7 +1151,7 @@ impl ffi::JobController {
                             state.more_update_history = rows.len() == HISTORY_PAGE;
                             &mut state.update_history
                         }
-                        Kind::Analyze => {
+                        Kind::Analyze | Kind::Remove => {
                             state.more_analysis_history = rows.len() == HISTORY_PAGE;
                             &mut state.analysis_history
                         }
@@ -1162,7 +1170,7 @@ impl ffi::JobController {
                 match kind {
                     Kind::Import => self.history_changed(),
                     Kind::Update => self.update_history_changed(),
-                    Kind::Analyze => self.analysis_history_changed(),
+                    Kind::Analyze | Kind::Remove => self.analysis_history_changed(),
                 }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
@@ -1279,6 +1287,10 @@ impl ffi::JobController {
                 self.analysis_setup_changed();
             }
             Update::Started(job) => {
+                // Browse queued it. The Jobs tab shows it from the queue.
+                if job.payload.kind() == Kind::Remove {
+                    return;
+                }
                 if job.payload.kind() == Kind::Analyze {
                     if self
                         .analysis_pending
@@ -1378,12 +1390,12 @@ impl ffi::JobController {
             Notice::Changed(job) => {
                 let job = *job;
                 let kind = job.payload.kind();
-                if !hidden_from_history {
+                if !hidden_from_history && kind != Kind::Remove {
                     let mut state = self.as_mut().rust_mut();
                     let rows = match kind {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
-                        Kind::Analyze => &mut state.analysis_history,
+                        Kind::Analyze | Kind::Remove => &mut state.analysis_history,
                     };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
@@ -1397,7 +1409,7 @@ impl ffi::JobController {
                     match kind {
                         Kind::Import => self.as_mut().history_changed(),
                         Kind::Update => self.as_mut().update_history_changed(),
-                        Kind::Analyze => self.as_mut().analysis_history_changed(),
+                        Kind::Analyze | Kind::Remove => self.as_mut().analysis_history_changed(),
                     }
                 }
                 if kind == Kind::Analyze && job.state == State::Done {

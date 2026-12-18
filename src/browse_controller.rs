@@ -1,20 +1,27 @@
 use crate::{
     browse_images,
     browse_worker::{
-        self, Action, Data, Lane, REMOVED_PAGE, RemovalAction, RemovalData, Reply, Request,
+        self, Action, Data, LANES, Lane, REMOVED_PAGE, RemovalAction, RemovalData, Reply, Request,
     },
-    local_library::{Failure, browse::PAGE_SIZE, new_id},
+    job_controller,
+    job_worker::Command,
+    local_library::{
+        Failure,
+        browse::{DateFilter, PAGE_SIZE},
+        new_id,
+    },
 };
 use agentic_graph_rag_core::{
     browse::{
-        AccountOption, Cursor, CursorOrder, Details, Direction, Located, Page, Position, Row,
-        Selection, SelectionBase, ViewerPosition,
+        AccountOption, Cursor, CursorOrder, DateNode, DateRow, Details, Direction, Located, Page,
+        Position, Row, Selection, SelectionBase, ViewerPosition,
     },
-    import::Origin,
+    import::{Account, Origin},
+    jobs::{Payload, Request as JobRequest},
     removal::{self, AllowReimport, Remove},
 };
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QTimeZone};
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::PathBuf, pin::Pin};
 
@@ -84,6 +91,18 @@ pub mod ffi {
         #[qinvokable]
         #[cxx_name = "allowReimport"]
         fn allow_reimport(self: Pin<&mut BrowseController>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "selectDateNodes"]
+        fn select_date_nodes(self: Pin<&mut BrowseController>, keys: &QString);
+        #[qinvokable]
+        #[cxx_name = "prepareRemoval"]
+        fn prepare_removal(self: Pin<&mut BrowseController>, from_tree: bool, summary: &QString);
+        #[qinvokable]
+        #[cxx_name = "confirmRemoval"]
+        fn confirm_removal(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "cancelRemoval"]
+        fn cancel_removal(self: Pin<&mut BrowseController>);
 
         #[qsignal]
         #[cxx_name = "viewChanged"]
@@ -108,8 +127,8 @@ pub struct BrowseControllerRust {
     saved_library: String,
     session: u64,
     sequence: u64,
-    pending: [Option<(u64, Action)>; 6],
-    latest: [u64; 6],
+    pending: [Option<(u64, Action)>; LANES],
+    latest: [u64; LANES],
     in_flight: Option<(u64, u64)>,
     window_loading: bool,
     pending_step: Option<Step>,
@@ -147,6 +166,46 @@ pub struct BrowseControllerRust {
     removed_more: bool,
     removal_busy: bool,
     removal_notice: &'static str,
+
+    /// Selected capture date tree nodes. Empty shows the whole library.
+    date_nodes: Vec<DateNode>,
+    date_tree: Vec<DateRow>,
+    /// Account addresses when the tree loaded, so the tree keeps its labels
+    /// until its next load even if an account loses its last item.
+    tree_addresses: Vec<(String, String)>,
+    tree_revision: Option<u64>,
+    bulk: Option<Bulk>,
+    bulk_resolving: bool,
+    bulk_summary: String,
+}
+
+/// A resolved bulk removal waiting for the owner's confirmation.
+struct Bulk {
+    ids: Vec<String>,
+    elsewhere: u64,
+    summary: String,
+}
+
+/// The Mac's time zone, which dates items without a local capture time.
+fn zone() -> String {
+    let id = QTimeZone::system_time_zone_id();
+    match std::str::from_utf8(id.as_slice()) {
+        Ok(id) if !id.is_empty() => id.to_owned(),
+        _ => "UTC".to_owned(),
+    }
+}
+
+/// A stable key for a tree node, which QML uses to track its selection.
+fn node_key(node: &DateNode) -> String {
+    let part = |value: Option<String>| value.unwrap_or_default();
+    format!(
+        "{}/{}/{}/{}/{}",
+        part(node.account.clone()),
+        part(node.year.map(|v| v.to_string())),
+        part(node.month.map(|v| v.to_string())),
+        part(node.day.map(|v| v.to_string())),
+        if node.unknown { "unknown" } else { "" },
+    )
 }
 
 struct Step {
@@ -210,6 +269,21 @@ impl ffi::BrowseController {
             // Changes whenever the active library identity changes, so a
             // confirmation captured against an earlier library goes stale.
             "libraryEpoch": state.session.to_string(),
+            "dateTree": state.date_tree.iter().map(|row| {
+                let address = row.node.account.as_ref().and_then(|id| state.tree_addresses.iter().find(|(known, _)| known == id)).map(|(_, address)| address.as_str());
+                json!({
+                    "key": node_key(&row.node), "depth": row.depth, "count": row.count, "leaf": row.leaf,
+                    "account": row.node.account, "address": address, "year": row.node.year,
+                    "month": row.node.month, "day": row.node.day, "unknown": row.node.unknown,
+                })
+            }).collect::<Vec<_>>(),
+            "dateNodes": state.date_nodes.iter().map(node_key).collect::<Vec<_>>(),
+            "bulk": {
+                "resolving": state.bulk_resolving,
+                "count": state.bulk.as_ref().map(|bulk| bulk.ids.len()),
+                "elsewhere": state.bulk.as_ref().map_or(0, |bulk| bulk.elsewhere),
+                "summary": state.bulk.as_ref().map_or("", |bulk| bulk.summary.as_str()),
+            },
             "removal": {
                 "busy": state.removal_busy, "notice": state.removal_notice,
                 "more": state.removed_more,
@@ -241,7 +315,11 @@ impl ffi::BrowseController {
         {
             let mut state = self.as_mut().rust_mut();
             state.session += 1;
-            state.pending = [const { None }; 6];
+            state.pending = [const { None }; LANES];
+            state.date_tree.clear();
+            state.tree_revision = None;
+            state.bulk = None;
+            state.bulk_resolving = false;
             state.viewer_preview = None;
             state.window_loading = false;
             state.pending_step = None;
@@ -265,6 +343,7 @@ impl ffi::BrowseController {
                 state.range_anchor = None;
                 state.selection = Selection::default();
                 state.accounts.clear();
+                state.date_nodes.clear();
             }
             state.bump_images();
         }
@@ -386,6 +465,109 @@ impl ffi::BrowseController {
         self.removal_command(RemovalAction::Allow(request));
     }
 
+    fn select_date_nodes(mut self: Pin<&mut Self>, keys: &QString) {
+        let keys: Vec<String> = serde_json::from_str(&keys.to_string()).unwrap_or_default();
+        let mut nodes: Vec<DateNode> = self
+            .date_tree
+            .iter()
+            .filter(|row| keys.contains(&node_key(&row.node)))
+            .map(|row| row.node.clone())
+            .collect();
+        if nodes.iter().any(DateNode::is_everything) {
+            nodes.clear();
+        }
+        if nodes == self.date_nodes {
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.date_nodes = nodes;
+            state.current = None;
+            state.current_media = None;
+            let scope = state.scope.clone();
+            state.change_scope(scope);
+        }
+        self.as_mut().invalidate_details();
+        self.as_mut().reload();
+        self.publish(true);
+    }
+
+    /// Resolve the selected tree nodes, or the list selection, to the items a
+    /// bulk removal would remove, for the confirmation sheet.
+    fn prepare_removal(mut self: Pin<&mut Self>, from_tree: bool, summary: &QString) {
+        if self.library.is_empty() || (from_tree && self.viewer_order) {
+            return;
+        }
+        let accounts = if self.viewer_order {
+            self.scope.iter().cloned().collect()
+        } else if self.date_nodes.iter().all(|node| node.account.is_some()) {
+            let mut accounts: Vec<_> = self
+                .date_nodes
+                .iter()
+                .filter_map(|n| n.account.clone())
+                .collect();
+            accounts.dedup();
+            accounts
+        } else {
+            vec![]
+        };
+        let selection = if from_tree {
+            Selection {
+                base: SelectionBase::All,
+                ..Selection::default()
+            }
+        } else {
+            self.selection.clone()
+        };
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.bulk = None;
+            state.bulk_resolving = true;
+            state.bulk_summary = summary.to_string();
+        }
+        let viewer = self.viewer_order;
+        self.as_mut().enqueue(Action::Resolve {
+            selection,
+            viewer,
+            accounts,
+        });
+        self.view_changed();
+    }
+
+    fn confirm_removal(mut self: Pin<&mut Self>) {
+        let Some(bulk) = self.as_mut().rust_mut().bulk.take() else {
+            return;
+        };
+        self.as_mut().view_changed();
+        if bulk.ids.is_empty() {
+            return;
+        }
+        let Ok(id) = new_id() else {
+            return self.removal_error("unavailable");
+        };
+        job_controller::send_update_command(Command::Start(JobRequest {
+            id,
+            account: Account {
+                address: String::new(),
+                key: String::new(),
+            },
+            payload: Payload::Remove {
+                summary: bulk.summary,
+                media_ids: bulk.ids,
+            },
+            limit: 0,
+        }));
+    }
+
+    fn cancel_removal(mut self: Pin<&mut Self>) {
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.bulk = None;
+            state.bulk_resolving = false;
+        }
+        self.view_changed();
+    }
+
     fn removal_command(mut self: Pin<&mut Self>, action: RemovalAction) {
         if self.removal_busy || self.library.is_empty() {
             return;
@@ -404,6 +586,7 @@ impl ffi::BrowseController {
             let mut state = self.as_mut().rust_mut();
             state.removal_busy = false;
             state.removal_notice = code;
+            state.bulk_resolving = false;
         }
         self.view_changed();
     }
@@ -551,6 +734,15 @@ impl ffi::BrowseController {
         }
         if self.viewer_order {
             self.as_mut().set_order(&QString::from("capture"));
+        }
+        // Capture order shows every account, so reveal the item there with the
+        // whole library selected in the date tree. The account stays the
+        // choice for Google Photos order.
+        if !self.date_nodes.is_empty() {
+            let mut state = self.as_mut().rust_mut();
+            state.date_nodes.clear();
+            let scope = state.scope.clone();
+            state.change_scope(scope);
         }
         self.as_mut().enqueue(Action::Reveal {
             id: id.to_string(),
@@ -706,11 +898,22 @@ impl ffi::BrowseController {
         };
         let lane = action.lane();
         let session = state.session;
+        // Capture order reads every account; the date tree does the scoping.
+        let (scope, filter) = if state.viewer_order {
+            (state.scope.clone(), None)
+        } else {
+            let filter = (!state.date_nodes.is_empty()).then(|| DateFilter {
+                nodes: state.date_nodes.clone(),
+                zone: zone(),
+            });
+            (None, filter)
+        };
         let request = Request {
             library: state.library.clone(),
             session,
             id,
-            scope: state.scope.clone(),
+            scope,
+            filter,
             receiver,
             action,
         };
@@ -825,6 +1028,10 @@ impl ffi::BrowseController {
                     self.as_mut().invalidate_details();
                 }
                 self.as_mut().load_count();
+                if self.tree_revision != Some(reply.baseline) {
+                    self.as_mut().rust_mut().tree_revision = Some(reply.baseline);
+                    self.as_mut().enqueue(Action::DateTree(zone()));
+                }
                 window_changed = true;
             }
             Data::Revealed { found, accounts } => {
@@ -923,6 +1130,35 @@ impl ffi::BrowseController {
                 {
                     self.as_mut().load_count();
                 }
+            }
+            Data::DateTree(rows) => {
+                let mut state = self.as_mut().rust_mut();
+                state.date_tree = rows;
+                state.tree_addresses = state
+                    .accounts
+                    .iter()
+                    .map(|account| (account.id.clone(), account.address.clone()))
+                    .collect();
+                let known: Vec<_> = state.date_tree.iter().map(|row| row.node.clone()).collect();
+                let before = state.date_nodes.len();
+                state.date_nodes.retain(|node| known.contains(node));
+                let pruned = state.date_nodes.len() != before;
+                if pruned {
+                    let scope = state.scope.clone();
+                    state.change_scope(scope);
+                    self.as_mut().reload();
+                    window_changed = true;
+                }
+            }
+            Data::Resolved { ids, elsewhere } => {
+                let mut state = self.as_mut().rust_mut();
+                state.bulk_resolving = false;
+                let summary = std::mem::take(&mut state.bulk_summary);
+                state.bulk = Some(Bulk {
+                    ids,
+                    elsewhere,
+                    summary,
+                });
             }
             Data::Removal(result) => {
                 self.as_mut().rust_mut().removal_busy = false;

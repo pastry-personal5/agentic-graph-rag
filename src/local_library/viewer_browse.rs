@@ -186,6 +186,54 @@ impl Browse {
         number(&result.first().ok_or(Failure::Protocol)?[0])
     }
 
+    /// The items behind selected Google Photos rows, as media IDs. An item
+    /// stays selected while any of its rows is.
+    pub fn viewer_resolve(
+        &self,
+        account: &str,
+        selection: &Selection,
+    ) -> Result<Vec<String>, Failure> {
+        let all = selection.base == SelectionBase::All;
+        let mut explicit: Vec<_> = selection
+            .overrides
+            .iter()
+            .filter_map(|(key, &included)| (included != all).then_some(key))
+            .collect();
+        if let SelectionBase::Single(id) = &selection.base
+            && !selection.overrides.contains_key(id)
+        {
+            explicit.push(id);
+        }
+        let occurrences: Vec<_> = explicit
+            .iter()
+            .filter_map(|key| key.strip_prefix("v:"))
+            .collect();
+        let media: Vec<_> = explicit
+            .iter()
+            .filter_map(|key| key.strip_prefix("m:"))
+            .collect();
+        let rows = self.query(
+            "CALL () {
+                 MATCH (s:AGRSource {kind: 'viewer', account_id: $account})-[:AGR_SOURCE_OF]->(m:AGRMedia)
+                 WHERE (s.key IN $occurrences) <> $all RETURN m.id AS id
+                 UNION
+                 MATCH (c:AGRCopy {account_id: $account, viewer_count: 0})
+                 WHERE (c.media_id IN $media) <> $all RETURN c.media_id AS id
+             }
+             RETURN collect(DISTINCT id) AS result",
+            json!({"account": account, "all": all, "occurrences": occurrences, "media": media}),
+        )?;
+        let mut ids = rows
+            .first()
+            .and_then(|row| row[0].as_array())
+            .ok_or(Failure::Protocol)?
+            .iter()
+            .map(string)
+            .collect::<Result<Vec<_>, _>>()?;
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
     fn viewer_make_page(
         &self,
         account: &str,

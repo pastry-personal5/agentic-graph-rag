@@ -25,6 +25,8 @@ fn main() {
         "qml/SettingsThrottling.qml",
         "qml/Workspace.qml",
         "qml/BrowseTimeline.qml",
+        "qml/BrowseViewBar.qml",
+        "qml/CaptureDateTree.qml",
         "qml/BrowseCapture.qml",
         "qml/BrowseRow.qml",
         "qml/BrowseDetails.qml",
@@ -63,8 +65,25 @@ fn main() {
     .file("src/search_controller.rs")
     .qrc_resources(
         [
-            "search", "browse", "graph", "import", "update", "analyze", "review", "settings",
-            "photos", "general", "backends", "web", "keyboard", "add", "folder", "remove", "trash",
+            "search",
+            "browse",
+            "graph",
+            "import",
+            "update",
+            "analyze",
+            "review",
+            "settings",
+            "photos",
+            "general",
+            "backends",
+            "web",
+            "keyboard",
+            "add",
+            "folder",
+            "remove",
+            "trash",
+            "browse_time",
+            "browse_order",
         ]
         .into_iter()
         .flat_map(|icon| {

@@ -59,6 +59,8 @@ pub enum Outcome {
     /// Only tasks that cannot run yet remain.
     Waiting(WaitReason),
     Place(super::PlaceBlock),
+    /// Other writes kept changing the library under a removal.
+    LibraryChanged,
 }
 
 pub type Report<'a> = &'a dyn Fn(Phase, Option<Progress>);
@@ -224,8 +226,10 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 };
                 run.phase = phase;
                 drop(current);
-                if matches!(phase, Phase::Describing | Phase::Analyzing)
-                    && let Ok(Some(saved)) = self.store.job(&job.id)
+                if matches!(
+                    phase,
+                    Phase::Describing | Phase::Analyzing | Phase::Removing
+                ) && let Ok(Some(saved)) = self.store.job(&job.id)
                 {
                     let counts = (saved.calls.described, saved.calls.failed, saved.analysis);
                     let mut previous = photo_counts
@@ -259,6 +263,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             Outcome::LibraryLost => return Err(StoreError::Unavailable),
             Outcome::Finished => return self.store.job(&job.id),
             Outcome::Storage => Event::Interrupt(Reason::Storage),
+            Outcome::LibraryChanged => Event::Interrupt(Reason::LibraryChanged),
             Outcome::CallLimit => Event::Interrupt(Reason::CallLimit),
             Outcome::Waiting(reason) => Event::Interrupt(Reason::Wait(reason)),
             Outcome::Place(reason) => Event::Interrupt(Reason::Place(reason)),

@@ -2,7 +2,8 @@
 
 use super::{Failure, Fault, Writable, interrupt, jobs, neo4j::Transaction, updates, writes};
 use agentic_graph_rag_core::{
-    import::Hasher,
+    import::{Hasher, Interruption},
+    jobs::{Cancel, Claim, Event, Job, Outcome, Phase, Report},
     removal::{Account, AllowReimport, Position, Problem, RemovalStore, Remove, Removed},
     update,
 };
@@ -325,3 +326,150 @@ fn cut_boundaries(transaction: &Transaction<'_>, sources: &[&str]) -> Result<Vec
 #[cfg(test)]
 #[path = "removal_fixture.rs"]
 mod fixture;
+
+/// How many times one item may meet another writer's change in a row.
+const STALE_RETRIES: u32 = 3;
+
+impl Writable {
+    /// Remove a Remove job's frozen items one at a time. Each item stores the
+    /// revision it uses before its removal, because the removal receipt binds
+    /// that revision: a retry after a lost reply must send the same one.
+    pub fn run_removal(&self, job: &Job, cancel: &Cancel, report: Report<'_>) -> Outcome {
+        let claim = job.claim();
+        let lost = |failure: Failure| match failure {
+            Failure::Storage => Outcome::Storage,
+            _ => Outcome::LibraryLost,
+        };
+        let mut stale = 0;
+        report(Phase::Removing, None);
+        loop {
+            if cancel.is_set() {
+                return Outcome::Interrupted(Interruption::NotRunning);
+            }
+            let next = match self.next_removal(&claim) {
+                Ok(Next::Item(media, revision)) => (media, revision),
+                Ok(Next::Done) => return self.finish_removal(&claim).unwrap_or_else(lost),
+                Ok(Next::NotRunning) => return Outcome::Interrupted(Interruption::NotRunning),
+                Err(failure) => return lost(failure),
+            };
+            let (media_id, revision) = next;
+            let request = Remove {
+                command_id: format!("{}:{media_id}", claim.job_id),
+                library_id: self.library_id.clone(),
+                media_id,
+                revision,
+            };
+            let removed = match self.remove(&request) {
+                Ok(_) => true,
+                Err(Problem::Missing) => false,
+                Err(Problem::Stale) => {
+                    stale += 1;
+                    if stale >= STALE_RETRIES {
+                        return Outcome::LibraryChanged;
+                    }
+                    match self.settle_removal(&claim, &request.media_id, None) {
+                        Ok(true) => continue,
+                        Ok(false) => return Outcome::Interrupted(Interruption::NotRunning),
+                        Err(failure) => return lost(failure),
+                    }
+                }
+                Err(Problem::WrongLibrary | Problem::Unavailable) => return Outcome::LibraryLost,
+            };
+            stale = 0;
+            match self.settle_removal(&claim, &request.media_id, Some(removed)) {
+                Ok(true) => report(Phase::Removing, None),
+                Ok(false) => return Outcome::Interrupted(Interruption::NotRunning),
+                Err(failure) => return lost(failure),
+            }
+        }
+    }
+
+    fn next_removal(&self, claim: &Claim) -> Result<Next, Failure> {
+        let store = self.store();
+        let transaction = store.lock(&self.library_id)?;
+        let running = transaction.run(RUNNING, claim_params(claim, None))?;
+        if running.is_empty() {
+            return Ok(Next::NotRunning);
+        }
+        let rows = transaction.run(
+            "MATCH (j:AGRJob {id: $job})-[:AGR_REMOVES]->(t:AGRRemoveTask)
+             WITH t ORDER BY t.media_id LIMIT 1
+             MATCH (l:AGRLibrary {key: 'library'})
+             SET t.revision = coalesce(t.revision, l.revision)
+             RETURN t.media_id, t.revision",
+            claim_params(claim, None),
+        )?;
+        let next = match rows.first() {
+            None => Next::Done,
+            Some(row) => Next::Item(
+                row[0].as_str().ok_or(Failure::Protocol)?.to_owned(),
+                row[1].as_u64().ok_or(Failure::Protocol)?,
+            ),
+        };
+        transaction.commit()?;
+        Ok(next)
+    }
+
+    /// Count a settled item and drop its task, or with `None` forget its
+    /// revision so the next attempt binds the current one. False when the
+    /// run was stopped or replaced.
+    fn settle_removal(
+        &self,
+        claim: &Claim,
+        media_id: &str,
+        removed: Option<bool>,
+    ) -> Result<bool, Failure> {
+        let store = self.store();
+        let transaction = store.lock(&self.library_id)?;
+        let mut params = claim_params(claim, Some(media_id));
+        params["removed"] = json!(removed);
+        let rows = transaction.run(
+            &format!(
+                "{RUNNING_MATCH}-[:AGR_REMOVES]->(t:AGRRemoveTask {{media_id: $media}})
+                 FOREACH (_ IN CASE WHEN $removed IS NULL THEN [1] ELSE [] END | REMOVE t.revision)
+                 FOREACH (_ IN CASE WHEN $removed IS NULL THEN [] ELSE [1] END |
+                     SET j.analysis_succeeded = j.analysis_succeeded + CASE WHEN $removed THEN 1 ELSE 0 END,
+                         j.analysis_skipped = j.analysis_skipped + CASE WHEN $removed THEN 0 ELSE 1 END
+                     DETACH DELETE t)
+                 RETURN j.id"
+            ),
+            params,
+        )?;
+        if rows.is_empty() {
+            return Ok(false);
+        }
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    fn finish_removal(&self, claim: &Claim) -> Result<Outcome, Failure> {
+        let store = self.store();
+        let transaction = store.lock(&self.library_id)?;
+        let Some(mut job) = jobs::load(&transaction, &claim.job_id)? else {
+            return Ok(Outcome::Interrupted(Interruption::NotRunning));
+        };
+        if job
+            .apply(claim.generation, &Event::Finish, None, jobs::now_ms())
+            .is_err()
+        {
+            return Ok(Outcome::Interrupted(Interruption::NotRunning));
+        }
+        jobs::save(&transaction, &job)?;
+        transaction.commit()?;
+        Ok(Outcome::Finished)
+    }
+}
+
+enum Next {
+    Item(String, u64),
+    Done,
+    NotRunning,
+}
+
+const RUNNING_MATCH: &str =
+    "MATCH (j:AGRJob {id: $job, state: 'running', generation: $generation, kind: 'remove'})";
+const RUNNING: &str = "MATCH (j:AGRJob {id: $job, state: 'running', generation: $generation, kind: 'remove'}) RETURN j.id";
+
+fn claim_params(claim: &Claim, media: Option<&str>) -> serde_json::Value {
+    json!({"job": claim.job_id, "generation": claim.generation, "media": media})
+}

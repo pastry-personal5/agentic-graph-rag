@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Fusion
-import QtQuick.Layouts
 
+/// One item in the thumbnail list: a full-width thumbnail and one caption line.
 Column {
     id: root
 
@@ -13,6 +13,8 @@ Column {
     required property bool selected
     required property bool focused
     readonly property string accounts: photo.accounts.join(", ")
+    readonly property string caption: [capture.localText || capture.instantText, photo.title]
+        .filter(Boolean).join(" · ") || capture.kindText
     signal invoked(string id, bool toggle, bool range)
 
     BrowseCapture {
@@ -34,20 +36,12 @@ Column {
     Item {
         id: row
         width: root.width
-        height: 62
+        height: 190
         Accessible.role: Accessible.ListItem
-        Accessible.name: [capture.title, root.accounts].filter(Boolean).join(", ")
+        Accessible.name: [root.caption, root.accounts].filter(Boolean).join(", ")
         Accessible.selectable: true
         Accessible.selected: root.selected
         Accessible.onPressAction: root.invoked(root.photo.id, false, false)
-
-        Rectangle {
-            anchors.fill: parent
-            visible: root.selected || root.focused || hover.hovered
-            color: root.selected ? (root.focused ? palette.highlight : palette.dark) : palette.alternateBase
-            border.width: root.focused ? 2 : 0
-            border.color: palette.accent
-        }
 
         HoverHandler {
             id: hover
@@ -60,62 +54,56 @@ Column {
                 Boolean(tap.point.modifiers & Qt.ShiftModifier))
         }
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 13
-            spacing: 10
+        Rectangle {
+            id: frame
+            x: 10
+            y: 6
+            width: parent.width - 20
+            height: 150
+            radius: 6
+            color: palette.dark
+            Accessible.ignored: true
 
-            Rectangle {
-                Layout.preferredWidth: 44
-                Layout.preferredHeight: 44
-                radius: 4
-                color: palette.dark
+            Image {
+                id: thumbnail
+                anchors.fill: parent
+                anchors.margins: 2
+                source: root.photo.image
+                asynchronous: true
+                cache: false
+                sourceSize: Qt.size(512, 512)
+                fillMode: Image.PreserveAspectFit
                 Accessible.ignored: true
-
-                Image {
-                    id: thumbnail
-                    anchors.fill: parent
-                    source: root.photo.image
-                    asynchronous: true
-                    cache: false
-                    sourceSize: Qt.size(88, 88)
-                    fillMode: Image.PreserveAspectFit
-                    Accessible.ignored: true
-                }
-
-                Label {
-                    anchors.centerIn: parent
-                    visible: thumbnail.status !== Image.Ready
-                    text: capture.kindText
-                    font.pixelSize: 10
-                    color: palette.placeholderText
-                }
             }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-
-                Label {
-                    objectName: "browseRowTitle"
-                    text: capture.title
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.weight: root.selected ? Font.DemiBold : Font.Normal
-                    Layout.fillWidth: true
-                }
-
-                Label {
-                    objectName: "browseRowAccounts"
-                    Layout.fillWidth: true
-                    text: root.accounts
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: palette.placeholderText
-                    font.pixelSize: 11
-                }
+            Label {
+                anchors.centerIn: parent
+                visible: thumbnail.status !== Image.Ready
+                text: capture.kindText
+                color: palette.placeholderText
             }
+
+            // The accent outline marks selection; the thicker focus ring stays distinct.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: root.focused ? -4 : -2
+                radius: frame.radius + (root.focused ? 4 : 2)
+                color: "transparent"
+                visible: root.selected || root.focused || hover.hovered
+                border.width: root.focused ? 3 : 2
+                border.color: root.focused ? palette.accent : root.selected ? palette.highlight : palette.mid
+            }
+        }
+
+        Label {
+            objectName: "browseRowTitle"
+            x: 12
+            y: frame.y + frame.height + 6
+            width: parent.width - 24
+            text: root.caption
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            font.weight: root.selected ? Font.DemiBold : Font.Normal
         }
     }
 }

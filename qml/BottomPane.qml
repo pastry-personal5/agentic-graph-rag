@@ -48,10 +48,17 @@ Pane {
 
     // A finished job with failures, a failed job, or a stop the owner did not
     // ask for needs attention. Everything else is informational.
+    // The last Activity text of each job, so progress counts do not repeat it.
+    property var jobMessages: ({})
+
     function recordJob(row: var): void {
         const attention = row.state === "failed" || (row.progress?.failed ?? 0) > 0 && row.state === "done"
             || row.state === "stopped" && !["owner", "app_closed"].includes(row.reason)
-        record(attention, [words.title(row), words.state(row), words.outcome(row)].filter(part => part !== "").join(" · "), row.id)
+        const message = [words.title(row), words.state(row), words.outcome(row)].filter(part => part !== "").join(" · ")
+        if (jobMessages[row.id] === message)
+            return
+        jobMessages[row.id] = message
+        record(attention, message, row.id)
     }
 
     function refused(code: string): void {

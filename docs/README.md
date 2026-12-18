@@ -68,6 +68,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M34 overview](phase-1/milestone-34-photo-capture-place-overview.md) | Geoapify capture place, credential precedence, and acceptance checks. |
 | [P1-M34 architecture](phase-1/milestone-34-photo-capture-place-architecture.md) | Embedded GPS, persistent geographic cache, quota handling, and Browse publication. |
 | [P1-M34 quota research](phase-1/milestone-34-geoapify-quota-research.md) | Provider usage statistics, reset-time evidence, and the in-app credit estimate. |
+| [P1-M35 overview](phase-1/milestone-35-browse-layout-and-bulk-removal-overview.md) | Browse view bar, capture date tree, thumbnail list, bulk removal decisions and checklist. |
+| [P1-M35 architecture](phase-1/milestone-35-browse-layout-and-bulk-removal-architecture.md) | Component names, side pane layout, date node queries and the Remove job. |
 | [P1-M15 overview](phase-1/milestone-15-analyze-overview.md) | Analyze setup, evidence-backed triples and reanalysis checks. |
 | [P1-M15 architecture](phase-1/milestone-15-analyze-architecture.md) | Durable work sets, evidence validation and atomic publication. |
 

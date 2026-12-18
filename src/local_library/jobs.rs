@@ -40,7 +40,7 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
                  RETURN DISTINCT m.id
              }} ELSE 0 END,
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
-             j.analysis_skipped, j.analysis_triples, j.analysis_estimate"
+             j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary"
     )
 });
 
@@ -62,6 +62,10 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 account_id: text(35),
                 all: row[36].as_bool()?,
                 estimated_items: row[41].as_u64()?,
+            },
+            "remove" => Payload::Remove {
+                summary: text(42)?,
+                media_ids: vec![],
             },
             "update" => Payload::Update {
                 account_id: text(19)?,
@@ -119,7 +123,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 Payload::Analyze {
                     account_id: None,
                     ..
-                }
+                } | Payload::Remove { .. }
             ) {
                 Account {
                     key: String::new(),
@@ -207,6 +211,18 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
             json!({"id": job.id, "account": account_id, "all": all, "estimate": estimated_items}),
         )?;
     }
+    // Removal progress reuses the analysis counts: succeeded items were
+    // removed and skipped ones were already gone.
+    if let Payload::Remove { summary, media_ids } = &job.payload {
+        transaction.run(
+            "MATCH (j:AGRJob {id: $id})
+             SET j.remove_summary = $summary, j.analysis_total = size($ids),
+                 j.analysis_succeeded = 0, j.analysis_skipped = 0
+             WITH j UNWIND $ids AS media
+             CREATE (j)-[:AGR_REMOVES]->(:AGRRemoveTask {media_id: media})",
+            json!({"id": job.id, "summary": summary, "ids": media_ids}),
+        )?;
+    }
     Ok(())
 }
 
@@ -237,7 +253,7 @@ pub(super) fn properties(job: &Job) -> Value {
             account_id,
             start_item,
         } => (None, None, Some(account_id), Some(start_item)),
-        Payload::Analyze { .. } => (None, None, None, None),
+        Payload::Analyze { .. } | Payload::Remove { .. } => (None, None, None, None),
     };
     json!({
         "kind": job.payload.kind().code(), "address": job.account.address, "account_key": job.account.key,

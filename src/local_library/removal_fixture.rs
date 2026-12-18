@@ -260,3 +260,196 @@ fn disposable_neo4j_removes_shared_items() {
     assert_eq!(run.len(), REMOVED_PAGE + 2);
     assert!(run.windows(2).all(|pair| pair[0] > pair[1]));
 }
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_runs_bulk_removal() {
+    use agentic_graph_rag_core::{
+        browse::{Selection as Rows, SelectionBase},
+        import::Account,
+        jobs::{Cancel, Event, Outcome, Reason, State},
+    };
+    use std::{cell::Cell, sync::Arc};
+
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let library = Arc::new(fixture.open("app").unwrap());
+    let revision = || {
+        fixture.query("MATCH (l:AGRLibrary) RETURN l.revision")[0][0]
+            .as_u64()
+            .unwrap()
+    };
+    fixture.query(
+        "CREATE (:AGRAccount {id: 'a', address: 'a@example.invalid'}),
+                (:AGRAccount {id: 'b', address: 'b@example.invalid'})
+         WITH 1 AS one
+         UNWIND ['shared', 'one', 'two', 'three'] AS id
+         CREATE (m:AGRMedia {id: id, kind: 'photo', filename: id + '.jpg', capture_ms: 1000})
+         WITH m UNWIND CASE m.id WHEN 'shared' THEN ['a', 'b'] ELSE ['a'] END AS account
+         CREATE (:AGRCopy {key: m.id + ':' + account, media_id: m.id, account_id: account,
+             capture_ms: 1000, viewer_count: CASE m.id WHEN 'three' THEN 0 ELSE 1 END})-[:AGR_COPY_OF]->(m)",
+    );
+    // Google Photos rows resolve to distinct items. 'one' has two rows, so it
+    // stays selected while either is.
+    fixture.query(
+        "MATCH (one:AGRMedia {id: 'one'}), (two:AGRMedia {id: 'two'})
+         CREATE (:AGRSource {key: 'v1', kind: 'viewer', account_id: 'a'})-[:AGR_SOURCE_OF]->(one),
+                (:AGRSource {key: 'v2', kind: 'viewer', account_id: 'a'})-[:AGR_SOURCE_OF]->(one),
+                (:AGRSource {key: 'v3', kind: 'viewer', account_id: 'a'})-[:AGR_SOURCE_OF]->(two)",
+    );
+    let browse = fixture.browse(1);
+    let mut rows = Rows {
+        base: SelectionBase::All,
+        ..Rows::default()
+    };
+    rows.overrides.insert("v:v1".into(), false);
+    rows.overrides.insert("v:v3".into(), false);
+    assert_eq!(
+        browse.viewer_resolve("a", &rows),
+        Ok(vec!["one".into(), "three".into()])
+    );
+    let rows = Rows {
+        base: SelectionBase::Explicit,
+        overrides: [
+            ("v:v2".into(), true),
+            ("v:v1".into(), true),
+            ("m:three".into(), true),
+        ]
+        .into(),
+    };
+    assert_eq!(
+        browse.viewer_resolve("a", &rows),
+        Ok(vec!["one".into(), "three".into()])
+    );
+
+    let jobs = crate::local_library::Jobs(library.clone());
+    let request = |id: &str, ids: &[&str]| Request {
+        id: id.into(),
+        account: Account {
+            address: String::new(),
+            key: String::new(),
+        },
+        payload: Payload::Remove {
+            summary: "January 1970".into(),
+            media_ids: ids.iter().map(|id| id.to_string()).collect(),
+        },
+        limit: 0,
+    };
+    jobs.add(&request("bulk", &["gone", "one", "shared", "three", "two"]))
+        .unwrap();
+    let stored = jobs.job("bulk").unwrap().unwrap();
+    assert_eq!(stored.analysis.as_ref().unwrap().total, 5);
+    assert_eq!(
+        stored.payload,
+        Payload::Remove {
+            summary: "January 1970".into(),
+            media_ids: vec![]
+        }
+    );
+    assert_eq!(stored.account.address, "");
+    // An import that commits after confirmation stays, though it falls in the
+    // confirmed range.
+    fixture.query(
+        "CREATE (m:AGRMedia {id: 'late', kind: 'photo', filename: 'late.jpg', capture_ms: 1000})
+         CREATE (:AGRCopy {key: 'late:a', media_id: 'late', account_id: 'a', capture_ms: 1000})-[:AGR_COPY_OF]->(m)
+         WITH m MATCH (l:AGRLibrary) SET l.revision = l.revision + 1",
+    );
+
+    let claim = jobs.claim().unwrap().unwrap().claim();
+    // The first task is already gone. The second commits, but the app stops
+    // before the job records it.
+    let Next::Item(gone, bound) = library.next_removal(&claim).unwrap() else {
+        panic!("first task")
+    };
+    assert_eq!((gone.as_str(), bound), ("gone", revision()));
+    let remove = |media: &str, revision| Remove {
+        command_id: format!("bulk:{media}"),
+        library_id: library.library_id.clone(),
+        media_id: media.into(),
+        revision,
+    };
+    assert_eq!(
+        library.remove(&remove("gone", bound)),
+        Err(Problem::Missing)
+    );
+    assert_eq!(
+        library.settle_removal(&claim, "gone", Some(false)),
+        Ok(true)
+    );
+    let Next::Item(one, bound) = library.next_removal(&claim).unwrap() else {
+        panic!("second task")
+    };
+    assert_eq!(one, "one");
+    library.remove(&remove("one", bound)).unwrap();
+    // Another writer moves the library on, and the next task bound an older
+    // revision before it.
+    fixture.query(
+        "MATCH (l:AGRLibrary) SET l.revision = l.revision + 1
+         WITH l MATCH (:AGRJob {id: 'bulk'})-[:AGR_REMOVES]->(t:AGRRemoveTask {media_id: 'shared'})
+         SET t.revision = l.revision - 1",
+    );
+
+    // Stop after one settled item, as the owner's Stop does between items.
+    let cancel = Cancel::default();
+    let reports = Cell::new(0);
+    let outcome = library.run_removal(&jobs.job("bulk").unwrap().unwrap(), &cancel, &|_, _| {
+        reports.set(reports.get() + 1);
+        if reports.get() == 2 {
+            cancel.set();
+        }
+    });
+    assert_eq!(outcome, Outcome::Interrupted(Interruption::NotRunning));
+    let stopped = jobs
+        .apply("bulk", claim.generation, &Event::Interrupt(Reason::Owner))
+        .unwrap();
+    let progress = stopped.analysis.unwrap();
+    // The retried item found its receipt and counts as removed.
+    assert_eq!((progress.succeeded, progress.skipped), (1, 1));
+    jobs.apply("bulk", stopped.generation, &Event::Resume)
+        .unwrap();
+    let resumed = jobs.claim().unwrap().unwrap();
+    assert_eq!(resumed.state, State::Running);
+    assert_eq!(
+        library.run_removal(&resumed, &Cancel::default(), &|_, _| {}),
+        Outcome::Finished
+    );
+    let done = jobs.job("bulk").unwrap().unwrap();
+    let progress = done.analysis.unwrap();
+    assert_eq!(done.state, State::Done);
+    assert_eq!(
+        (progress.total, progress.succeeded, progress.skipped),
+        (5, 4, 1)
+    );
+    assert_eq!(
+        fixture.query("MATCH (m:AGRMedia) RETURN m.id"),
+        [[json!("late")]]
+    );
+    assert_eq!(
+        fixture.query(
+            "RETURN COUNT { (:AGRRemoveTask) }, COUNT { (:AGRCopy) },
+                    COUNT { (:AGRRemoval) }, COUNT { (:AGRReceipt {operation: 'remove'}) }"
+        ),
+        [[json!(0), json!(1), json!(4), json!(4)]]
+    );
+    // Each item is its own group in Removed items, with every account.
+    let groups = library.removed(None, 10).unwrap();
+    let shared = groups
+        .iter()
+        .find(|group| group.position.group_id == "bulk:shared")
+        .unwrap();
+    assert_eq!(shared.accounts.len(), 2);
+
+    // Cancel ends a job without removing anything more.
+    jobs.add(&request("canceled", &["late"])).unwrap();
+    let claimed = jobs.claim().unwrap().unwrap();
+    jobs.apply("canceled", claimed.generation, &Event::Cancel)
+        .unwrap();
+    assert_eq!(
+        library.run_removal(&claimed, &Cancel::default(), &|_, _| {}),
+        Outcome::Interrupted(Interruption::NotRunning)
+    );
+    assert_eq!(
+        fixture.query("MATCH (m:AGRMedia) RETURN m.id"),
+        [[json!("late")]]
+    );
+}

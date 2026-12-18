@@ -26,6 +26,8 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Library update destination | Update library | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
 | Review destination | Review | `reviewDestination` | `review_destination` | Check and automatically fix the triples for a set of photos and videos. |
+| Side bar | — | `sideBar` | `side_bar` | Optional fixed-width strip between the navigation sidebar and the list pane, such as the Browse view bar. |
+| Side panel | — | `sidePanel` | `side_panel` | Optional resizable pane after the side bar, such as the capture date tree. |
 | List pane | — | `listPane` | `list_pane` | Optional pane for the active destination's results, timeline or job history. |
 | Content pane | — | `contentPane` | `content_pane` | Pane for the active destination's content or the embedded browser. |
 | Settings button | Settings | `settingsButton` | `settings_button` | Gear button that opens the settings window. |
@@ -90,12 +92,18 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Search results | Search results | `searchResults` | `search_results` | Photos that match the query. |
 | Answer | Answer | `answer` | `answer` | Written response with citations to supporting evidence. |
 | Supporting photos | Supporting photos | `supportingPhotos` | `supporting_photos` | Evidence for a question, available even when the app cannot provide a written answer. |
-| Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos, with a control for changing the order. |
-| Capture order option | Capture date and time | `captureOrderOption` | `capture_order_option` | Orders the timeline by capture time across all accounts or within one account. |
-| Google Photos order option | Google Photos order | `googlePhotosOrderOption` | `google_photos_order_option` | Orders the timeline by the sequence observed for one Google Photos account. |
+| Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Icon-only strip of the two Browse views, between the navigation sidebar and the list pane. |
+| Capture time view button | Browse by capture time | `browseByCaptureTime` | `browse_by_capture_time` | Shows the capture date tree and lists the selected nodes by capture time across accounts. |
+| Google Photos order view button | Browse by Google Photos order | `browseByGooglePhotosOrder` | `browse_by_google_photos_order` | Lists one account's items in the sequence observed in Google Photos. |
+| Capture date tree | Capture date | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
+| Remove selected button | Remove selected from library… | `removeSelectedButton` | `remove_selected_button` | Icon-only button at the top of the capture date tree, and in the list pane header in Google Photos order, that confirms a bulk removal. |
+| Thumbnail list | Capture timeline, Google Photos timeline | `thumbnailList` | `thumbnail_list` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
+| More button | More | `browseMoreButton` | `browse_more_button` | Three-dot menu in the list pane header with **Select all**, **Clear selection** and **Remove selected from library…** |
+| Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos in Browse. The thumbnail list shows it. |
 | Filters | Filters | `filters` | `filters` | Controls for selecting an account or including historical records. |
 | Item details | Item details | `itemDetails` | `item_details` | Preview, metadata, findings and actions for the selected photo or video. |
 | Remove from library command | Remove from library… | `removeFromLibraryAction` | `remove_from_library_action` | Opens a confirmation before removing an item and its local analysis and corrections. |
+| Remove job | Remove from library · *ranges* | `removeJob` | `remove_job` | Queued job that removes a confirmed, frozen set of items one at a time. |
 | Removed items | Removed items | `removedItems` | `removed_items` | Items excluded from the local library after removal. |
 | Allow reimport button | Allow reimport | `allowReimportButton` | `allow_reimport_button` | Makes a removed item eligible for a future import or update. |
 | Graph view | Graph view | `graphView` | `graph_view` | Interactive view of graph nodes and relationships. |

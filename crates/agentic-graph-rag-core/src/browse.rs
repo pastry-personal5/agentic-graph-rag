@@ -213,3 +213,205 @@ impl Selection {
         self.base = SelectionBase::Range { low, high };
     }
 }
+
+/// A node of the capture date tree. No account means every account; no year
+/// means the account's whole library. Unknown nodes hold items without a
+/// capture date.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DateNode {
+    pub account: Option<String>,
+    pub year: Option<u16>,
+    pub month: Option<u8>,
+    pub day: Option<u8>,
+    pub unknown: bool,
+}
+
+impl DateNode {
+    /// The start of a `YYYY-MM-DD` capture date that this node matches.
+    pub fn prefix(&self) -> String {
+        match (self.year, self.month, self.day) {
+            (Some(year), Some(month), Some(day)) => format!("{year:04}-{month:02}-{day:02}"),
+            (Some(year), Some(month), None) => format!("{year:04}-{month:02}-"),
+            (Some(year), None, _) => format!("{year:04}-"),
+            _ => String::new(),
+        }
+    }
+
+    /// Whether this node holds the whole library, so filtering is pointless.
+    pub fn is_everything(&self) -> bool {
+        self.account.is_none() && self.year.is_none() && !self.unknown
+    }
+}
+
+/// Items with a copy in an account, by capture date. No account counts every
+/// item once; no date counts items without a capture date.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DateCount {
+    pub account: Option<String>,
+    pub date: Option<String>,
+    pub count: u64,
+}
+
+/// One row of the capture date tree, in display order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DateRow {
+    pub node: DateNode,
+    pub depth: u8,
+    pub count: u64,
+    pub leaf: bool,
+}
+
+type Days = BTreeMap<u8, u64>;
+type Years = BTreeMap<u16, BTreeMap<u8, Days>>;
+
+/// Build the tree in display order: all accounts, then each account in the
+/// given order. Inside each, years, months and days newest first, then
+/// unknown capture time.
+pub fn date_rows(counts: &[DateCount], accounts: &[String]) -> Vec<DateRow> {
+    let mut trees: BTreeMap<Option<&str>, (Years, u64)> = BTreeMap::new();
+    for entry in counts {
+        let (dates, unknown) = trees.entry(entry.account.as_deref()).or_default();
+        let parsed = entry.date.as_deref().and_then(|date| {
+            let mut parts = date.splitn(3, '-');
+            Some((
+                parts.next()?.parse::<u16>().ok()?,
+                parts.next()?.parse::<u8>().ok()?,
+                parts.next()?.get(..2)?.parse::<u8>().ok()?,
+            ))
+        });
+        match parsed {
+            Some((year, month, day)) => {
+                *dates
+                    .entry(year)
+                    .or_default()
+                    .entry(month)
+                    .or_default()
+                    .entry(day)
+                    .or_default() += entry.count;
+            }
+            None => *unknown += entry.count,
+        }
+    }
+    let sum = |days: &Days| days.values().sum::<u64>();
+    let mut rows = vec![];
+    let mut push = |node: &DateNode, depth, count, leaf| {
+        rows.push(DateRow {
+            node: node.clone(),
+            depth,
+            count,
+            leaf,
+        });
+    };
+    let order = std::iter::once(None).chain(accounts.iter().map(|id| Some(id.as_str())));
+    for account in order {
+        let Some((years, unknown)) = trees.get(&account) else {
+            continue;
+        };
+        let base = DateNode {
+            account: account.map(str::to_owned),
+            ..DateNode::default()
+        };
+        let total = years
+            .values()
+            .flat_map(BTreeMap::values)
+            .map(sum)
+            .sum::<u64>()
+            + unknown;
+        push(&base, 0, total, false);
+        for (&year, months) in years.iter().rev() {
+            let year = DateNode {
+                year: Some(year),
+                ..base.clone()
+            };
+            push(&year, 1, months.values().map(sum).sum(), false);
+            for (&month, days) in months.iter().rev() {
+                let month = DateNode {
+                    month: Some(month),
+                    ..year.clone()
+                };
+                push(&month, 2, sum(days), false);
+                for (&day, &count) in days.iter().rev() {
+                    let day = DateNode {
+                        day: Some(day),
+                        ..month.clone()
+                    };
+                    push(&day, 3, count, true);
+                }
+            }
+        }
+        if *unknown > 0 {
+            let node = DateNode {
+                unknown: true,
+                ..base
+            };
+            push(&node, 1, *unknown, true);
+        }
+    }
+    rows
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::*;
+
+    fn count(account: Option<&str>, date: Option<&str>, count: u64) -> DateCount {
+        DateCount {
+            account: account.map(str::to_owned),
+            date: date.map(str::to_owned),
+            count,
+        }
+    }
+
+    #[test]
+    fn date_rows_order_newest_first_with_unknown_last() {
+        let counts = [
+            count(None, Some("2019-03-14"), 2),
+            count(None, Some("2021-03-01"), 1),
+            count(None, Some("2019-03-02"), 1),
+            count(None, None, 4),
+            count(Some("b"), Some("2019-03-14"), 2),
+            count(Some("a"), None, 4),
+        ];
+        let rows = date_rows(&counts, &["a".into(), "b".into()]);
+        let shape: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                let node = &row.node;
+                (
+                    node.account.as_deref(),
+                    node.prefix(),
+                    node.unknown,
+                    row.depth,
+                    row.count,
+                )
+            })
+            .collect();
+        let none = String::new;
+        assert_eq!(
+            shape,
+            [
+                (None, none(), false, 0, 8),
+                (None, "2021-".into(), false, 1, 1),
+                (None, "2021-03-".into(), false, 2, 1),
+                (None, "2021-03-01".into(), false, 3, 1),
+                (None, "2019-".into(), false, 1, 3),
+                (None, "2019-03-".into(), false, 2, 3),
+                (None, "2019-03-14".into(), false, 3, 2),
+                (None, "2019-03-02".into(), false, 3, 1),
+                (None, none(), true, 1, 4),
+                (Some("a"), none(), false, 0, 4),
+                (Some("a"), none(), true, 1, 4),
+                (Some("b"), none(), false, 0, 2),
+                (Some("b"), "2019-".into(), false, 1, 2),
+                (Some("b"), "2019-03-".into(), false, 2, 2),
+                (Some("b"), "2019-03-14".into(), false, 3, 2),
+            ]
+        );
+        assert!(rows[0].node.is_everything());
+        assert!(!rows[8].node.is_everything());
+        assert!(
+            rows.iter()
+                .all(|row| row.leaf == (row.node.day.is_some() || row.node.unknown))
+        );
+    }
+}

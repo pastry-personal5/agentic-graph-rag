@@ -13,6 +13,7 @@ ScaffoldWindow {
     required property var jobController
     required property var openPanel
     property var browseController: null
+    readonly property var browseView: browseController ? JSON.parse(browseController.view) : ({})
     property var viewerController: null
     property var settingsController: null
     /// Covers the workspace while open, and keeps its page while closed.
@@ -76,6 +77,7 @@ ScaffoldWindow {
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
+        || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
         || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
@@ -171,7 +173,11 @@ ScaffoldWindow {
     function runJob(command: string, job: var): void {
         if (!mainCommandsAvailable)
             return
-        if (command === "new_analysis" || command === "view_progress" && job?.kind === "analyze") {
+        if (command === "view_progress" && job?.kind === "remove") {
+            // A removal has no progress page: show the library it changes.
+            browserOpen = false
+            run("open_browse", null)
+        } else if (command === "new_analysis" || command === "view_progress" && job?.kind === "analyze") {
             browserOpen = false
             showAnalysis(command === "new_analysis" ? "" : job.id)
         } else if (command === "new_update" || command === "view_progress" && job?.kind === "update") {
@@ -389,6 +395,25 @@ ScaffoldWindow {
 
         BrowseTimeline {
             controller: root.browseController
+        }
+    }
+
+    Component {
+        id: browseViewBarPane
+
+        BrowseViewBar {
+            order: root.browseView.order ?? "capture"
+            enabledViews: root.browseView.status !== "unavailable"
+            onChosen: order => root.browseController.setOrder(order)
+        }
+    }
+
+    Component {
+        id: captureDateTreePane
+
+        CaptureDateTree {
+            controller: root.browseController
+            view: root.browseView
         }
     }
 
@@ -668,11 +693,11 @@ ScaffoldWindow {
             Pane {
                 objectName: "navigationSidebar"
                 Layout.fillHeight: true
-                Layout.preferredWidth: 200
+                Layout.preferredWidth: 160
                 topPadding: 24
                 bottomPadding: 13
-                leftPadding: 14
-                rightPadding: 15
+                leftPadding: 10
+                rightPadding: 10
                 background: Rectangle {
                     color: root.sidebarSurface
 
@@ -689,7 +714,7 @@ ScaffoldWindow {
                     spacing: 8
 
                     Label {
-                        Layout.leftMargin: 10
+                        Layout.leftMargin: 8
                         text: qsTr("Library")
                         color: root.mutedText
                         font.pixelSize: 12
@@ -713,6 +738,8 @@ ScaffoldWindow {
                         Layout.fillWidth: true
                         text: qsTr("Settings")
                         quiet: true
+                        // Lines up with the destination icons above.
+                        leftPadding: 8
                         icon.source: "icons/settings.png"
                         hoverEnabled: true
                         enabled: !root.consentOpen
@@ -745,6 +772,9 @@ ScaffoldWindow {
                         // Hiding it would unload the list and lose its scroll position.
                         enabled: !root.browserOpen
                         destination: root.destinations[root.selectedDestination].id
+                        sideBar: visible && root.browseActive && root.browseController ? browseViewBarPane : null
+                        sidePanel: visible && root.browseActive && root.browseController
+                            && root.browseView.order !== "viewer" ? captureDateTreePane : null
                         listContent: !visible ? null
                             : root.browseActive && root.browseController ? browseListPane
                             : root.updateActive && root.jobsAvailable ? updateListPane

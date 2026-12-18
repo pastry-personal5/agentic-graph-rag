@@ -19,6 +19,9 @@ impl JobRunner for ImportRunner {
         if job.payload.kind() == Kind::Analyze {
             return run_analysis(&self.0, job, cancel, report);
         }
+        if job.payload.kind() == Kind::Remove {
+            return self.0.run_removal(job, cancel, report);
+        }
         let limits = Limits {
             cancel: cancel.clone(),
             ..Limits::default()
@@ -40,9 +43,11 @@ impl JobRunner for ImportRunner {
     }
 
     fn source_ready(&self, job: &Job) -> bool {
-        job.payload
-            .export()
-            .is_some_and(|selection| source::check(&Selection::from(selection)).is_ok())
+        job.payload.kind() == Kind::Remove
+            || job
+                .payload
+                .export()
+                .is_some_and(|selection| source::check(&Selection::from(selection)).is_ok())
     }
 }
 
