@@ -64,6 +64,10 @@ void camera_metadata(NSDictionary* values, NSMutableDictionary* found) {
         const bool west = [text(gps, kCGImagePropertyGPSLongitudeRef) isEqualToString:@"W"];
         found[@"latitude"] = @(latitude.doubleValue * (south ? -1 : 1));
         found[@"longitude"] = @(longitude.doubleValue * (west ? -1 : 1));
+        NSNumber* accuracy = number(gps, kCGImagePropertyGPSHPositioningError);
+        if (accuracy && std::isfinite(accuracy.doubleValue) && accuracy.doubleValue >= 0.0) {
+            found[@"gps_accuracy"] = accuracy;
+        }
         NSNumber* altitude = number(gps, kCGImagePropertyGPSAltitude);
         if (altitude && std::isfinite(altitude.doubleValue)) {
             const bool below = number(gps, kCGImagePropertyGPSAltitudeRef).intValue == 1;

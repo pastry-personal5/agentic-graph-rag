@@ -1230,6 +1230,8 @@ fn details_json(details: &Details, image_epoch: u64) -> Value {
         "caption": details.caption,
         "description": details.description,
         "descriptionRevision": details.description_revision,
+        "capturePlace": details.capture_place,
+        "capturePlaceAttribution": details.capture_place_attribution,
         "location": details.location.map(|p| json!({
             "lat": p.latitude, "lon": p.longitude, "alt": p.altitude, "fromViewer": details.location_from_viewer
         })),

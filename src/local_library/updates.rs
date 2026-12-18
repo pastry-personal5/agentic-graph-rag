@@ -353,6 +353,10 @@ impl UpdateStore for Writable {
             ),
             Matched::New { ambiguous } => (native::new_id()?, false, true, ambiguous),
         };
+        let camera_place = image
+            .as_ref()
+            .and_then(|image| image.media.observation.camera_place);
+        let gps_accuracy = image.as_ref().and_then(|image| image.media.gps_accuracy);
         let stored_photo = image
             .as_ref()
             .filter(|_| requires_stored_photo)
@@ -392,14 +396,17 @@ impl UpdateStore for Writable {
         )?;
         if let Some(properties) = stored_photo {
             if self.photos.is_some() {
-                super::tasks::plan_photos(
-                    &transaction,
-                    request.claim,
-                    &[json!({
-                        "source": source, "digest": properties["stored_photo_digest"],
-                        "position": request.step,
-                    })],
-                )?;
+                let photos = [json!({
+                    "source": source, "digest": properties["stored_photo_digest"],
+                    "position": request.step,
+                    "latitude": camera_place.map(|point| point.latitude),
+                    "longitude": camera_place.map(|point| point.longitude),
+                    "accuracy": gps_accuracy,
+                })];
+                super::tasks::plan_photos(&transaction, request.claim, &photos)?;
+                if self.places.is_some() {
+                    super::places::plan(&transaction, request.claim, &photos)?;
+                }
             }
             transaction.run(
                 "MATCH (s:AGRSource {key: $source}) SET s += $properties",

@@ -314,6 +314,7 @@ pub struct Media {
     pub height: u64,
     pub duration_ms: Option<i64>,
     pub observation: Observation,
+    pub gps_accuracy: Option<f64>,
     pub thumbnail: Option<Thumbnail>,
 }
 
@@ -403,6 +404,9 @@ pub fn read(path: &Path) -> Result<Media, Issue> {
         height: size("height").ok_or(Issue::UnsupportedMedia)?,
         duration_ms: found.get("duration_ms").and_then(Value::as_i64),
         observation,
+        gps_accuracy: found["gps_accuracy"]
+            .as_f64()
+            .filter(|value| value.is_finite() && *value >= 0.0),
         thumbnail: (!jpeg.is_empty()).then(|| Thumbnail {
             jpeg,
             frame_ms: found.get("frame_ms").and_then(Value::as_i64),

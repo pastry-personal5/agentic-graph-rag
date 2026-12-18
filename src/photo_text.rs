@@ -38,6 +38,7 @@ const MAX_REPLY_BYTES: usize = 64 * 1024;
 
 pub(crate) struct Service {
     directory: PathBuf,
+    pub(crate) places: Option<Arc<crate::local_library::geoapify::Service>>,
     host: Option<Host>,
     runtime: Runtime,
     client: Client,
@@ -51,6 +52,10 @@ impl Service {
         config: PathBuf,
         log: Weak<AppLog>,
     ) -> io::Result<Arc<Self>> {
+        let places = Arc::new(crate::local_library::geoapify::Service::new(
+            directory.clone(),
+            config.clone(),
+        ));
         let host = Host::capture(&directory, config, log);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
@@ -59,6 +64,7 @@ impl Service {
         let client = host.as_ref().map_or_else(Client::new, Host::client);
         Ok(Arc::new(Self {
             directory,
+            places: Some(places),
             host,
             runtime,
             client,
@@ -74,6 +80,7 @@ impl Service {
         fixture: fn(&Call) -> Reply,
     ) -> Arc<Self> {
         let mut service = Self::new(directory, config, Weak::new()).unwrap();
+        Arc::get_mut(&mut service).unwrap().places = None;
         Arc::get_mut(&mut service).unwrap().fixture = Some(fixture);
         service
     }
@@ -625,55 +632,65 @@ pub(crate) fn describe_slide(
     };
     let reacquired = std::sync::OnceLock::new();
     let jobs = Jobs(library.clone());
-    let outcome = service.run(
-        library,
-        request.claim,
-        request.cancel,
-        |lease, profile, formats| {
-            if jobs.photo_position(lease)? != Some(request.step) {
-                return Ok(Preparation::Fail);
-            }
-            let bytes = original.map_or_else(
-                || {
-                    reacquired
-                        .get_or_init(|| {
-                            viewer.verify(request, item)?.require_page(item)?;
-                            let bytes = viewer.download(request, item)?;
-                            viewer.verify(request, item)?.require_page(item)?;
-                            Ok(bytes)
-                        })
-                        .as_ref()
-                        .map(Vec::as_slice)
-                        .map_err(|reason: &Stop| *reason)
+    let outcome = library
+        .retry_blocked_place(request.claim, request.cancel)
+        .or_else(|| {
+            service.run(
+                library,
+                request.claim,
+                request.cancel,
+                |lease, profile, formats| {
+                    if jobs.photo_position(lease)? != Some(request.step) {
+                        return Ok(Preparation::Fail);
+                    }
+                    let bytes = original.map_or_else(
+                        || {
+                            reacquired
+                                .get_or_init(|| {
+                                    viewer.verify(request, item)?.require_page(item)?;
+                                    let bytes = viewer.download(request, item)?;
+                                    viewer.verify(request, item)?.require_page(item)?;
+                                    Ok(bytes)
+                                })
+                                .as_ref()
+                                .map(Vec::as_slice)
+                                .map_err(|reason: &Stop| *reason)
+                        },
+                        Ok,
+                    );
+                    let bytes = match bytes {
+                        Ok(bytes) => bytes,
+                        Err(Stop::Viewer(reason)) => {
+                            return Ok(Preparation::Stop(Outcome::UpdateInterrupted(reason)));
+                        }
+                        Err(Stop::NotRunning) => {
+                            return Ok(Preparation::Stop(Outcome::Interrupted(
+                                Interruption::NotRunning,
+                            )));
+                        }
+                        Err(Stop::Storage) => return Ok(Preparation::Stop(Outcome::Storage)),
+                        Err(_) => return Ok(Preparation::Stop(Outcome::LibraryLost)),
+                    };
+                    if bytes.is_empty()
+                        || bytes.len() > STORED_PHOTO_LIMIT
+                        || Digest::of(bytes).to_string() != lease.revision
+                    {
+                        return Ok(Preparation::Fail);
+                    }
+                    let file = match write_original(library, bytes) {
+                        Ok(file) => file,
+                        Err(_) => return Ok(Preparation::Stop(Outcome::Storage)),
+                    };
+                    Ok(prepare(file.path(), profile, formats))
                 },
-                Ok,
-            );
-            let bytes = match bytes {
-                Ok(bytes) => bytes,
-                Err(Stop::Viewer(reason)) => {
-                    return Ok(Preparation::Stop(Outcome::UpdateInterrupted(reason)));
-                }
-                Err(Stop::NotRunning) => {
-                    return Ok(Preparation::Stop(Outcome::Interrupted(
-                        Interruption::NotRunning,
-                    )));
-                }
-                Err(Stop::Storage) => return Ok(Preparation::Stop(Outcome::Storage)),
-                Err(_) => return Ok(Preparation::Stop(Outcome::LibraryLost)),
-            };
-            if bytes.is_empty()
-                || bytes.len() > STORED_PHOTO_LIMIT
-                || Digest::of(bytes).to_string() != lease.revision
-            {
-                return Ok(Preparation::Fail);
-            }
-            let file = match write_original(library, bytes) {
-                Ok(file) => file,
-                Err(_) => return Ok(Preparation::Stop(Outcome::Storage)),
-            };
-            Ok(prepare(file.path(), profile, formats))
-        },
-    );
+            )
+        });
+    let outcome = match outcome {
+        None | Some(Outcome::Finished) | Some(Outcome::Waiting(_) | Outcome::CallLimit) => library
+            .settle_places(request.claim, request.cancel)
+            .or(outcome),
+        _ => outcome,
+    };
     match outcome {
         None | Some(Outcome::Finished) => Ok(()),
         Some(Outcome::Interrupted(_)) => Err(Stop::NotRunning),
@@ -682,6 +699,7 @@ pub(crate) fn describe_slide(
         Some(Outcome::LibraryLost) => Err(Stop::LibraryLost),
         Some(Outcome::CallLimit) => Err(Stop::CallLimit),
         Some(Outcome::Waiting(reason)) => Err(Stop::Waiting(reason)),
+        Some(Outcome::Place(reason)) => Err(Stop::Place(reason)),
     }
 }
 

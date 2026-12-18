@@ -7,6 +7,7 @@ import QtQuick.Layouts
 ScrollView {
     id: root
 
+    property var geoapify: null
     required property var job
     required property var issues
     required property var duplicates
@@ -159,6 +160,12 @@ ScrollView {
                         textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         color: root.job.state === "done" ? card.palette.text : "#f0cb93"
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: words.placeRetry(root.job, root.geoapify)
+                        wrapMode: Text.WordWrap
                     }
                     Label {
                         objectName: "importChooseError"

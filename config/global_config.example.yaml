@@ -23,6 +23,11 @@ config:
       #   certificate: /absolute/path/to/public.crt
       #   private_key: /absolute/path/to/private.key
 
+    # Optional Geoapify Free key for photo capture place.
+    # GEOAPIFY_API_KEY takes precedence when set.
+    # geoapify:
+    #   api_key: "your-geoapify-key"
+
   # Optional. Used from P1-M32 for oMLX Chat Completions - Local backends.
   # ai_backend:
   #   omlx:

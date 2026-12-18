@@ -75,6 +75,8 @@ fn detail(row: Row) -> Data {
         caption: None,
         location: None,
         location_from_viewer: false,
+        capture_place: None,
+        capture_place_attribution: None,
         format: None,
         dimensions: None,
         duration_ms: None,

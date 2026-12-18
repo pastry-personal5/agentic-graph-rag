@@ -25,9 +25,15 @@ impl Jobs {
         )?;
         transaction.run(
             "MATCH (j:AGRUpdateSession) WHERE j.state IN ['running', 'queued']
+             CALL (j) {
+                 MATCH (w:AGRPlaceWork {job_id:j.id}) WHERE w.block IS NOT NULL
+                 MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {photo_input:w.revision})
+                 WITH w ORDER BY w.position,w.key LIMIT 1
+                 RETURN head(collect(w.block)) AS place_block
+             }
              SET j.state = 'stopped',
                  j.reason = CASE WHEN j.id = $job AND j.generation = $generation
-                                 THEN $reason ELSE 'app_closed' END,
+                                 THEN $reason ELSE coalesce(place_block,'app_closed') END,
                  j.settled_ms = $now,
                  j.generation = j.generation + 1",
             json!({
@@ -89,6 +95,9 @@ impl Jobs {
                     || anchor != start_item
                 {
                     return Err(Failure::Protocol);
+                }
+                if !self.0.place_resume_ready(&saved) {
+                    return Err(Failure::Busy);
                 }
                 let rows = transaction.run(
                     "MATCH (j:AGRUpdateSession {id: $id}) RETURN j.interval_seconds",

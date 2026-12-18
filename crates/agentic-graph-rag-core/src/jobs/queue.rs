@@ -58,6 +58,7 @@ pub enum Outcome {
     CallLimit,
     /// Only tasks that cannot run yet remain.
     Waiting(WaitReason),
+    Place(super::PlaceBlock),
 }
 
 pub type Report<'a> = &'a dyn Fn(Phase, Option<Progress>);
@@ -67,6 +68,10 @@ pub trait JobRunner {
     fn run(&self, job: &Job, cancel: &Cancel, report: Report<'_>) -> Outcome;
     /// Whether the job's source can be opened now.
     fn source_ready(&self, job: &Job) -> bool;
+
+    fn resume_ready(&self, _job: &Job) -> bool {
+        true
+    }
 }
 
 /// What the queue tells whoever is watching. The queue also works unwatched.
@@ -150,7 +155,9 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
 
     pub fn resume(&self, id: &str, generation: u64) -> Result<Job, StoreError> {
         let job = self.store.job(id)?.ok_or(StoreError::Rejected)?;
-        if job.needs_source() && !self.runner.source_ready(&job) {
+        if (job.needs_source() && !self.runner.source_ready(&job))
+            || !self.runner.resume_ready(&job)
+        {
             return Err(StoreError::Rejected);
         }
         self.command(id, generation, &Event::Resume)
@@ -254,6 +261,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             Outcome::Storage => Event::Interrupt(Reason::Storage),
             Outcome::CallLimit => Event::Interrupt(Reason::CallLimit),
             Outcome::Waiting(reason) => Event::Interrupt(Reason::Wait(reason)),
+            Outcome::Place(reason) => Event::Interrupt(Reason::Place(reason)),
             Outcome::UpdateInterrupted(
                 reason @ (UpdateReason::ImportIncomplete | UpdateReason::RepeatedItem),
             ) => Event::Fail(Reason::Update(reason)),
@@ -365,7 +373,8 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             stop: job.state == State::Running,
             resume: job.state == State::Stopped
                 && job.has_room()
-                && (!source || self.runner.source_ready(&job)),
+                && (!source || self.runner.source_ready(&job))
+                && self.runner.resume_ready(&job),
             cancel: matches!(job.state, State::Queued | State::Running | State::Stopped),
             choose: source,
         };

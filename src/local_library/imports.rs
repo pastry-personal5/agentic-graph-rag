@@ -412,9 +412,15 @@ impl Writable {
                 let Outcome::Usable { digest, media, .. } = &item.outcome else { return None };
                 (media.kind == "photo").then(|| json!({
                     "source": item.source_key, "digest": digest.to_string(), "position": item.position,
+                    "latitude": media.observation.camera_place.map(|point| point.latitude),
+                    "longitude": media.observation.camera_place.map(|point| point.longitude),
+                    "accuracy": media.gps_accuracy,
                 }))
             }).collect();
             super::tasks::plan_photos(&transaction, batch.claim, &photos)?;
+            if self.places.is_some() {
+                super::places::plan(&transaction, batch.claim, &photos)?;
+            }
         }
         counts.suppressed = (batch.items.len() - items.len()) as u64;
         let mut totals = session.progress.totals;
@@ -513,6 +519,7 @@ impl Writable {
     /// Settle interrupted work after reopening. Removes unused files and
     /// records a repair for each missing or damaged thumbnail.
     pub fn recover(&self) -> Result<u64, Failure> {
+        self.clean_place_cache()?;
         let _files = self.lock_files()?;
         self.clean_staging()?;
         let store = self.store();
@@ -1101,7 +1108,19 @@ fn merge_viewer_media(
              SET keep.current_title_id = from.current_title_id,
                  keep.current_description_id = from.current_description_id,
                  keep.described_input = from.described_input)
-         SET keep.photo_input = coalesce(keep.photo_input, keep.digest, from.photo_input)",
+         SET keep.photo_input = coalesce(keep.photo_input, keep.digest, from.photo_input)
+         FOREACH (_ IN CASE WHEN from.capture_place_revision = keep.photo_input
+                     AND keep.capture_place_revision IS NULL THEN [1] ELSE [] END |
+             SET keep.capture_place_revision = from.capture_place_revision,
+                 keep.capture_place = from.capture_place, keep.capture_place_level = from.capture_place_level,
+                 keep.capture_place_attribution = from.capture_place_attribution,
+                 keep.capture_place_feature = from.capture_place_feature, keep.capture_place_cache = from.capture_place_cache,
+                 keep.capture_place_source = from.capture_place_source,
+                 keep.capture_place_lookup_ms = from.capture_place_lookup_ms,
+                 keep.capture_place_policy = from.capture_place_policy)
+         FOREACH (_ IN CASE WHEN from.capture_place_cache IS NOT NULL
+               AND (keep.capture_place_cache IS NULL OR keep.capture_place_cache <> from.capture_place_cache) THEN [1] ELSE [] END |
+             MERGE (:AGRPlaceCacheRemoval {key:from.capture_place_cache}))",
         json!({"changes": changes}),
     )?;
     for (media, (_, keep)) in merges {
@@ -1115,6 +1134,9 @@ fn merge_viewer_media(
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
             (s:AGRSource)-[link:AGR_SOURCE_OF]->(:AGRMedia {id: row.from})
          MERGE (s)-[:AGR_SOURCE_OF]->(keep) DELETE link",
+        "UNWIND $changes AS row MATCH (keep:AGRMedia {id:row.keep}), (w:AGRPlaceWork {item:row.from})
+         WHERE w.revision=keep.photo_input SET w.item=keep.id",
+        "UNWIND $changes AS row MATCH (w:AGRPlaceWork {item:row.from}) DETACH DELETE w",
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
             (from:AGRMedia {id: row.from})<-[:AGR_COPY_OF]-(old:AGRCopy)
          MERGE (c:AGRCopy {key: row.keep + ':' + old.account_id})

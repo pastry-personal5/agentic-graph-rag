@@ -110,6 +110,7 @@ Apply these queue controls to import, analyze and review jobs. [States and queue
 - **Cancel job…** opens a window-attached sheet with **Keep job** as the safe default and **Cancel job** as the confirming button. Explain that the job cannot be resumed and that saved results stay in the library.
 - For a stopped job, show the reason and what resolves it. Keep **Resume** disabled until the cause is resolved. After a call limit, show an editable **Call limit** for the job beside its call usage, and enable **Resume** once the value is above the calls used and reserved. The same field is available while a job is queued.
 - Keep call usage visible and distinguish a reached call limit from a failed job. Use a determinate indicator when the total is known. Otherwise show ongoing work and counts without a percentage.
+- For P1-M34, show **Stopped** when Geoapify blocks a required photo place lookup in Import or Update library. Show the reason, what was saved, and **Resume** when the app can retry. Include the next eligible lookup time when known. Keep this status separate from the job's AI call usage. [P1-M34 stop and resume](phase-1/milestone-34-photo-capture-place-architecture.md#automatic-stop-and-resume)
 - Keep focus on the job when its state changes. If the focused control disappears, move focus to the next available control for that job.
 
 [Apple HIG: Progress indicators](https://developer.apple.com/design/human-interface-guidelines/progress-indicators)

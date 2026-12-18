@@ -150,6 +150,9 @@ impl RemovalStore for Writable {
         super::analysis::purge(&transaction, &request.media_id)?;
         let boundaries = cut_boundaries(&transaction, &source_keys)?;
         for statement in [
+            "MATCH (m:AGRMedia {id:$media}) WHERE m.capture_place_cache IS NOT NULL
+             MERGE (:AGRPlaceCacheRemoval {key:m.capture_place_cache})",
+            "UNWIND $keys AS key MATCH (w:AGRPlaceWork {source:key}) DETACH DELETE w",
             "UNWIND $keys AS key MATCH (j:AGRJob|AGRUpdateSession {update_occurrence: key}) REMOVE j.update_occurrence",
             "UNWIND $keys AS key MATCH (r:AGRReceipt {occurrence: key}) REMOVE r.occurrence",
             "UNWIND $keys AS key MATCH (:AGRSource {key: key})<-[:AGR_OBSERVED_IN]-(o:AGRObservation) DETACH DELETE o",
@@ -191,6 +194,8 @@ impl RemovalStore for Writable {
         {
             let _ = self.unlink_thumbnail(digest);
         }
+        drop(_files);
+        let _ = self.clean_place_cache();
         Ok(position)
     }
 

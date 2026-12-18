@@ -27,6 +27,10 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 | **Web search** | Independent provider controls for text and visual web searches. |
 | **Keyboard Shortcuts** | A table for viewing, editing, and resetting shortcuts, with one row per [app action](ux-actions.md#action-catalog). |
 
+## General settings layout
+
+For P1-M34, place the read-only **Geoapify usage** section below **Call limit**. Show the app's rolling 24-hour credit estimate, the next eligible lookup time when waiting and known, and a **View usage in Geoapify** link that opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
+
 ## AI backends layout
 
 Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Task assignments** card below the backend table and the **Backend permissions** card below it. Use these columns in order.

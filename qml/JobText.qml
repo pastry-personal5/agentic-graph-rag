@@ -2,6 +2,14 @@ import QtQuick
 
 /// Words for job states, reasons and issues.
 QtObject {
+    function placeRetry(job: var, usage: var): string {
+        if (job?.reason !== "place_credits" && job?.reason !== "place_limited")
+            return ""
+        return [usage?.next ? qsTr("Next lookup at %1").arg(when(usage.next)) : "",
+            job.reason === "place_limited" && (usage?.providerRetryUnknown ?? true)
+            ? qsTr("Geoapify retry time unavailable.") : ""].filter(part => part !== "").join("\n")
+    }
+
     function title(job: var): string {
         if (job.kind === "analyze")
             return qsTr("Analyze · %1").arg(job.account || qsTr("All accounts"))
@@ -160,6 +168,18 @@ QtObject {
             return qsTr("The library was busy. Reopen the saved item and resume.")
         case "photo_download_unavailable":
             return qsTr("The stored photo could not be downloaded. Reopen the saved item and resume to retry.")
+        case "place_credentials":
+            return qsTr("Capture place is pending. Configure a Geoapify Free API key, then resume. Saved titles and descriptions are available in Browse.")
+        case "place_rejected":
+            return qsTr("Geoapify rejected the API key. Correct the key, then resume. Saved titles and descriptions are available in Browse.")
+        case "place_credits":
+            return qsTr("The app has used its available Geoapify credits. The capture place is pending and saved texts are available in Browse.")
+        case "place_limited":
+            return qsTr("Geoapify limited requests. The capture place is pending and saved texts are available in Browse.")
+        case "place_unavailable":
+            return qsTr("Geoapify could not complete the capture place lookup. Resume to retry. Saved texts are available in Browse.")
+        case "place_accounting":
+            return qsTr("The app could not read Geoapify usage. Resume to retry. Saved texts are available in Browse.")
         case "call_limit":
             return qsTr("This job reached its call limit. Raise the limit above the calls used and reserved, then resume.")
         case "repeated_item":

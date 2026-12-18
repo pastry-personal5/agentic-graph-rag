@@ -54,6 +54,10 @@ impl JobRunner for Runner {
         }
     }
 
+    fn resume_ready(&self, job: &Job) -> bool {
+        self.import.0.place_resume_ready(job)
+    }
+
     fn source_ready(&self, job: &Job) -> bool {
         match job.payload.kind() {
             Kind::Import | Kind::Analyze => self.import.source_ready(job),

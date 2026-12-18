@@ -198,6 +198,16 @@ Plan: [Overview](milestone-14-photo-titles-and-descriptions-overview.md) · [Arc
 
 Notes: Import and Update library publish a versioned title and description from one request per eligible photo. The combined-request oMLX fixtures passed for WebP input and label recognition. [Acceptance evidence](milestone-14-photo-titles-and-descriptions-overview.md#acceptance-evidence)
 
+### P1-M34 — Photo Capture Place
+
+Status: Done
+
+Goal: Add an optional Geoapify capture place to the saved photo title and description using embedded GPS.
+
+Plan: [Overview](milestone-34-photo-capture-place-overview.md) · [Architecture](milestone-34-photo-capture-place-architecture.md)
+
+Notes: Follows M14 Describe. Reads `GEOAPIFY_API_KEY` before the private YAML fallback and uses a persistent geography-aware cache capped at 128 GB per library. M15 Analyze can run while place lookup is pending. [Acceptance evidence](milestone-34-photo-capture-place-overview.md#acceptance-evidence)
+
 ### P1-M15 — Analyze
 
 Status: Active

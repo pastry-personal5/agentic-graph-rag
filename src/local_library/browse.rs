@@ -360,6 +360,12 @@ impl Browse {
                 caption: optional_string(&value["caption"]),
                 description: optional_string(&value["description"]),
                 description_revision: optional_string(&value["current_description_id"]),
+                capture_place: if value["capture_place_revision"] == value["photo_input"] {
+                    optional_string(&value["capture_place"])
+                } else {
+                    None
+                },
+                capture_place_attribution: optional_string(&value["capture_place_attribution"]),
                 location: value["latitude"]
                     .as_f64()
                     .zip(value["longitude"].as_f64())

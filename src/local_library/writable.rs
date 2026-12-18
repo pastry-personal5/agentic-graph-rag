@@ -32,6 +32,7 @@ pub struct Writable {
     database_id: String,
     pub library_id: String,
     root: PathBuf,
+    pub(crate) places: Option<std::sync::Arc<super::geoapify::Service>>,
     pub(crate) photos: Option<std::sync::Arc<crate::photo_text::Service>>,
 }
 
@@ -157,6 +158,7 @@ impl Connection {
                 library_id: binding.library_id,
                 root,
                 photos: None,
+                places: None,
             },
             library,
         ))

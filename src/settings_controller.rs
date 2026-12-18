@@ -46,6 +46,10 @@ mod ffi {
 
         fn view(self: &SettingsController) -> QString;
 
+        #[qinvokable]
+        #[cxx_name = "geoapifyUsage"]
+        fn geoapify_usage(self: &SettingsController) -> QString;
+
         /// The main window layout file in the private settings folder, or
         /// empty when no folder is set.
         fn layout_location(self: &SettingsController) -> QUrl;
@@ -255,7 +259,29 @@ pub struct SettingsControllerRust {
     tests: HashMap<String, &'static str>,
 }
 
+pub(crate) fn geoapify_usage() -> QString {
+    let value = PATHS.with(|slot| {
+        let slot = slot.borrow();
+        let Some(paths) = slot.as_ref() else {
+            return Value::Null;
+        };
+        let usage = crate::local_library::geoapify::usage(&paths.directory);
+        let configured = crate::local_library::geoapify::has_configured_key(&paths.config);
+        json!({
+            "available": usage.as_ref().map(|entry| entry.available),
+            "next": usage.as_ref().and_then(|entry| entry.next),
+            "providerRetryUnknown": usage.is_some_and(|entry| entry.provider_retry_unknown),
+            "configured": configured,
+        })
+    });
+    QString::from(value.to_string().as_str())
+}
+
 impl ffi::SettingsController {
+    fn geoapify_usage(&self) -> QString {
+        geoapify_usage()
+    }
+
     fn view(&self) -> QString {
         QString::from(self.rust().view().to_string().as_str())
     }

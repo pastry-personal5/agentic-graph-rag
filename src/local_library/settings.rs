@@ -245,6 +245,15 @@ pub fn omlx_api_key(path: &Path) -> Option<String> {
     }
 }
 
+pub(crate) fn geoapify_key(path: &Path) -> Option<String> {
+    let file = parse_yaml(&private_bytes(path).ok()??).ok()?;
+    let key = file
+        .pointer("/config/backend/geoapify/api_key")?
+        .as_str()?
+        .trim();
+    (!key.is_empty()).then(|| key.to_owned())
+}
+
 fn parse_yaml(bytes: &[u8]) -> Result<Value, Failure> {
     let options = serde_saphyr::options! {
         with_snippet: false,

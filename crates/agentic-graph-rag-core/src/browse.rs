@@ -94,6 +94,8 @@ pub struct Details {
     pub caption: Option<String>,
     pub description: Option<String>,
     pub description_revision: Option<String>,
+    pub capture_place: Option<String>,
+    pub capture_place_attribution: Option<String>,
     pub location: Option<Place>,
     pub location_from_viewer: bool,
     pub format: Option<String>,

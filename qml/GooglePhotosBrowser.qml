@@ -43,6 +43,7 @@ FocusScope {
         || Boolean(status.confirmedAccount)
     readonly property var resumeTarget: updateSession?.updateTarget
     readonly property bool canResume: canBeginPlayback && accountEligible
+        && (!updateSession?.reason?.startsWith("place_") || updateSession?.actions?.resume === true)
         && resumeSession !== "" && updateSession?.id === resumeSession
         && updateSession.state === "stopped" && observedAccount === resumeTarget?.account
         && status.item === (resumeTarget?.saved ?? resumeTarget?.start)

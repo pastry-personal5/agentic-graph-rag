@@ -64,6 +64,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M13 architecture](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md) | Task leases, attempt settlement and shared controls. |
 | [P1-M14 overview](phase-1/milestone-14-photo-titles-and-descriptions-overview.md) | Photo description scope, image preparation, and acceptance checks. |
 | [P1-M14 architecture](phase-1/milestone-14-photo-titles-and-descriptions-architecture.md) | Qualified photo requests, recoverable ingestion, and atomic title and description publication. |
+| [P1-M14 GPS place lookup research](phase-1/milestone-14-gps-place-lookup-research.md) | Free reverse-geocoding services and the optional place field in Describe. |
+| [P1-M34 overview](phase-1/milestone-34-photo-capture-place-overview.md) | Geoapify capture place, credential precedence, and acceptance checks. |
+| [P1-M34 architecture](phase-1/milestone-34-photo-capture-place-architecture.md) | Embedded GPS, persistent geographic cache, quota handling, and Browse publication. |
+| [P1-M34 quota research](phase-1/milestone-34-geoapify-quota-research.md) | Provider usage statistics, reset-time evidence, and the in-app credit estimate. |
 | [P1-M15 overview](phase-1/milestone-15-analyze-overview.md) | Analyze setup, evidence-backed triples and reanalysis checks. |
 | [P1-M15 architecture](phase-1/milestone-15-analyze-architecture.md) | Durable work sets, evidence validation and atomic publication. |
 

@@ -9,6 +9,9 @@ QtObject {
     property var state: fresh()
     property string view: JSON.stringify(state)
     property int nextId: 1
+    property var usage: null
+
+    function geoapifyUsage(): string { return JSON.stringify(usage) }
 
     function fresh(): var {
         const tasks = ["photo_description", "video_description",
@@ -32,6 +35,7 @@ QtObject {
         calls = []
         nextId = 1
         state = fresh()
+        usage = null
         publish()
     }
 

@@ -6,6 +6,24 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — Reviewed and hardened P1-M34. Bounded automatic retries now respect provider delays, malformed place fields cannot settle as a no-match, and cache reuse checks pending invalidations under the library file lock. Geometry candidates require two current, agreeing exact results. [Review evidence](milestone-34-photo-capture-place-overview.md#review-evidence)
+
+- 2026-12-18 — Completed P1-M34. Verified all three ingestion paths, durable capture-place stop and recovery, canonical source changes, shared quota admission, cache limits and removal, the populated schema upgrade, and the native Browse, Settings and job progress displays. [Acceptance evidence](milestone-34-photo-capture-place-overview.md#acceptance-evidence)
+
+- 2026-12-18 — Implemented P1-M34's verified-GPS lookup in Import and Update library, with backed-up schema 11, persistent quota and cache storage, and Capture place in Browse. Qualified the configured Free key against one public coordinate. [Implementation and acceptance](milestone-34-photo-capture-place-overview.md#acceptance-evidence)
+
+- 2026-12-18 — Clarified P1-M34's shared app-local quota, ordered place checkpoint, provider response handling, and cache invalidation across removal and restart. [Architecture](milestone-34-photo-capture-place-architecture.md)
+
+- 2026-12-18 — The owner decided that P1-M34 saves valid title and description text and automatically stops the job when a required place lookup is blocked. Resume retries the pending place at the saved checkpoint. [Stop and resume](milestone-34-photo-capture-place-architecture.md#automatic-stop-and-resume)
+
+- 2026-12-18 — Researched Geoapify quota reporting for P1-M34. The plan adds an app-local credit estimate and next lookup time when known, with MyProjects available for provider-side usage. [Quota research](milestone-34-geoapify-quota-research.md)
+
+- 2026-12-18 — The owner restricted P1-M34 to the Geoapify Free plan. Reverse lookups and optional boundary fetches share its daily credit and request-rate limits. [Quota and recovery](milestone-34-photo-capture-place-architecture.md#quota-and-recovery)
+
+- 2026-12-18 — The owner set a 128 GB limit for P1-M34's persistent geographic cache. The plan defines exact-coordinate reuse, verified boundary reuse, and storage accounting. [Cache design](milestone-34-photo-capture-place-architecture.md#persistent-geographic-cache)
+
+- 2026-12-18 — Planned P1-M34 as a follow-up to photo Describe. The owner chose Geoapify for a capture place derived from embedded GPS, with an environment key first and private YAML fallback. [Overview](milestone-34-photo-capture-place-overview.md) · [Architecture](milestone-34-photo-capture-place-architecture.md)
+
 - 2026-12-18 — Reviewed P1-M14 and P1-M15. Describe validates the complete title and description reply. Analyze repairs ambiguous quotes, checks ASCII word edges against the source, and can publish verified findings when a repair ends with a provider failure. The milestone plans now describe the combined photo request and the pinned connector shapes. [Describe contract](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification) · [Analyze evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
 
 - 2026-12-18 — The owner approved provisional person identity findings across photos with corroborating saved text. Analyze also tolerates an extra `value_prefix` on generic people and capture dates. [Owner decisions](../product-behavior.md#owner-approved-constraints)

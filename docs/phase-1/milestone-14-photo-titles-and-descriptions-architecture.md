@@ -55,6 +55,10 @@ When Update library verifies a slide and receives a stored file it cannot decode
 - Show source progress, items added, descriptions written, and failed photos from committed state. Count one description when a pair becomes current for this job. Keep the completed job's waiting-for-analysis count scoped to its described photos and derive it from their current description and last-analyzed IDs. Reuse **Call limit** and **Save limit** in setup and stopped job controls for imports and update sessions. Calculate a minimum estimate only when the eligible photo count and metered work are known. Show an unknown estimate for an unfinished inventory or open-ended slideshow when calls may be metered. Use zero when no enabled work can consume units.
 - Expose the current description ID, the saved text and the waiting predicate for P1-M15. Verify that description work leaves graph triples untouched. P1-M15 owns the Analyze workspace, **Go to Analyze** handoff and end-to-end extraction acceptance. [Analyze plan](milestone-15-analyze-architecture.md)
 
+## GPS place lookup follow-up
+
+P1-M34 adds the optional capture place from embedded photo GPS. Describe assembles `(title, description, place)` from the model's single text response and a separate Geoapify lookup. [P1-M34 architecture](milestone-34-photo-capture-place-architecture.md)
+
 ## Implementation order
 
 1. Qualify the request shapes and metered outcomes. Verify Settings and dispatch agree, then test validation with a deterministic provider.

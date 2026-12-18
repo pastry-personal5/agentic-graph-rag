@@ -64,6 +64,7 @@ pub enum Reason {
     CallLimit,
     /// Only tasks that cannot run yet remain.
     Wait(WaitReason),
+    Place(PlaceBlock),
 }
 
 impl Reason {
@@ -77,6 +78,7 @@ impl Reason {
             Self::Source(reason) => reason.code(),
             Self::Update(reason) => reason.code(),
             Self::CallLimit => "call_limit",
+            Self::Place(reason) => reason.code(),
             // Prefixed, so wait codes cannot collide with the others.
             Self::Wait(reason) => return format!("wait:{}", reason.code()),
         }
@@ -96,9 +98,42 @@ impl Reason {
             Self::CallLimit,
         ]
         .into_iter()
+        .chain(PlaceBlock::ALL.map(Self::Place))
         .chain(Interruption::ALL.map(Self::Source))
         .chain(UpdateReason::ALL.map(Self::Update))
         .find(|reason| reason.code() == code)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceBlock {
+    Credentials,
+    Rejected,
+    Credits,
+    Limited,
+    Unavailable,
+    Accounting,
+}
+
+impl PlaceBlock {
+    const ALL: [Self; 6] = [
+        Self::Credentials,
+        Self::Rejected,
+        Self::Credits,
+        Self::Limited,
+        Self::Unavailable,
+        Self::Accounting,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Credentials => "place_credentials",
+            Self::Rejected => "place_rejected",
+            Self::Credits => "place_credits",
+            Self::Limited => "place_limited",
+            Self::Unavailable => "place_unavailable",
+            Self::Accounting => "place_accounting",
+        }
     }
 }
 

@@ -6,7 +6,11 @@ Generate a title and description from the original file for each eligible photo 
 
 Plan: [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md)
 
+Research: [GPS place lookup](milestone-14-gps-place-lookup-research.md)
+
 ## Owner decision
+
+The photo Describe follow-up adds an optional capture place from embedded GPS to the title and description. [P1-M34 plan](milestone-34-photo-capture-place-overview.md) · [Service comparison](milestone-14-gps-place-lookup-research.md)
 
 On 2026-12-18 the owner chose one AI request per photo for its title and description. Settings shows one **Generate photo title and description** row, which keeps the earlier description assignment, or the title assignment when there was no description assignment. Video title and description share one row the same way. Unfinished separate title and description work from earlier libraries is sent again as one request. Published pairs and settled call accounting stay. Live provider tests use oMLX. [Owner-approved constraints](../product-behavior.md#owner-approved-constraints)
 

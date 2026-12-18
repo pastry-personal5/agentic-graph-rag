@@ -7,6 +7,7 @@ import QtQuick.Layouts
 ScrollView {
     id: root
 
+    property var geoapify: null
     required property var job
     required property var confirmed
     required property var likely
@@ -54,6 +55,13 @@ ScrollView {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.job ? words.outcome(root.job) : ""
+            wrapMode: Text.WordWrap
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: words.placeRetry(root.job, root.geoapify)
             wrapMode: Text.WordWrap
         }
 

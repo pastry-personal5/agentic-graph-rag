@@ -118,6 +118,13 @@ mod ffi {
         fn stop(self: Pin<&mut JobController>, id: &QString, generation: i32);
         #[qinvokable]
         fn resume(self: Pin<&mut JobController>, id: &QString, generation: i32);
+
+        #[qinvokable]
+        #[cxx_name = "geoapifyUsage"]
+        fn geoapify_usage(self: &JobController) -> QString;
+        #[qinvokable]
+        #[cxx_name = "refreshPlaceJobs"]
+        fn refresh_place_jobs(self: &JobController);
         #[qinvokable]
         fn cancel(self: Pin<&mut JobController>, id: &QString, generation: i32);
         #[qinvokable]
@@ -976,6 +983,21 @@ impl ffi::JobController {
 
     fn stop(self: Pin<&mut Self>, id: &QString, generation: i32) {
         self.act(id, generation, Act::Stop);
+    }
+
+    fn geoapify_usage(&self) -> QString {
+        crate::settings_controller::geoapify_usage()
+    }
+
+    fn refresh_place_jobs(&self) {
+        self.send(Command::RefreshPlaceJobs);
+        if self
+            .update_open
+            .as_ref()
+            .is_some_and(|view| matches!(view.job.reason, Some(Reason::Place(_))))
+        {
+            self.send(Command::View(self.update_open_id.clone()));
+        }
     }
 
     fn resume(self: Pin<&mut Self>, id: &QString, generation: i32) {

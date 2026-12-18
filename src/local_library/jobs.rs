@@ -399,7 +399,20 @@ impl JobStore for Jobs {
         )?;
         let mut changed = vec![];
         for mut job in jobs(&rows)? {
-            if let Some(event) = job.leftover(app_closed) {
+            if let Some(mut event) = job.leftover(app_closed) {
+                let blocked = transaction.run(
+                    "MATCH (w:AGRPlaceWork {job_id:$job}) WHERE w.block IS NOT NULL
+                     MATCH (:AGRSource {key:w.source})-[:AGR_SOURCE_OF]->(:AGRMedia {photo_input:w.revision})
+                     RETURN w.block ORDER BY w.position,w.key LIMIT 1",
+                    json!({"job":job.id}),
+                )?;
+                if let Some(Reason::Place(reason)) = blocked
+                    .first()
+                    .and_then(|row| row[0].as_str())
+                    .and_then(Reason::from_code)
+                {
+                    event = Event::Interrupt(Reason::Place(reason));
+                }
                 job.apply(job.generation, &event, None, now_ms())?;
                 save(&transaction, &job)?;
                 changed.push(job);
@@ -459,6 +472,10 @@ impl JobStore for Jobs {
         }
         save(&transaction, &job)?;
         if *event == Event::Cancel {
+            transaction.run(
+                "MATCH (w:AGRPlaceWork {job_id:$id}) DETACH DELETE w",
+                json!({"id":id}),
+            )?;
             // Keep settlements, never the content of results.
             transaction.run(
                 "MATCH (a:AGRAttempt {job_id: $id}) REMOVE a.result, a.analysis_inputs",

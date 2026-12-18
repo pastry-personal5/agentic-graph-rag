@@ -184,6 +184,15 @@ pub(super) fn plan_photos(
          MATCH (src:AGRSource {key: photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'photo'})
          WITH m, photo ORDER BY photo.position
          WITH m, head(collect(photo)) AS photo
+         FOREACH (_ IN CASE WHEN m.capture_place_revision IS NOT NULL AND m.capture_place_revision <> photo.digest THEN [1] ELSE [] END |
+             REMOVE m.capture_place, m.capture_place_level, m.capture_place_attribution, m.capture_place_feature,
+                 m.capture_place_revision, m.capture_place_source, m.capture_place_lookup_ms,
+                 m.capture_place_policy
+         )
+         FOREACH (_ IN CASE WHEN m.capture_place_revision IS NULL AND m.capture_place_cache IS NOT NULL THEN [1] ELSE [] END |
+             MERGE (:AGRPlaceCacheRemoval {key:m.capture_place_cache})
+             REMOVE m.capture_place_cache
+         )
          SET m.photo_input = photo.digest
          WITH m, photo
          WHERE (m.described_input IS NULL OR m.described_input <> photo.digest)
@@ -192,6 +201,13 @@ pub(super) fn plan_photos(
              t.attempts = 0, t.photo_revision = photo.digest, t.photo_source = photo.source,
              t.photo_position = photo.position",
         json!({"job": claim.job_id, "photos": photos}),
+    )?;
+    transaction.run(
+        "UNWIND $photos AS photo
+         MATCH (:AGRSource {key:photo.source})-[:AGR_SOURCE_OF]->(m:AGRMedia)
+         MATCH (w:AGRPlaceWork {item:m.id}) WHERE w.revision<>m.photo_input
+         DETACH DELETE w",
+        json!({"photos":photos}),
     )?;
     Ok(())
 }

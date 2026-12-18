@@ -91,6 +91,16 @@ Item {
             compare(lastCall().name, "close")
         }
 
+        function test_geoapifyUsageShowsCreditsAndRetryTime() {
+            compare(named("geoapifyCredits").text, "Geoapify usage is unavailable.")
+            stub.usage = {available: 0, next: Date.now() + 60000, providerRetryUnknown: false}
+            tryVerify(() => named("geoapifyCredits").text.startsWith("0 of 3,000 credits available"))
+            compare(named("geoapifyRetry").text, "Next lookup at " + new Date(stub.usage.next).toLocaleString(Qt.locale(), Locale.ShortFormat))
+            stub.usage = {available: 12, next: null, providerRetryUnknown: true}
+            tryCompare(named("geoapifyRetry"), "text", "Geoapify retry time unavailable.")
+            verify(named("geoapifyCredits").text.startsWith("12 of 3,000 credits available"))
+        }
+
         function test_addsAndEditsBackendRows() {
             settings.selectedCategory = 1
             mouseClick(named("addBackendButton"))

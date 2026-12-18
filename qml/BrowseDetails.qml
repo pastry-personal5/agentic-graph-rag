@@ -276,6 +276,51 @@ Item {
                         }
                     }
                 }
+
+                RowLayout {
+                    visible: Boolean(root.detail?.capturePlace)
+                    Layout.fillWidth: true
+                    spacing: 18
+
+                    Label {
+                        Layout.preferredWidth: 160
+                        Layout.alignment: Qt.AlignTop
+                        text: qsTr("Capture place")
+                        wrapMode: Text.WordWrap
+                        color: palette.placeholderText
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: root.detail?.capturePlace ?? ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                Flow {
+                    visible: Boolean(root.detail?.capturePlace)
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    ShellButton {
+                        objectName: "capturePlaceProviderCredit"
+                        text: qsTr("Powered by Geoapify")
+                        onClicked: Qt.openUrlExternally("https://www.geoapify.com/")
+                    }
+
+                    ShellButton {
+                        objectName: "capturePlaceSourceCredit"
+                        text: qsTr("© OpenStreetMap contributors")
+                        onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
+                    }
+
+                    Label {
+                        visible: text !== "" && !text.toLowerCase().includes("openstreetmap")
+                        text: root.detail?.capturePlaceAttribution ?? ""
+                        textFormat: Text.PlainText
+                    }
+                }
             }
 
             Item {

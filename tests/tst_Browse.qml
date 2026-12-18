@@ -122,6 +122,25 @@ Item {
             verify(description.visible)
         }
 
+        function test_capturePlaceShowsServiceAndSourceAttribution() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            app.stub.update({details: {
+                row: {id: "located", kind: "photo", accounts: ["fixture@example.invalid"], instant: null},
+                capturePlace: "Synthetic City, Country", capturePlaceAttribution: "© OpenStreetMap contributors",
+                duration: null, poster: null
+            }})
+            const provider = findChild(app.details, "capturePlaceProviderCredit")
+            tryCompare(provider, "visible", true)
+            compare(provider.text, "Powered by Geoapify")
+            verify(findChild(app.details, "capturePlaceSourceCredit").visible)
+            app.stub.update({details: {
+                row: {id: "missing-place", kind: "photo", accounts: ["fixture@example.invalid"], instant: null},
+                duration: null, poster: null
+            }})
+            tryCompare(provider, "visible", false)
+        }
+
         function test_googlePhotosOrderLabelsGapsAndUnverifiedItems() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)

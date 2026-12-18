@@ -7,6 +7,8 @@ import QtQuick.Layouts
 Pane {
     id: root
 
+    property var geoapify: null
+
     required property real maximumHeight
     required property string libraryState
     required property var stateMessage
@@ -245,6 +247,7 @@ Pane {
                 anchors.rightMargin: 24
                 visible: root.selectedTab === 1
                 jobs: root.jobs
+                geoapify: root.geoapify
                 available: root.jobsAvailable
                 onCommandRequested: (command, job) => root.jobCommandRequested(command, job)
             }

@@ -29,6 +29,21 @@ ScaffoldWindow {
     readonly property var importHistory: JSON.parse(jobController.history)
     readonly property var openedImport: JSON.parse(jobController.opened)
     readonly property var updateHistory: JSON.parse(jobController.updateHistory ?? '{"rows":[],"more":false}')
+    property var geoapify: null
+    readonly property bool watchingGeoapify: [openedImport.job, openedUpdate.job, ...(activeJobs.jobs ?? [])]
+        .some(job => job?.reason?.startsWith("place_"))
+    onWatchingGeoapifyChanged: if (watchingGeoapify) refreshGeoapify()
+    function refreshGeoapify(): void {
+        geoapify = JSON.parse(jobController.geoapifyUsage?.() ?? "null")
+        jobController.refreshPlaceJobs?.()
+    }
+    Timer {
+        interval: 1000
+        running: root.watchingGeoapify
+        repeat: true
+        onTriggered: root.refreshGeoapify()
+    }
+
     readonly property var openedUpdate: JSON.parse(jobController.openedUpdate ?? '{"id":"","job":null}')
     readonly property var analysisHistory: JSON.parse(jobController.analysisHistory ?? '{"rows":[],"more":false}')
     readonly property var analysisSetup: JSON.parse(jobController.analysisSetup ?? "{}")
@@ -468,6 +483,7 @@ ScaffoldWindow {
 
         UpdateProgress {
             job: root.openedUpdate.job
+            geoapify: root.geoapify
             defaultLimit: root.importSelection.callLimit ?? 10000
             available: root.jobsAvailable
             confirmed: root.openedUpdate.confirmed ?? ({rows: []})
@@ -485,6 +501,7 @@ ScaffoldWindow {
 
         ImportProgress {
             job: root.openedImport.job
+            geoapify: root.geoapify
             issues: root.importIssues
             duplicates: root.importDuplicates
             chooseError: root.openedImport.chooseError ?? ""
@@ -825,6 +842,7 @@ ScaffoldWindow {
             stateMessage: state => setup.message(state)
             jobs: root.activeJobs.jobs
             problems: root.activeJobs.problems
+            geoapify: root.geoapify
             jobsAvailable: root.jobsAvailable
             onJobCommandRequested: (command, job) => root.runJob(command, job)
             onCommandRequested: command => root.run(command, bottom)

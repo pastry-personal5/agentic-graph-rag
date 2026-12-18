@@ -11,7 +11,7 @@ use agentic_graph_rag_core::{
     import::Interruption,
     jobs::{
         Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Outcome, Reason, Request, Selection,
-        StoreError, View,
+        State, StoreError, View,
     },
     update::{self, Playback, ViewerPort},
 };
@@ -82,6 +82,7 @@ pub enum Command {
         act: Act,
     },
     View(String),
+    RefreshPlaceJobs,
     History(Kind, Option<(u64, String)>),
     DeleteImportHistory(String),
     Issues {
@@ -510,6 +511,10 @@ impl Service {
     fn open_queue(&mut self, library_id: &str) -> Result<Arc<OpenQueue>, Failure> {
         let mut library = lock(&self.connection).open_writable()?;
         library.photos = self.photos.clone();
+        library.places = self
+            .photos
+            .as_ref()
+            .and_then(|photos| photos.places.clone());
         let library = Arc::new(library);
         if library.library_id != library_id {
             return Err(Failure::WrongLibrary);
@@ -656,6 +661,7 @@ impl Service {
                 Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
                 Outcome::CallLimit => Some(Reason::CallLimit),
                 Outcome::Waiting(reason) => Some(Reason::Wait(reason)),
+                Outcome::Place(reason) => Some(Reason::Place(reason)),
             };
             let unsettled = reason.and_then(|reason| {
                 // Keep playback ownership until Stop settles. On quit, the next open
@@ -763,17 +769,25 @@ impl Service {
             Command::View(id) => {
                 let job = queue.store().job(&id);
                 let view = match job {
-                    Ok(Some(job)) if job.payload.kind() == Kind::Update => Ok(Some(View {
-                        job,
-                        position: None,
-                        phase: None,
-                        actions: Actions::default(),
-                    })),
+                    Ok(Some(job)) if job.payload.kind() == Kind::Update => {
+                        let resume =
+                            job.state == State::Stopped && open.library.place_resume_ready(&job);
+                        Ok(Some(View {
+                            job,
+                            position: None,
+                            phase: None,
+                            actions: Actions {
+                                resume,
+                                ..Actions::default()
+                            },
+                        }))
+                    }
                     Ok(_) => queue.view(&id),
                     Err(error) => Err(error),
                 };
                 view.map(|view| self.send(Update::View { epoch, id, view }))
             }
+            Command::RefreshPlaceJobs => queue.publish(),
             Command::History(kind, after) => {
                 let first = after.is_none();
                 let after = after.as_ref().map(|(time, id)| (*time, id.as_str()));

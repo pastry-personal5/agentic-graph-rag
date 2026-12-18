@@ -379,6 +379,7 @@ pub enum Stop {
     SuppressionChanged,
     CallLimit,
     Waiting(WaitReason),
+    Place(crate::jobs::PlaceBlock),
 }
 
 impl From<UpdateReason> for Stop {
@@ -455,6 +456,7 @@ fn outcome(result: Result<(), Stop>) -> Outcome {
         Err(Stop::LibraryLost | Stop::SuppressionChanged) => Outcome::LibraryLost,
         Err(Stop::CallLimit) => Outcome::CallLimit,
         Err(Stop::Waiting(reason)) => Outcome::Waiting(reason),
+        Err(Stop::Place(reason)) => Outcome::Place(reason),
     }
 }
 

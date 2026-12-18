@@ -35,6 +35,10 @@ impl JobRunner for ImportRunner {
         }
     }
 
+    fn resume_ready(&self, job: &Job) -> bool {
+        self.0.place_resume_ready(job)
+    }
+
     fn source_ready(&self, job: &Job) -> bool {
         job.payload
             .export()
@@ -69,7 +73,11 @@ fn import(
         })
     };
     let total = attempt.session.total;
+    if let Some(outcome) = library.retry_blocked_place(&claim, &cancel) {
+        return Ok(outcome);
+    }
     loop {
+        let mut text_outcome = None;
         if let Some(service) = &library.photos {
             let jobs = Jobs(library.clone());
             let describing = jobs.pending_photos(&claim).unwrap_or_default();
@@ -97,13 +105,18 @@ fn import(
                     Err(_) => Preparation::Stop(Outcome::LibraryLost),
                 })
             });
-            if let Some(outcome) = next {
-                return Ok(outcome);
+            match next {
+                Some(Outcome::Waiting(_) | Outcome::CallLimit) => text_outcome = next,
+                Some(outcome) => return Ok(outcome),
+                None => {}
             }
             if describing {
                 report(Phase::Describing, progress(&attempt));
             }
             attempt.originals.clear();
+        }
+        if let Some(outcome) = library.settle_places(&claim, &cancel).or(text_outcome) {
+            return Ok(outcome);
         }
         if attempt.session.progress.cursor == total {
             break;

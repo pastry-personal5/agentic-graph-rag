@@ -8,6 +8,8 @@ import QtQuick.Layouts
 ListView {
     id: root
 
+    property var geoapify: null
+
     required property var jobs
     property bool available: true
     signal commandRequested(string command, var job)
@@ -68,7 +70,7 @@ ListView {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: [words.status(row.job), words.reason(row.job)].filter(part => part !== "").join("\n")
+                    text: [words.status(row.job), words.reason(row.job), words.placeRetry(row.job, root.geoapify)].filter(part => part !== "").join("\n")
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: row.palette.placeholderText

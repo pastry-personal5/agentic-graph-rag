@@ -312,6 +312,8 @@ Item {
                 {tag: "running", state: "running", extra: {phase: "importing", progress: {cursor: 1, total: 4, added: 1, reused: 0, skipped: 0, failed: 0}}, status: "Running · Importing · 25%", shown: shown(true, false, false, true), resume: false},
                 {tag: "stopped", state: "stopped", extra: {reason: "owner"}, status: "Stopped", shown: shown(false, true, false, true), resume: true},
                 {tag: "source", state: "stopped", extra: {reason: "source_changed", actions: {stop: false, resume: false, cancel: true, choose: true}}, status: "Stopped", shown: shown(false, true, true, true), resume: false},
+                {tag: "place credits", state: "stopped", extra: {reason: "place_credits", actions: {stop: false, resume: false, cancel: true, choose: false}}, status: "Stopped", shown: shown(false, true, false, true), resume: false},
+                {tag: "place retry", state: "stopped", extra: {reason: "place_limited", actions: {stop: false, resume: true, cancel: true, choose: false}}, status: "Stopped", shown: shown(false, true, false, true), resume: true},
                 {tag: "done", state: "done", extra: {}, status: "Done", shown: shown(false, false, false, false), resume: false},
                 {tag: "failed", state: "failed", extra: {reason: "source_damaged"}, status: "Failed", shown: shown(false, false, false, false), resume: false},
                 {tag: "canceled", state: "canceled", extra: {}, status: "Canceled", shown: shown(false, false, false, false), resume: false}

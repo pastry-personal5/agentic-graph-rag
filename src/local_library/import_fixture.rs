@@ -165,6 +165,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "7-populated" => (7, true),
         "8-populated" => (8, true),
         "9-populated" => (9, true),
+        "10-populated" => (10, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -278,7 +279,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             6 => 529,
             7 => 531,
             8 => 533,
-            9 => 534,
+            9 | 10 => 534,
             _ if populated => 5,
             _ => 0,
         }
@@ -315,6 +316,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_analysis_work_key",
             "DROP CONSTRAINT agr_analysis_work_key",
             "AGRAnalysisWork",
+        ),
+        10 => (
+            "agr_place_work_key",
+            "DROP CONSTRAINT agr_place_work_key",
+            "AGRPlaceWork",
         ),
         _ => (
             "agr_media_unknown",
@@ -550,7 +556,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=9 => 521,
+            3 | 5..=10 => 521,
             _ => 1,
         };
         assert_eq!(
