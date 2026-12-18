@@ -66,3 +66,8 @@ Run on 2026-12-18 on the target Mac, with synthetic data only.
   - The tree showed an account ID after that account lost its last item, until **Refresh**. The tree now keeps the addresses from when it loaded.
   - A queued remove job was titled "0 items". It now shows "Remove from library" until the job has counts. A test covers it.
 - Not checked live: Google Photos order with observed positions (needs a Google Photos update session), and Option-click, which the Qt Quick test covers.
+
+## Automatic refresh verification
+
+- Qt Quick tests cover a completed job with removals, a completed job with zero removals, and a job still running. They also cover refreshing an open **Removed items** list once its current operation finishes.
+- On a fresh disposable Neo4j fixture, Peekaboo observed the **All accounts** count drop from 202 to 200 and the 2026 node disappear after the two-item **Remove** job completed, without a manual refresh.

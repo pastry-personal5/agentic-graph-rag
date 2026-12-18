@@ -16,7 +16,17 @@ Item {
     Component {
         id: browseStub
         QtObject {
+            property string rows: "[]"
+            property bool removalBusy: false
+            property string view: JSON.stringify({
+                status: "ready", accounts: [], scrollEpoch: 0, revealEpoch: 0,
+                removal: {busy: removalBusy, rows: []}
+            })
+            property int refreshes: 0
+            property int removedLoads: 0
             signal removalCommitted(bool restoreFocus)
+            function refresh() { refreshes++ }
+            function loadRemoved(more) { removedLoads++ }
         }
     }
 
@@ -122,6 +132,44 @@ Item {
             browse.removalCommitted(true)
             compare(lastCall(), "refreshReports")
             compare(shell.importActive, true)
+        }
+
+        function test_bulkRemovalRefresh_data() {
+            return [
+                {tag: "running", state: "running", removed: 1, refreshes: 0},
+                {tag: "nothing removed", state: "done", removed: 0, refreshes: 0},
+                {tag: "finished", state: "done", removed: 2, refreshes: 1}
+            ]
+        }
+
+        function test_bulkRemovalRefresh(data) {
+            const browse = createTemporaryObject(browseStub, host)
+            shell.browseController = browse
+            shell.run("open_import", null)
+            const previousCalls = jobs.calls.length
+            jobs.jobChanged(JSON.stringify(jobs.row("bulk", data.state, {
+                kind: "remove", analysisProgress: {total: 2, succeeded: data.removed}
+            })))
+            compare(browse.refreshes, data.refreshes)
+            compare(jobs.calls.slice(previousCalls), data.refreshes ? ["refreshReports"] : [])
+            compare(browse.removedLoads, 0)
+            compare(shell.importActive, true)
+        }
+
+        function test_bulkRemovalRefreshesOpenRemovedItemsAfterBusyOperation() {
+            const browse = createTemporaryObject(browseStub, host)
+            shell.browseController = browse
+            shell.run("open_browse", null)
+            click(control("removedItemsAction"))
+            tryCompare(browse, "removedLoads", 1)
+            browse.removalBusy = true
+            jobs.jobChanged(JSON.stringify(jobs.row("bulk", "done", {
+                kind: "remove", analysisProgress: {total: 2, succeeded: 2}
+            })))
+            tryCompare(browse, "refreshes", 1)
+            compare(browse.removedLoads, 1)
+            browse.removalBusy = false
+            tryCompare(browse, "removedLoads", 2)
         }
 
         function test_completedResultsOpenAnalysisSetupWithoutQueuing_data() {

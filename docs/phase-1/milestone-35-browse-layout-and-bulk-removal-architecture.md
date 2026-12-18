@@ -52,7 +52,7 @@ Add `remove_selected_from_library` to the [action catalog](../ux-actions.md#acti
 
 ## Confirmation (`qml/RemoveItemSheet.qml`)
 
-The sheet takes a count and a short range summary, such as "2019, March 2021 (1,240 items)". When some items also have copies in accounts that are not selected, it adds a line such as "312 of these items are also in other accounts and will be removed from them too." For a single item it keeps today's text. **Cancel** is the default button. Confirming queues the job through the job controller and keeps the current Browse view. As each removal commits, Browse shows **Library changes available**, and **Refresh** removes the rows.
+The sheet takes a count and a short range summary, such as "2019, March 2021 (1,240 items)". When some items also have copies in accounts that are not selected, it adds a line such as "312 of these items are also in other accounts and will be removed from them too." For a single item it keeps today's text. **Cancel** is the default button. Confirming queues the job through the job controller and keeps the current Browse view. When the job completes with committed removals, the main window reloads Browse and refreshes affected reports without changing the current destination. If **Removed items** is open, its list reloads once any current removal command finishes.
 
 ## Tests
 

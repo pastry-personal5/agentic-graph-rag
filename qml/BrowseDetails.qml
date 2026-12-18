@@ -15,8 +15,27 @@ Item {
     readonly property string captureText: capture.detailText
     readonly property RemoveItemSheet confirmation: removeSheetLoader.item as RemoveItemSheet
     readonly property bool confirmationOpen: confirmation?.visible ?? false
+    readonly property bool removalBusy: view.removal?.busy ?? false
     property bool showingRemoved: false
+    property bool removedItemsNeedRefresh: false
     property var removalTarget: null
+
+    function refreshRemovedItems(): void {
+        if (showingRemoved) {
+            removedItemsNeedRefresh = true
+            Qt.callLater(reloadRemovedItems)
+        }
+    }
+
+    function reloadRemovedItems(): void {
+        if (removedItemsNeedRefresh && !removalBusy) {
+            removedItemsNeedRefresh = false
+            if (showingRemoved)
+                controller.loadRemoved(false)
+        }
+    }
+
+    onRemovalBusyChanged: if (!removalBusy && removedItemsNeedRefresh) Qt.callLater(reloadRemovedItems)
 
     Loader {
         id: removeSheetLoader

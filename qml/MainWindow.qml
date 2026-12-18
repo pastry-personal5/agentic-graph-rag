@@ -338,8 +338,15 @@ ScaffoldWindow {
             bottom.recordJob(saved)
             if (root.analysisActive && root.analysisJobId === "" && saved.state === "done")
                 root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
-            if (root.browseActive && (saved.calls?.described ?? 0) > 0)
-                root.browseController.refresh()
+            if (saved.kind === "remove" && saved.state === "done"
+                    && (saved.analysisProgress?.succeeded ?? 0) > 0) {
+                root.browseController?.refresh()
+                root.jobController.refreshReports()
+                if (root.browseActive)
+                    (workspace.contentItem as BrowseDetails)?.refreshRemovedItems()
+            } else if (root.browseActive && (saved.calls?.described ?? 0) > 0) {
+                root.browseController?.refresh()
+            }
         }
         function onStarted(id: string): void {
             root.importAccount = ""
