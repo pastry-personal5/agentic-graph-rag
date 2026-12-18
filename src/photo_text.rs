@@ -30,10 +30,11 @@ use std::{
 use tokio::runtime::Runtime;
 
 use crate::prompts::PHOTO_TEXT as PROMPT;
-const SCHEMA_VERSION: u64 = 2;
+const SCHEMA_VERSION: u64 = 3;
 const PREPARATION_VERSION: u64 = 3;
 const TITLE_LIMIT: usize = 160;
 const DESCRIPTION_LIMIT: usize = 4000;
+const MAX_REPLY_BYTES: usize = 64 * 1024;
 
 pub(crate) struct Service {
     directory: PathBuf,
@@ -388,6 +389,7 @@ fn validated(text: &str, title: bool) -> Option<&str> {
     };
     if text.is_empty()
         || text.chars().count() > limit
+        || (title && text.contains(['\u{2028}', '\u{2029}']))
         || text
             .chars()
             .any(|c| c.is_control() && (title || !matches!(c, '\n' | '\r' | '\t')))
@@ -400,14 +402,40 @@ fn validated(text: &str, title: bool) -> Option<&str> {
 /// The validated title and description of a reply. Text replies may wrap the
 /// object in a code fence.
 fn texts(answer: &alt_ai::Outcome, schema: bool) -> Option<(String, String)> {
-    let value = if schema {
-        answer.structured.clone()?
+    let fields = if schema {
+        serde_json::from_value(answer.structured.clone()?).ok()?
     } else {
-        let text = &answer.text;
-        serde_json::from_str(text.get(text.find('{')?..=text.rfind('}')?)?).ok()?
+        parse_photo_reply(&answer.text)?
     };
-    let field = |key, title| validated(value.get(key)?.as_str()?, title).map(str::to_owned);
-    Some((field("title", true)?, field("description", false)?))
+    Some((
+        validated(&fields.title, true)?.to_owned(),
+        validated(&fields.description, false)?.to_owned(),
+    ))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhotoTexts {
+    title: String,
+    description: String,
+}
+
+fn parse_photo_reply(reply: &str) -> Option<PhotoTexts> {
+    if reply.len() > MAX_REPLY_BYTES {
+        return None;
+    }
+    let reply = reply.trim();
+    let json = if reply.starts_with("```") {
+        let (opening, rest) = reply.split_once('\n')?;
+        let (content, closing) = rest.rsplit_once('\n')?;
+        if !matches!(opening.trim_end(), "```" | "```json") || closing.trim() != "```" {
+            return None;
+        }
+        content
+    } else {
+        reply
+    };
+    serde_json::from_str(json).ok()
 }
 
 struct RunProvider<'a> {
@@ -680,7 +708,26 @@ mod tests {
         assert_eq!(validated(" 海尔 (Haier) ", true), Some("海尔 (Haier)"));
         assert_eq!(validated("\n ", false), None);
         assert_eq!(validated("One title\nAnother title", true), None);
+        assert_eq!(validated("One title\u{2028}Another title", true), None);
         assert_eq!(validated("Photo\0caption", false), None);
         assert_eq!(validated(&"字".repeat(DESCRIPTION_LIMIT + 1), false), None);
+    }
+
+    #[test]
+    fn accepts_only_a_complete_photo_reply_object() {
+        let object = r#"{"title":"Kayak","description":"A red kayak."}"#;
+        for reply in [object.to_owned(), format!("```json\r\n{object}\r\n```")] {
+            assert_eq!(parse_photo_reply(&reply).unwrap().title, "Kayak");
+        }
+        for reply in [
+            format!("Here is the result: {object}"),
+            format!("```json\n{object}"),
+            format!("{object}\nHere is more text"),
+            r#"{"title":"Kayak","title":"Canoe","description":"A red kayak."}"#.to_owned(),
+            r#"{"title":"Kayak","description":"A red kayak.","extra":true}"#.to_owned(),
+            format!("{object}{}", " ".repeat(MAX_REPLY_BYTES)),
+        ] {
+            assert!(parse_photo_reply(&reply).is_none());
+        }
     }
 }

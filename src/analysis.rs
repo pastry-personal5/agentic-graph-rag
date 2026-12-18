@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub(crate) use crate::prompts::GRAPH_CLAIMS as PROMPT;
-pub(crate) const SCHEMA_VERSION: u64 = 3;
+pub(crate) const SCHEMA_VERSION: u64 = 4;
 pub(crate) const MAX_REPLY_BYTES: usize = 48 * 1024;
 const MAX_CLAIMS: usize = 24;
 const MAX_EVIDENCE: usize = 3;
@@ -227,7 +227,12 @@ fn finding(
             };
             // Advance a single code point so overlapping quotes are ambiguous too.
             if input.text[start + quote.chars().next()?.len_utf8()..].contains(quote) {
-                return None;
+                mismatch.get_or_insert_with(|| {
+                    format!(
+                        "quote \"{quote}\" occurs more than once in input {number}; copy more context or specify its UTF-8 byte start"
+                    )
+                });
+                continue;
             }
             start
         };
@@ -238,7 +243,7 @@ fn finding(
             });
             continue;
         }
-        let spans = if kind == "date" {
+        let mut spans = if kind == "date" {
             if quote != input.text || value != input.text {
                 mismatch
                     .get_or_insert_with(|| format!("use the full capture date \"{}\"", input.text));
@@ -262,6 +267,12 @@ fn finding(
                 continue;
             }
             let value_end = prefix.len() + value.len();
+            if !ascii_word_boundaries(&input.text, start + prefix.len(), start + value_end) {
+                mismatch.get_or_insert_with(|| {
+                    format!("the value is part of a longer word in input {number}")
+                });
+                continue;
+            }
             if let Some(subject) = subject {
                 // A localized event–place citation needs a distinct mention of the event.
                 // Anchor its slot to the span containing both mentions.
@@ -291,6 +302,10 @@ fn finding(
         } else {
             occurrences(quote, value)
         };
+        if kind != "date" && !generic_people {
+            spans
+                .retain(|&(from, to)| ascii_word_boundaries(&input.text, start + from, start + to));
+        }
         if spans.is_empty() {
             mismatch.get_or_insert_with(|| match subject {
                 Some(subject) if value_prefix.is_some() => {
@@ -307,7 +322,8 @@ fn finding(
             // Each quote must contain the identifying detail separately from the claimed value.
             if !quote.match_indices(context).any(|(from, _)| {
                 let to = from + context.len();
-                spans.iter().all(|&(start, end)| to <= start || from >= end)
+                ascii_word_boundaries(&input.text, start + from, start + to)
+                    && spans.iter().all(|&(start, end)| to <= start || from >= end)
             }) {
                 mismatch.get_or_insert_with(|| {
                     format!("cite a passage in input {number} with the identifying value and a separate identity_context")
@@ -368,6 +384,18 @@ fn finding(
             "shared": shared, "provisional": identity_context.is_some() || matches!(kind, "event" | "place"),
             "identity_context": identity_context, "identity_media": identity_media, "evidence": evidence}),
     )))
+}
+
+// A quote or value_prefix can select part of a word. Verify ASCII word edges
+// in the original text while allowing localized prefixes in other scripts.
+fn ascii_word_boundaries(text: &str, start: usize, end: usize) -> bool {
+    let is_word = |index: usize| {
+        text.as_bytes()
+            .get(index)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+    };
+    !(is_word(start) && start.checked_sub(1).is_some_and(is_word)
+        || is_word(end - 1) && is_word(end))
 }
 
 // Compare case-insensitively without moving offsets into a lowercased copy.
@@ -488,8 +516,11 @@ mod tests {
         assert!(moved.findings.is_empty());
         assert_eq!(moved.mismatches.len(), 1);
         let ambiguous = json!({"claims": [{"predicate": "depicts", "type": "thing",
-            "value": "kayak", "evidence": [{"input": 0, "quote": "kayak"}]}]});
-        assert!(validated(&ambiguous.to_string(), &input).is_none());
+            "value": "kayak", "evidence": [{"input": 0, "quote": "kayak"}]}, claim(23)]});
+        let checked = validated(&ambiguous.to_string(), &input).unwrap();
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(checked.mismatches.len(), 1);
+        assert!(checked.mismatches[0].contains("occurs more than once"));
         assert!(validated("{\"claims\":[", &input).is_none());
         assert_eq!(
             validated("{\"claims\":[]}", &input),
@@ -681,6 +712,30 @@ mod tests {
             checked.findings[1]["evidence"][0]["start"],
             "เห็นเรือในแม่น้ำ. ".len()
         );
+    }
+
+    #[test]
+    fn a_short_quote_or_prefix_cannot_hide_ascii_word_edges() {
+        let fields = [field("A starfish and two kayaks sit by the water.")];
+        let claim = |value, quote, prefix| {
+            let mut evidence = json!({"input": 0, "quote": quote});
+            if let Some(prefix) = prefix {
+                evidence["value_prefix"] = json!(prefix);
+            }
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [evidence]})
+        };
+        let reply = json!({"claims": [
+            claim("fish", "fish", None),
+            claim("fish", "starfish", Some("star")),
+            claim("kayak", "two kayaks", Some("two ")),
+            claim("kayak", "two kayak", None),
+            claim("kayaks", "two kayaks", Some("two ")),
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        assert_eq!(checked.mismatches.len(), 4);
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(checked.findings[0]["value"], "kayaks");
     }
 
     #[test]

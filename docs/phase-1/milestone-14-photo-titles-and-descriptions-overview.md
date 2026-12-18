@@ -16,11 +16,13 @@ On 2026-12-16 the owner qualified the installed Qwen digest for local JPEG input
 
 ## Scope and prerequisites
 
-- Use P1-M32's pinned connectors and P1-M13's recoverable tasks, reservations and call limits. Use one Settings assignment and one request for the title and description. Run both source adapters with a deterministic provider. Use **Ollama native chat - Local** with synthetic photos for live provider tests, as the owner requested. [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification)
+- Use the pinned alt-ai connectors and P1-M13's recoverable tasks, reservations, and call limits. Use one Settings assignment and one request for the title and description. Run both source adapters with a deterministic provider. Use **oMLX Chat Completions - Local** with synthetic photos for live Describe acceptance. [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification)
 - Describe new and matched photos that lack a pair for the current input. Keep one pair per canonical photo across account copies. Carry source captions separately. A later import or update can retry an included photo after a failure.
 - Deliver stored text and the waiting-for-analysis read contract. Analyze execution and navigation from job results belong to [P1-M15](phase-1.md#p1-m15--analyze). Video descriptions, visual indexing and search, automatic follow-up, and a library-wide description backfill are outside M14.
 
 ## Original completion checklist
+
+These checks record the earlier two-request implementation. The reopened checks cover the combined request and current photo preparation policy.
 
 - [x] With a synthetic photo of a readable brand label, verify that the saved description includes the original characters and a reliable romanization. With a blurred label, verify that the description avoids guessing.
 - [x] Verify the two assignments use their own frozen profiles and actual request shapes. On the target Mac, send synthetic photos through the qualified JPEG route using **Ollama native chat - Local**. Verify supported PNG request shapes and provider options with deterministic tests. Exercise unavailable and unqualified profiles and verify they show typed reasons and submit no photo. For metered dispatch, prove the distinction between unsent and uncertain outcomes.
@@ -50,6 +52,10 @@ The oMLX dimension regression passed with an 8,191 × 192 PNG over the standard 
 `make check` passed with 165 tests, and the offscreen server-backed Qt Quick suite passed with 113 tests and one skipped. Unit tests cover the reply parser and text validation, and the preferences migration from version 3. On fresh disposable Neo4j instances, the queue fixture verified one task per photo, one charged call, and both texts published together with their IDs and Browse pointers. It also verified that app start removes legacy title tasks, resets a staged description, and clears description-only results, and that a replay changes nothing. The original-source fixture covered Import and both Update library runners. Its first call for each photo fails once and is retried, so a limit of one call still stops and resumes. The removal, restart, and schema 8 and 9 upgrade fixtures passed. The live oMLX fixtures passed the readable and blurred label checks and saved both texts from the synthetic HEIC as WebP.
 
 ## Acceptance evidence
+
+- The combined reply review verified complete JSON objects and Markdown fences. Unit tests reject extra prose, duplicate or unknown fields, oversized replies, and multiline titles. The controlled original-source fixture passed for Import and both Update library runners. On disposable Neo4j, the live oMLX WebP fixture published both texts from a synthetic HEIC, and the separate label fixture passed for readable and blurred labels.
+
+The remaining entries include historical results from the separate-request implementation.
 
 - The follow-up review passed `make check`, the server-backed Qt Quick suite, the desktop build, and QML lint. Disposable Neo4j covered stale replacement reservations and replies, stopped-generation failures, and settled replies transferred during a merge. The deterministic original-source fixture passed for Import and both Update library runners. It verified that a slide with an unreadable download advanced with one description Problem, zero provider calls, and its existing pair intact. Peekaboo confirmed that two distinct photos with the same title appeared in Browse and that selecting one displayed its saved text under **Findings**.
 - The Rust formatting, Clippy, and unit suites passed with 80 desktop tests and 76 core tests. The server-backed offscreen Qt Quick suite passed with 102 tests and one deferred to P1-M64. The desktop build and QML lint passed.

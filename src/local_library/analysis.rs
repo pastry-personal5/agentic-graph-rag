@@ -349,7 +349,7 @@ fn retire_task(tx: &Transaction<'_>, lease: &Lease, state: &str) -> Result<(), F
     Ok(())
 }
 
-pub(super) fn fail(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
+fn fail(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
     if !current(tx, lease)? {
         return skip(tx, lease);
     }
@@ -361,6 +361,34 @@ pub(super) fn fail(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
         params(lease),
     )?;
     retire_task(tx, lease, "failed")
+}
+
+/// A repair can finish at the provider without returning a reply to validate.
+pub(super) fn dispatch_failed(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
+    if let Some(input) = input(tx, lease)?
+        && let Some((producing_attempt, answer, checked)) = verified_fallback(&input)
+    {
+        let mut args = params(lease);
+        args["receipt"] = tx
+            .run(
+                "MATCH (t:AGRTask {key: $key}) RETURN t.key + '#' + toString(t.attempts)",
+                args.clone(),
+            )?
+            .first()
+            .and_then(|row| row.first())
+            .cloned()
+            .ok_or(Failure::Protocol)?;
+        return publish_findings(tx, lease, &input, producing_attempt, answer, checked, args);
+    }
+    fail(tx, lease)
+}
+
+fn verified_fallback(input: &Input) -> Option<(&str, &Value, analysis::Checked)> {
+    let saved = &input.feedback.as_ref()?["fallback"];
+    let answer = &saved["answer"];
+    let attempt = saved["attempt"].as_str()?;
+    let checked = analysis::validated(answer["reply"].as_str()?, &input.fields)?;
+    (!checked.findings.is_empty()).then_some((attempt, answer, checked))
 }
 
 pub(super) fn retain(
@@ -444,7 +472,7 @@ pub(super) fn publish(
         record_receipt(tx, &args)?;
         return Ok(true);
     };
-    let mut answer: Value =
+    let answer: Value =
         serde_json::from_str(attempt.result.as_deref().unwrap_or_default()).unwrap_or(Value::Null);
     if answer["signature"].as_str() != Some(input.signature.as_str()) {
         skip(tx, lease)?;
@@ -452,14 +480,8 @@ pub(super) fn publish(
         return Ok(true);
     }
     let reply = answer["reply"].as_str().unwrap_or_default();
-    let mut checked = analysis::validated(reply, &input.fields);
-    let fallback = input.feedback.as_ref().and_then(|feedback| {
-        let saved = &feedback["fallback"];
-        let saved_answer = &saved["answer"];
-        let saved_attempt = saved["attempt"].as_str()?;
-        let previous = analysis::validated(saved_answer["reply"].as_str()?, &input.fields)?;
-        Some((saved_attempt, saved_answer, previous))
-    });
+    let checked = analysis::validated(reply, &input.fields);
+    let fallback = verified_fallback(&input);
     let needs_repair = checked
         .as_ref()
         .is_some_and(|result| !result.mismatches.is_empty());
@@ -500,20 +522,32 @@ pub(super) fn publish(
             return Ok(true);
         }
     }
-    let mut producing_attempt = attempt.id.as_str();
-    if let Some((saved_attempt, saved_answer, previous)) = fallback.filter(|_| use_fallback) {
-        producing_attempt = saved_attempt;
-        answer = saved_answer.clone();
-        checked = Some(previous);
-    }
-    let Some(checked) = checked.filter(|result| {
-        !result.findings.is_empty() || (input.feedback.is_none() && result.mismatches.is_empty())
-    }) else {
+    let published = fallback.filter(|_| use_fallback).or_else(|| {
+        let checked = checked.filter(|result| {
+            !result.findings.is_empty()
+                || (input.feedback.is_none() && result.mismatches.is_empty())
+        })?;
+        Some((attempt.id.as_str(), &answer, checked))
+    });
+    let Some((producing_attempt, answer, checked)) = published else {
         fail(tx, lease)?;
         record_receipt(tx, &args)?;
         return Ok(true);
     };
     args["receipt"] = json!(attempt.id);
+    publish_findings(tx, lease, &input, producing_attempt, answer, checked, args)?;
+    Ok(true)
+}
+
+fn publish_findings(
+    tx: &Transaction<'_>,
+    lease: &Lease,
+    input: &Input,
+    producing_attempt: &str,
+    answer: &Value,
+    checked: analysis::Checked,
+    mut args: Value,
+) -> Result<(), Failure> {
     args["attempt"] = json!(producing_attempt);
     let mut findings: Vec<_> = checked
         .findings
@@ -641,7 +675,7 @@ pub(super) fn publish(
     )?;
     retire_task(tx, lease, "done")?;
     writes::advance_visible(tx)?;
-    Ok(true)
+    Ok(())
 }
 
 fn record_receipt(tx: &Transaction<'_>, args: &Value) -> Result<(), Failure> {

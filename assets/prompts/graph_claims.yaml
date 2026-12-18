@@ -1,6 +1,6 @@
 # Text-only graph extraction for Analyze (src/analysis.rs).
 # Raise version when the rendered prompt changes: it is part of each claim's signature.
-version: 8
+version: 9
 variables: [max_claims, max_evidence, pairs, data]
 template: >-
   Extract up to {max_claims} photo claims as one JSON object with only a claims key.
@@ -34,7 +34,8 @@ template: >-
   When a complete term appears next to other letters without a space, add value_prefix,
   the exact text in the quote before the term. Use an empty string if the term starts
   the quote. For example, use value "เรือ" with quote "เห็นเรือในแม่น้ำ" and
-  value_prefix "เห็น". Include only complete terms. Omit value_prefix for generic
+  value_prefix "เห็น". Include only complete terms. For example, use "starfish",
+  since the "fish" inside it is not a separate word. Omit value_prefix for generic
   people and captured_on.
   Cite other photos only if independently relevant. If a nearby photo uses a
   different word or language, keep the claim supported by the primary photo alone.

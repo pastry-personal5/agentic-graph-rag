@@ -6,7 +6,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 
 | Doc | What it covers |
 |-----|----------------|
-| [user-guide.md](user-guide.md) | Planned app setup, library workflow, and diagnostics. |
+| [user-guide.md](user-guide.md) | App setup, library workflows, and diagnostics. |
 | [roadmap.md](roadmap.md) | Active phase and links to phase documents. |
 | [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, and where plans live. |
 | [contribution-guide.md](contribution-guide.md) | Development setup, direct Qt Quick tests, live Peekaboo checks, and documentation conventions. |

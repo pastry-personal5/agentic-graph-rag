@@ -1975,6 +1975,9 @@ fn disposable_neo4j_repairs_mismatched_claims() {
         }
         let primary = prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"");
         let mode = REPAIR_MODE.load(Ordering::SeqCst);
+        if primary && repair && mode == 4 {
+            return Reply::Unknown;
+        }
         if mode == 3 {
             assert!(!repair);
             assert!(prompt.contains("A new nearby description"));
@@ -2036,6 +2039,25 @@ fn disposable_neo4j_repairs_mismatched_claims() {
              RETURN c.attempt <> w.receipt, c.effective"
         ),
         [[json!(true), json!(true)]]
+    );
+
+    // An uncertain repair is charged once and preserves the verified finding.
+    REPAIR_MODE.store(4, Ordering::SeqCst);
+    assert_eq!(run("uncertain-repair", true), (State::Done, 3, 2));
+    assert_eq!(values("uncertain-repair"), [[json!("2026-05-04")]]);
+    assert_eq!(
+        fixture.query(
+            "MATCH (w:AGRAnalysisWork {job_id: 'uncertain-repair', item: 'first'}),
+                   (c:AGRClaim {job_id: w.job_id, media_id: w.item}),
+                   (attempt:AGRAttempt {id: w.receipt})
+             RETURN c.attempt <> w.receipt, c.effective, attempt.settled, attempt.result IS NULL"
+        ),
+        [[
+            json!(true),
+            json!(true),
+            json!("used_without_result"),
+            json!(true)
+        ]]
     );
 
     // A nearby description can change while the metered repair waits for a higher limit.

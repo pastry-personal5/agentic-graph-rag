@@ -196,7 +196,7 @@ Goal: Generate and store versioned photo titles and descriptions during Import a
 
 Plan: [Overview](milestone-14-photo-titles-and-descriptions-overview.md) · [Architecture](milestone-14-photo-titles-and-descriptions-architecture.md)
 
-Notes: Import and Update library publish versioned title and description pairs from verified originals. The schema-9 upgrade, live Ollama JPEG route, deterministic recovery, and native Settings, Browse, and job controls passed. [Acceptance evidence](milestone-14-photo-titles-and-descriptions-overview.md#acceptance-evidence)
+Notes: Import and Update library publish a versioned title and description from one request per eligible photo. The combined-request oMLX fixtures passed for WebP input and label recognition. [Acceptance evidence](milestone-14-photo-titles-and-descriptions-overview.md#acceptance-evidence)
 
 ### P1-M15 — Analyze
 
@@ -206,7 +206,7 @@ Goal: Run Analyze on waiting or all described items for one or all accounts, pub
 
 Plan: [Overview](milestone-15-analyze-overview.md) · [Architecture](milestone-15-analyze-architecture.md)
 
-Notes: Live extraction passed on Ollama. Live PNG input and label tests passed on oMLX. The native Analyze walkthrough passed on synthetic data. [Acceptance evidence](milestone-15-analyze-overview.md#acceptance-evidence)
+Notes: Live extraction passed on Ollama. Analyze uses saved text and local evidence, with repair for citation mismatches and provisional person links across corroborating photos. The native Analyze walkthrough passed on synthetic data. [Acceptance evidence](milestone-15-analyze-overview.md#acceptance-evidence)
 
 ### P1-M16 — Video Descriptions and Evidence
 

@@ -170,7 +170,7 @@ impl Jobs {
     }
 }
 
-/// Bind both photo categories to the same verified original at the source commit.
+/// Bind the combined photo text task to the verified original at the source commit.
 pub(super) fn plan_photos(
     transaction: &Transaction<'_>,
     claim: &Claim,
@@ -629,7 +629,7 @@ impl TaskStore for Jobs {
             let mut job = running(transaction, &lease.task.job_id, lease.generation)?;
             if lease.task.category == Task::BuildTriples && job.analysis.is_some() {
                 if holds(transaction, lease)? {
-                    analysis::fail(transaction, lease)?;
+                    analysis::dispatch_failed(transaction, lease)?;
                 }
                 return Ok(());
             }

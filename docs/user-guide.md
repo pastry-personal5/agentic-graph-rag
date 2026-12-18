@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, and lets you browse imported items by capture time. It also includes a synthetic search preview. The search, Analyze, and Review workflows below describe the planned v1.0.0 app. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time. Search has a synthetic preview, and the full Search and Review workflows below describe planned features. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -72,7 +72,7 @@ Reimporting the same Takeout export can fill in source titles and matching field
 
 To delete an entry from **Import history**, click its trash icon and select **Delete**. Imported photos and videos stay in the library. Unfinished imports remain available in **Jobs**.
 
-In **Settings → AI backends → Task assignments**, choose a backend and model for **Generate photo title** and **Generate photo description**. For photo tasks on **Ollama native chat - Local**, use a loopback IP such as `127.0.0.1`. Import and Update library save the title and description together using the original Takeout image or verified Google Photos download. If a job stops before it gets both outputs, keep the export available or reopen the saved slide to resume.
+In **Settings → AI backends → Task assignments**, choose a backend and model for **Generate photo title and description**. For photo tasks on **Ollama native chat - Local**, use a loopback IP such as `127.0.0.1`. Import and Update library generate and save both texts from one request using the original Takeout image or verified Google Photos download. If a job stops with description work remaining, keep the export available or reopen the saved slide before resuming.
 
 **Google Photos order** follows the portions of one account's main timeline observed during updates. [Import and timeline order](product-behavior.md#import-and-timeline-order)
 
@@ -100,13 +100,17 @@ Choose a single account and select **Google Photos order** to see positions obse
 - Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline selects matching items throughout the account filter. Escape or **Clear selection** returns to the current item.
 - Committed items can appear while an import runs. When **Library changes available** appears, select **Refresh** to reload around your current position and keep the current item if it still matches.
 
-## Analyze and review
+## Analyze
 
-1. Assign **Graph extraction** in **Settings → Task assignments**. Open **Analyze** from the sidebar or select **Go to Analyze** from a completed import or update. Choose an account and select **Waiting items** for new or changed descriptions, or **All items** to analyze completed items again. Check the estimates and select **Start analysis**. Analysis fixes its photo count when the job starts and shows the result in **Analysis history**.
-2. To check graph findings against the media and saved evidence, open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to apply fixes automatically.
-3. Open **Changes** in the review to see the evidence and reasons for each fix. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes.
+1. In **Settings → AI backends → Task assignments**, assign a backend to **Build graph triples from descriptions**.
+2. Open **Analyze** in the sidebar or select **Go to Analyze** when a completed import or update shows photos waiting for analysis. Choose an account or **All accounts**, then choose **Waiting items** for unanalyzed or changed descriptions, or **All items** to include photos already analyzed.
+3. Check the estimates and select **Start analysis**. The job fixes its photo list when it first runs. Follow its progress in **Analysis history** and check **Problems** for item failures.
 
-Your corrections take precedence over AI findings. [AI processing](product-behavior.md#ai-processing) · [Review](product-behavior.md#review)
+Analyze uses saved photo text and supporting local evidence. A successful rerun replaces the earlier AI findings. If the backend cannot repair some citations, Analyze may publish the claims it can verify. [AI processing](product-behavior.md#ai-processing)
+
+## Planned Review workflow
+
+In [P1-M25](phase-1/phase-1.md#p1-m25--review), open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to check the findings against the media and apply fixes. Open **Changes** to see the evidence and reasons. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes. Owner corrections take precedence over AI findings. [Review](product-behavior.md#review)
 
 ## Find and explore photos
 

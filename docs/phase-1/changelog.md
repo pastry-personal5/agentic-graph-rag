@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — Reviewed P1-M14 and P1-M15. Describe validates the complete title and description reply. Analyze repairs ambiguous quotes, checks ASCII word edges against the source, and can publish verified findings when a repair ends with a provider failure. The milestone plans now describe the combined photo request and the pinned connector shapes. [Describe contract](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification) · [Analyze evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
+
 - 2026-12-18 — The owner approved provisional person identity findings across photos with corroborating saved text. Analyze also tolerates an extra `value_prefix` on generic people and capture dates. [Owner decisions](../product-behavior.md#owner-approved-constraints)
 
 - 2026-12-18 — Analyze accepts evidence in any language. Its reply schema can mark a literal term within a quotation even when language-specific word boundaries are unavailable. The same mechanism supports provisional event-to-place claims with localized wording. [Extraction and evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
