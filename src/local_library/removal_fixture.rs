@@ -355,10 +355,21 @@ fn disposable_neo4j_runs_bulk_removal() {
          WITH m MATCH (l:AGRLibrary) SET l.revision = l.revision + 1",
     );
 
+    // Tasks run in no set order, so each step hides the tasks it does not
+    // test behind another label.
+    let only = |ids: &[&str]| {
+        fixture.query(&format!(
+            "MATCH (:AGRJob {{id: 'bulk'}})-[:AGR_REMOVES]->(t) WHERE t:AGRRemoveTask OR t:Hidden
+             REMOVE t:AGRRemoveTask SET t:Hidden
+             WITH t WHERE t.media_id IN {ids:?} REMOVE t:Hidden SET t:AGRRemoveTask"
+        ));
+    };
+
     let claim = jobs.claim().unwrap().unwrap().claim();
     // The first task is already gone. The second commits, but the app stops
     // before the job records it.
-    let Next::Item(gone, bound) = library.next_removal(&claim).unwrap() else {
+    only(&["gone"]);
+    let Next::Item(gone, bound, task) = library.next_removal(&claim).unwrap() else {
         panic!("first task")
     };
     assert_eq!((gone.as_str(), bound), ("gone", revision()));
@@ -372,11 +383,9 @@ fn disposable_neo4j_runs_bulk_removal() {
         library.remove(&remove("gone", bound)),
         Err(Problem::Missing)
     );
-    assert_eq!(
-        library.settle_removal(&claim, "gone", Some(false)),
-        Ok(true)
-    );
-    let Next::Item(one, bound) = library.next_removal(&claim).unwrap() else {
+    assert_eq!(library.settle_removal(&claim, &task, Some(false)), Ok(true));
+    only(&["one"]);
+    let Next::Item(one, bound, _) = library.next_removal(&claim).unwrap() else {
         panic!("second task")
     };
     assert_eq!(one, "one");
@@ -385,7 +394,7 @@ fn disposable_neo4j_runs_bulk_removal() {
     // revision before it.
     fixture.query(
         "MATCH (l:AGRLibrary) SET l.revision = l.revision + 1
-         WITH l MATCH (:AGRJob {id: 'bulk'})-[:AGR_REMOVES]->(t:AGRRemoveTask {media_id: 'shared'})
+         WITH l MATCH (:AGRJob {id: 'bulk'})-[:AGR_REMOVES]->(t {media_id: 'shared'})
          SET t.revision = l.revision - 1",
     );
 
@@ -405,6 +414,7 @@ fn disposable_neo4j_runs_bulk_removal() {
     let progress = stopped.analysis.unwrap();
     // The retried item found its receipt and counts as removed.
     assert_eq!((progress.succeeded, progress.skipped), (1, 1));
+    only(&["shared", "three", "two"]);
     jobs.apply("bulk", stopped.generation, &Event::Resume)
         .unwrap();
     let resumed = jobs.claim().unwrap().unwrap();

@@ -28,7 +28,8 @@ GridLayout {
         const actions = job?.actions ?? {}
         const shown = [actions.stop, actions.resume || job?.state === "stopped", actions.choose, actions.cancel]
         const focused = buttons.findIndex(button => button.activeFocus)
-        resume.allowed = actions.resume ?? false
+        // Update sessions resume from their saved item in the browser, not the queue.
+        resume.allowed = (actions.resume ?? false) && job?.kind !== "update"
         const usable = index => shown[index] && (index !== 1 || resume.allowed)
         buttons.forEach((button, index) => {
             if (shown[index])

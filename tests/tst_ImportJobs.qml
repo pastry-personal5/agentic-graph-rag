@@ -342,6 +342,14 @@ Item {
             verify(within(control("importProgress"), "cancelJobButton").Accessible.name.includes("job@example.com"));
         }
 
+        function test_updateSessionsNeverResumeFromTheQueue() {
+            jobs.publish([jobs.row("update", "stopped", {kind: "update", reason: "place_limited"})]);
+            shell.run("show_jobs", null);
+            const resume = within(control("job-update"), "resumeButton");
+            tryVerify(() => resume.visible);
+            compare(resume.enabled, false);
+        }
+
         function test_focusStaysOnTheJobWhenControlsChange() {
             const running = jobs.row("job", "running", {phase: "importing"});
             jobs.publish([running, jobs.row("next", "queued", {position: 1})]);
