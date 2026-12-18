@@ -19,12 +19,14 @@ ColumnLayout {
     property bool locked: false
     /// Names the job in accessible names, when this belongs to one.
     property string owner: ""
+    property var draft: null
     property alias text: field.text
     readonly property real fieldHeight: field.height
     readonly property bool valid: /^[0-9]{1,8}$/.test(text) && Number(text) >= Math.max(1, spent)
         && Number(text) <= 10000000
     readonly property bool belowEstimate: valid && estimate > 0 && Number(text) < estimate
     signal accepted()
+    signal edited(var value)
 
     function label(text: string): string {
         return owner === "" ? text : qsTr("%1, %2").arg(text).arg(owner)
@@ -44,18 +46,22 @@ ColumnLayout {
             id: field
             objectName: "callLimitField"
             Layout.preferredWidth: 140
-            text: String(root.defaultLimit)
+            text: root.draft ?? String(root.defaultLimit)
             inputMethodHints: Qt.ImhDigitsOnly
             readOnly: root.locked
             Accessible.name: root.label(title.text)
             onAccepted: root.accepted()
+            onTextEdited: root.edited(text)
         }
         ShellButton {
             objectName: "useDefaultLimitButton"
             visible: !root.locked && field.text !== String(root.defaultLimit)
             text: qsTr("Use default")
             Accessible.name: root.label(text)
-            onClicked: field.text = String(root.defaultLimit)
+            onClicked: {
+                field.text = Qt.binding(() => root.draft ?? String(root.defaultLimit))
+                root.edited(null)
+            }
         }
     }
 

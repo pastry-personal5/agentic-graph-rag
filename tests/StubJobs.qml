@@ -27,7 +27,7 @@ QtObject {
 
     function row(id: string, state: string, extra: var): var {
         return Object.assign({
-            id: id, generation: 0, account: id + "@example.com", state: state, reason: null,
+            id: id, kind: "import", generation: 0, account: id + "@example.com", state: state, reason: null,
             created: 1, started: null, settled: null, folder: true, names: ["export"],
             position: null, phase: null, progress: null,
             actions: Object.assign({}, none, {

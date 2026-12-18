@@ -875,9 +875,7 @@ impl ffi::JobController {
             "error": self.selection_error.map(Interruption::code),
             "folder": matches!(selection, Some(Selection::Folder(_))),
             "names": selection.map(names).unwrap_or_default(),
-            "pendingLimit": self.pending.as_ref()
-                .filter(|request| selection.is_some() && request.payload.export() == selection)
-                .map(|request| request.limit),
+            "pendingLimit": self.pending.as_ref().map(|request| request.limit),
         }))
     }
 
@@ -922,7 +920,7 @@ impl ffi::JobController {
     }
 
     fn choose_export(mut self: Pin<&mut Self>, paths: &QString) {
-        if self.as_mut().check(paths, None) {
+        if self.pending.is_none() && self.as_mut().check(paths, None) {
             self.as_mut().rust_mut().checking = true;
             self.setup_changed();
         }
@@ -940,6 +938,14 @@ impl ffi::JobController {
     }
 
     fn start(mut self: Pin<&mut Self>, address: &QString, limit: &QString) {
+        // A retry must use the original request even if the first reply was lost.
+        if let Some(request) = &self.pending {
+            self.send(Command::Start(request.clone()));
+            return;
+        }
+        if self.checking {
+            return;
+        }
         let Ok(limit) = ai::call_limit(&limit.to_string()) else {
             return self.refused(QString::from("call_limit"));
         };
@@ -948,22 +954,14 @@ impl ffi::JobController {
         else {
             return;
         };
-        // A retry keeps the unconfirmed request, limit included: Setup locks the
-        // limit while it is pending, since the first start may already be saved.
-        let repeated = self.pending.clone().filter(|request| {
-            request.account == account && request.payload.export() == Some(&selection)
-        });
-        let request = match repeated {
-            Some(request) => request,
-            None => match local_library::new_id() {
-                Ok(id) => Request {
-                    id,
-                    account,
-                    payload: Payload::Import(selection),
-                    limit,
-                },
-                Err(_) => return self.refused(QString::from("unavailable")),
+        let request = match local_library::new_id() {
+            Ok(id) => Request {
+                id,
+                account,
+                payload: Payload::Import(selection),
+                limit,
             },
+            Err(_) => return self.refused(QString::from("unavailable")),
         };
         self.as_mut().rust_mut().pending = Some(request.clone());
         self.as_mut().setup_changed();
@@ -1308,6 +1306,9 @@ impl ffi::JobController {
                     self.started_update(QString::from(job.id.as_str()));
                     return;
                 }
+                if self.pending.as_ref().is_none_or(|start| start.id != job.id) {
+                    return;
+                }
                 {
                     let mut state = self.as_mut().rust_mut();
                     state.pending = None;
@@ -1626,8 +1627,8 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     with_controller(&mut |controller| assert_eq!(ids(controller), ["c", "b"]));
 
     // Only the newest selection check counts, and Cancel keeps the old one.
+    let paths = |path: &str| text(&json!([path]));
     with_controller(&mut |mut controller| {
-        let paths = |path: &str| text(&json!([path]));
         controller.as_mut().choose_export(&paths("/private/old"));
         controller.as_mut().choose_export(&paths("/private/new"));
         controller.as_mut().choose_export(&text(&json!([])));
@@ -1660,8 +1661,11 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         controller.as_mut().start(&owner, &limit);
         assert_eq!(parse(controller.setup())["pendingLimit"], json!(25));
         controller.as_mut().start(&owner, &limit);
-        // The first start may be saved, so a new limit keeps the same job and limit.
-        controller.start(&owner, &QString::from("500"));
+        // A delayed reply must leave the original account, export and limit intact.
+        controller
+            .as_mut()
+            .choose_export(&paths("/private/another"));
+        controller.start(&QString::from("another@example.com"), &QString::from("500"));
     });
     // Repeating an unconfirmed start names the same job.
     let mut started = vec![];
@@ -1670,9 +1674,18 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             panic!("expected a start");
         };
         assert_eq!(request.limit, 25);
+        assert_eq!(request.account.address, "owner@example.com");
+        assert_eq!(
+            request.payload.export(),
+            Some(&Selection::Folder("/private/new".into()))
+        );
         started.push(request.id);
     }
     assert!(started.iter().all(|id| *id == started[0]));
+    deliver(Update::Started(job("older", 4)));
+    with_controller(&mut |controller| {
+        assert_eq!(parse(controller.setup())["pendingLimit"], json!(25));
+    });
     deliver(Update::Started(job(&started[0], 5)));
     with_controller(&mut |controller| {
         assert_eq!(parse(controller.setup())["names"], json!([]));

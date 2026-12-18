@@ -49,6 +49,8 @@ ScaffoldWindow {
     readonly property var analysisHistory: JSON.parse(jobController.analysisHistory ?? '{"rows":[],"more":false}')
     readonly property var analysisSetup: JSON.parse(jobController.analysisSetup ?? "{}")
     property string importJobId: ""
+    property string importView: "photos"
+    property var importLimitDraft: null
     property string analysisJobId: ""
     property bool showingAnalysisJob: false
     readonly property var importIssues: JSON.parse(jobController.issues)
@@ -67,7 +69,8 @@ ScaffoldWindow {
         && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
     readonly property var selectedJob: !browserOpen && jobsAvailable
-        ? (importActive || analysisActive ? openedImport.job : updateActive ? openedUpdate.job : null) : null
+        ? (analysisActive || (importActive && importView === "history") ? openedImport.job
+            : updateActive ? openedUpdate.job : null) : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
     property alias bottomExpanded: bottom.expanded
@@ -93,9 +96,9 @@ ScaffoldWindow {
     readonly property var destinations: [
         {id: "open_search", label: qsTr("Search"), menu: qsTr("Open Search"), icon: "search", description: qsTr("Photo search will be available here.")},
         {id: "open_browse", label: qsTr("Browse"), menu: qsTr("Open Browse"), icon: "browse", description: ""},
-        {id: "open_graph", label: qsTr("Graph"), menu: qsTr("Open Graph"), icon: "graph", description: qsTr("Graph exploration will be available here.")},
-        {id: "open_import", label: qsTr("Import history"), menu: qsTr("Open Import history"), icon: "import", description: ""},
-        {id: "open_update_library", label: qsTr("Update library"), menu: qsTr("Open Update library"), icon: "update", description: qsTr("Library updates will be available here.")},
+        {id: "open_graph", label: qsTr("Traverse"), menu: qsTr("Open Traverse"), icon: "graph", description: qsTr("Graph exploration will be available here.")},
+        {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: ""},
+        {id: "open_update_library", label: qsTr("Update"), menu: qsTr("Open Update"), icon: "update", description: qsTr("Library updates will be available here.")},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
         {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")}
     ]
@@ -135,7 +138,7 @@ ScaffoldWindow {
                 if (analysisActive)
                     showAnalysis(analysisJobId)
                 else if (importActive && showingAnalysisJob)
-                    showImport(importJobId)
+                    restoreImportSelection()
                 if (browseActive)
                     Qt.callLater(focusBrowse)
             } else if (tab >= 0) {
@@ -251,7 +254,8 @@ ScaffoldWindow {
     }
 
     function chooseImportExport(): void {
-        if (importActive && jobsAvailable)
+        if (importActive && importView === "photos" && jobsAvailable
+                && (importSelection.pendingLimit ?? null) === null)
             jobController.chooseExport(chooseFile(false))
     }
 
@@ -270,10 +274,18 @@ ScaffoldWindow {
 
     function showImport(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_import")
-        importJobId = jobId
-        showingAnalysisJob = false
-        jobController.open(jobId)
+        importView = jobId === "" ? "photos" : "history"
+        if (jobId !== "")
+            importJobId = jobId
+        restoreImportSelection()
         Qt.callLater(focusImport)
+    }
+
+    function restoreImportSelection(): void {
+        const needsOpen = showingAnalysisJob || openedImport.id !== importJobId
+        showingAnalysisJob = false
+        if (needsOpen)
+            jobController.open(importJobId)
     }
 
     function showAnalysis(jobId: string): void {
@@ -304,7 +316,7 @@ ScaffoldWindow {
     function focusImport(): void {
         if (!importActive || browserOpen || !mainWindowActive || consentOpen)
             return
-        if (openedImport.id !== "")
+        if (importView === "history")
             (workspace.listItem as ImportHistory)?.focusSelection()
         else
             (workspace.contentItem as ImportSetup)?.focusFirst()
@@ -350,7 +362,8 @@ ScaffoldWindow {
         }
         function onStarted(id: string): void {
             root.importAccount = ""
-            if (root.importActive && root.openedImport.id === "")
+            root.importLimitDraft = null
+            if (root.importActive)
                 root.showImport(id)
         }
         function onImportHistoryDeleted(id: string): void {
@@ -412,6 +425,25 @@ ScaffoldWindow {
             order: root.browseView.order ?? "capture"
             enabledViews: root.browseView.status !== "unavailable"
             onChosen: order => root.browseController.setOrder(order)
+        }
+    }
+
+    Component {
+        id: importViewBarPane
+
+        WorkspaceViewBar {
+            objectName: "importViewBar"
+            Accessible.name: qsTr("Import views")
+            selectedView: root.importView
+            enabledViews: root.jobsAvailable
+            views: [
+                {id: "photos", name: "importPhotosView", label: qsTr("Import Photos"), icon: "icons/import_photos.png"},
+                {id: "history", name: "importHistoryView", label: qsTr("Import History"), icon: "icons/import_history.png"},
+            ]
+            onChosen: view => {
+                root.importView = view
+                Qt.callLater(root.focusImport)
+            }
         }
     }
 
@@ -553,10 +585,25 @@ ScaffoldWindow {
             validAccount: address => root.jobController.validAccount(address)
             queueBusy: root.activeJobs.jobs.some(job => job.state === "running" || job.state === "queued")
             available: root.jobsAvailable
+            limitDraft: root.importLimitDraft
             onExportRequested: Qt.callLater(root.chooseImportExport)
             onStartRequested: (account, limit) => root.jobController.start(account, limit)
+            onLimitEdited: value => root.importLimitDraft = value
             onAccountChanged: root.importAccount = account
             Component.onCompleted: account = root.importAccount
+        }
+    }
+
+    Component {
+        id: importHistoryEmptyPane
+
+        Label {
+            objectName: "importHistoryEmpty"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: root.mutedText
+            text: root.importHistory.rows.length > 0 ? qsTr("Select an import to see its progress.")
+                : qsTr("No import history yet. Use Import Photos to start an import.")
         }
     }
 
@@ -700,11 +747,11 @@ ScaffoldWindow {
             Pane {
                 objectName: "navigationSidebar"
                 Layout.fillHeight: true
-                Layout.preferredWidth: 160
+                Layout.preferredWidth: 112
                 topPadding: 24
                 bottomPadding: 13
-                leftPadding: 10
-                rightPadding: 10
+                leftPadding: 6
+                rightPadding: 6
                 background: Rectangle {
                     color: root.sidebarSurface
 
@@ -779,14 +826,17 @@ ScaffoldWindow {
                         // Hiding it would unload the list and lose its scroll position.
                         enabled: !root.browserOpen
                         destination: root.destinations[root.selectedDestination].id
-                        sideBar: visible && root.browseActive && root.browseController ? browseViewBarPane : null
+                        sideBar: !visible ? null
+                            : root.browseActive && root.browseController ? browseViewBarPane
+                            : root.importActive ? importViewBarPane : null
                         sidePanel: visible && root.browseActive && root.browseController
                             && root.browseView.order !== "viewer" ? captureDateTreePane : null
                         listContent: !visible ? null
                             : root.browseActive && root.browseController ? browseListPane
                             : root.updateActive && root.jobsAvailable ? updateListPane
                             : root.analysisActive && root.jobsAvailable ? analysisListPane
-                            : root.importActive && root.jobsAvailable ? importListPane : root.destinationList
+                            : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importListPane : null)
+                            : root.destinationList
                         destinationContent: root.browseActive && root.browseController ? browseDetailsPane
                             : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updateProgressPane : updateSetupPane)
                             : root.analysisActive && root.jobsAvailable
@@ -795,8 +845,9 @@ ScaffoldWindow {
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
                             : !root.jobsAvailable ? placeholderPane
-                            : root.openedImport.job ? importProgressPane
-                            : root.openedImport.id === "" ? importSetupPane : placeholderPane
+                            : root.importView === "photos" ? importSetupPane
+                            : root.openedImport.job?.kind === "import" ? importProgressPane
+                            : root.openedImport.id === "" ? importHistoryEmptyPane : placeholderPane
 
                         Component {
                             id: placeholderPane

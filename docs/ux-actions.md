@@ -30,9 +30,9 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Find photos | `find_photos` | Main window | ⌘F | Open Search in Find photos and focus the search field. |
 | Ask a question | `ask_a_question` | Main window | None | Open the Ask mode in Search. |
 | Open Browse | `open_browse` | Main window | None | Open the library timeline. |
-| Open Graph | `open_graph` | Main window | None | Open the graph destination. |
-| Open Import history | `open_import` | Main window | None | Open the Takeout import destination. |
-| Open Update library | `open_update_library` | Main window | None | Open the library update destination. |
+| Open Traverse | `open_graph` | Main window | None | Open the graph destination. |
+| Open Import | `open_import` | Main window | None | Open the Takeout import destination. |
+| Open Update | `open_update_library` | Main window | None | Open the library update destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
 | Open Review | `open_review` | Main window | None | Open the graph review destination. |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
@@ -49,9 +49,9 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Remove selected from library… | `remove_selected_from_library` | Browse | None | Open the confirmation sheet for removing the selected date tree nodes or list items from the local library in one job. |
 | Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
 | Allow reimport | `allow_reimport` | Removed items | None | Make the selected removed item eligible for a future import or update. |
-| New import | `new_import` | Import history | None | Open the setup for a Takeout import. |
+| New import | `new_import` | Import History | None | Open the setup for a Takeout import. |
 | Start import | `start_import` | Import setup | None | Start importing the selected Takeout export for its source account. |
-| New update | `new_update` | Update library | None | Open the setup for a library update. |
+| New update | `new_update` | Update | None | Open the setup for a library update. |
 | Start slideshow | `start_update` | Google Photos browser | None | Start app-controlled playback and save the open starting photo first. |
 | Pause slideshow | `pause_update` | Running foreground update | None | Pause playback and settle any operation already dispatched. |
 | Resume slideshow | `resume_update` | Paused or stopped update in the Google Photos browser | None | Recheck the account and visible slide before continuing ingestion. |

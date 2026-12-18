@@ -9,7 +9,8 @@ The Settings window has a category sidebar on the left and a settings pane on th
 ```text
 Settings window
 ├── Settings sidebar (left)
-│   ├── General
+│   ├── Import
+│   ├── AI Task
 │   ├── AI backends
 │   ├── Web search
 │   └── Keyboard Shortcuts
@@ -22,18 +23,19 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 | Category | Controls in the settings pane |
 |----------|------------------------------|
-| **General** | **Call limit**, the default allowance for new jobs: a whole number from 1 to 10,000,000, initially 10,000. Show an inline error for other input. Each job's setup can change it for that job. |
-| **AI backends** | A table of configured backends, the **Task assignments** card, and the **Backend permissions** card. |
+| **Import** | **Geoapify usage** and the next eligible capture-place lookup time. |
+| **AI Task** | **Default call limit** and **Task assignments**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
+| **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
 | **Web search** | Independent provider controls for text and visual web searches. |
 | **Keyboard Shortcuts** | A table for viewing, editing, and resetting shortcuts, with one row per [app action](ux-actions.md#action-catalog). |
 
-## General settings layout
+## Import settings layout
 
-For P1-M34, place the read-only **Geoapify usage** section below **Call limit**. Show the app's rolling 24-hour credit estimate, the next eligible lookup time when waiting and known, and a **View usage in Geoapify** link that opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
+**Geoapify usage** shows the app's rolling 24-hour credit estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
 
 ## AI backends layout
 
-Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Task assignments** card below the backend table and the **Backend permissions** card below it. Use these columns in order.
+Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Backend permissions** card below the backend table. Use these columns in order.
 
 | Column | Content |
 |--------|---------|
@@ -46,9 +48,9 @@ Put **Add Backend** above the table with a bitmap plus icon and a visible label.
 
 Move focus to the new row's **Type** selector after adding it. When the folder picker closes, return focus to **Choose Folder…**. Let the profile path column take the remaining width and keep the full path accessible in the text field. [P1-M12 plan](phase-1/milestone-12-settings-and-ai-backends-overview.md)
 
-### Task assignments
+## AI Task layout
 
-Use a single card containing a full-width table with one row per AI task category. Keep the column order stable, let long labels wrap, and use the settings pane's scroll area. Put the text button **Apply backend to all tasks…** in the card header.
+Place **Default call limit** above **Task assignments**. Use a single card containing a full-width table with one row per AI task category. Keep the column order stable, let long labels wrap, and use the settings pane's scroll area. Put the text button **Apply backend to all tasks…** in the card header.
 
 | Column | Content |
 |--------|---------|
@@ -71,7 +73,7 @@ Show the planned task catalog in workflow order. Each workflow enables dispatch 
 | Review graph triples | Review, [P1-M25](phase-1/phase-1.md#p1-m25--review) |
 | Answer questions about the library | Ask, [P1-M22](phase-1/phase-1.md#p1-m22--ask) |
 
-### Backend permissions
+## Backend permissions layout
 
 Use a single card with one row per Codex or Claude Code backend, in backend table order. Omit Ollama and oMLX backends because they cannot read files or run commands. Put this explanation below the card heading:
 

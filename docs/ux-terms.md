@@ -21,9 +21,9 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Left sidebar for switching destinations and opening Settings. |
 | Search destination | Search | `searchDestination` | `search_destination` | Find photos or ask a question about the library. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
-| Graph destination | Graph | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
-| Import destination | Import history | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
-| Library update destination | Update library | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
+| Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
+| Import destination | Import | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
+| Library update destination | Update | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
 | Review destination | Review | `reviewDestination` | `review_destination` | Check and automatically fix the triples for a set of photos and videos. |
 | Side bar | — | `sideBar` | `side_bar` | Optional fixed-width strip between the navigation sidebar and the list pane, such as the Browse view bar. |
@@ -96,7 +96,7 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Capture time view button | Browse by capture time | `browseByCaptureTime` | `browse_by_capture_time` | Shows the capture date tree and lists the selected nodes by capture time across accounts. |
 | Google Photos order view button | Browse by Google Photos order | `browseByGooglePhotosOrder` | `browse_by_google_photos_order` | Lists one account's items in the sequence observed in Google Photos. |
 | Capture date tree | Capture date | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
-| Remove selected button | Remove selected from library… | `removeSelectedButton` | `remove_selected_button` | Icon-only button at the top of the capture date tree, and in the list pane header in Google Photos order, that confirms a bulk removal. |
+| Remove selected button | Remove… | `removeSelectedButton` | `remove_selected_button` | Opens bulk removal confirmation. It has its own row below the capture date tree heading and appears as an icon in the Google Photos order list header. |
 | Thumbnail list | Capture timeline, Google Photos timeline | `thumbnailList` | `thumbnail_list` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
 | More button | More | `browseMoreButton` | `browse_more_button` | Three-dot menu in the list pane header with **Select all**, **Clear selection** and **Remove selected from library…** |
 | Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos in Browse. The thumbnail list shows it. |
@@ -111,15 +111,16 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Relationship list | Relationships | `relationshipList` | `relationship_list` | Keyboard-operable list of relationships for the selected node. |
 | Graph item link | Show in Graph | `showInGraphLink` | `show_in_graph_link` | Bitmap link in Browse that focuses the current photo or video in Graph. |
 | Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph that focuses the selected or supporting photo or video in Browse. |
-| Import setup | New import | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
+| Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |
+| Import setup | Import Photos | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Import account field | Google account | `importAccountField` | `import_account_field` | Text field for the Google account email address that the export came from. |
 | Takeout export button | Choose Export… | `chooseTakeoutExportButton` | `choose_takeout_export_button` | Opens the system picker for one Takeout export as an extracted folder or archive parts. |
 | Replace export button | Choose Export… | `replaceExportButton` | `replace_export_button` | Opens the same picker for a job that stopped because of its export. |
-| Start import button | Start import | `startImportButton` | `start_import_button` | Starts importing the selected export for its source account. |
+| Start import button | Start Import | `startImportButton` | `start_import_button` | Starts importing the selected export for its source account. |
 | Library upgrade | Upgrade library | `libraryUpgrade` | `library_upgrade` | Backup instructions and confirmation shown in Import until the library has the current schema. |
 | Choose backup button | Choose Backup… | `chooseBackupButton` | `choose_backup_button` | Opens the system picker for the dump made before the upgrade. |
 | Upgrade library button | Upgrade Library | `upgradeLibraryButton` | `upgrade_library_button` | Upgrades the library after the owner confirms where the backup came from. |
-| Import history | Import history | `importHistory` | `import_history` | Current and previous Takeout imports, listed with their source accounts. |
+| Import history | Import History | `importHistory` | `import_history` | Current and previous Takeout imports, listed with their source accounts. |
 | Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |
 | Import duplicates | Duplicates | `importDuplicates` | `import_duplicates` | Items of a finished import that other accounts also hold. |
 | Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |

@@ -58,24 +58,24 @@ ListView {
         required property string jobId
 
         width: root.width
-        implicitHeight: Math.max(43, implicitContentHeight + topPadding + bottomPadding)
+        implicitHeight: Math.max(28, implicitContentHeight + topPadding + bottomPadding)
         leftPadding: 0
-        rightPadding: 0
-        topPadding: 8
-        bottomPadding: 8
+        rightPadding: 10
+        topPadding: 2
+        bottomPadding: 2
         Accessible.role: Accessible.ListItem
         Accessible.name: qsTr("%1, %2, %3").arg(time).arg(level).arg(message)
 
         contentItem: RowLayout {
-            spacing: 12
+            spacing: 8
             Label {
-                Layout.preferredWidth: 82
+                Layout.preferredWidth: 76
                 text: row.time
-                font.pixelSize: 13
+                font.pixelSize: 12
                 color: row.palette.placeholderText
             }
             Label {
-                Layout.preferredWidth: 120
+                Layout.preferredWidth: 104
                 text: row.level
                 font.weight: Font.DemiBold
                 font.pixelSize: 12
@@ -86,11 +86,12 @@ ListView {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 text: row.message
+                font.pixelSize: 12
             }
             ShellButton {
                 objectName: "viewProgressButton"
                 visible: row.jobId !== ""
-                implicitHeight: 28
+                compact: true
                 text: qsTr("View progress")
                 Accessible.name: qsTr("%1, %2").arg(text).arg(row.message)
                 onClicked: root.progressRequested(row.jobId)
@@ -116,9 +117,10 @@ ListView {
     Label {
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.margins: 16
+        anchors.margins: 8
         visible: root.count === 0
         text: qsTr("No library activity yet.")
+        font.pixelSize: 12
         color: root.palette.placeholderText
     }
 }

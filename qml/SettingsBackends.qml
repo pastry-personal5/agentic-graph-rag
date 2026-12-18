@@ -24,10 +24,6 @@ ColumnLayout {
         return types.find(entry => entry.value === type) ?? ({})
     }
 
-    function typeLabel(type: string): string {
-        return typeInfo(type).label ?? ""
-    }
-
     function errorText(code: string): string {
         switch (code) {
         case "alias_empty": return qsTr("Enter an alias.")

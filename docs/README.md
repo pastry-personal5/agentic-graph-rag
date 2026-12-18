@@ -72,6 +72,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M35 architecture](phase-1/milestone-35-browse-layout-and-bulk-removal-architecture.md) | Component names, side pane layout, date node queries and the Remove job. |
 | [P1-M15 overview](phase-1/milestone-15-analyze-overview.md) | Analyze setup, evidence-backed triples and reanalysis checks. |
 | [P1-M15 architecture](phase-1/milestone-15-analyze-architecture.md) | Durable work sets, evidence validation and atomic publication. |
+| [P1-M36 overview](phase-1/milestone-36-gui-and-import-pipeline-polish-overview.md) | Navigation, Import views, Settings controls, Browse removal and acceptance checks. |
+| [P1-M36 architecture](phase-1/milestone-36-gui-and-import-pipeline-polish-architecture.md) | Pane routing, saved import options, capture-place recovery and delivery sequence. |
 | [P1-M16 overview](phase-1/milestone-16-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |
 | [P1-M16 architecture](phase-1/milestone-16-video-descriptions-and-evidence-architecture.md) | Opening frame sampling, recoverable Describe, and timestamped Analyze evidence. |
 | [P1-M17 overview](phase-1/milestone-17-photo-search-overview.md) | Searchable text, owner decisions, and Google Photos comparison. |

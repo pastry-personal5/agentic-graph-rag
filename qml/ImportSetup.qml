@@ -13,11 +13,14 @@ ScrollView {
     required property bool queueBusy
     property bool available: true
     property alias account: accountField.text
+    property var limitDraft: null
     readonly property bool accountValid: validAccount(account)
     readonly property bool exportValid: setup.names.length > 0 && !setup.error && !setup.checking
     readonly property bool canStart: available && accountValid && exportValid && limit.valid
+    readonly property bool startPending: (setup.pendingLimit ?? null) !== null
     signal exportRequested()
     signal startRequested(string account, string limit)
+    signal limitEdited(var value)
 
     function focusFirst(): void {
         accountField.forceActiveFocus()
@@ -45,7 +48,7 @@ ScrollView {
             spacing: 20
 
             Label {
-                text: qsTr("New import")
+                text: qsTr("Import Photos")
                 font.pixelSize: 30
                 font.bold: true
                 Accessible.role: Accessible.Heading
@@ -74,6 +77,7 @@ ScrollView {
                         objectName: "importAccountField"
                         Layout.fillWidth: true
                         maximumLength: 320
+                        readOnly: root.startPending
                         inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
                         placeholderText: qsTr("name@example.com")
                         Accessible.name: qsTr("Google account")
@@ -105,7 +109,7 @@ ScrollView {
                     ShellButton {
                         objectName: "chooseTakeoutExportButton"
                         text: qsTr("Choose Export…")
-                        enabled: root.available
+                        enabled: root.available && !root.startPending
                         onClicked: root.exportRequested()
                     }
                     Label {
@@ -133,43 +137,48 @@ ScrollView {
                 }
             }
 
-            CallLimitField {
-                id: limit
-                Layout.fillWidth: true
-                defaultLimit: root.setup.callLimit ?? 10000
-                estimate: root.setup.estimate ?? -1
-                locked: root.setup.pendingLimit != null
-                onAccepted: root.start()
-
-                // An unconfirmed start keeps its limit, so show that one.
-                Binding on text {
-                    when: limit.locked
-                    value: String(root.setup.pendingLimit)
-                }
-            }
-
             RowLayout {
+                Layout.fillWidth: true
                 spacing: 14
 
                 ShellButton {
                     objectName: "startImportButton"
-                    text: qsTr("Start import")
+                    Layout.alignment: Qt.AlignTop
+                    text: qsTr("Start Import")
                     highlighted: true
                     enabled: root.canStart
                     onClicked: root.start()
                 }
-                Label {
-                    objectName: "startHint"
+                CallLimitField {
+                    id: limit
                     Layout.fillWidth: true
-                    visible: text !== ""
-                    text: !limit.valid ? ""
-                        : !root.accountValid && !root.exportValid ? qsTr("Enter the account and choose an export to start.")
-                        : !root.accountValid ? qsTr("Enter the account to start.")
-                        : !root.exportValid ? qsTr("Choose an export to start.")
-                        : root.queueBusy ? qsTr("This import will join the queue and start after the jobs ahead of it.") : ""
-                    color: root.palette.placeholderText
-                    wrapMode: Text.WordWrap
+                    defaultLimit: root.setup.callLimit ?? 10000
+                    draft: root.limitDraft
+                    estimate: root.setup.estimate ?? -1
+                    locked: root.startPending
+                    onAccepted: root.start()
+                    onEdited: value => root.limitEdited(value)
+
+                    // An unconfirmed start keeps its limit, so show that one.
+                    Binding on text {
+                        when: limit.locked
+                        value: String(root.setup.pendingLimit)
+                    }
                 }
+            }
+
+            Label {
+                objectName: "startHint"
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: !limit.valid ? ""
+                    : root.startPending ? qsTr("Select Start Import again to retry the same request.")
+                    : !root.accountValid && !root.exportValid ? qsTr("Enter the account and choose an export to start.")
+                    : !root.accountValid ? qsTr("Enter the account to start.")
+                    : !root.exportValid ? qsTr("Choose an export to start.")
+                    : root.queueBusy ? qsTr("This import will join the queue and start after the jobs ahead of it.") : ""
+                color: root.palette.placeholderText
+                wrapMode: Text.WordWrap
             }
         }
     }

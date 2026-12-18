@@ -15,7 +15,7 @@ Pane {
     property bool analysis: false
     property bool deletionAvailable: false
     readonly property bool confirmationOpen: deleteDialog.visible
-    readonly property string historyTitle: analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import history")
+    readonly property string historyTitle: analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import History")
     signal commandRequested(string command, var job)
     signal moreRequested()
     signal deleteRequested(string id)

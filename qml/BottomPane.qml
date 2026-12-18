@@ -21,7 +21,7 @@ Pane {
         {show: "show_jobs", label: qsTr("Jobs")},
         {show: "show_problems", label: qsTr("Problems")}
     ]
-    readonly property int stripHeight: 43
+    readonly property int stripHeight: 34
     readonly property int minimumExpanded: 168
     readonly property real expandedHeight: Math.max(minimumExpanded, Math.min(maximumHeight, requestedHeight))
     readonly property bool checking: libraryState === "" || libraryState === "checking"
@@ -128,20 +128,20 @@ Pane {
             Layout.fillWidth: true
             Layout.minimumHeight: root.stripHeight
             Layout.maximumHeight: root.stripHeight
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            spacing: 12
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            spacing: 8
 
             TabBar {
                 id: tabBar
                 objectName: "bottomTabs"
                 Layout.fillHeight: true
                 implicitHeight: root.stripHeight
-                // Tabs are sized to contentHeight; the implicit 19 would center them off the strip.
+                // Size each tab to the strip below its top border.
                 // The top padding keeps the hover box below the strip's top line.
                 topPadding: 1
                 contentHeight: root.stripHeight - 1
-                spacing: 5
+                spacing: 4
                 currentIndex: root.selectedTab
                 background: Item {}
                 Accessible.name: qsTr("Bottom pane tabs")
@@ -155,7 +155,7 @@ Pane {
 
                         objectName: modelData.show
                         width: implicitWidth
-                        implicitWidth: implicitContentWidth + 24
+                        implicitWidth: implicitContentWidth + 16
                         text: index === 2 && root.problemCount > 0
                             ? qsTr("%1 (%L2)").arg(modelData.label).arg(root.problemCount) : modelData.label
                         activeFocusOnTab: index === root.selectedTab
@@ -175,6 +175,7 @@ Pane {
 
                         contentItem: Label {
                             text: tab.text
+                            font.pixelSize: 12
                             color: tab.checked ? tab.palette.text : tab.palette.placeholderText
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -218,7 +219,7 @@ Pane {
             ShellButton {
                 objectName: "recheckLibrary"
                 visible: root.libraryState === "ready"
-                implicitHeight: 28
+                compact: true
                 text: qsTr("Recheck")
                 onClicked: root.recheckRequested()
             }
@@ -227,7 +228,7 @@ Pane {
                 id: collapseButton
                 objectName: "collapseBottomPaneButton"
                 visible: root.expanded
-                implicitHeight: 28
+                compact: true
                 text: qsTr("Collapse bottom pane")
                 onClicked: root.commandRequested("collapse_bottom_pane")
             }
@@ -242,8 +243,8 @@ Pane {
             LibraryActivity {
                 id: activity
                 anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
                 visible: root.selectedTab === 0
                 onProgressRequested: jobId => root.jobCommandRequested("view_progress", {id: jobId})
             }

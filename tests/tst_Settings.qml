@@ -76,7 +76,7 @@ Item {
         }
 
         function addSavedBackend(alias, type) {
-            settings.selectedCategory = 1
+            settings.selectedCategory = "backendSettings"
             named("addBackendButton").clicked()
             const id = stub.state.backends[stub.state.backends.length - 1].id
             if (type !== "codex")
@@ -92,6 +92,8 @@ Item {
         }
 
         function test_geoapifyUsageShowsCreditsAndRetryTime() {
+            compare(settings.selectedCategory, "importSettings")
+            compare(count("callLimitField"), 0)
             compare(named("geoapifyCredits").text, "Geoapify usage is unavailable.")
             stub.usage = {available: 0, next: Date.now() + 60000, providerRetryUnknown: false}
             tryVerify(() => named("geoapifyCredits").text.startsWith("0 of 3,000 credits available"))
@@ -102,7 +104,7 @@ Item {
         }
 
         function test_addsAndEditsBackendRows() {
-            settings.selectedCategory = 1
+            settings.selectedCategory = "backendSettings"
             mouseClick(named("addBackendButton"))
             compare(lastCall().name, "addBackend")
             tryVerify(() => named("typeBox").activeFocus)
@@ -311,6 +313,10 @@ Item {
         function test_assignsTasksAndAppliesOneBackendToAll() {
             const codex = addSavedBackend("main", "codex")
             const claude = addSavedBackend("claude", "claude_code")
+            compare(count("taskStatus"), 0)
+            mouseClick(named("taskSettings"))
+            tryCompare(settings, "selectedCategory", "taskSettings")
+            compare(count("addBackendButton"), 0)
             compare(count("taskStatus"), 5)
 
             stub.assign("photo_description", codex)
@@ -359,7 +365,7 @@ Item {
         }
 
         function test_validatesTheCallLimit() {
-            settings.selectedCategory = 0
+            settings.selectedCategory = "taskSettings"
             const field = named("callLimitField")
             compare(field.text, "10000")
             field.forceActiveFocus()
@@ -374,7 +380,7 @@ Item {
         }
 
         function test_setsTheThrottle() {
-            settings.selectedCategory = 1
+            settings.selectedCategory = "backendSettings"
             const box = named("throttleModeBox")
             const field = named("throttleSecondsField")
             compare(box.currentIndex, 1)

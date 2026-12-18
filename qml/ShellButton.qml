@@ -8,11 +8,12 @@ Button {
     id: root
 
     property bool quiet: false
-    implicitHeight: 36
-    leftPadding: quiet ? 11 : 12
+    property bool compact: false
+    implicitHeight: compact ? Math.max(24, implicitContentHeight + topPadding + bottomPadding) : 36
+    leftPadding: compact ? 8 : quiet ? 11 : 12
     rightPadding: leftPadding
-    topPadding: 6
-    bottomPadding: 6
+    topPadding: compact ? 3 : 6
+    bottomPadding: topPadding
 
     contentItem: RowLayout {
         spacing: 10
@@ -28,6 +29,7 @@ Button {
         }
 
         Label {
+            id: caption
             Layout.fillWidth: true
             text: root.text
             font.weight: root.highlighted ? Font.DemiBold : Font.Normal
@@ -35,11 +37,18 @@ Button {
                 : root.highlighted ? "#201638" : root.palette.buttonText
             horizontalAlignment: root.quiet ? Text.AlignLeft : Text.AlignHCenter
             Accessible.ignored: true
+
+            Binding {
+                target: caption
+                property: "font.pixelSize"
+                when: root.compact
+                value: 12
+            }
         }
     }
 
     background: Rectangle {
-        radius: 8
+        radius: root.compact ? 5 : 8
         color: {
             if (root.highlighted && root.enabled)
                 return root.hovered ? Qt.lighter(root.palette.accent, 1.1) : root.palette.accent

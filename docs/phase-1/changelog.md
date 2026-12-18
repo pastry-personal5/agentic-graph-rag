@@ -6,6 +6,24 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — The owner approved P1-M36 implementation. The first change splits Import Photos and Import History and adds a dedicated Browse removal row. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — Consolidated the P1-M36 tasks into an overview and architecture plan with acceptance checks for Import, Settings, Browse, and job recovery. [Overview](milestone-36-gui-and-import-pipeline-polish-overview.md) · [Architecture](milestone-36-gui-and-import-pipeline-polish-architecture.md)
+
+- 2026-12-18 — Added the owner's request for a dedicated row with an icon and text for the capture date tree's removal button to the P1-M36 plan. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — Added the owner-approved Import and AI Task controls to the P1-M36 plan, including the Geoapify fallback and relocation of **Task assignments**. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — Added the owner's P1-M36 plan to move geolocation settings into **Import** and the default call limit into **AI Task** in Settings. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — Added the owner's P1-M36 plan for separate **Import Photos** and **Import History** views and a reimport option enabled by default. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — The owner directed that P1-M36 stay in planning until they explicitly approve coding. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — Added the owner's requested navigation sidebar labels **Traverse**, **Import**, and **Update** to the P1-M36 plan. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
+- 2026-12-18 — Added P1-M36 for owner-requested GUI and Import pipeline polish. Keep the milestone open until the owner explicitly requests closure. [P1-M36](phase-1.md#p1-m36--gui-and-import-pipeline-polish)
+
 - 2026-12-18 — Updated P1-M35 so a completed **Remove** job with committed removals refreshes Browse, open reports and the **Removed items** list. [Architecture](milestone-35-browse-layout-and-bulk-removal-architecture.md#confirmation-qmlremoveitemsheetqml)
 
 - 2026-12-18 — Completed P1-M35. Browse has a view bar, a capture date tree and a thumbnail list, and bulk removal runs as a queued **Remove** job over the item IDs frozen at confirmation. Departures from the plan: the tree is a flattened `ListView` rather than `TreeView`; all day counts load in one query; a date-filtered page skips the index's capture-time bounds; removed rows leave through the existing **Refresh** banner; the header remove button appears only in Google Photos order; the More menu has no **Review…**; progress reuses the analysis counters; a canceled job leaves its open task nodes behind; confirming freezes the resolved IDs without a second revision check; widening the list past the content pane's minimum narrows the tree; and **Show in Browse** reveals an item across all accounts, with its account choosing the Google Photos order scope. The GUI check also tightened the sidebar padding so every label fits at 160 points, removed repeated Activity entries for job progress, made Return choose **Cancel** in the removal sheet, and kept tree account labels until the tree reloads. [Acceptance evidence](milestone-35-browse-layout-and-bulk-removal-overview.md#acceptance-evidence) [Architecture](milestone-35-browse-layout-and-bulk-removal-architecture.md)

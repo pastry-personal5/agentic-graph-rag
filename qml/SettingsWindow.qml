@@ -10,7 +10,7 @@ ScaffoldWindow {
     objectName: "settingsWindow"
     title: qsTr("Settings")
     visible: false
-    property int selectedCategory: 0
+    property string selectedCategory: "importSettings"
     /// Saves Settings and publishes its view as JSON. Absent in previews.
     property var controller: null
     /// Opens the folder picker and returns a JSON list of paths.
@@ -18,11 +18,17 @@ ScaffoldWindow {
     readonly property var view: controller ? JSON.parse(controller.view)
         : ({file: "unavailable", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", types: [], backends: [], tasks: []})
     readonly property var categories: [
-        {id: "generalSettings", label: qsTr("General"), icon: "general"},
+        {id: "importSettings", label: qsTr("Import"), icon: "import"},
+        {id: "taskSettings", label: qsTr("AI Task"), icon: "analyze"},
         {id: "backendSettings", label: qsTr("AI backends"), icon: "backends"},
         {id: "webSettings", label: qsTr("Web search"), icon: "web"},
         {id: "shortcutSettings", label: qsTr("Keyboard Shortcuts"), icon: "keyboard"}
     ]
+    readonly property int categoryIndex: categories.findIndex(entry => entry.id === selectedCategory)
+
+    function typeLabel(type: string): string {
+        return view.types.find(entry => entry.value === type)?.label ?? ""
+    }
 
     function open(): void {
         if (!visible) {
@@ -68,9 +74,9 @@ ScaffoldWindow {
                 anchors.fill: parent
                 anchors.margins: 12
                 entries: root.categories
-                selectedIndex: root.selectedCategory
+                selectedIndex: root.categoryIndex
                 accessibleLabel: qsTr("Settings categories")
-                onChosen: index => root.selectedCategory = index
+                onChosen: index => root.selectedCategory = root.categories[index].id
             }
         }
 
@@ -86,7 +92,7 @@ ScaffoldWindow {
                 Label {
                     Layout.topMargin: 26
                     Layout.leftMargin: 26
-                    text: root.categories[root.selectedCategory].label
+                    text: root.categories[root.categoryIndex]?.label ?? ""
                     font.pixelSize: 21
                     font.bold: true
                     Accessible.role: Accessible.Heading
@@ -103,14 +109,12 @@ ScaffoldWindow {
                     wrapMode: Text.WordWrap
                 }
 
-                SettingsGeneral {
+                SettingsImport {
                     Layout.leftMargin: 26
                     Layout.rightMargin: 26
                     Layout.fillWidth: true
-                    visible: root.selectedCategory === 0
-                    view: root.view
+                    visible: root.selectedCategory === "importSettings"
                     controller: root.controller
-                    mutedText: root.mutedText
                 }
 
                 ColumnLayout {
@@ -118,11 +122,34 @@ ScaffoldWindow {
                     Layout.rightMargin: 26
                     Layout.bottomMargin: 26
                     Layout.fillWidth: true
-                    visible: root.selectedCategory === 1
+                    visible: root.selectedCategory === "taskSettings"
+                    spacing: 18
+
+                    SettingsDefaultCallLimit {
+                        Layout.fillWidth: true
+                        view: root.view
+                        controller: root.controller
+                        mutedText: root.mutedText
+                    }
+
+                    SettingsTasks {
+                        view: root.view
+                        controller: root.controller
+                        mutedText: root.mutedText
+                        separatorColor: root.separatorColor
+                        typeLabel: root.typeLabel
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    Layout.bottomMargin: 26
+                    Layout.fillWidth: true
+                    visible: root.selectedCategory === "backendSettings"
                     spacing: 18
 
                     SettingsBackends {
-                        id: backends
                         Layout.fillWidth: true
                         view: root.view
                         controller: root.controller
@@ -131,20 +158,12 @@ ScaffoldWindow {
                         chooseFolder: root.chooseFolder
                     }
 
-                    SettingsTasks {
-                        view: root.view
-                        controller: root.controller
-                        mutedText: root.mutedText
-                        separatorColor: root.separatorColor
-                        typeLabel: backends.typeLabel
-                    }
-
                     SettingsPermissions {
                         view: root.view
                         controller: root.controller
                         mutedText: root.mutedText
                         separatorColor: root.separatorColor
-                        typeLabel: backends.typeLabel
+                        typeLabel: root.typeLabel
                     }
 
                     SettingsThrottling {
@@ -159,7 +178,7 @@ ScaffoldWindow {
                     Layout.leftMargin: 26
                     Layout.rightMargin: 26
                     Layout.fillWidth: true
-                    visible: root.selectedCategory > 1
+                    visible: root.selectedCategory === "webSettings" || root.selectedCategory === "shortcutSettings"
                     text: qsTr("Controls for this category will be available in a later milestone.")
                     color: root.mutedText
                     wrapMode: Text.WordWrap

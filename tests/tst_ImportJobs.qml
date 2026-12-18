@@ -231,7 +231,7 @@ Item {
             jobs.history = JSON.stringify({rows: [jobs.row("new", "queued", {position: 1})], more: false});
             jobs.started("new");
             tryCompare(control("importAccount"), "text", "new@example.com");
-            jobs.open("");
+            click(control("importPhotosView"));
             tryCompare(control("importAccountField"), "text", "");
         }
 
@@ -269,10 +269,14 @@ Item {
             jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: 25}));
             tryCompare(limit, "text", "25");
             verify(limit.readOnly);
+            verify(field.readOnly);
+            compare(control("chooseTakeoutExportButton").enabled, false);
             verify(control("callLimitLocked").visible);
             compare(useDefault.visible, false);
             jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: null}));
             tryCompare(limit, "readOnly", false);
+            compare(field.readOnly, false);
+            compare(control("chooseTakeoutExportButton").enabled, true);
             compare(control("callLimitLocked").visible, false);
         }
 
@@ -304,8 +308,8 @@ Item {
         function test_updateSetupAndProgressKeepTheOpenImport() {
             const imported = jobs.row("import-one", "done");
             const updated = jobs.row("update-one", "stopped", {kind: "update", reason: "viewer_account"});
-            jobs.show(imported);
             jobs.publish([imported, updated]);
+            shell.runJob("view_progress", imported);
             shell.run("open_update_library", null);
             verify(findChild(shell, "updatePrerequisite"));
             shell.runJob("view_progress", updated);
@@ -500,6 +504,7 @@ Item {
                 rows.push(jobs.row("job" + index, "done", {}));
             jobs.history = JSON.stringify({rows: rows, more: false});
             shell.run("open_import", null);
+            click(control("importHistoryView"));
             const list = control("importHistoryList");
             tryCompare(list, "count", 40);
             list.forceActiveFocus();
@@ -523,7 +528,7 @@ Item {
             jobs.history = JSON.stringify({rows: [done, running], more: false})
             jobs.publish([running])
             shell.runJob("view_progress", done)
-            compare(control("open_import").text, "Import history")
+            compare(control("open_import").text, "Import")
             const list = control("importHistoryList")
             tryCompare(list, "count", 2)
             const trash = within(control("history-finished"), "deleteImportHistoryButton")
@@ -551,7 +556,41 @@ Item {
             jobs.importHistoryDeleted(done.id)
             tryCompare(list, "count", 1)
             compare(shell.importJobId, "")
+            verify(control("importHistoryEmpty").visible)
             tryVerify(() => list.itemAtIndex(0)?.rowId === running.id)
+        }
+
+        function test_importViewsKeepTheDraftAndSelectedJob() {
+            const saved = jobs.row("saved", "stopped")
+            jobs.history = JSON.stringify({rows: [saved], more: false})
+            jobs.publish([saved])
+            shell.run("open_import", null)
+            compare(control("open_graph").text, "Traverse")
+            compare(control("open_update_library").text, "Update")
+            compare(control("importPhotosView").checked, true)
+            compare(control("listPane").active, false)
+            control("importAccountField").text = "draft@example.com"
+            const limit = control("callLimitField")
+            limit.text = "245"
+            limit.textEdited()
+            choose(["draft.zip"])
+
+            click(control("importHistoryView"))
+            tryCompare(control("importHistoryView"), "checked", true)
+            tryCompare(control("importHistoryEmpty"), "visible", true)
+            shell.run("open_search", null)
+            click(control("show_jobs"))
+            click(within(control("job-saved"), "viewProgressButton"))
+            tryCompare(shell, "importJobId", saved.id)
+            verify(control("importProgress").visible)
+            click(control("importPhotosView"))
+            tryCompare(control("importAccountField"), "text", "draft@example.com")
+            compare(control("callLimitField").text, "245")
+            compare(control("exportSummary").text, "draft.zip")
+            compare(shell.selectedJob, null)
+            click(control("importHistoryView"))
+            tryCompare(shell, "importJobId", saved.id)
+            tryCompare(control("history-saved"), "highlighted", true)
         }
 
         function test_issuesSeparateFailuresFromNotices() {

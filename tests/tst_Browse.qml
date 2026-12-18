@@ -429,6 +429,7 @@ Item {
             stub.update({dateNodes: ["//2019/3//", "a////unknown"]})
             const remove = findChild(tree, "removeSelectedButton")
             tryCompare(remove, "enabled", true)
+            compare(remove.text, "Remove…")
             mouseClick(remove)
             compare(stub.bulkCommand, "prepare true March 2019, fixture@example.invalid · Unknown capture time"
                 .replace("March", Qt.locale().standaloneMonthName(2, Locale.LongFormat)))

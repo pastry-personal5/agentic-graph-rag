@@ -95,37 +95,30 @@ FocusScope {
         anchors.fill: parent
         spacing: 0
 
-        RowLayout {
+        Label {
             Layout.fillWidth: true
             Layout.margins: 10
             Layout.bottomMargin: 6
-            spacing: 6
+            text: qsTr("Capture date")
+            elide: Text.ElideRight
+            font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
+        }
 
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Capture date")
-                elide: Text.ElideRight
-                font.weight: Font.DemiBold
-                Accessible.role: Accessible.Heading
-            }
-
-            ToolButton {
-                id: removeButton
-                objectName: "removeSelectedButton"
-                display: AbstractButton.IconOnly
-                icon.source: "icons/trash.png"
-                icon.color: "transparent"
-                icon.width: 16
-                icon.height: 16
-                text: qsTr("Remove selected from library…")
-                enabled: root.rows.some(row => root.selectedKeys.includes(row.key) && row.count > 0)
-                    && !root.view.bulk?.resolving
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: text
-                Accessible.name: text
-                onClicked: root.removeSelected()
-            }
+        ShellButton {
+            objectName: "removeSelectedButton"
+            Layout.alignment: Qt.AlignLeft
+            Layout.leftMargin: 10
+            Layout.bottomMargin: 6
+            icon.source: "icons/trash.png"
+            text: qsTr("Remove…")
+            enabled: root.rows.some(row => root.selectedKeys.includes(row.key) && row.count > 0)
+                && !root.view.bulk?.resolving
+            ToolTip.visible: hovered
+            ToolTip.delay: 600
+            ToolTip.text: qsTr("Remove selected from library…")
+            Accessible.name: ToolTip.text
+            onClicked: root.removeSelected()
         }
 
         Rectangle {

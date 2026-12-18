@@ -14,9 +14,9 @@ Main window
 │   ├── Navigation sidebar
 │   │   ├── Search
 │   │   ├── Browse
-│   │   ├── Graph
-│   │   ├── Import history
-│   │   ├── Update library
+│   │   ├── Traverse
+│   │   ├── Import
+│   │   ├── Update
 │   │   ├── Analyze
 │   │   ├── Review
 │   │   └── Settings button (opens the Settings window)
@@ -43,9 +43,10 @@ The **Settings** button opens a separate window described in the [Settings infor
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: capture date tree. List pane: thumbnail list of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
-| Graph | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
-| Import history | Import history | Import setup or progress for the selected import. |
-| Update library | Update history | Update setup or progress for the selected update. |
+| Traverse | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
+| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | Google account and Takeout export setup. |
+| Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
+| Update | Update history | Update setup or progress for the selected update. |
 | Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
 | Review | Review history | Review setup, or progress and changes for the selected review. |
 
@@ -53,7 +54,7 @@ Filters near the photo search results, question field and timeline let the owner
 
 Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
 
-Import setup places the **Google account** text field above **Takeout export**, where **Choose Export…** sits beside the selected folder, file or archive part count. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. **Confirm moves and copies** opens from the job that found possible transfers. Every setup ends with **Call limit** and its estimate, then the follow-up checkbox where one applies, above the Start button.
+Import setup places the **Google account** text field above **Takeout export**, where **Choose Export…** sits beside the selected folder, file or archive part count. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. **Confirm moves and copies** opens from the job that found possible transfers. Import setup places **Call limit** and its estimate beside **Start Import**.
 
 Analysis setup places the **Account** choice above the **Items** options and shows the matching item count beside **Start analysis**. Analysis progress shows items analyzed, triples published, failed items, call usage and available controls.
 

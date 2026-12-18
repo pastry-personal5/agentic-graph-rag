@@ -228,6 +228,16 @@ Plan: [Overview](milestone-15-analyze-overview.md) · [Architecture](milestone-1
 
 Notes: Live extraction passed on Ollama. Analyze uses saved text and local evidence, with repair for citation mismatches and provisional person links across corroborating photos. The native Analyze walkthrough passed on synthetic data. [Acceptance evidence](milestone-15-analyze-overview.md#acceptance-evidence)
 
+### P1-M36 — GUI and Import Pipeline Polish
+
+Status: Active
+
+Theme: Polish the GUI and Import pipeline as the owner requests.
+
+Plan: [Overview](milestone-36-gui-and-import-pipeline-polish-overview.md) · [Architecture](milestone-36-gui-and-import-pipeline-polish-architecture.md)
+
+Notes: The owner approved implementation on 2026-12-18. Keep this milestone open until the owner explicitly requests closure.
+
 ### P1-M16 — Video Descriptions and Evidence
 
 Status: Planned

@@ -15,7 +15,8 @@ fn main() {
         "qml/MainMenu.qml",
         "qml/Sidebar.qml",
         "qml/SettingsWindow.qml",
-        "qml/SettingsGeneral.qml",
+        "qml/SettingsDefaultCallLimit.qml",
+        "qml/SettingsImport.qml",
         "qml/SettingsBackends.qml",
         "qml/OllamaSettingsSheet.qml",
         "qml/OmlxSettingsSheet.qml",
@@ -24,6 +25,7 @@ fn main() {
         "qml/SettingsPermissions.qml",
         "qml/SettingsThrottling.qml",
         "qml/Workspace.qml",
+        "qml/WorkspaceViewBar.qml",
         "qml/BrowseTimeline.qml",
         "qml/BrowseViewBar.qml",
         "qml/CaptureDateTree.qml",
@@ -84,6 +86,8 @@ fn main() {
             "trash",
             "browse_time",
             "browse_order",
+            "import_photos",
+            "import_history",
         ]
         .into_iter()
         .flat_map(|icon| {

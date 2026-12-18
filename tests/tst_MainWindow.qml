@@ -102,10 +102,14 @@ Item {
         }
 
         function test_sidePanesKeepTheContentPaneUsable() {
-            compare(control("navigationSidebar").width, 160);
+            compare(control("navigationSidebar").width, 112);
             const workspace = control("workspace");
             shell.width = 1500;
             tryCompare(shell, "width", 1500);
+            for (const name of [...shell.destinations.map(entry => entry.id), "settingsButton"]) {
+                const button = control(name);
+                tryVerify(() => button.contentItem.width >= button.contentItem.implicitWidth);
+            }
             shell.destinationList = fixtureList;
             workspace.sideBar = fixtureBar;
             workspace.sidePanel = fixtureList;
@@ -393,7 +397,7 @@ Item {
             const category = findChild(settings.contentItem, "backendSettings");
             verify(!!category, "Object exists");
             mouseClick(category);
-            tryCompare(settings, "selectedCategory", 1);
+            tryCompare(settings, "selectedCategory", "backendSettings");
 
             shell.libraryState = "password";
             tryCompare(control("retryLibrary"), "visible", true);
@@ -410,7 +414,7 @@ Item {
             compare(graph.checked, true);
             shell.run("open_settings", gear);
             tryCompare(settings, "visible", true);
-            compare(settings.selectedCategory, 1);
+            compare(settings.selectedCategory, "backendSettings");
         }
     }
 }
