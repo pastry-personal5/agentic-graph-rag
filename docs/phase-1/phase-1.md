@@ -232,9 +232,11 @@ Notes: Live extraction passed on Ollama. Analyze uses saved text and local evide
 
 Status: Planned
 
-Goal: Keep each video as one timeline item, describe it from sampled opening frames during Import and Update library, and link Analyze findings to their supporting frame offsets.
+Goal: Describe videos from verified Takeout files, keep each video as one timeline item, and show the timestamps supporting Analyze findings in Browse.
 
-Notes: See the [deferred video frame count](../product-behavior.md#deferred-owner-decisions).
+Plan: [Overview](milestone-16-video-descriptions-and-evidence-overview.md) · [Architecture](milestone-16-video-descriptions-and-evidence-architecture.md)
+
+Notes: Use one oMLX request per usable opening frame through the pinned connector. Live Update library video descriptions follow once a viewer rendition can be acquired and verified. [Single-frame request](milestone-16-video-descriptions-and-evidence-architecture.md#qualify-the-single-frame-request) · [Owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions)
 
 ### P1-M17 — Photo Search
 
@@ -242,7 +244,9 @@ Status: Planned
 
 Goal: Find library items by text and filters, including saved titles and descriptions before Analyze runs.
 
-Notes: The owner will manually run **Wuliangye**, **Woman**, and **Tea** in the app and Google Photos and check whether each app returns the expected photo for each query.
+Plan: [Overview](milestone-17-photo-search-overview.md) · [Architecture](milestone-17-photo-search-architecture.md)
+
+Notes: The owner will compare **Wuliangye**, **Woman**, and **Tea** with Google Photos. The expected photo can appear anywhere in the app's results. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions)
 
 ### P1-M18 — Visual Similarity and Themes
 

@@ -26,6 +26,14 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 - 2026-12-18 — Planned P1-M34 as a follow-up to photo Describe. The owner chose Geoapify for a capture place derived from embedded GPS, with an environment key first and private YAML fallback. [Overview](milestone-34-photo-capture-place-overview.md) · [Architecture](milestone-34-photo-capture-place-architecture.md)
 
+- 2026-12-18 — The owner chose one request and response per usable frame for P1-M16, up to eight per video, using the pinned alt-ai v5.4.0 connector. The app assembles the title and description locally and resumes from saved frame responses. [Pipeline](milestone-16-video-descriptions-and-evidence-architecture.md#recoverable-takeout-describe)
+
+- 2026-12-18 — Reviewed P1-M16 against the shipped connector, Takeout, Analyze and Browse paths. The review identified the connector's single-image qualification and specified ordered TGZ recovery, rendition-bound citations, and the Browse finding read path. [Architecture](milestone-16-video-descriptions-and-evidence-architecture.md)
+
+- 2026-12-18 — Planned P1-M17. The owner chose matching across saved titles, descriptions, captions, place names, and effective findings, with common English word forms, all query words required, and best matches first. The Google Photos comparison checks whether the expected photo appears anywhere in the app's results. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions) · [Architecture](milestone-17-photo-search-architecture.md)
+
+- 2026-12-18 — Planned P1-M16. The owner chose up to eight opening frames at one-second intervals, one Problem for an unusable opening, oMLX as the first backend to qualify, and timestamps in Browse Findings. Takeout ships first. Existing videos get descriptions when encountered again, and live Update library video descriptions follow separately. [Owner decisions](milestone-16-video-descriptions-and-evidence-overview.md#owner-decisions) · [Architecture](milestone-16-video-descriptions-and-evidence-architecture.md)
+
 - 2026-12-18 — Reviewed P1-M14 and P1-M15. Describe validates the complete title and description reply. Analyze repairs ambiguous quotes, checks ASCII word edges against the source, and can publish verified findings when a repair ends with a provider failure. The milestone plans now describe the combined photo request and the pinned connector shapes. [Describe contract](milestone-14-photo-titles-and-descriptions-architecture.md#connector-and-request-qualification) · [Analyze evidence](milestone-15-analyze-architecture.md#extraction-and-evidence)
 
 - 2026-12-18 — The owner approved provisional person identity findings across photos with corroborating saved text. Analyze also tolerates an extra `value_prefix` on generic people and capture dates. [Owner decisions](../product-behavior.md#owner-approved-constraints)
