@@ -1,0 +1,20 @@
+[package]
+name = "agr-media"
+description = "Native media adapter: Image I/O and AVFoundation recognition and thumbnails, and Qt Gui photo encoding for AI inputs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agr-domain = { path = "../domain" }
+serde_json = "1"
+
+[dev-dependencies]
+agr-platform = { path = "../platform", features = ["test-support"] }
+# alt-ai v5.4.0, used only to mirror the connector's acceptance in tests.
+alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "9c9c14115852b591e95dca3f53d2654811230868" }
+
+[build-dependencies]
+cc = "1.2"
+qt-build-utils = "=0.10.0"

@@ -35,7 +35,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 ## AI backends layout
 
-Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Backend permissions** card below the backend table. Use these columns in order.
+Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Backend permissions** and **Throttling** cards below the backend table. Use these columns in order.
 
 | Column | Content |
 |--------|---------|
@@ -47,6 +47,8 @@ Put **Add Backend** above the table with a bitmap plus icon and a visible label.
 | **More** | On saved Ollama and oMLX rows, a ⋯ button with the tooltip **More**. Its menu has **Settings…**, which opens that type's own sheet with **Host**, **Port**, and **Allow thinking**, and **Restore Defaults**, **Cancel**, and **Save** buttons. The host must be on this Mac. oMLX needs an IP address such as `127.0.0.1`, not `localhost`. The defaults are port `8186` for Ollama and `8196` for oMLX, with thinking off. An invalid entry shows its message under the field and keeps the sheet open. Leave the cell empty for the other types. [P1-M30 plan](phase-1/milestone-30-ollama-local-settings-overview.md) · [P1-M32 plan](phase-1/milestone-32-ai-connectors-and-settings-polish-overview.md) |
 
 Move focus to the new row's **Type** selector after adding it. When the folder picker closes, return focus to **Choose Folder…**. Let the profile path column take the remaining width and keep the full path accessible in the text field. [P1-M12 plan](phase-1/milestone-12-settings-and-ai-backends-overview.md)
+
+The **Throttling** card sets the sleep interval after each Describe or Analyze call. It accepts **Auto** (half the call duration) or whole seconds from 0 to 3,600. The default 0 disables the pause. A change applies to a subsequent run. [AI processing](product-behavior.md#ai-processing)
 
 ## AI Task layout
 

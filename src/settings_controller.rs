@@ -3,15 +3,16 @@
 //! Valid edits save at once. Invalid edits and new rows stay as drafts until
 //! they pass, and are discarded when Settings closes.
 
-use crate::{
-    ai_backends::{self, FileState, Host},
-    app_log::AppLog,
+use agr_ai::{
+    backends::{self as ai_backends, Host},
+    preferences::{self, FileState},
 };
-use agentic_graph_rag_core::ai::{
+use agr_domain::ai::{
     Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, Throttle,
     WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint,
     omlx_endpoint,
 };
+use agr_platform::app_log::AppLog;
 use alt_ai::Client;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QUrl};
@@ -189,7 +190,7 @@ fn saved_preferences() -> Preferences {
             .get_or_insert_with(|| {
                 PATHS
                     .with(|slot| slot.borrow().as_ref().map(|paths| paths.directory.clone()))
-                    .map(|directory| crate::ai_backends::load(&directory).0)
+                    .map(|directory| agr_ai::preferences::load(&directory).0)
                     .unwrap_or_default()
             })
             .clone()
@@ -204,11 +205,10 @@ pub fn look_up_capture_places() -> bool {
 /// `None` when they cannot be estimated before the items are known.
 pub fn call_setup() -> (u32, Option<u64>) {
     let preferences = saved_preferences();
-    let metered =
-        agentic_graph_rag_core::ai::metered_categories(&preferences, &[Task::PhotoDescription]);
+    let metered = agr_domain::ai::metered_categories(&preferences, &[Task::PhotoDescription]);
     (
         preferences.call_limit,
-        agentic_graph_rag_core::ai::estimate(None, metered),
+        agr_domain::ai::estimate(None, metered),
     )
 }
 
@@ -280,8 +280,8 @@ pub(crate) fn geoapify_usage() -> QString {
         let Some(paths) = slot.as_ref() else {
             return Value::Null;
         };
-        let usage = crate::local_library::geoapify::usage(&paths.directory);
-        let configured = crate::local_library::geoapify::has_configured_key(&paths.config);
+        let usage = agr_places::usage(&paths.directory);
+        let configured = agr_places::has_configured_key(&paths.config);
         json!({
             "available": usage.as_ref().map(|entry| entry.available),
             "next": usage.as_ref().and_then(|entry| entry.next),
@@ -333,7 +333,7 @@ impl ffi::SettingsController {
             state.sender = state.host.clone().and_then(start_worker);
         }
         if let Some(directory) = &state.directory {
-            let (preferences, file) = ai_backends::load(directory);
+            let (preferences, file) = preferences::load(directory);
             SAVED.with(|saved| saved.replace(Some(preferences.clone())));
             state.preferences = preferences;
             state.file = Some(file);
@@ -355,7 +355,7 @@ impl ffi::SettingsController {
     }
 
     fn add_backend(mut self: Pin<&mut Self>) -> QString {
-        let Ok(id) = crate::local_library::new_id() else {
+        let Ok(id) = agr_library::new_id() else {
             return QString::default();
         };
         let mut state = self.as_mut().rust_mut();
@@ -430,7 +430,7 @@ impl ffi::SettingsController {
     fn set_endpoint(
         self: Pin<&mut Self>,
         kind: Kind,
-        endpoint: Result<String, agentic_graph_rag_core::ai::EndpointError>,
+        endpoint: Result<String, agr_domain::ai::EndpointError>,
         id: &QString,
         think: bool,
     ) -> QString {
@@ -615,7 +615,7 @@ impl ffi::SettingsController {
     fn change_grants(
         mut self: Pin<&mut Self>,
         id: &str,
-        change: impl FnOnce(agentic_graph_rag_core::ai::Grants) -> agentic_graph_rag_core::ai::Grants,
+        change: impl FnOnce(agr_domain::ai::Grants) -> agr_domain::ai::Grants,
     ) {
         let qt = self.qt_thread();
         let mut state = self.as_mut().rust_mut();
@@ -679,7 +679,7 @@ impl SettingsControllerRust {
     fn save(&mut self, previous: Preferences) -> bool {
         let saved = match (&self.directory, self.file) {
             (Some(directory), Some(file)) => {
-                ai_backends::save(directory, &self.preferences, file).is_ok()
+                preferences::save(directory, &self.preferences, file).is_ok()
             }
             _ => false,
         };

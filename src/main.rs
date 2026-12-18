@@ -1,9 +1,4 @@
 #[cfg(target_os = "macos")]
-mod ai_backends;
-#[cfg(target_os = "macos")]
-mod analysis;
-mod app_log;
-#[cfg(target_os = "macos")]
 mod browse_controller;
 #[cfg(target_os = "macos")]
 mod browse_images;
@@ -15,26 +10,21 @@ mod job_controller;
 mod job_worker;
 #[cfg(target_os = "macos")]
 mod library_controller;
-#[cfg(target_os = "macos")]
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
+mod library_tests;
+#[cfg(all(test, target_os = "macos"))]
 mod library_update;
-#[cfg(target_os = "macos")]
-mod local_library;
-#[cfg(target_os = "macos")]
-mod photo_text;
-#[cfg(target_os = "macos")]
-mod prompts;
 mod search_controller;
 #[cfg(target_os = "macos")]
 mod settings_controller;
 mod synthetic_photos;
 #[cfg(target_os = "macos")]
-mod takeout_import;
-#[cfg(target_os = "macos")]
 mod viewer_controller;
 mod viewer_playback;
 #[cfg(target_os = "macos")]
 mod webengine;
+#[cfg(all(test, target_os = "macos"))]
+mod workflow_tests;
 
 use std::{
     io,
@@ -45,7 +35,7 @@ use std::{
     },
 };
 
-use app_log::{AppLog, Level};
+use agr_platform::app_log::{AppLog, Level};
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use search_controller::SearchWorker;
 use synthetic_photos::SyntheticPhotos;
@@ -183,17 +173,20 @@ fn start_workers(
     let ai_log = log.as_ref().map(Arc::downgrade).unwrap_or_default();
     settings_controller::connect(directory.clone(), config.clone(), ai_log.clone());
     let home = webengine::BrowserHome::open(&directory).ok();
-    let viewer = agentic_graph_rag_core::update::ViewerPort::default();
+    let viewer = agr_domain::update::ViewerPort::default();
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
-    let photos = photo_text::Service::new(directory.clone(), config.clone(), ai_log)?;
-    let connection = Arc::new(std::sync::Mutex::new(local_library::Connection::new(
+    let ai = agr_ai::Service::new(directory.clone(), config.clone(), ai_log)?;
+    let places = Arc::new(agr_places::Service::new(directory.clone(), config.clone()));
+    let connection = Arc::new(std::sync::Mutex::new(agr_library::Connection::new(
         directory, config,
     )));
-    let jobs = job_worker::JobWorker::start_describing(
+    let jobs = job_worker::JobWorker::start_with_services(
         connection.clone(),
         log.clone(),
         viewer,
-        Some(photos),
+        Some(ai),
+        Some(places),
+        Arc::new(agr_media::NativeMedia),
     )?;
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;

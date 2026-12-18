@@ -10,6 +10,10 @@ fn main() {
         "qml/FindPhotos.qml",
         "qml/PhotoResult.qml",
         "qml/MainWindow.qml",
+        "qml/ImportPanes.qml",
+        "qml/AnalyzePanes.qml",
+        "qml/UpdatePanes.qml",
+        "qml/BrowsePanes.qml",
         "qml/CallLimitField.qml",
         "qml/JobCalls.qml",
         "qml/MainMenu.qml",
@@ -126,20 +130,9 @@ fn main() {
             .file("src/viewer_controller.rs")
             .file("src/webengine.rs")
             .qt_module("WebEngineQuick")
-            .cpp_file("src/open_panel.mm")
-            .cpp_file("src/local_library/macos.cpp")
-            .cpp_file("src/takeout_import/media.mm");
+            .cpp_file("src/open_panel.mm");
         println!("cargo:rerun-if-changed=src/browse_images.h");
-        println!("cargo:rustc-link-lib=curl");
-        for framework in [
-            "AppKit",
-            "CoreFoundation",
-            "AVFoundation",
-            "CoreGraphics",
-            "CoreMedia",
-            "Foundation",
-            "ImageIO",
-        ] {
+        for framework in ["AppKit", "Foundation"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }

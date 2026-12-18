@@ -1,0 +1,25 @@
+[package]
+name = "agr-takeout"
+description = "Google Takeout export reader: selections, archive inventory, sidecar matching and item bytes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agr-domain = { path = "../domain" }
+# The archive builders in `testing` reuse the shared media samples.
+agr-platform = { path = "../platform", optional = true, features = ["test-support"] }
+flate2 = "1.1"
+sha2 = { version = "0.11", default-features = false }
+tar = { version = "0.4.46", default-features = false }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+agr-platform = { path = "../platform", features = ["test-support"] }
+
+[build-dependencies]
+cc = "1.2"
+
+[features]
+test-support = ["dep:agr-platform"]

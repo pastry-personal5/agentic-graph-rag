@@ -10,7 +10,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use agentic_graph_rag_core::search::{
+use agr_domain::search::{
     MediaId, PhotoQuery, SearchCursor, SearchError, SearchPage, SearchRow, search_photos,
 };
 use cxx_qt::{CxxQtThread, CxxQtType, Threading, ThreadingQueueError};

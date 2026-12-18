@@ -33,7 +33,7 @@ flowchart LR
 
 | Area | Change |
 | --- | --- |
-| `crates/agentic-graph-rag-core` | Add a `jobs` module with `JobQueue`, the `JobStore` and `JobRunner` ports, job states, stop and failure reasons, and the [transition table](../software-architecture.md#job-queue) as pure functions. Extend `library.rs` with schema version 3 and its upgrade checks. |
+| `crates/domain` | Add a `jobs` module with `JobQueue`, the `JobStore` and `JobRunner` ports, job states, stop and failure reasons, and the [transition table](../software-architecture.md#job-queue) as pure functions. Extend `library.rs` with schema version 3 and its upgrade checks. |
 | `src/local_library` | Implement `JobStore` with job records, commands and queries. Fence import writes by job and generation in `imports.rs`. Upgrade populated libraries in `neo4j.rs` and `writable.rs`. |
 | `src/takeout_import` | Implement `JobRunner` for imports. Split the cheap selection checks from `Source::open`. Add a cancellation flag. |
 | Desktop | Add a thin job controller beside `LibraryController`, and the open panel adapter. Build the queue and start and join its threads in `src/main.rs`. |

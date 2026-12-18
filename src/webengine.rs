@@ -1,6 +1,6 @@
 //! Qt WebEngine startup. Everything here runs before the application object exists.
 
-use crate::local_library::{Failure, lock_file, private_directory};
+use agr_library::{Failure, lock_file, private_directory};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -91,7 +91,7 @@ impl BrowserHome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::takeout_import::fixtures::TempDirectory;
+    use agr_takeout::testing::TempDirectory;
     use std::{
         fs,
         os::unix::fs::{MetadataExt, PermissionsExt, symlink},

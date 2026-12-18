@@ -1,5 +1,5 @@
 use super::*;
-use agentic_graph_rag_core::browse::ViewerRow;
+use agr_domain::browse::ViewerRow;
 use cxx_qt::casting::Downcast;
 use cxx_qt_lib::{QByteArray, QCoreApplication, QQmlApplicationEngine, QUrl};
 use std::{

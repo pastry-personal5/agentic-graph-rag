@@ -1,16 +1,13 @@
 //! Tracks which account and item the Google Photos page shows.
 
-use crate::{
-    app_log::{AppLog, Level},
-    viewer_playback::Driver,
-    webengine::BrowserHome,
-};
-use agentic_graph_rag_core::{
+use crate::{viewer_playback::Driver, webengine::BrowserHome};
+use agr_domain::{
     browse::AccountOption,
     jobs::UpdateReason,
     update::{Stop, VerifiedItem, ViewerPort},
     viewer::{Finding, Kind, Page, Reply, assess, classify},
 };
+use agr_platform::app_log::{AppLog, Level};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QString, QUrl};
 use serde_json::{Value, json};
@@ -414,8 +411,8 @@ impl Tracker {
         })
     }
 
-    fn update_request(&self, observation: &Value) -> Option<agentic_graph_rag_core::jobs::Request> {
-        use agentic_graph_rag_core::{
+    fn update_request(&self, observation: &Value) -> Option<agr_domain::jobs::Request> {
+        use agr_domain::{
             import::Account,
             jobs::{Payload, Request},
         };
@@ -445,13 +442,13 @@ impl Tracker {
             .iter()
             .find(|account| account.imported && account.id == id)?;
         Some(Request {
-            id: crate::local_library::new_id().ok()?,
+            id: agr_library::new_id().ok()?,
             account: Account::new(&account.address).ok()?,
             payload: Payload::Update {
                 account_id: id.into(),
                 start_item,
             },
-            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
+            limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         })
     }
 }
@@ -608,7 +605,7 @@ impl ffi::ViewerController {
             && let Ok(observation) = serde_json::from_str(&observation.to_string())
             && let Some(mut request) = self.tracker.update_request(&observation)
             // A resumed session keeps the limit it was saved with.
-            && let Ok(limit) = agentic_graph_rag_core::ai::call_limit(&limit.to_string())
+            && let Ok(limit) = agr_domain::ai::call_limit(&limit.to_string())
             && let Ok(seconds) = seconds.to_string().parse::<u32>()
             && seconds > 0
             && (resume.is_empty() && observation["kind"] == "photo" || !resume.is_empty())
@@ -750,7 +747,7 @@ impl ffi::ViewerController {
         };
         if !tracker.accounts.iter().any(|account| {
             account.id == id
-                && agentic_graph_rag_core::import::Account::new(&account.address)
+                && agr_domain::import::Account::new(&account.address)
                     .is_ok_and(|account| account.key == reply.key)
         }) {
             return QString::default();

@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Select native test suites, capture diagnostics, and report actual results."""
+
+import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from functools import cache
+
+from test_neo4j import disposable_neo4j
+
+ROOT = Path(__file__).resolve().parent.parent
+QT = ("cxx-qt", "cxx-qt-build", "qt-build-utils")
+
+
+@cache
+def packages():
+    """Map each workspace package to its directory and whether it links Qt."""
+    cargo = os.environ.get("CARGO", "cargo")
+    root = Path(__file__).resolve().parent.parent
+    metadata = json.loads(subprocess.check_output(
+        [cargo, "metadata", "--no-deps", "--format-version", "1"], cwd=root))
+    return {package["name"]: (Path(package["manifest_path"]).parent.relative_to(root).as_posix(),
+                              any(dependency["name"] in QT for dependency in package["dependencies"]))
+            for package in metadata["packages"]}
+
+
+def level_packages(level):
+    """Qt-free packages run as core; Qt-linked ones as rust-desktop."""
+    return [name for name, (_, qt) in packages().items() if qt == (level == "rust")]
+
+
+def path_level(path):
+    for directory, qt in packages().values():
+        if directory != "." and path.startswith(directory + "/"):
+            return "rust" if qt else "core"
+    return "rust" if path.startswith("src/") else None
+
+
+@dataclass(frozen=True)
+class Suite:
+    level: str
+    selectors: tuple[str, ...]
+    paths: tuple[str, ...]
+    requirement: str
+    package: str | None = None
+
+
+# Native selectors are case names (Neo4j), test prefixes (Rust), or QML files.
+SUITES = {
+    "core": Suite("core", ("",), ("crates/",), "Rust only"),
+    "queue": Suite("core", ("jobs::",), ("crates/domain/src/jobs/",), "Rust only"),
+    "evidence": Suite("core", ("evidence::",), ("crates/domain/src/evidence.rs",), "Rust only"),
+    "ai-policy": Suite("core", ("ai::",), ("crates/domain/src/ai",), "Rust only"),
+    "rust-desktop": Suite("rust", ("",), ("src/", "build.rs"), "Qt and macOS native tools; local scripted adapters"),
+    "preferences": Suite("core", ("preferences::",), ("crates/ai/src/preferences.rs",), "SQLite", "agr-ai"),
+    "ai-adapter": Suite("core", ("backends::", "photo_text::", "prompts::", "evidence::prompt_tests::"), ("crates/ai/", "crates/domain/src/photo_text.rs", "crates/domain/src/prompts.rs", "assets/prompts/"), "scripted provider"),
+    "source": Suite("core", ("",), ("crates/takeout/",), "synthetic archives", "agr-takeout"),
+    "media": Suite("rust", ("",), ("crates/media/", "tests/fixtures/"), "Native media decoding", "agr-media"),
+    "geo": Suite("core", ("",), ("crates/places/",), "SQLite, scripted HTTP, macOS clock", "agr-places"),
+    "viewer": Suite("rust", ("viewer_controller::", "viewer_playback::", "webengine::"), ("src/viewer", "src/webengine.rs"), "Qt build"),
+    "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
+    "qml-import": Suite("qml", ("tst_ImportJobs.qml",), ("qml/Import", "qml/Job", "qml/GoogleAccountField", "qml/CapturePlaceSheet", "tests/tst_ImportJobs.qml"), "Qt Quick"),
+    "qml-analysis": Suite("qml", ("tst_analyze.qml",), ("qml/Analyze", "tests/tst_analyze.qml"), "Qt Quick"),
+    "qml-update": Suite("qml", ("tst_UpdateSetup.qml",), ("qml/Update", "tests/tst_UpdateSetup.qml"), "Qt Quick"),
+    "qml-settings": Suite("qml", ("tst_Settings.qml",), ("qml/Settings", "qml/OllamaSettingsSheet", "qml/OmlxSettingsSheet", "tests/tst_Settings.qml"), "Qt Quick"),
+    "qml-shell": Suite("qml", ("tst_MainWindow.qml", "tst_LibrarySetup.qml", "tst_SlideshowBar.qml", "tst_FindPhotos.qml"), ("qml/Main", "qml/Workspace", "qml/Sidebar", "qml/BottomPane", "qml/Library", "qml/SlideshowBar", "qml/FindPhotos", "tests/tst_MainWindow.qml"), "Qt Quick"),
+    "browser": Suite("browser", ("tst_GooglePhotosBrowser.qml",), ("qml/GooglePhotosBrowser.qml", "src/webengine", "src/viewer", "tests/viewer_server.py", "tests/tst_GooglePhotosBrowser.qml"), "Qt WebEngine and loopback server"),
+}
+
+
+def database(name, selectors, paths, level="database"):
+    SUITES[name] = Suite(level, tuple(selectors.split()), tuple(paths.split()), "fresh disposable Neo4j" + (", live backend" if level == "live-db" else ""))
+
+
+database("db-init", "disposable_neo4j_recovers_planned_initialization", "crates/library/src/neo4j crates/library/src/settings crates/library/src/writable crates/library/src/native crates/library/src/lib.rs crates/domain/src/library.rs")
+database("db-upgrade", "disposable_neo4j_upgrades_a_previous_library", "crates/library/src/neo4j crates/library/src/writable crates/domain/src/library.rs", "upgrade")
+database("db-import", "disposable_neo4j_imports_and_recovers", "crates/workflows/src/import src/workflow_tests/ crates/library/src/imports crates/library/src/merge crates/library/src/writes")
+database("db-receipts", "disposable_neo4j_import_interruptions disposable_neo4j_update_receipts disposable_neo4j_update_preserves_interrupted_order", "crates/library/src/imports crates/library/src/updates crates/library/src/writes")
+database("db-import-repair", "disposable_neo4j_import_duplicate_report disposable_neo4j_import_thumbnail_repair", "crates/library/src/duplicates crates/library/src/writable src/workflow_tests/import/reports src/workflow_tests/import/recovery")
+database("db-jobs", "disposable_neo4j_runs_the_job_queue disposable_neo4j_accounts_for_ai_tasks", "crates/workflows/src/runner src/job_worker crates/workflows/src/import/runner crates/library/src/jobs crates/library/src/tasks crates/library/src/describe crates/domain/src/jobs/")
+database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
+database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
+database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
+database("db-browse", "disposable_neo4j_browses_capture_time", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
+database("db-update", "disposable_neo4j_updates_the_library", "crates/library/src/updates crates/library/src/sessions src/library_tests/update src/viewer_playback src/library_update crates/domain/src/update")
+database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
+database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
+database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports src/workflow_tests/jobs/history")
+database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx", "", "live-db")
+database("live-ollama", "disposable_neo4j_checks_ollama_photo_input disposable_neo4j_describes_original_takeout_with_ollama disposable_neo4j_analyzes_with_ollama", "", "live-db")
+database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
+SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")
+
+QML = tuple(name for name, suite in SUITES.items() if suite.level == "qml")
+DB = tuple(name for name, suite in SUITES.items() if suite.level in ("database", "upgrade") and name not in ("db-receipts", "db-import-repair"))
+GROUPS = {"quick": ("core",), "desktop": QML + ("browser",), "integration": DB,
+          "automated": ("core", "rust-desktop") + QML + ("browser",),
+          "full": ("core", "rust-desktop") + QML + ("browser",) + DB}
+
+
+def expand(expression):
+    selected = []
+    for name in filter(None, (item.strip() for item in expression.split(","))):
+        if name not in SUITES and name not in GROUPS:
+            raise ValueError(f"unknown suite {name!r}; use make test-list")
+        selected.extend(GROUPS.get(name, (name,)))
+    return list(dict.fromkeys(selected))
+
+
+def select_paths(paths):
+    chosen = set()
+    reasons = {}
+    shared = ("Cargo.toml", "Cargo.lock", "build.rs", "Makefile", "scripts/", "tests/Stub", "tests/fixtures/",
+              "src/main.rs", "crates/library/src/lib.rs", "crates/library/src/neo4j", "crates/library/src/writes",
+              "crates/library/src/settings", "crates/library/src/writable", "crates/domain/src/lib.rs")
+    for path in sorted(filter(None, paths)):
+        if path.startswith("docs/") or path in ("README.md", "AGENTS.md", "CLAUDE.md"):
+            continue
+        matches = [name for name, suite in SUITES.items() if name not in ("core", "rust-desktop")
+                   and any(path.startswith(prefix) for prefix in suite.paths)]
+        if path.startswith(shared) or not matches:
+            matches = list(GROUPS["full"])
+        elif path.startswith("qml/"):
+            matches.append("qml-shell")
+        elif (level := path_level(path)) and not any(SUITES[name].level == level for name in matches):
+            matches.append("rust-desktop" if level == "rust" else "core")
+        for name in matches:
+            chosen.add(name)
+            reasons.setdefault(name, []).append(path)
+    if not chosen:
+        chosen.add("core")
+        reasons["core"] = ["no production paths changed; quick baseline"]
+    return [name for name in SUITES if name in chosen], reasons
+
+
+def changed_suites(base):
+    paths = set()
+    for args in (["diff", "--name-only", "-z", base], ["ls-files", "--others", "--exclude-standard", "-z"]):
+        paths.update(subprocess.check_output(["git", *args], text=True).strip("\0").split("\0"))
+    return select_paths(paths)
+
+
+RUST_TOTAL = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;")
+QML_TOTAL = re.compile(r"Totals: (\d+) passed, (\d+) failed, (\d+) skipped")
+
+
+def totals(output, pattern):
+    matches = pattern.findall(output)
+    return tuple(sum(int(row[index]) for row in matches) for index in range(3))
+
+
+class Run:
+    def __init__(self, verbose, excluded):
+        target = ROOT / "target/test-runs"
+        target.mkdir(parents=True, exist_ok=True)
+        self.directory = Path(tempfile.mkdtemp(prefix="run-", dir=target))
+        self.verbose = verbose
+        self.excluded = excluded
+        self.failures = []
+        self.results = []
+        self.rust_names = None
+        self.cargo = os.environ.get("CARGO", "cargo")
+
+    def cargo_command(self, level, selector="", ignored=False, package=None):
+        command = [self.cargo, "test", "--quiet"]
+        for name in [package] if package else level_packages(level):
+            command += ["-p", name]
+        if selector:
+            command.append(selector)
+        if ignored:
+            command += ["--", "--ignored", "--exact"]
+        elif not selector:
+            skip = [prefix for name in self.excluded if SUITES[name].level == level for prefix in SUITES[name].selectors if prefix]
+            if skip:
+                command += ["--", *(arg for prefix in skip for arg in ("--skip", prefix))]
+        return command
+
+    def rust_name(self, suffix):
+        """Find the one package and full test name that end with `suffix`."""
+        if self.rust_names is None:
+            self.rust_names = []
+            with (self.directory / "discovery.log").open("w") as log:
+                for package in packages():
+                    result = subprocess.run([self.cargo, "test", "--quiet", "-p", package, "--", "--list"],
+                                            capture_output=True, text=True)
+                    log.write(result.stdout + result.stderr)
+                    if result.returncode:
+                        raise RuntimeError("Rust test discovery failed; see discovery.log")
+                    self.rust_names += [(package, line.removesuffix(": test")) for line in result.stdout.splitlines()
+                                        if line.endswith(": test")]
+        matches = [match for match in self.rust_names if match[1].rsplit("::", 1)[-1] == suffix]
+        if len(matches) != 1:
+            raise RuntimeError(f"{suffix}: expected exactly one test, found {len(matches)}")
+        return matches[0]
+
+    def execute(self, command, log, env=None):
+        log.write((f"\n$ {shlex.join(command)}\n").encode())
+        log.flush()
+        start = log.tell()
+        result = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+        with open(log.name, "rb") as diagnostics:
+            diagnostics.seek(start)
+            output = diagnostics.read().decode(errors="replace")
+        pattern = QML_TOTAL if "qmltestrunner" in command else RUST_TOTAL
+        counts = totals(output, pattern)
+        if result == 0 and counts[0] + counts[1] == 0:
+            log.write(b"No selected tests executed.\n")
+            result = 1
+        if result:
+            self.failures.append({"command": command, "excerpt": "\n".join(output.splitlines()[-20:])})
+        return result
+
+    def run_suite(self, name):
+        suite = SUITES[name]
+        start = time.monotonic()
+        self.failures = []
+        path = self.directory / f"{name}.log"
+        commands = []
+        status = "passed"
+        reason = None
+        with path.open("wb") as log:
+            try:
+                for selector in suite.selectors:
+                    if suite.level in ("core", "rust"):
+                        command = self.cargo_command(suite.level, selector, package=suite.package)
+                        commands.append(command)
+                        result = self.execute(command, log)
+                    elif suite.level in ("qml", "browser"):
+                        command = ["qmltestrunner", "-input", "tests/" + selector]
+                        if suite.level == "browser":
+                            command = [sys.executable, "tests/viewer_server.py", *command]
+                        commands.append(command)
+                        result = self.execute(command, log, dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen")))
+                    else:
+                        package, test = self.rust_name(selector)
+                        command = self.cargo_command(suite.level, test, True, package)
+                        commands.append(command)
+                        if suite.level == "live":
+                            result = self.execute(command, log)
+                        else:
+                            with disposable_neo4j(log) as (env, root):
+                                if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
+                                    env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
+                                if suite.level == "upgrade":
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "10-populated")
+                                result = self.execute(command, log, env)
+                                if suite.level == "upgrade" and result == 0:
+                                    subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+                                    backup = root / "backup"
+                                    backup.mkdir(mode=0o700)
+                                    subprocess.run(["neo4j-admin", "database", "dump", "neo4j", f"--to-path={backup}"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+                                    subprocess.run(["neo4j", "start"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+                                    env["AGR_FIXTURE_BACKUP"] = str(backup / "neo4j.dump")
+                                    result = self.execute(command, log, env)
+                    if result:
+                        status = "failed"
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                if status != "failed":
+                    status = "blocked"
+                reason = str(error)
+        output = path.read_text(errors="replace")
+        passed, failed, skipped = totals(output, QML_TOTAL if suite.level in ("qml", "browser") else RUST_TOTAL)
+        if status == "passed" and passed + failed == 0:
+            status, reason = "failed", "no selected tests executed"
+        if status == "passed" and suite.level == "browser" and skipped:
+            status, reason = "failed", "browser tests unexpectedly skipped"
+        elapsed = round(time.monotonic() - start, 2)
+        print(f"{name}: {status} ({passed} passed, {failed} failed, {skipped} skipped; {elapsed:.2f}s)", flush=True)
+        if reason:
+            print(f"  {reason}")
+        if self.verbose:
+            print(output)
+        elif status != "passed":
+            for failure in self.failures:
+                print(failure["excerpt"])
+                print("  command:", shlex.join(failure["command"]))
+            if not self.failures:
+                print("\n".join(output.splitlines()[-24:]))
+            print(f"  log: {path.relative_to(ROOT)}")
+        self.results.append({"suite": name, "status": status, "passed": passed, "failed": failed,
+                             "skipped": skipped, "seconds": elapsed, "output_bytes": path.stat().st_size,
+                             "reason": reason, "commands": commands, "failures": self.failures,
+                             "live_provider_calls": None if suite.level in ("live", "live-db") else 0,
+                             "live_provider_tokens": None if suite.level in ("live", "live-db") else 0, "log": str(path.relative_to(ROOT))})
+
+
+def main():
+    os.chdir(ROOT)
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("list", "quick", "focused", "changed", "full"))
+    parser.add_argument("--suites", default="")
+    parser.add_argument("--exclude", default="")
+    parser.add_argument("--base", default="HEAD")
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
+    if args.mode == "list":
+        for name, suite in SUITES.items():
+            print(f"{name:17} {suite.requirement}; {', '.join(suite.selectors) or 'all'}")
+        print("Groups:", ", ".join(GROUPS))
+        return 0
+    reasons = {}
+    try:
+        if args.mode == "changed":
+            selected, reasons = changed_suites(args.base)
+        elif args.mode == "focused":
+            selected = expand(args.suites)
+        else:
+            selected = expand(args.mode)
+        excluded = set(expand(args.exclude))
+        selected = [name for name in selected if name not in excluded]
+        covered = {name for name in selected if ("core" in selected and name != "core" and SUITES[name].level == "core")
+                   or ("rust-desktop" in selected and name != "rust-desktop" and SUITES[name].level == "rust")}
+        selected = [name for name in selected if name not in covered]
+        if not selected:
+            raise ValueError("selection contains no suites")
+    except (ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    runner = Run(args.verbose, excluded)
+    omitted = {name: "explicitly excluded" if name in excluded else "covered by selected Rust aggregate" if name in covered else "outside selection" for name in SUITES if name not in selected}
+    print(f"{args.mode}: {', '.join(selected)}; {len(omitted)} other suites omitted", flush=True)
+    if excluded:
+        print("Excluded:", ", ".join(sorted(excluded)), flush=True)
+    for name in selected:
+        runner.run_suite(name)
+    report = runner.directory / "report.json"
+    report.write_text(json.dumps({"mode": args.mode, "selected": selected, "omitted": omitted,
+                                  "selection_reasons": reasons, "results": runner.results}, indent=2) + "\n")
+    print(f"Report: {report.relative_to(ROOT)}")
+    return int(any(result["status"] != "passed" for result in runner.results))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,19 +6,39 @@ The application runs on the [target Mac](product-behavior.md#owner-approved-cons
 
 ## Runtime boundaries
 
-Use one Cargo workspace with two crates. The framework-independent core library contains domain rules and application use cases. The desktop executable uses CXX-Qt to expose core operations and data to Qt Quick and QML. It owns the concrete adapters and startup wiring and depends on the core. The [P1-M3 workspace plan](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup) defines both packages and how to build and test the core independently.
+The Cargo workspace has nine packages in four layers. The domain owns rules, contracts and ports. Adapters implement those ports for the platform, storage, sources and providers. Workflows combine the adapters through the ports. The desktop app composes everything and owns the CXX-Qt bridge. Only the native media adapter and the desktop link Qt. `make check-boundaries` checks each package's normal, build and dev dependencies against this table, using Cargo metadata. The [P1-M3 workspace plan](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup) defines the original layout. [P1-M37](phase-1/milestone-37-refactoring-architecture.md) records the split.
+
+| Package | Layer | Owns | May depend on |
+| --- | --- | --- | --- |
+| [`agr-domain`](../crates/domain/src/lib.rs) | Domain | Rules and types, the queue and task executor, ports, prompt and reply contracts | nothing in the workspace |
+| [`agr-platform`](../crates/platform/src/lib.rs) | Adapter | Private files, configuration, identifiers, the app log and shared test fixtures | nothing in the workspace |
+| [`agr-places`](../crates/places/src/lib.rs) | Adapter | Geoapify lookup, request ledger, cache and geometry | domain, platform |
+| [`agr-takeout`](../crates/takeout/src/lib.rs) | Adapter | Takeout selections, archive inventory, sidecar matching and item bytes | domain, platform |
+| [`agr-ai`](../crates/ai/src/lib.rs) | Adapter | AI preferences, backend qualification and provider requests through alt-ai | domain, platform |
+| [`agr-media`](../crates/media/src/lib.rs) | Adapter, Qt | Image I/O and AVFoundation recognition, thumbnails and AI photo encoding | domain, platform |
+| [`agr-library`](../crates/library/src/lib.rs) | Adapter | The Neo4j library: connection, schema, jobs, imports, Update, removal, Browse and places | domain, platform, places |
+| [`agr-workflows`](../crates/workflows/src/lib.rs) | Workflows | Import, Describe, Analyze and queued-job dispatch | domain, library, takeout, ai |
+| `agr-desktop` (root, binary `agentic-graph-rag`) | Composition, Qt | Controllers, workers, startup and integration tests that need native media | all |
 
 ```mermaid
 flowchart LR
-    Root[Desktop startup] --> Qt[Qt and QML bridge]
-    Root --> Infra[Neo4j, Takeout, viewer and provider adapters]
-    Root --> App[Application use cases and ports]
-    Qt --> App
-    Infra --> App
-    App --> Domain[Domain rules and types]
+    Desktop[agr-desktop] --> Workflows[agr-workflows]
+    Desktop --> Media[agr-media]
+    Workflows --> Library[agr-library]
+    Workflows --> Takeout[agr-takeout]
+    Workflows --> AI[agr-ai]
+    Library --> Places[agr-places]
+    Library --> Platform[agr-platform]
+    Places --> Platform
+    Takeout --> Domain[agr-domain]
+    AI --> Domain
+    Media --> Domain
+    Library --> Domain
+    Workflows --> Domain
+    AI --> Platform
 ```
 
-Arrows show source dependencies. At runtime a use case calls an adapter through a port defined by the application. Startup connects those ports to concrete implementations.
+Arrows show source dependencies; the diagram leaves out edges to `agr-domain` and `agr-platform` that the table lists. At runtime a workflow calls an adapter through a port defined in the domain, such as `MediaDecoder` or `ProfileSnapshots`. Startup connects those ports to concrete implementations.
 
 | Layer | Owns | Examples |
 |---|---|---|
@@ -27,7 +47,21 @@ Arrows show source dependencies. At runtime a use case calls an adapter through 
 | Adapters | Translation and integration mechanics | Decode viewer messages, map storage rows, issue parameterized queries, parse provider replies, and deliver Qt model updates. |
 | Composition root | Configuration and lifecycle of concrete dependencies | Open the library, construct use cases, start workers, register Qt models and coordinate shutdown. |
 
-Use feature modules inside the core for jobs, import, evidence and claims, allowance, and retrieval. Keep rules next to the types they protect. Use concrete types and functions for pure rules and define a trait when a use case needs an external capability. Name operations for the result they produce, such as `commit_timeline_step`, `correct_claim` and `search_media`. Use distinct types for media IDs, job IDs, task IDs, revisions and attempt IDs where mixing them could admit a stale or misdirected update. Keep dependencies explicit in constructors or function arguments. Translate expected failures into typed outcomes such as `SourceUnavailable`, `StaleRevision` and `LimitReached`. Qt turns those outcomes into user-facing messages.
+Use feature modules inside the domain for jobs, import, evidence and claims, allowance, and retrieval. Keep rules next to the types they protect. Use concrete types and functions for pure rules and define a trait when a use case needs an external capability. Name operations for the result they produce, such as `commit_timeline_step`, `correct_claim` and `search_media`. Use distinct types for media IDs, job IDs, task IDs, revisions and attempt IDs where mixing them could admit a stale or misdirected update. Keep dependencies explicit in constructors or function arguments. Translate expected failures into typed outcomes such as `SourceUnavailable`, `StaleRevision` and `LimitReached`. Qt turns those outcomes into user-facing messages.
+
+### Implemented module ownership
+
+| Capability | Current implementation |
+| --- | --- |
+| Domain and shared execution | [Domain crate](../crates/domain/src/lib.rs), with separate AI backend, task, preference and profile policy, [evidence validation and the graph extraction prompt](../crates/domain/src/evidence.rs), the [photo text contract](../crates/domain/src/photo_text.rs), [prompts](../crates/domain/src/prompts.rs), the [media port](../crates/domain/src/media.rs), `jobs`, `import`, `update`, `browse`, and `removal`. Prompt assets remain under `assets/prompts/`. |
+| Queue dispatch | The [workflow runner](../crates/workflows/src/runner.rs) selects Import, Analyze or Remove over the [workflow services](../crates/workflows/src/services.rs). The domain `JobRunner` and `JobStore` contracts own queue transitions. [job_worker.rs](../src/job_worker.rs) composes the services, opens and retires the queue, and [foreground.rs](../src/job_worker/foreground.rs) owns Update library execution and settlement. |
+| Import, Describe and Analyze | The [import workflow](../crates/workflows/src/import.rs) commits Takeout batches. The [Describe workflow](../crates/workflows/src/describe.rs) prepares photo inputs through the media port. The [Analyze workflow](../crates/workflows/src/analyze/workflow.rs) supplies evidence and repair inputs. All use the domain dispatcher and the [AI execution service](../crates/ai/src/execution.rs) for qualified requests and cancellation. |
+| Preferences and backend adapter | [preferences.rs](../crates/ai/src/preferences.rs) owns the private SQLite schema (version 5), and [backends.rs](../crates/ai/src/backends.rs) maps settings and qualified requests to alt-ai v5.4.0. The composition root supplies AI, media and Geoapify services independently. |
+| Library | The [library crate](../crates/library/src/lib.rs) owns Neo4j connections, read models, transactional writes and recovery. [neo4j.rs](../crates/library/src/neo4j.rs) owns query/transaction protocol and [schema.rs](../crates/library/src/neo4j/schema.rs) owns schema 11. [tasks.rs](../crates/library/src/tasks.rs) owns leases and attempt settlement, [describe.rs](../crates/library/src/describe.rs) owns atomic photo text publication, and [analysis.rs](../crates/library/src/analysis.rs) owns graph evidence and claim publication. [updates.rs](../crates/library/src/updates.rs) implements the Update store with the media port. Feature commits share revision and asset mechanics. |
+| Sources, media and capture places | [Takeout source](../crates/takeout/src/source.rs) owns inventory, identity and matching, with [archive verification and streaming](../crates/takeout/src/source/archives.rs) separate. [Native media](../crates/media/src/lib.rs) implements the media port. [Geoapify](../crates/places/src/lib.rs) owns lookup, ledger and cache, with separate [geometry](../crates/places/src/geometry.rs). [Private files](../crates/platform/src/files.rs) owns safe file, directory and lock operations. |
+| Desktop | CXX-Qt controllers handle commands and delivery. [MainWindow.qml](../qml/MainWindow.qml) composes the destination pane components [Browse](../qml/BrowsePanes.qml), [Import](../qml/ImportPanes.qml), [Analyze](../qml/AnalyzePanes.qml) and [Update](../qml/UpdatePanes.qml), with explicit properties and signals. |
+
+`make check-boundaries` checks the package layers. Each Qt-free package builds and runs its own tests without Qt. Integration tests that need native media and a disposable Neo4j instance live in the desktop crate, under [library tests](../src/library_tests.rs) and [workflow tests](../src/workflow_tests.rs). The [test catalog](../scripts/test_suites.py) reads the packages from Cargo metadata and identifies focused validation for these modules. The following use-case contracts include planned features, whose implementation status is tracked in the [phase document](phase-1/phase-1.md).
 
 ### Use cases and ports
 
@@ -216,7 +250,7 @@ The scheduler claims ready tasks of the running [job](#job-queue) in bounded bat
 
 Import jobs and update sessions run steps 1 and 2 and commit a title and description as [generated media text](#generated-media-text). Analyze jobs check the extraction profile in step 1, then run steps 3 to 5 from the committed text. Extract distinct supported triples about the item, and connect events, activities, places and things to each other when the evidence supports it. Represent an event or activity as its own entity so several items can link to it. Supplemental evidence can refine these claims. Allow an empty set or a single triple when evidence is sparse.
 
-1. **Configure.** Resolve a qualified profile for each [configured task category](ux-settings-information-architecture.md#task-assignments). A photo's Describe task writes the title and description from one request. A video's Describe task assembles the pair from one response per usable opening frame. Title and description generation and review need a backend that accepts their image inputs. Qualify each exact model, image format, output and permitted tool combination using the [alt-ai capability findings](archive/research/p1-m1/ai-backends-and-web-research.md#r10-what-can-each-backend-actually-do). Every task reads untrusted text, so record during qualification whether a backend's process can read files, run commands, load plugins or use tools beyond the typed operations below. An empty tool list in the request does not prove that it cannot. Keep such backend modes off until the owner [enables them in Settings](ux-gui.md#settings). Enabled modes run with the owner's file access, so the limits in step 3 cannot contain them. The security warnings in `~/work/alt-ai/docs/user-guide.md` say Claude Code's managed tools and Codex file access can disclose files. An unqualified task waits with an explanation. Never switch providers implicitly. For Ollama photo tasks, check the exact model digest and each candidate image format through the pinned connector. [Photo input fallback](phase-1/milestone-15-analyze-architecture.md#photo-input-fallback)
+1. **Configure.** Resolve a qualified profile for each [configured task category](ux-settings-information-architecture.md#ai-task-layout). A photo's Describe task writes the title and description from one request. A video's Describe task assembles the pair from one response per usable opening frame. Title and description generation and review need a backend that accepts their image inputs. Qualify each exact model, image format, output and permitted tool combination using the [alt-ai capability findings](archive/research/p1-m1/ai-backends-and-web-research.md#r10-what-can-each-backend-actually-do). Every task reads untrusted text, so record during qualification whether a backend's process can read files, run commands, load plugins or use tools beyond the typed operations below. An empty tool list in the request does not prove that it cannot. Keep such backend modes off until the owner [enables them in Settings](ux-gui.md#settings). Enabled modes run with the owner's file access, so the limits in step 3 cannot contain them. The security warnings in `~/work/alt-ai/docs/user-guide.md` say Claude Code's managed tools and Codex file access can disclose files. An unqualified task waits with an explanation. Never switch providers implicitly. For Ollama photo tasks, check the exact model digest and each candidate image format through the pinned connector. [Photo input fallback](phase-1/milestone-15-analyze-architecture.md#photo-input-fallback)
 2. **Describe and encode.** Request the title and description together and validate both outputs against the requested structure before publishing the pair. Keep the input evidence and language. Compute visual vectors independently with a compatible local image encoder. A caption failure leaves metadata and independent visual search usable. Model selection and licensing require implementation review.
 3. **Investigate.** Give the extraction agent a bounded number of typed read operations, a deadline and a maximum output size. Look up existing concepts before proposing a new entity. Limit reads to the current item's evidence, a bounded set of nearby photos and shared concept names. Record the nearby evidence used as task inputs, so a correction or removal invalidates the result. Skip web research for generic scenes. Search by text for a reliable name, or by crop and then whole image when useful. Route through independently configured search adapters. The agent proposes a typed lookup with an entity, question and language. Rust checks that the entity comes from the evidence the agent read, limits its length and builds the query. The owner accepts that injected text could place a detail from a nearby photo in a search. Exclude account labels, owner identity, exact coordinates and file names. Re-encode outgoing images without embedded metadata. The agent cannot fetch a URL of its choice. Any page fetch uses a URL returned by the search adapter, over HTTPS, and rejects loopback and private network addresses after name resolution and on every redirect. Send only relevant inputs to the configured provider without another prompt. Treat image text, captions and web pages as untrusted evidence.
 4. **Reuse.** Coalesce concurrent lookups. Cache permitted public evidence by provider, entity, question and language with URL, retrieval time and freshness. Key visual matches by input and crop digest too. A second photo needs its own identity evidence before using a public fact. Invalidate a match after a corrected identification. A museum address alone cannot locate a photo of its poster.

@@ -1,0 +1,520 @@
+//! Private SQLite storage for application preferences.
+use agr_domain::ai::{Effort, Preferences};
+use agr_platform::files::{private_directory, private_file};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
+use serde_json::{Map, json};
+use std::{
+    fs::{self, OpenOptions},
+    io::ErrorKind,
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+    time::Duration,
+};
+
+const FILE: &str = "preferences.sqlite3";
+/// The P1-M12 store. Nothing reads it; `load` deletes it.
+const OLD_FILE: &str = "preferences.json";
+
+/// One script per schema version: version n is `MIGRATIONS[n - 1]`. Never edit
+/// a released script; add one.
+const MIGRATIONS: &[&str] = &[
+    "
+CREATE TABLE settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    call_limit INTEGER NOT NULL
+) STRICT;
+CREATE TABLE backends (
+    position INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    alias TEXT NOT NULL,
+    type TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    profile_home TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    think INTEGER NOT NULL CHECK (think IN (0, 1)),
+    read_files INTEGER NOT NULL CHECK (read_files IN (0, 1)),
+    run_commands INTEGER NOT NULL CHECK (run_commands IN (0, 1))
+) STRICT;
+CREATE TABLE assignments (
+    task TEXT PRIMARY KEY,
+    backend TEXT,
+    model TEXT,
+    effort TEXT
+) STRICT;
+",
+    "
+UPDATE assignments SET backend = NULL, model = NULL
+    WHERE backend IN (SELECT id FROM backends WHERE type = 'qwen_acp');
+DELETE FROM backends WHERE type = 'qwen_acp';
+",
+    "ALTER TABLE settings ADD COLUMN throttle TEXT NOT NULL DEFAULT '0';",
+    // One request now writes both title and description. Its row keeps the
+    // description id and takes the title row only when it had none.
+    "
+UPDATE OR IGNORE assignments SET task = 'photo_description' WHERE task = 'photo_title';
+UPDATE OR IGNORE assignments SET task = 'video_description' WHERE task = 'video_title';
+DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
+",
+    "ALTER TABLE settings ADD COLUMN look_up_capture_places INTEGER NOT NULL DEFAULT 1
+        CHECK (look_up_capture_places IN (0, 1));",
+];
+
+/// What the app found in `preferences.sqlite3`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    Ready,
+    /// Unreadable or invalid. The next valid edit replaces it.
+    Unreadable,
+    /// Written by a newer app. It is never overwritten.
+    Newer,
+    /// Locked by another copy of the app, or failing for now (I/O, disk full).
+    /// It is never overwritten.
+    Busy,
+}
+
+/// Only an error about the file's contents makes it unreadable. Any other failure may pass,
+/// so it keeps the database.
+impl From<rusqlite::Error> for FileState {
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            None
+            | Some(
+                ErrorCode::DatabaseCorrupt
+                | ErrorCode::NotADatabase
+                | ErrorCode::Unknown
+                | ErrorCode::ConstraintViolation
+                | ErrorCode::TypeMismatch
+                | ErrorCode::TooBig,
+            ) => Self::Unreadable,
+            Some(_) => Self::Busy,
+        }
+    }
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(any(test, feature = "test-support"))]
+const BUSY_TIMEOUT: Duration = Duration::from_millis(100);
+
+pub fn load(directory: &Path) -> (Preferences, FileState) {
+    let _ = fs::remove_file(directory.join(OLD_FILE));
+    match read(&directory.join(FILE), MIGRATIONS) {
+        Ok(preferences) => (preferences, FileState::Ready),
+        Err(state) => (Preferences::default(), state),
+    }
+}
+
+#[expect(
+    clippy::result_unit_err,
+    reason = "callers only report whether the save happened"
+)]
+pub fn save(directory: &Path, preferences: &Preferences, state: FileState) -> Result<(), ()> {
+    if matches!(state, FileState::Newer | FileState::Busy) {
+        return Err(());
+    }
+    private_directory(directory).map_err(drop)?;
+    let path = directory.join(FILE);
+    if state == FileState::Unreadable {
+        if let Err(FileState::Newer | FileState::Busy) = open(&path, MIGRATIONS) {
+            return Err(());
+        }
+        // A leftover journal would roll back into the new database.
+        for name in [FILE, &format!("{FILE}-journal")] {
+            match fs::remove_file(directory.join(name)) {
+                Err(error) if error.kind() != ErrorKind::NotFound => return Err(()),
+                _ => {}
+            }
+        }
+    }
+    write(&path, preferences, MIGRATIONS).map_err(drop)
+}
+
+/// Opens an existing database without changing it if a newer app wrote it.
+fn open(path: &Path, migrations: &[&str]) -> Result<Connection, FileState> {
+    let connection =
+        Connection::open_with_flags(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    if version(&connection)? > migrations.len() {
+        return Err(FileState::Newer);
+    }
+    // fullfsync matches the F_FULLFSYNC that `File::sync_all` gives on macOS.
+    connection.execute_batch(
+        "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;",
+    )?;
+    Ok(connection)
+}
+
+fn version(connection: &Connection) -> Result<usize, FileState> {
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    usize::try_from(version).map_err(|_| FileState::Unreadable)
+}
+
+/// Runs the scripts the database lacks, inside the caller's transaction.
+fn migrate(transaction: &Transaction, migrations: &[&str]) -> Result<(), FileState> {
+    let version = version(transaction)?;
+    let pending = migrations.get(version..).ok_or(FileState::Newer)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    for script in pending {
+        transaction.execute_batch(script)?;
+    }
+    transaction.pragma_update(None, "user_version", migrations.len() as i64)?;
+    Ok(())
+}
+
+fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Preferences::default()),
+        _ if !private_file(path) => return Err(FileState::Unreadable),
+        _ => {}
+    }
+    let mut connection = open(path, migrations)?;
+    // A first save that stopped before its commit leaves version 0.
+    if version(&connection)? == 0 {
+        return Ok(Preferences::default());
+    }
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    migrate(&transaction, migrations)?;
+    let (call_limit, throttle, look_up_capture_places): (i64, String, bool) = transaction
+        .query_row(
+            "SELECT call_limit, throttle, look_up_capture_places FROM settings",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+    let backends = transaction
+        .prepare(
+            "SELECT id, alias, type, revision, profile_home, endpoint, think, read_files,
+                run_commands FROM backends ORDER BY position",
+        )?
+        .query_map([], |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?,
+                "alias": row.get::<_, String>(1)?,
+                "type": row.get::<_, String>(2)?,
+                "revision": row.get::<_, i64>(3)?,
+                "profile_home": row.get::<_, String>(4)?,
+                "endpoint": row.get::<_, String>(5)?,
+                "think": row.get::<_, bool>(6)?,
+                "read_files": row.get::<_, bool>(7)?,
+                "run_commands": row.get::<_, bool>(8)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let assignments = transaction
+        .prepare("SELECT task, backend, model, effort FROM assignments")?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                json!({
+                    "backend": row.get::<_, Option<String>>(1)?,
+                    "model": row.get::<_, Option<String>>(2)?,
+                    "effort": row.get::<_, Option<String>>(3)?,
+                }),
+            ))
+        })?
+        .collect::<Result<Map<_, _>, _>>()?;
+    transaction.commit()?;
+    let value = json!({"call_limit": call_limit, "throttle": throttle, "backends": backends,
+        "assignments": assignments, "look_up_capture_places": look_up_capture_places});
+    Preferences::from_value(&value).ok_or(FileState::Unreadable)
+}
+
+fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<(), FileState> {
+    // Create the file first, so SQLite never creates it with the process umask.
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => {
+            return Err(FileState::Unreadable);
+        }
+        _ if !private_file(path) => return Err(FileState::Unreadable),
+        _ => {}
+    }
+    let mut connection = open(path, migrations)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    migrate(&transaction, migrations)?;
+    transaction
+        .execute_batch("DELETE FROM settings; DELETE FROM backends; DELETE FROM assignments;")?;
+    transaction.execute(
+        "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places) VALUES (1, ?1, ?2, ?3)",
+        params![preferences.call_limit, preferences.throttle.code(), preferences.look_up_capture_places],
+    )?;
+    for (position, backend) in preferences.backends.iter().enumerate() {
+        transaction.execute(
+            "INSERT INTO backends (position, id, alias, type, revision, profile_home, endpoint,
+                think, read_files, run_commands) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                position as i64,
+                backend.id,
+                backend.alias,
+                backend.kind.code(),
+                i64::try_from(backend.revision).map_err(|_| FileState::Unreadable)?,
+                backend.profile_home,
+                backend.endpoint,
+                backend.think,
+                backend.grants.read_files,
+                backend.grants.run_commands,
+            ],
+        )?;
+    }
+    for (task, assignment) in &preferences.assignments {
+        transaction.execute(
+            "INSERT INTO assignments (task, backend, model, effort) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                task.id(),
+                assignment.backend,
+                assignment.model,
+                assignment.effort.map(Effort::code),
+            ],
+        )?;
+    }
+    Ok(transaction.commit()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agr_domain::ai::{Backend, Grants, Kind, Task};
+    use agr_platform::testing::TempDirectory;
+    use std::os::unix::fs::PermissionsExt;
+    /// Every field away from its default.
+    fn full_preferences(root: &Path) -> Preferences {
+        let mut preferences = Preferences {
+            call_limit: 7,
+            throttle: agr_domain::ai::Throttle::Auto,
+            look_up_capture_places: false,
+            ..Preferences::default()
+        };
+        preferences.put_backend(Backend {
+            alias: "main".into(),
+            profile_home: root.join("codex home").to_string_lossy().into(),
+            ..Backend::new("a".into(), Kind::Codex)
+        });
+        preferences.set_grants("a", Grants::default().with_read_files(true));
+        preferences.put_backend(Backend {
+            alias: "local".into(),
+            endpoint: "http://127.0.0.1:9000".into(),
+            think: true,
+            ..Backend::new("o".into(), Kind::Ollama)
+        });
+        preferences.assign(Task::PhotoDescription, "a");
+        preferences.set_model(Task::PhotoDescription, "gpt-5.6-luna", None);
+        preferences.set_effort(Task::PhotoDescription, Effort::ExtraHigh);
+        preferences.assign(Task::Answer, "gone");
+        preferences
+    }
+
+    fn sql(path: &Path, script: &str) {
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(script)
+            .unwrap();
+    }
+
+    #[test]
+    fn stores_preferences_privately_and_deletes_the_json_file() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        assert_eq!(load(&directory), (Preferences::default(), FileState::Ready));
+
+        let preferences = full_preferences(&root.0);
+        save(&directory, &preferences, FileState::Ready).unwrap();
+        let mode = fs::metadata(directory.join(FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(load(&directory), (preferences.clone(), FileState::Ready));
+
+        // Loading a current database never writes it.
+        let path = directory.join(FILE);
+        let bytes = fs::read(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        assert_eq!(load(&directory), (preferences.clone(), FileState::Ready));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        // The P1-M12 file is deleted, never read.
+        fs::write(directory.join(OLD_FILE), r#"{"schema":1,"call_limit":3}"#).unwrap();
+        fs::remove_file(directory.join(FILE)).unwrap();
+        assert_eq!(load(&directory), (Preferences::default(), FileState::Ready));
+        assert!(!directory.join(OLD_FILE).exists());
+
+        // A failed save rolls back and keeps the earlier preferences.
+        save(&directory, &preferences, FileState::Ready).unwrap();
+        let mut duplicate = preferences.clone();
+        duplicate.backends.push(duplicate.backends[0].clone());
+        assert!(save(&directory, &duplicate, FileState::Ready).is_err());
+        assert_eq!(load(&directory), (preferences, FileState::Ready));
+    }
+
+    #[test]
+    fn replaces_an_unreadable_database_on_the_next_save() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let path = directory.join(FILE);
+        let preferences = full_preferences(&root.0);
+        save(&directory, &preferences, FileState::Ready).unwrap();
+
+        // A row that breaks a core rule, and a file others can read.
+        sql(&path, "UPDATE settings SET call_limit = 0");
+        assert_eq!(
+            load(&directory),
+            (Preferences::default(), FileState::Unreadable)
+        );
+        save(&directory, &preferences, FileState::Ready).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(load(&directory).1, FileState::Unreadable);
+
+        fs::write(&path, "not a database").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let journal = directory.join(format!("{FILE}-journal"));
+        fs::write(&journal, "stale").unwrap();
+        assert_eq!(
+            load(&directory),
+            (Preferences::default(), FileState::Unreadable)
+        );
+        save(&directory, &preferences, FileState::Unreadable).unwrap();
+        assert!(!journal.exists());
+        assert_eq!(load(&directory), (preferences, FileState::Ready));
+    }
+
+    #[test]
+    fn never_changes_a_newer_database() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let path = directory.join(FILE);
+        save(&directory, &Preferences::default(), FileState::Ready).unwrap();
+        sql(
+            &path,
+            &format!("PRAGMA user_version = {}", MIGRATIONS.len() + 1),
+        );
+        let bytes = fs::read(&path).unwrap();
+
+        let (preferences, state) = load(&directory);
+        assert_eq!(
+            (preferences, state),
+            (Preferences::default(), FileState::Newer)
+        );
+        let changed = full_preferences(&root.0);
+        assert!(save(&directory, &changed, state).is_err());
+        assert!(save(&directory, &changed, FileState::Unreadable).is_err());
+        assert!(save(&directory, &changed, FileState::Ready).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn keeps_a_locked_database() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let path = directory.join(FILE);
+        let preferences = full_preferences(&root.0);
+        save(&directory, &preferences, FileState::Ready).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        // Another copy of the app holds the lock past the busy timeout.
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let (shown, state) = load(&directory);
+        assert_eq!((shown, state), (Preferences::default(), FileState::Busy));
+        let changed = Preferences::default();
+        assert!(save(&directory, &changed, state).is_err());
+        assert!(save(&directory, &changed, FileState::Unreadable).is_err());
+        other.execute_batch("ROLLBACK").unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(load(&directory), (preferences, FileState::Ready));
+    }
+
+    #[test]
+    fn migrates_in_order_and_keeps_rows() {
+        let root = TempDirectory::new();
+        let path = root.0.join(FILE);
+        let preferences = full_preferences(&root.0);
+        // The last step counts rows that only exist after the earlier ones.
+        let mut steps = MIGRATIONS.to_vec();
+        steps.push(
+            "CREATE TABLE steps (backends INTEGER NOT NULL) STRICT;
+             INSERT INTO steps SELECT count(*) FROM backends;",
+        );
+        write(&path, &preferences, MIGRATIONS).unwrap();
+        for _ in 0..2 {
+            assert_eq!(read(&path, &steps), Ok(preferences.clone()));
+        }
+        let connection = Connection::open(&path).unwrap();
+        assert_eq!(version(&connection), Ok(steps.len()));
+        let counts: Vec<i64> = connection
+            .prepare("SELECT backends FROM steps")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(counts, [2]);
+    }
+
+    #[test]
+    fn removes_qwen_rows_once_and_keeps_the_rest() {
+        let root = TempDirectory::new();
+        let path = root.0.join(FILE);
+        let mut preferences = full_preferences(&root.0);
+        preferences.assign(Task::BuildTriples, "o");
+        preferences.set_model(Task::BuildTriples, "llama", None);
+        write(&path, &preferences, MIGRATIONS).unwrap();
+        // Back to version 1, which had no throttle.
+        sql(
+            &path,
+            "ALTER TABLE settings DROP COLUMN look_up_capture_places;
+             ALTER TABLE settings DROP COLUMN throttle;
+             INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
+             INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');
+             PRAGMA user_version = 1;",
+        );
+        let mut expected = preferences.clone();
+        expected.throttle = agr_domain::ai::Throttle::Off;
+        expected.look_up_capture_places = true;
+        expected.assignments.insert(
+            Task::ReviewTriples,
+            agr_domain::ai::Assignment {
+                backend: None,
+                model: None,
+                effort: Some(Effort::High),
+            },
+        );
+        assert_eq!(read(&path, MIGRATIONS), Ok(expected));
+        let connection = Connection::open(&path).unwrap();
+        assert_eq!(version(&connection), Ok(MIGRATIONS.len()));
+    }
+
+    #[test]
+    fn merges_title_rows_into_the_description_rows() {
+        let root = TempDirectory::new();
+        let path = root.0.join(FILE);
+        let preferences = full_preferences(&root.0);
+        write(&path, &preferences, MIGRATIONS).unwrap();
+        // Version 3 kept separate title rows. The description row wins.
+        sql(
+            &path,
+            "ALTER TABLE settings DROP COLUMN look_up_capture_places;
+             UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
+             INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
+             INSERT INTO assignments VALUES ('video_description', 'o', 'y', NULL);
+             PRAGMA user_version = 3;",
+        );
+        let mut expected = preferences.clone();
+        expected.look_up_capture_places = true;
+        expected.assignments.insert(
+            Task::VideoDescription,
+            agr_domain::ai::Assignment {
+                backend: Some("o".into()),
+                model: Some("y".into()),
+                effort: None,
+            },
+        );
+        assert_eq!(read(&path, MIGRATIONS), Ok(expected));
+    }
+}

@@ -9,32 +9,115 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agentic-graph-rag"
+name = "agr-ai"
 version = "1.0.0"
 dependencies = [
- "agentic-graph-rag-core",
+ "agr-domain",
+ "agr-platform",
+ "alt-ai",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "agr-desktop"
+version = "1.0.0"
+dependencies = [
+ "agr-ai",
+ "agr-domain",
+ "agr-library",
+ "agr-media",
+ "agr-places",
+ "agr-platform",
+ "agr-takeout",
+ "agr-workflows",
  "alt-ai",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "flate2",
  "rusqlite",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "agr-domain"
+version = "1.0.0"
+dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "agr-library"
+version = "1.0.0"
+dependencies = [
+ "agr-domain",
+ "agr-places",
+ "agr-platform",
+ "cc",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "agr-media"
+version = "1.0.0"
+dependencies = [
+ "agr-domain",
+ "agr-platform",
+ "alt-ai",
+ "cc",
+ "qt-build-utils",
+ "serde_json",
+]
+
+[[package]]
+name = "agr-places"
+version = "1.0.0"
+dependencies = [
+ "agr-domain",
+ "agr-platform",
+ "cc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agr-platform"
+version = "1.0.0"
+dependencies = [
+ "cc",
+ "serde-saphyr",
+ "serde_json",
+]
+
+[[package]]
+name = "agr-takeout"
+version = "1.0.0"
+dependencies = [
+ "agr-domain",
+ "agr-platform",
+ "cc",
+ "flate2",
+ "sha2",
  "tar",
- "tokio",
  "zip",
 ]
 
 [[package]]
-name = "agentic-graph-rag-core"
+name = "agr-workflows"
 version = "1.0.0"
 dependencies = [
- "serde_json",
- "sha2",
+ "agr-ai",
+ "agr-domain",
+ "agr-library",
+ "agr-takeout",
 ]
 
 [[package]]

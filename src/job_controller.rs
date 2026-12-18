@@ -4,17 +4,17 @@
 use crate::{
     browse_images,
     job_worker::{Act, Command, DUPLICATE_PAGE, HISTORY_PAGE, ISSUE_PAGE, Update},
-    local_library::{self, IssueRow, ViewerIssue},
 };
-use agentic_graph_rag_core::{
+use agr_domain::{
     ai,
     browse::{Duplicates, Position},
     import::{Account, Interruption},
-    jobs::{
-        Actions, Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, Trouble,
-        View,
-    },
+    jobs::{Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, View},
 };
+use agr_library::{self, IssueRow, ViewerIssue};
+mod presentation;
+use presentation::{job_row, names, trouble_row, view_row};
+
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::{Value, json};
@@ -439,102 +439,6 @@ pub(crate) fn send_update_command(command: Command) {
     });
 }
 
-fn name(path: &str) -> &str {
-    Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(path)
-}
-
-fn names(selection: &Selection) -> Vec<&str> {
-    match selection {
-        Selection::Folder(path) => vec![name(path)],
-        Selection::Archives(paths) => paths.iter().map(|path| name(path)).collect(),
-    }
-}
-
-fn job_row(job: &Job) -> Value {
-    view_row(&View {
-        job: job.clone(),
-        position: None,
-        phase: None,
-        actions: Actions::default(),
-    })
-}
-
-fn view_row(view: &View) -> Value {
-    let View {
-        job,
-        position,
-        phase,
-        actions,
-    } = view;
-    let export = job.payload.export();
-    let update_target = match &job.payload {
-        Payload::Update {
-            account_id,
-            start_item,
-        } => Some(json!({
-            "account": account_id,
-            "start": start_item,
-            "saved": job.checkpoint.as_ref().map(|checkpoint| checkpoint.anchor.as_str()),
-        })),
-        Payload::Import { .. } | Payload::Analyze { .. } | Payload::Remove { .. } => None,
-    };
-    json!({
-        "id": job.id, "generation": job.generation, "account": job.account.address,
-        "kind": job.payload.kind().code(),
-        "state": job.state.code(), "reason": job.reason.map(Reason::code),
-        "created": job.created_ms, "started": job.started_ms, "settled": job.settled_ms,
-        "folder": matches!(export, Some(Selection::Folder(_))), "names": export.map_or_else(Vec::new, names),
-        "position": position, "phase": phase.map(|phase| phase.code()),
-        "progress": job.progress.map(|progress| json!({
-            "cursor": progress.cursor, "total": progress.total, "failed": progress.failed,
-            "added": progress.totals.created, "reused": progress.totals.reused,
-            "skipped": progress.totals.skipped, "suppressed": progress.totals.suppressed,
-        })),
-        "updateProgress": job.checkpoint.as_ref().map(|checkpoint| json!({
-            "processed": checkpoint.step, "added": checkpoint.added,
-            "matched": checkpoint.matched, "failed": checkpoint.failed, "suppressed": checkpoint.suppressed,
-        })),
-        "updateTarget": update_target,
-        "analysisAll": matches!(job.payload, Payload::Analyze { all: true, .. }),
-        "analysisEstimate": match job.payload {
-            Payload::Analyze { estimated_items, .. } => Some(estimated_items),
-            _ => None,
-        },
-        "removeSummary": match &job.payload {
-            Payload::Remove { summary, .. } => Some(summary),
-            _ => None,
-        },
-        "analysisProgress": job.analysis.map(|p| json!({"total": p.total, "succeeded": p.succeeded,
-            "settled": p.settled(), "skipped": p.skipped, "failed": p.failed, "triples": p.triples})),
-        "calls": {
-            "limit": job.calls.limit, "used": job.calls.used, "reserved": job.calls.reserved,
-            "failed": job.calls.failed, "described": job.calls.described,
-            "waitingAnalysis": job.calls.waiting_analysis,
-        },
-        "actions": {
-            "stop": actions.stop, "resume": actions.resume, "cancel": actions.cancel,
-            "choose": actions.choose,
-        },
-    })
-}
-
-fn trouble_row(trouble: &Trouble) -> Value {
-    match trouble {
-        Trouble::Stopped(job) | Trouble::Failed(job) => {
-            json!({ "id": job.id, "kind": job.state.code(), "job": job_row(job) })
-        }
-        Trouble::FailedEntries(job) => {
-            json!({ "id": job.id, "kind": "entries", "job": job_row(job) })
-        }
-        Trouble::MissingThumbnails(count) => {
-            json!({ "id": "thumbnails", "kind": "thumbnails", "count": count })
-        }
-    }
-}
-
 fn text(value: &Value) -> QString {
     QString::from(value.to_string().as_str())
 }
@@ -700,7 +604,7 @@ impl ffi::JobController {
             let Ok(limit) = ai::call_limit(&limit.to_string()) else {
                 return self.refused(QString::from("call_limit"));
             };
-            let Ok(id) = local_library::new_id() else {
+            let Ok(id) = agr_library::new_id() else {
                 return self.refused(QString::from("unavailable"));
             };
             self.as_mut().rust_mut().analysis_pending = Some(AnalysisStart {
@@ -965,7 +869,7 @@ impl ffi::JobController {
         ) else {
             return;
         };
-        let request = match local_library::new_id() {
+        let request = match agr_library::new_id() {
             Ok(id) => Request {
                 id,
                 account,
@@ -1561,7 +1465,7 @@ impl ffi::JobController {
 #[cfg(test)]
 pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     use crate::job_worker::Sink;
-    use agentic_graph_rag_core::browse::{Duplicate, Position, Row};
+    use agr_domain::browse::{Duplicate, Position, Row};
     use cxx_qt::casting::Downcast;
     use cxx_qt_lib::{QByteArray, QQmlApplicationEngine, QUrl};
     use std::{
@@ -1619,7 +1523,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             id: id.into(),
             account: Account::new("owner@example.com").unwrap(),
             payload: Payload::import(Selection::Folder("/private/export".into())),
-            limit: agentic_graph_rag_core::ai::DEFAULT_CALL_LIMIT,
+            limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         };
         Job::new(request, None, created)
     };

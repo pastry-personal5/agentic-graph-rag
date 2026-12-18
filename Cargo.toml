@@ -1,6 +1,6 @@
 [workspace]
-members = ["crates/agentic-graph-rag-core"]
-default-members = [".", "crates/agentic-graph-rag-core"]
+members = ["crates/domain", "crates/platform", "crates/places", "crates/media", "crates/ai", "crates/takeout", "crates/library", "crates/workflows"]
+default-members = [".", "crates/domain", "crates/platform", "crates/places", "crates/media", "crates/ai", "crates/takeout", "crates/library", "crates/workflows"]
 resolver = "3"
 
 [workspace.package]
@@ -10,30 +10,44 @@ license = "Apache-2.0"
 publish = false
 
 [package]
-name = "agentic-graph-rag"
+name = "agr-desktop"
+description = "The macOS desktop app: Qt Quick controllers, workers and composition of the adapters."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "agentic-graph-rag"
+path = "src/main.rs"
+
 [dependencies]
-agentic-graph-rag-core = { path = "crates/agentic-graph-rag-core" }
+agr-domain = { path = "crates/domain" }
+agr-platform = { path = "crates/platform" }
 cxx = "1"
 cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+agr-ai = { path = "crates/ai" }
+agr-library = { path = "crates/library" }
+agr-media = { path = "crates/media" }
+agr-places = { path = "crates/places" }
+agr-takeout = { path = "crates/takeout" }
+agr-workflows = { path = "crates/workflows" }
 # alt-ai v5.4.0
 alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "9c9c14115852b591e95dca3f53d2654811230868" }
-flate2 = "1.1"
-rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
-serde = { version = "1", features = ["derive"] }
-serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 serde_json = "1"
-sha2 = { version = "0.11", default-features = false }
-tar = { version = "0.4.46", default-features = false }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time"] }
-zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+agr-ai = { path = "crates/ai", features = ["test-support"] }
+agr-library = { path = "crates/library", features = ["test-support"] }
+agr-places = { path = "crates/places", features = ["test-support"] }
+agr-platform = { path = "crates/platform", features = ["test-support"] }
+agr-takeout = { path = "crates/takeout", features = ["test-support"] }
+agr-workflows = { path = "crates/workflows", features = ["test-support"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 
 [build-dependencies]
 cxx-qt-build = "=0.10.0"

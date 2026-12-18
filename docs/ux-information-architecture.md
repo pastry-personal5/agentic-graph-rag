@@ -35,7 +35,9 @@ The middle row contains the navigation sidebar, optional side bar, optional side
 
 The **Settings** button opens a separate window described in the [Settings information architecture](ux-settings-information-architecture.md).
 
-## Draft destination layouts
+## Destination layouts
+
+Browse, Import, Update and Analyze are implemented. Search, Traverse and Review describe planned capabilities, and their later workflow actions and filters are also planned.
 
 | Destination or mode | List pane | Content pane |
 |---------------------|-----------|--------------|

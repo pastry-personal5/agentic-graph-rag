@@ -1,5 +1,5 @@
 #include "browse_images.h"
-#include "agentic-graph-rag/src/browse_images.cxx.h"
+#include "agr-desktop/src/browse_images.cxx.h"
 
 #include <QBuffer>
 #include <QCache>

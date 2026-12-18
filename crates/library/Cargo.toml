@@ -1,0 +1,24 @@
+[package]
+name = "agr-library"
+description = "Neo4j library adapter: connection and setup, schema, jobs, imports, Update, removal, Browse and capture places."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agr-domain = { path = "../domain" }
+agr-places = { path = "../places" }
+agr-platform = { path = "../platform" }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+agr-platform = { path = "../platform", features = ["test-support"] }
+
+[build-dependencies]
+cc = "1.2"
+
+[features]
+# Fault points, fixture libraries and test hooks for other crates' tests.
+test-support = []

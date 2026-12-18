@@ -27,9 +27,9 @@ Give the slideshow its own controller and durable history. Reuse the library wri
 
 | Area | Change |
 | --- | --- |
-| `crates/agentic-graph-rag-core/src/update.rs` | Session state, the `ViewerSource` port, matching and link rules. |
-| `crates/agentic-graph-rag-core/src/import` | Viewer item IDs, source evidence, item issues and [reuse during import](#reuse-viewer-items-during-import). |
-| `crates/agentic-graph-rag-core/src/browse.rs` | Positions and cursors for Google Photos order. |
+| `crates/domain/src/update.rs` | Session state, the `ViewerSource` port, matching and link rules. |
+| `crates/domain/src/import` | Viewer item IDs, source evidence, item issues and [reuse during import](#reuse-viewer-items-during-import). |
+| `crates/domain/src/browse.rs` | Positions and cursors for Google Photos order. |
 | `src/local_library` | Session history, receipts and step commits in `updates.rs`. Adjust import reconciliation, Browse, and schema definitions. |
 | `src/library_update.rs`, `src/main.rs` | Connect the foreground runner directly to the browser and library writer. Run reads and commits off the GUI thread. |
 | `src/viewer_controller.rs`, `qml/GooglePhotosBrowser.qml` | Slideshow controls, settled viewer observations, account confirmation and the qualified live reader. |

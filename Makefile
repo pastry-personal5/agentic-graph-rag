@@ -1,8 +1,13 @@
 .DEFAULT_GOAL := help
 
 CARGO ?= cargo
+PYTHON ?= python3
+BASE ?= HEAD
+SUITES ?=
+EXCLUDE ?=
+VERBOSE ?=
 
-.PHONY: help run run-trace dev-run-mac dev-run-trace-mac rel-run-mac dev-build rel-build fmt fmt-check lint test check clean
+.PHONY: help run run-trace dev-run-mac dev-run-trace-mac rel-run-mac dev-build rel-build fmt fmt-check lint test test-list test-quick test-focused test-changed test-automated test-full check-docs check-boundaries check clean
 
 help:
 	@printf '%-16s %s\n' \
@@ -19,7 +24,15 @@ help:
 		'fmt-check' 'Check Rust formatting' \
 		'lint' 'Run Clippy with warnings treated as errors' \
 		'test' 'Run Rust tests' \
-		'check' 'Check formatting, run Clippy, and run tests' \
+		'test-list' 'List selectable suites and prerequisites' \
+		'test-quick' 'Run the independent Rust core' \
+		'test-focused' 'Run SUITES (comma-separated); optional EXCLUDE' \
+		'test-changed' 'Select tests from changed paths relative to BASE' \
+		'test-automated' 'Run all non-service Rust and Qt Quick suites' \
+		'test-full' 'Run automated and disposable Neo4j suites' \
+		'check-docs' 'Check current documentation links and anchors' \
+		'check-boundaries' 'Check the crate layers against Cargo metadata' \
+		'check' 'Check formatting, run Clippy, and run automated tests' \
 		'clean' 'Remove Cargo build artifacts'
 	@printf '\n%s\n%s\n' \
 		'AGENTIC_GRAPH_RAG_LOG_LEVEL accepts trace, debug, info, warn, or error.' \
@@ -56,7 +69,32 @@ lint:
 test:
 	@$(CARGO) test --quiet
 
-check: fmt-check lint test
+test-list:
+	@$(PYTHON) -B scripts/test_suites.py list
+
+test-quick:
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py quick --exclude "$(EXCLUDE)" $(VERBOSE)
+
+test-focused:
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py focused --suites "$(SUITES)" --exclude "$(EXCLUDE)" $(VERBOSE)
+
+test-changed:
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py changed --base "$(BASE)" --exclude "$(EXCLUDE)" $(VERBOSE)
+
+test-automated:
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py focused --suites automated --exclude "$(EXCLUDE)" $(VERBOSE)
+
+test-full:
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py full --exclude "$(EXCLUDE)" $(VERBOSE)
+
+check-docs:
+	@$(PYTHON) -B scripts/check_docs.py
+
+check-boundaries:
+	@$(PYTHON) -B scripts/check_architecture_test.py -q
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/check_architecture.py
+
+check: fmt-check lint check-docs check-boundaries test-automated
 
 clean:
 	@$(CARGO) clean --quiet

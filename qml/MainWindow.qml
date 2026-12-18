@@ -432,203 +432,69 @@ ScaffoldWindow {
         }
     }
 
-    Component {
-        id: browseListPane
-
-        BrowseTimeline {
-            controller: root.browseController
-        }
+    BrowsePanes {
+        id: browsePanes
+        controller: root.browseController
+        view: root.browseView
+        upgradeRequired: root.importUpgrade
     }
 
-    Component {
-        id: browseViewBarPane
-
-        BrowseViewBar {
-            order: root.browseView.order ?? "capture"
-            enabledViews: root.browseView.status !== "unavailable"
-            onChosen: order => root.browseController.setOrder(order)
+    ImportPanes {
+        id: importPanes
+        controller: root.jobController
+        history: root.importHistory
+        activeJobs: root.activeJobs
+        opened: root.openedImport
+        selection: root.importSelection
+        issues: root.importIssues
+        duplicates: root.importDuplicates
+        geoapify: root.geoapify
+        available: root.jobsAvailable
+        view: root.importView
+        limitDraft: root.importLimitDraft
+        reimportDraft: root.importReimportDraft
+        account: root.importAccount
+        mutedText: root.mutedText
+        onCommandRequested: (command, job) => root.runJob(command, job)
+        onViewChosen: view => {
+            root.importView = view
+            Qt.callLater(root.focusImport)
         }
+        onExportRequested: Qt.callLater(root.chooseImportExport)
+        onDraftLimitEdited: value => root.importLimitDraft = value
+        onDraftReimportEdited: value => root.importReimportDraft = value
+        onAccountEdited: account => root.importAccount = account
     }
 
-    Component {
-        id: importViewBarPane
-
-        WorkspaceViewBar {
-            objectName: "importViewBar"
-            Accessible.name: qsTr("Import views")
-            selectedView: root.importView
-            enabledViews: root.jobsAvailable
-            views: [
-                {id: "photos", name: "importPhotosView", label: qsTr("Import Photos"), icon: "icons/import_photos.png"},
-                {id: "history", name: "importHistoryView", label: qsTr("Import History"), icon: "icons/import_history.png"},
-            ]
-            onChosen: view => {
-                root.importView = view
-                Qt.callLater(root.focusImport)
-            }
-        }
+    AnalyzePanes {
+        id: analyzePanes
+        controller: root.jobController
+        history: root.analysisHistory
+        activeJobs: root.activeJobs
+        jobId: root.analysisJobId
+        setup: root.analysisSetup
+        job: root.openedImport.job
+        issues: root.importIssues.failed
+        defaultLimit: root.importSelection.callLimit ?? 10000
+        available: root.jobsAvailable
+        onCommandRequested: (command, job) => root.runJob(command, job)
+        onImportRequested: root.showImport("")
+        onFocusRequested: root.focusAnalysis()
     }
 
-    Component {
-        id: captureDateTreePane
-
-        CaptureDateTree {
-            controller: root.browseController
-            view: root.browseView
-        }
-    }
-
-    Component {
-        id: browseDetailsPane
-
-        BrowseDetails {
-            controller: root.browseController
-            upgradeRequired: root.importUpgrade
-        }
-    }
-
-    Component {
-        id: analysisListPane
-
-        ImportHistory {
-            analysis: true
-            history: root.analysisHistory
-            jobs: root.activeJobs.jobs
-            openId: root.analysisJobId
-            onCommandRequested: (command, job) => root.runJob(command, job)
-            onMoreRequested: root.jobController.moreAnalysisHistory()
-        }
-    }
-
-    Component {
-        id: analysisSetupPane
-
-        AnalyzeSetup {
-            setup: root.analysisSetup
-            defaultLimit: root.importSelection.callLimit ?? 10000
-            onEstimateRequested: account => root.jobController.estimateAnalysis(account)
-            onStartRequested: (account, all, limit) => root.jobController.startAnalysis(account, all, limit)
-            onImportRequested: root.showImport("")
-        }
-    }
-
-    Component {
-        id: analysisProgressPane
-
-        AnalyzeProgress {
-            job: root.openedImport.job
-            issues: root.importIssues.failed
-            defaultLimit: root.importSelection.callLimit ?? 10000
-            available: root.jobsAvailable
-            onCommandRequested: (command, job) => root.runJob(command, job)
-            onMoreIssuesRequested: root.jobController.moreIssues(true)
-            onFocusLeft: root.focusAnalysis()
-        }
-    }
-
-    Component {
-        id: importListPane
-
-        ImportHistory {
-            history: root.importHistory
-            jobs: root.activeJobs.jobs
-            openId: root.openedImport.id
-            deletionAvailable: root.jobsAvailable
-            onCommandRequested: (command, job) => root.runJob(command, job)
-            onMoreRequested: root.jobController.moreHistory()
-            onDeleteRequested: id => root.jobController.deleteImportHistory(id)
-        }
-    }
-
-    Component {
-        id: updateListPane
-
-        ImportHistory {
-            update: true
-            history: root.updateHistory
-            jobs: root.activeJobs.jobs
-            openId: root.openedUpdate.id
-            onCommandRequested: (command, job) => root.runJob(command, job)
-            onMoreRequested: root.jobController.moreUpdateHistory()
-        }
-    }
-
-    Component {
-        id: updateSetupPane
-
-        UpdateSetup {
-            browseController: root.browseController
-            viewer: JSON.parse(root.viewerController?.view ?? "{}")
-            onOpenBrowserRequested: root.openBrowser()
-            onConfirmRequested: (account, document) => root.viewerController?.confirmAccount(account, document)
-        }
-    }
-
-    Component {
-        id: updateProgressPane
-
-        UpdateProgress {
-            job: root.openedUpdate.job
-            geoapify: root.geoapify
-            defaultLimit: root.importSelection.callLimit ?? 10000
-            available: root.jobsAvailable
-            confirmed: root.openedUpdate.confirmed ?? ({rows: []})
-            likely: root.openedUpdate.likely ?? ({rows: []})
-            failed: root.openedUpdate.failed ?? ({rows: []})
-            notices: root.openedUpdate.notices ?? ({rows: []})
-            onCommandRequested: (command, job) => root.runJob(command, job)
-            onMoreCopiesRequested: likely => root.jobController.moreUpdateCopies(likely)
-            onMoreIssuesRequested: failed => root.jobController.moreViewerIssues(failed)
-        }
-    }
-
-    Component {
-        id: importProgressPane
-
-        ImportProgress {
-            job: root.openedImport.job
-            geoapify: root.geoapify
-            issues: root.importIssues
-            duplicates: root.importDuplicates
-            chooseError: root.openedImport.chooseError ?? ""
-            defaultLimit: root.importSelection.callLimit ?? 10000
-            available: root.jobsAvailable
-            onCommandRequested: (command, job) => root.runJob(command, job)
-            onMoreIssuesRequested: failed => root.jobController.moreIssues(failed)
-            onMoreDuplicatesRequested: root.jobController.moreDuplicates()
-        }
-    }
-
-    Component {
-        id: importSetupPane
-
-        ImportSetup {
-            setup: root.importSelection
-            validAccount: address => root.jobController.validAccount(address)
-            queueBusy: root.activeJobs.jobs.some(job => job.state === "running" || job.state === "queued")
-            available: root.jobsAvailable
-            limitDraft: root.importLimitDraft
-            reimportDraft: root.importReimportDraft
-            onExportRequested: Qt.callLater(root.chooseImportExport)
-            onStartRequested: (account, limit, reimport) => root.jobController.start(account, limit, reimport)
-            onLimitEdited: value => root.importLimitDraft = value
-            onReimportEdited: value => root.importReimportDraft = value
-            onAccountChanged: root.importAccount = account
-            Component.onCompleted: account = root.importAccount
-        }
-    }
-
-    Component {
-        id: importHistoryEmptyPane
-
-        Label {
-            objectName: "importHistoryEmpty"
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            color: root.mutedText
-            text: root.importHistory.rows.length > 0 ? qsTr("Select an import to see its progress.")
-                : qsTr("No import history yet. Use Import Photos to start an import.")
-        }
+    UpdatePanes {
+        id: updatePanes
+        controller: root.jobController
+        browseController: root.browseController
+        viewerController: root.viewerController
+        history: root.updateHistory
+        activeJobs: root.activeJobs
+        opened: root.openedUpdate
+        geoapify: root.geoapify
+        defaultLimit: root.importSelection.callLimit ?? 10000
+        available: root.jobsAvailable
+        onCommandRequested: (command, job) => root.runJob(command, job)
+        onOpenBrowserRequested: root.openBrowser()
     }
 
     Component {
@@ -861,27 +727,27 @@ ScaffoldWindow {
                         enabled: !root.browserOpen
                         destination: root.destinations[root.selectedDestination].id
                         sideBar: !visible ? null
-                            : root.browseActive && root.browseController ? browseViewBarPane
-                            : root.importActive ? importViewBarPane : null
+                            : root.browseActive && root.browseController ? browsePanes.browseViewBarPane
+                            : root.importActive ? importPanes.importViewBarPane : null
                         sidePanel: visible && root.browseActive && root.browseController
-                            && root.browseView.order !== "viewer" ? captureDateTreePane : null
+                            && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
                         listContent: !visible ? null
-                            : root.browseActive && root.browseController ? browseListPane
-                            : root.updateActive && root.jobsAvailable ? updateListPane
-                            : root.analysisActive && root.jobsAvailable ? analysisListPane
-                            : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importListPane : null)
+                            : root.browseActive && root.browseController ? browsePanes.browseListPane
+                            : root.updateActive && root.jobsAvailable ? updatePanes.updateListPane
+                            : root.analysisActive && root.jobsAvailable ? analyzePanes.analysisListPane
+                            : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
                             : root.destinationList
-                        destinationContent: root.browseActive && root.browseController ? browseDetailsPane
-                            : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updateProgressPane : updateSetupPane)
+                        destinationContent: root.browseActive && root.browseController ? browsePanes.browseDetailsPane
+                            : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateSetupPane)
                             : root.analysisActive && root.jobsAvailable
-                                ? (root.analysisJobId === "" ? analysisSetupPane
-                                    : root.openedImport.job?.kind === "analyze" ? analysisProgressPane : placeholderPane)
+                                ? (root.analysisJobId === "" ? analyzePanes.analysisSetupPane
+                                    : root.openedImport.job?.kind === "analyze" ? analyzePanes.analysisProgressPane : placeholderPane)
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
                             : !root.jobsAvailable ? placeholderPane
-                            : root.importView === "photos" ? importSetupPane
-                            : root.openedImport.job?.kind === "import" ? importProgressPane
-                            : root.openedImport.id === "" ? importHistoryEmptyPane : placeholderPane
+                            : root.importView === "photos" ? importPanes.importSetupPane
+                            : root.openedImport.job?.kind === "import" ? importPanes.importProgressPane
+                            : root.openedImport.id === "" ? importPanes.importHistoryEmptyPane : placeholderPane
 
                         Component {
                             id: placeholderPane

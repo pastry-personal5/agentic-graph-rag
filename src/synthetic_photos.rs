@@ -1,4 +1,4 @@
-use agentic_graph_rag_core::search::{MediaId, PhotoQuery, SearchError, SearchRow};
+use agr_domain::search::{MediaId, PhotoQuery, SearchError, SearchRow};
 
 pub struct SyntheticPhotos;
 

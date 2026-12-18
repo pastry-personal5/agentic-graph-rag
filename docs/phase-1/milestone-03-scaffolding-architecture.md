@@ -11,9 +11,9 @@ Create two Cargo packages with separate manifests in the same workspace.
 | Package | Location | Owns |
 |---|---|---|
 | `agentic-graph-rag` | Repository root | Desktop binary, CXX-Qt build script and bridge, QML resources, worker execution, in-memory query adapter, rotating application log, and startup wiring. |
-| `agentic-graph-rag-core` | `crates/agentic-graph-rag-core/` | Qt-independent library with domain values, the search use case, and its query port. |
+| `agr-domain` | `crates/domain/` | Qt-independent library with domain values, the search use case, and its query port. |
 
-Declare the desktop's path dependency on the core in the root manifest. Set workspace default members to both packages so root Make targets build and validate both. Keep the desktop as the runnable package. Use `cargo build --quiet -p agentic-graph-rag-core` and `cargo test --quiet -p agentic-graph-rag-core` for independent core checks.
+Declare the desktop's path dependency on the core in the root manifest. Set workspace default members to both packages so root Make targets build and validate both. Keep the desktop as the runnable package. Use `cargo build --quiet -p agr-domain` and `cargo test --quiet -p agr-domain` for independent core checks.
 
 - Use the [P1-M1 Qt integration findings](../archive/research/p1-m1/local-ai-and-qt.md#r7-qt-integration-on-the-current-mac) and `~/work/bu` as the setup reference. Propose the same CXX-Qt 0.10.0 family used there (`cxx-qt`, `cxx-qt-lib`, `cxx-qt-build`) and the required `cxx` crate, subject to owner approval and Apache-2.0 license compatibility. Limit Qt modules and Rust features to those needed to start Qt Quick, load QML and deliver results.
 - In desktop startup, construct the synthetic adapter, inject it into the search use case, and expose the controller to the QML engine. Treat failure to create the root QML object as a startup error. The normal launch path uses the synthetic adapter and requires no service setup.

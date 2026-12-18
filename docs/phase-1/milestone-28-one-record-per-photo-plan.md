@@ -42,8 +42,8 @@ The [overview](milestone-28-one-record-per-photo-overview.md#acceptance-evidence
 
 | File | Responsibility |
 | --- | --- |
-| `crates/agentic-graph-rag-core/src/import/metadata.rs` | Reuse rule, summary merge, per-account values |
-| `crates/agentic-graph-rag-core/src/{library,browse}.rs` | Schema version, row and report contracts |
+| `crates/domain/src/import/metadata.rs` | Reuse rule, summary merge, per-account values |
+| `crates/domain/src/{library,browse}.rs` | Schema version, row and report contracts |
 | `src/local_library/neo4j.rs`, `writable.rs` | Definitions, upgrade checks and order |
 | `src/local_library/merge.rs` (new) | Upgrade steps that create copies and merge records |
 | `src/local_library/imports.rs`, `browse.rs` | Write and read copies |
@@ -57,7 +57,7 @@ The [overview](milestone-28-one-record-per-photo-overview.md#acceptance-evidence
 
 ### Task 1: Matching rules in the core crate
 
-**Files:** Modify and test `crates/agentic-graph-rag-core/src/import/metadata.rs`.
+**Files:** Modify and test `crates/domain/src/import/metadata.rs`.
 
 **Interfaces (produces):**
 
@@ -115,7 +115,7 @@ fn account_values_appear_only_when_accounts_differ() {
 }
 ```
 
-- [ ] **Step 2:** Run `cargo test --package agentic-graph-rag-core metadata`. Expect these tests to fail.
+- [ ] **Step 2:** Run `cargo test --package agr-domain metadata`. Expect these tests to fail.
 - [ ] **Step 3: Implement.**
   - `resolve` reuses the first candidate whenever one exists, and returns `ObservationConflict` with `created: false` if the new values are incompatible. Remove its `AmbiguousMedia` branch. Keep the issue code, which P1-M10 uses.
   - `compatible` becomes one-sided: for each field, agree if either side is empty or every new value is already stored. Otherwise a recorded conflict would be reported again for each later copy.
@@ -126,7 +126,7 @@ fn account_values_appear_only_when_accounts_differ() {
 
 ### Task 2: Copies in import and Browse
 
-**Files:** Modify `crates/agentic-graph-rag-core/src/{library,browse}.rs`, `src/local_library/{neo4j,imports,browse}.rs`, `src/browse_controller.rs`, `qml/{BrowseRow,BrowseDetails,JobText}.qml`. Test `src/takeout_import/fixture_tests.rs`, the tests in `src/local_library/browse.rs`, `src/browse_controller_tests.rs`, `tests/tst_Browse.qml`.
+**Files:** Modify `crates/domain/src/{library,browse}.rs`, `src/local_library/{neo4j,imports,browse}.rs`, `src/browse_controller.rs`, `qml/{BrowseRow,BrowseDetails,JobText}.qml`. Test `src/takeout_import/fixture_tests.rs`, the tests in `src/local_library/browse.rs`, `src/browse_controller_tests.rs`, `tests/tst_Browse.qml`.
 
 **Interfaces:**
 - Consumes: `account_values`, `AccountValues`.
@@ -167,7 +167,7 @@ MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m) WHERE c.media_id <> m.id OR c.key <> m.id 
 
 ### Task 3: Upgrade that merges existing duplicates
 
-**Files:** Create `src/local_library/merge.rs`. Modify `src/local_library/{mod,neo4j,writable}.rs`, `crates/agentic-graph-rag-core/src/library.rs`, `qml/LibraryUpgrade.qml`. Test `src/local_library/import_fixture.rs` and the tests in `library.rs`.
+**Files:** Create `src/local_library/merge.rs`. Modify `src/local_library/{mod,neo4j,writable}.rs`, `crates/domain/src/library.rs`, `qml/LibraryUpgrade.qml`. Test `src/local_library/import_fixture.rs` and the tests in `library.rs`.
 
 **Interfaces:**
 - Consumes: `Summary::merge`.
@@ -186,7 +186,7 @@ MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m) WHERE c.media_id <> m.id OR c.key <> m.id 
   - the integrity queries from Task 2 return 0;
   - each survivor has the smallest ID of its group and the effective values that `Summary::merge` selects;
   - no media record has `account_id`, and Browse pages each account once through.
-- [ ] **Step 3:** Run `cargo test --package agentic-graph-rag-core library`, and the upgrade test twice with `AGR_FIXTURE_FROM=4-duplicates` as the contribution guide describes. Expect FAIL.
+- [ ] **Step 3:** Run `cargo test --package agr-domain library`, and the upgrade test twice with `AGR_FIXTURE_FROM=4-duplicates` as the contribution guide describes. Expect FAIL.
 - [ ] **Step 4: Checks.** Set `upgrade_graph_data` by comparing the node count with the labels of **all** definitions. `check_upgrade` uses it in place of `other_graph_data` when there is an intent. Accept a pending intent to any earlier version from 3 on, in `upgrade_intent` and in `upgrade`, provided that the stored version equals its `from` or its `to`.
 - [ ] **Step 5: Implement `merge_duplicates`,** called after `backfill_capture_unknown` and before `publish_upgrade`. Run the backfill only when `from < 4`. Every part must be safe to repeat.
   1. In batches of 512 by media ID, merge a copy for each record that still has an `account_id`. Then raise `CopiesCreated`.
@@ -199,7 +199,7 @@ MATCH (c:AGRCopy)-[:AGR_COPY_OF]->(m) WHERE c.media_id <> m.id OR c.key <> m.id 
 
 ### Task 4: Duplicates report query
 
-**Files:** Create `src/local_library/duplicates.rs`. Modify `crates/agentic-graph-rag-core/src/browse.rs`, `src/local_library/mod.rs`. Test `src/takeout_import/fixture_tests.rs`.
+**Files:** Create `src/local_library/duplicates.rs`. Modify `crates/domain/src/browse.rs`, `src/local_library/mod.rs`. Test `src/takeout_import/fixture_tests.rs`.
 
 **Interfaces (produces):**
 

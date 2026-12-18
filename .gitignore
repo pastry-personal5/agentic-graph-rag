@@ -29,3 +29,4 @@ config/*
 
 # Local Neo4j backups
 /assets/neo4j-graph-backup/
+__pycache__/

@@ -1,21 +1,21 @@
 //! Dispatch the shared queue's import and update jobs.
 
-use crate::{local_library::Writable, takeout_import::ImportRunner};
-use agentic_graph_rag_core::{
+use agr_domain::{
     jobs::{Cancel, Job, JobRunner, Kind, Outcome, Phase, Report},
     update::{self, ViewerPort},
 };
-use std::sync::Arc;
+use agr_library::UpdateWriter;
+use agr_workflows::{Runner as QueuedRunner, Services};
 
 pub struct Runner {
-    import: ImportRunner,
+    import: QueuedRunner,
     viewer: ViewerPort,
 }
 
 impl Runner {
-    pub fn new(library: Arc<Writable>, viewer: ViewerPort) -> Self {
+    pub fn new(services: Services, viewer: ViewerPort) -> Self {
         Self {
-            import: ImportRunner(library),
+            import: QueuedRunner(services),
             viewer,
         }
     }
@@ -30,7 +30,7 @@ impl JobRunner for Runner {
                 let describe = |request: &update::Request<'_>,
                                 item: &update::VerifiedItem,
                                 original: Option<&[u8]>| {
-                    crate::photo_text::describe_slide(
+                    agr_workflows::describe::describe_slide(
                         &self.import.0,
                         &self.viewer,
                         request,
@@ -38,14 +38,18 @@ impl JobRunner for Runner {
                         original,
                     )
                 };
+                let services = &self.import.0;
+                let writer = UpdateWriter {
+                    library: &services.library,
+                    media: &*services.media,
+                };
                 update::run_describing(
-                    self.import.0.as_ref(),
+                    &writer,
                     &self.viewer,
                     job,
                     cancel,
-                    self.import
-                        .0
-                        .photos
+                    services
+                        .ai
                         .is_some()
                         .then_some(&describe as &update::Describe<'_>),
                     |_| report(Phase::Updating, None),
@@ -55,7 +59,7 @@ impl JobRunner for Runner {
     }
 
     fn resume_ready(&self, job: &Job) -> bool {
-        self.import.0.place_resume_ready(job)
+        self.import.0.library.place_resume_ready(job)
     }
 
     fn source_ready(&self, job: &Job) -> bool {

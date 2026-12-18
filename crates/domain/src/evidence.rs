@@ -1,0 +1,780 @@
+//! Validate model claims against immutable, revision-bound source text.
+
+use crate::import::Digest;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+pub const MAX_REPLY_BYTES: usize = 48 * 1024;
+pub const MAX_CLAIMS: usize = 24;
+pub const MAX_EVIDENCE: usize = 3;
+
+pub const PREDICATES: &[(&str, &str)] = &[
+    ("depicts", "thing"),
+    ("depicts", "people"),
+    ("shows_activity", "activity"),
+    ("taken_during", "event"),
+    ("taken_at", "place"),
+    ("took_place_at", "place"),
+    ("captured_on", "date"),
+    ("has_theme", "theme"),
+];
+
+#[derive(Clone)]
+pub struct Evidence {
+    pub media: String,
+    pub version: String,
+    pub field: &'static str,
+    pub text: String,
+}
+
+/// A reply that passed the checks. A claim whose value or quote does not match
+/// the cited text is left out and described in `mismatches`, so the model can repair it.
+#[derive(Debug, PartialEq)]
+pub struct Checked {
+    pub findings: Vec<Value>,
+    pub mismatches: Vec<String>,
+}
+
+/// `None` rejects the whole reply.
+pub fn validated(reply: &str, inputs: &[Evidence]) -> Option<Checked> {
+    if reply.len() > MAX_REPLY_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_str(reply).ok()?;
+    keys(&value, &["claims"], &[])?;
+    let claims = value["claims"].as_array()?;
+    if claims.len() > MAX_CLAIMS {
+        return None;
+    }
+    let primary = &inputs.first()?.media;
+    let mut distinct = HashSet::new();
+    let mut findings = Vec::new();
+    let mut mismatches = Vec::new();
+    for (number, claim) in claims.iter().enumerate() {
+        let label = |problem: String| {
+            format!(
+                "claim {number} ({} \"{}\"): {problem}",
+                claim["predicate"].as_str().unwrap_or_default(),
+                claim["value"].as_str().unwrap_or_default()
+            )
+        };
+        match finding(claim, inputs, primary)? {
+            Ok((identity, finding)) => {
+                if distinct.insert(identity) {
+                    findings.push(finding);
+                }
+            }
+            Err(problem) => mismatches.push(label(problem)),
+        }
+    }
+    let events = |subject: &str, list: &[Value]| {
+        list.iter()
+            .filter(|other| other["predicate"] == "taken_during" && other["value"] == subject)
+            .count()
+    };
+    let mut kept = Vec::with_capacity(findings.len());
+    for finding in &findings {
+        if let Some(subject) = finding["subject"].as_str()
+            && events(subject, &findings) != 1
+        {
+            // Only a place whose event was left out above can be repaired.
+            if events(subject, claims) == 0 || events(subject, &findings) > 1 {
+                return None;
+            }
+            mismatches.push(format!(
+                "took_place_at \"{}\": its taken_during claim \"{subject}\" was rejected",
+                finding["value"].as_str()?
+            ));
+            continue;
+        }
+        kept.push(finding.clone());
+    }
+    Some(Checked {
+        findings: kept,
+        mismatches,
+    })
+}
+
+/// One claim: `None` rejects the reply, `Err` describes a value or quote mismatch.
+fn finding(
+    claim: &Value,
+    inputs: &[Evidence],
+    primary: &str,
+) -> Option<Result<(String, Value), String>> {
+    keys(
+        claim,
+        &["predicate", "type", "value", "evidence"],
+        &["subject", "identity_context"],
+    )?;
+    let predicate = claim["predicate"].as_str()?;
+    let kind = claim["type"].as_str()?;
+    let value = claim["value"].as_str()?;
+    if !PREDICATES.contains(&(predicate, kind))
+        || value.is_empty()
+        || value.trim() != value
+        || value.len() > 120
+        || value.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let generic_people = kind == "people" && value == "people";
+    let identity_context = if kind == "people" && !generic_people {
+        claim["identity_context"].as_str().filter(|context| {
+            !context.is_empty()
+                && context.trim() == *context
+                && context.len() <= 120
+                && !context.chars().any(char::is_control)
+                && context.to_lowercase() != value.to_lowercase()
+        })
+    } else {
+        None
+    };
+    let subject = match (predicate, claim.get("subject")) {
+        ("took_place_at", Some(subject)) => Some(subject.as_str()?),
+        ("took_place_at", None) | (_, Some(_)) => return None,
+        (_, None) => None,
+    };
+    let cites = claim["evidence"].as_array()?;
+    if cites.is_empty() || cites.len() > MAX_EVIDENCE {
+        return None;
+    }
+    let mut evidence = Vec::new();
+    let mut primary_support = Vec::new();
+    let mut cites_primary = false;
+    let mut corroborated = false;
+    let mut identity_media = Vec::new();
+    let mut mismatch = None;
+    for cite in cites {
+        keys(cite, &["input", "quote"], &["start", "value_prefix"])?;
+        let number = cite["input"].as_u64()?;
+        let input = inputs.get(usize::try_from(number).ok()?)?;
+        let quote = cite["quote"].as_str()?;
+        if quote.trim().is_empty() || quote.len() > 400 {
+            return None;
+        }
+        if input.field == "candidate" || (kind == "date") != (input.field == "capture_date") {
+            return None;
+        }
+        // Dates and generic people use the entire quote as their value span.
+        let value_prefix = if kind == "date" || generic_people {
+            None
+        } else {
+            match cite.get("value_prefix") {
+                Some(prefix) => Some(prefix.as_str()?),
+                None => None,
+            }
+        };
+        cites_primary |= input.media == primary;
+        let start = if let Some(start) = cite.get("start") {
+            usize::try_from(start.as_u64()?).ok()?
+        } else {
+            let Some(start) = input.text.find(quote) else {
+                mismatch.get_or_insert_with(|| {
+                    format!("quote \"{quote}\" is not copied word for word from input {number}")
+                });
+                continue;
+            };
+            // Advance a single code point so overlapping quotes are ambiguous too.
+            if input.text[start + quote.chars().next()?.len_utf8()..].contains(quote) {
+                mismatch.get_or_insert_with(|| {
+                    format!(
+                        "quote \"{quote}\" occurs more than once in input {number}; copy more context or specify its UTF-8 byte start"
+                    )
+                });
+                continue;
+            }
+            start
+        };
+        let end = start.checked_add(quote.len())?;
+        if input.text.get(start..end) != Some(quote) {
+            mismatch.get_or_insert_with(|| {
+                format!("quote \"{quote}\" is not at byte {start} of input {number}")
+            });
+            continue;
+        }
+        let mut spans = if kind == "date" {
+            if quote != input.text || value != input.text {
+                mismatch
+                    .get_or_insert_with(|| format!("use the full capture date \"{}\"", input.text));
+                continue;
+            }
+            vec![(0, quote.len())]
+        } else if generic_people {
+            vec![(0, quote.len())]
+        } else if let Some(prefix) = value_prefix {
+            // The supplied text selects one literal occurrence without a script-specific
+            // word break or a model-generated byte offset.
+            if quote
+                .strip_prefix(prefix)
+                .is_none_or(|rest| !rest.starts_with(value))
+            {
+                mismatch.get_or_insert_with(|| {
+                    format!(
+                        "the value does not immediately follow value_prefix in quote \"{quote}\""
+                    )
+                });
+                continue;
+            }
+            let value_end = prefix.len() + value.len();
+            if !ascii_word_boundaries(&input.text, start + prefix.len(), start + value_end) {
+                mismatch.get_or_insert_with(|| {
+                    format!("the value is part of a longer word in input {number}")
+                });
+                continue;
+            }
+            if let Some(subject) = subject {
+                // A localized event–place citation needs a distinct mention of the event.
+                // Anchor its slot to the span containing both mentions.
+                prefix
+                    .match_indices(subject)
+                    .filter(|(from, _)| {
+                        prefix[from + subject.len()..].contains(char::is_alphabetic)
+                    })
+                    .map(|(from, _)| (from, value_end))
+                    .chain(
+                        quote[value_end..]
+                            .match_indices(subject)
+                            .filter(|(from, _)| {
+                                quote[value_end..value_end + from].contains(char::is_alphabetic)
+                            })
+                            .map(|(from, _)| (prefix.len(), value_end + from + subject.len())),
+                    )
+                    .collect()
+            } else {
+                vec![(prefix.len(), value_end)]
+            }
+        } else if let Some(subject) = subject {
+            [" at ", " in ", " took place at "]
+                .into_iter()
+                .flat_map(|join| occurrences(quote, &format!("{subject}{join}{value}")))
+                .collect()
+        } else {
+            occurrences(quote, value)
+        };
+        if kind != "date" && !generic_people {
+            spans
+                .retain(|&(from, to)| ascii_word_boundaries(&input.text, start + from, start + to));
+        }
+        if spans.is_empty() {
+            mismatch.get_or_insert_with(|| match subject {
+                Some(subject) if value_prefix.is_some() => {
+                    format!("quote \"{quote}\" does not link the event \"{subject}\" to the place with explicit wording")
+                }
+                Some(subject) => format!(
+                    "quote \"{quote}\" does not contain \"{subject} at {value}\" or \"{subject} in {value}\""
+                ),
+                None => format!("the value is not in quote \"{quote}\""),
+            });
+            continue;
+        }
+        if let Some(context) = identity_context {
+            // Each quote must contain the identifying detail separately from the claimed value.
+            if !quote.match_indices(context).any(|(from, _)| {
+                let to = from + context.len();
+                ascii_word_boundaries(&input.text, start + from, start + to)
+                    && spans.iter().all(|&(start, end)| to <= start || from >= end)
+            }) {
+                mismatch.get_or_insert_with(|| {
+                    format!("cite a passage in input {number} with the identifying value and a separate identity_context")
+                });
+                continue;
+            }
+            identity_media.push(input.media.as_str());
+        }
+        if input.media == primary {
+            primary_support.extend(
+                spans
+                    .into_iter()
+                    .map(|(from, to)| (input.field, start + from, start + to)),
+            );
+        } else {
+            corroborated = true;
+        }
+        let citation = json!({"media": input.media, "version": input.version,
+            "field": input.field, "start": start, "end": end, "quote": quote});
+        if !evidence.contains(&citation) {
+            evidence.push(citation);
+        }
+    }
+    if !cites_primary {
+        if kind == "people" && !generic_people {
+            return Some(Err(
+                "a person identity needs a primary photo citation".into()
+            ));
+        }
+        return None;
+    }
+    if let Some(problem) = mismatch {
+        return Some(Err(problem));
+    }
+    if kind == "people" && !generic_people && (identity_context.is_none() || !corroborated) {
+        return Some(Err(
+            "use generic people or cite the identifying value and a distinguishing identity_context in the primary photo and a nearby photo".into(),
+        ));
+    }
+    primary_support.sort_unstable();
+    primary_support.dedup();
+    evidence.sort_by_key(Value::to_string);
+    identity_media.sort_unstable();
+    identity_media.dedup();
+    let shared = identity_context.is_some()
+        || (corroborated && matches!(kind, "activity" | "thing" | "theme"));
+    let slot = if kind == "date" {
+        json!([predicate, kind])
+    } else {
+        json!([predicate, kind, subject, primary_support])
+    };
+    let identity =
+        json!([slot, value.to_lowercase(), identity_context, identity_media]).to_string();
+    Some(Ok((
+        identity,
+        json!({"predicate": predicate, "kind": kind, "value": value,
+        "subject": subject, "slot": Digest::of(slot.to_string().as_bytes()).to_string(),
+            "shared": shared, "provisional": identity_context.is_some() || matches!(kind, "event" | "place"),
+            "identity_context": identity_context, "identity_media": identity_media, "evidence": evidence}),
+    )))
+}
+
+// A quote or value_prefix can select part of a word. Verify ASCII word edges
+// in the original text while allowing localized prefixes in other scripts.
+fn ascii_word_boundaries(text: &str, start: usize, end: usize) -> bool {
+    let is_word = |index: usize| {
+        text.as_bytes()
+            .get(index)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+    };
+    !(is_word(start) && start.checked_sub(1).is_some_and(is_word)
+        || is_word(end - 1) && is_word(end))
+}
+
+// Compare case-insensitively without moving offsets into a lowercased copy.
+fn occurrences(quote: &str, value: &str) -> Vec<(usize, usize)> {
+    let lower = value.to_lowercase();
+    let characters = value.chars().count();
+    quote
+        .char_indices()
+        .filter_map(|(start, first)| {
+            if same_word(quote[..start].chars().next_back(), Some(first)) {
+                return None;
+            }
+            let end = quote[start..]
+                .char_indices()
+                .nth(characters)
+                .map_or(quote.len(), |(len, _)| start + len);
+            let last = quote[..end].chars().next_back()?;
+            let tail = &quote[end..];
+            ((!same_word(Some(last), tail.chars().next()) || korean_particle(last, tail))
+                && quote[start..end].to_lowercase() == lower)
+                .then_some((start, end))
+        })
+        .collect()
+}
+
+fn korean_particle(last: char, tail: &str) -> bool {
+    if !('가'..='힣').contains(&last) {
+        return false;
+    }
+    // Each precomposed Hangul syllable has one of 28 final-consonant values.
+    let final_consonant = (last as u32 - '가' as u32) % 28;
+    let suffix = tail.split(|c: char| !c.is_alphanumeric()).next();
+    match suffix {
+        Some("가" | "는" | "를" | "와") => final_consonant == 0,
+        Some("이" | "은" | "을" | "과") => final_consonant != 0,
+        Some("로") => matches!(final_consonant, 0 | 8), // No final consonant or ㄹ.
+        Some("으로") => !matches!(final_consonant, 0 | 8),
+        Some(
+            "에" | "에서" | "에는" | "에서는" | "에게" | "께" | "의" | "도" | "만" | "부터"
+            | "까지",
+        ) => true,
+        _ => false,
+    }
+}
+
+fn same_word(left: Option<char>, right: Option<char>) -> bool {
+    // Han and kana commonly appear without spaces. Allow literal matches in
+    // those runs while retaining the boundary check within alphabetic words.
+    let word_char = |c: char| {
+        c.is_alphanumeric()
+            && !matches!(c, '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}'
+                | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+                | '\u{ff66}'..='\u{ff9f}' | '\u{20000}'..='\u{2ee5f}' | '\u{30000}'..='\u{3347f}')
+    };
+    left.is_some_and(word_char) && right.is_some_and(word_char)
+}
+
+fn keys(value: &Value, required: &[&str], optional: &[&str]) -> Option<()> {
+    let map = value.as_object()?;
+    (required.iter().all(|key| map.contains_key(*key))
+        && map
+            .keys()
+            .all(|key| required.contains(&key.as_str()) || optional.contains(&key.as_str())))
+    .then_some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(text: &str) -> Evidence {
+        Evidence {
+            media: "fixture".into(),
+            version: "text-1".into(),
+            field: "description",
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn accepts_up_to_24_claims() {
+        let input = [field(&"kayak ".repeat(25))];
+        let claim = |index: usize| {
+            json!({"predicate": "depicts", "type": "thing", "value": "kayak",
+                "evidence": [{"input": 0, "quote": "kayak", "start": index * 6}]})
+        };
+        let mut claims: Vec<_> = (0..24).map(claim).collect();
+        let reply = json!({"claims": claims}).to_string();
+        assert_eq!(validated(&reply, &input).unwrap().findings.len(), 24);
+        claims.push(claim(24));
+        assert!(validated(&json!({"claims": claims}).to_string(), &input).is_none());
+    }
+
+    #[test]
+    fn accepts_at_most_48_kib_of_reply() {
+        let input = [field("kayak")];
+        let mut reply = String::from("{\"claims\":[]}");
+        reply.push_str(&" ".repeat(48 * 1024 - reply.len()));
+        assert!(validated(&reply, &input).is_some());
+        reply.push(' ');
+        assert!(validated(&reply, &input).is_none());
+    }
+
+    #[test]
+    fn validates_byte_spans_and_preserves_occurrences() {
+        let input = [field("물가의 kayak beside kayak")];
+        let claim = |start: usize| {
+            json!({"predicate": "depicts", "type": "thing", "value": "kayak",
+            "evidence": [{"input": 0, "quote": "kayak", "start": start}]})
+        };
+        let reply = json!({"claims": [claim(10), claim(10), claim(23)]});
+        let result = validated(&reply.to_string(), &input).unwrap().findings;
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0]["evidence"][0]["end"], 15);
+        assert_ne!(result[0]["slot"], result[1]["slot"]);
+        let moved = validated(&json!({"claims": [claim(1)]}).to_string(), &input).unwrap();
+        assert!(moved.findings.is_empty());
+        assert_eq!(moved.mismatches.len(), 1);
+        let ambiguous = json!({"claims": [{"predicate": "depicts", "type": "thing",
+            "value": "kayak", "evidence": [{"input": 0, "quote": "kayak"}]}, claim(23)]});
+        let checked = validated(&ambiguous.to_string(), &input).unwrap();
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(checked.mismatches.len(), 1);
+        assert!(checked.mismatches[0].contains("occurs more than once"));
+        assert!(validated("{\"claims\":[", &input).is_none());
+        assert_eq!(
+            validated("{\"claims\":[]}", &input),
+            Some(Checked {
+                findings: vec![],
+                mismatches: vec![]
+            })
+        );
+    }
+
+    #[test]
+    fn requires_an_evidenced_event_subject_for_provisional_place_links() {
+        let fields = [field("a kayak trip at Lake Blue")];
+        let event = json!({"predicate": "taken_during", "type": "event", "value": "kayak trip",
+            "evidence": [{"input": 0, "quote": "kayak trip"}]});
+        let place = json!({"predicate": "took_place_at", "type": "place", "subject": "kayak trip", "value": "Lake Blue",
+            "evidence": [{"input": 0, "quote": "kayak trip at Lake Blue"}]});
+        assert!(validated(&json!({"claims": [place]}).to_string(), &fields).is_none());
+        let claims = validated(&json!({"claims": [event, place]}).to_string(), &fields)
+            .unwrap()
+            .findings;
+        assert_eq!(claims[1]["subject"], "kayak trip");
+        assert_eq!(claims[1]["provisional"], true);
+        assert_eq!(claims[1]["shared"], false);
+    }
+
+    #[test]
+    fn leaves_out_mismatched_claims_for_repair() {
+        let fields = [field(
+            "tea leaf stems beside a kayak trip at Lake Blue; two pedestrians walk",
+        )];
+        let claim = |predicate, kind, value: &str, quote: &str| {
+            json!({"predicate": predicate, "type": kind, "value": value,
+                "evidence": [{"input": 0, "quote": quote}]})
+        };
+        let place = json!({"predicate": "took_place_at", "type": "place", "subject": "kayak trip",
+            "value": "Lake Blue", "evidence": [{"input": 0, "quote": "kayak trip at Lake Blue"}]});
+        let reply = json!({"claims": [
+            claim("depicts", "thing", "tea leaves", "tea leaf stems"),
+            claim("depicts", "thing", "kayak", "a red kayak"),
+            claim("taken_during", "event", "kayak trip", "the kayak trip"),
+            place,
+            claim("depicts", "people", "people", "two pedestrians walk"),
+            claim("depicts", "thing", "tea leaf", "tea leaf stems"),
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        let values: Vec<_> = checked
+            .findings
+            .iter()
+            .map(|f| f["value"].as_str().unwrap())
+            .collect();
+        // Generic people may cite any exact passage; the event's place leaves with its event.
+        assert_eq!(values, ["people", "tea leaf"]);
+        assert_eq!(checked.mismatches.len(), 4);
+        assert!(checked.mismatches[0].contains("\"tea leaves\""));
+        assert!(checked.mismatches[0].contains("not in quote"));
+        assert!(checked.mismatches[1].contains("not copied word for word"));
+        assert!(checked.mismatches[3].starts_with("took_place_at \"Lake Blue\""));
+    }
+
+    #[test]
+    fn ignores_extra_value_prefixes_on_people_and_capture_dates() {
+        let mut date = field("2026-12-18");
+        date.field = "capture_date";
+        let fields = [field("Two pedestrians pass a billboard."), date];
+        let reply = json!({"claims": [
+            {"predicate": "depicts", "type": "people", "value": "people",
+                "evidence": [{"input": 0, "quote": "Two pedestrians", "value_prefix": "Two "}]},
+            {"predicate": "captured_on", "type": "date", "value": "2026-12-18",
+                "evidence": [{"input": 1, "quote": "2026-12-18", "value_prefix": ""}]},
+            {"predicate": "depicts", "type": "thing", "value": "billboard",
+                "evidence": [{"input": 0, "quote": "a billboard"}]},
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        assert!(checked.mismatches.is_empty());
+        assert_eq!(checked.findings.len(), 3);
+        assert_eq!(checked.findings[0]["evidence"][0]["end"], 15);
+        assert_eq!(checked.findings[1]["evidence"][0]["end"], 10);
+
+        let mut wrong_date = reply;
+        wrong_date["claims"][1]["value"] = json!("2026-12-17");
+        let checked = validated(&wrong_date.to_string(), &fields).unwrap();
+        assert_eq!(checked.mismatches.len(), 1);
+        assert_eq!(checked.findings.len(), 2);
+    }
+
+    #[test]
+    fn corroborates_person_identity_across_photos() {
+        let first = field("Alex Lee wears Harbor Run bib 1274 by the finish line.");
+        let mut second = field("The runner with Harbor Run bib 1274 is labeled Alex Lee.");
+        second.media = "nearby-photo".into();
+        second.field = "nearby_description";
+        let claim = |cites| {
+            json!({"claims": [
+                {"predicate": "depicts", "type": "people", "value": "Alex Lee",
+                    "identity_context": "Harbor Run bib 1274", "evidence": cites},
+                {"predicate": "depicts", "type": "people", "value": "people",
+                    "evidence": [{"input": 0, "quote": "Alex Lee"}]},
+            ]})
+            .to_string()
+        };
+        let first_cite = json!({"input": 0, "quote": "Alex Lee wears Harbor Run bib 1274"});
+        let both = claim(json!([
+            first_cite,
+            {"input": 1, "quote": "Harbor Run bib 1274 is labeled Alex Lee"},
+        ]));
+        let fields = [first, second];
+        let checked = validated(&both, &fields).unwrap();
+        assert!(checked.mismatches.is_empty());
+        assert_eq!(checked.findings[0]["shared"], true);
+        assert_eq!(checked.findings[0]["provisional"], true);
+        assert_eq!(
+            checked.findings[0]["identity_media"],
+            json!(["fixture", "nearby-photo"])
+        );
+        assert_eq!(checked.findings[1]["shared"], false);
+
+        for cites in [
+            json!([first_cite]),
+            json!([first_cite, {"input": 1, "quote": "Alex Lee"}]),
+        ] {
+            let checked = validated(&claim(cites), &fields).unwrap();
+            assert_eq!(checked.mismatches.len(), 1);
+            assert_eq!(checked.findings.len(), 1);
+            assert_eq!(checked.findings[0]["value"], "people");
+        }
+    }
+
+    #[test]
+    fn matches_literal_korean_chinese_and_japanese_terms() {
+        let fields = [field(
+            "물가에서 카약을 탄다. 자전거는 세워져 있다. 카약용 노가 놓여 있다. 一辆自行车停着。赤いカヤックが浮かぶ。照片里有starfish和kayak。",
+        )];
+        let claim = |value, quote| {
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [{"input": 0, "quote": quote}]})
+        };
+        let checked = validated(
+            &json!({"claims": [
+                claim("카약", "물가에서 카약을 탄다"),
+                claim("자전거", "자전거는 세워져 있다"),
+                claim("카약", "카약용 노가 놓여 있다"),
+                claim("自行车", "一辆自行车停着"),
+                claim("カヤック", "赤いカヤックが浮かぶ"),
+                claim("kayak", "照片里有starfish和kayak"),
+                claim("fish", "照片里有starfish和kayak"),
+                claim("bicycle", "一辆自行车停着"),
+            ]})
+            .to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 5);
+        assert_eq!(checked.mismatches.len(), 3);
+        assert_eq!(occurrences("물가에서 카약을 탄다", "카약"), [(13, 19)]);
+        assert_eq!(occurrences("카약에서", "카약"), [(0, 6)]);
+        assert!(occurrences("카약를", "카약").is_empty());
+        assert_eq!(occurrences("一辆自行车停着", "自行车"), [(6, 15)]);
+    }
+
+    #[test]
+    fn a_text_mismatch_cannot_hide_an_invalid_citation() {
+        let mut candidate = field("kayak");
+        candidate.field = "candidate";
+        let reply = json!({"claims": [{"predicate": "depicts", "type": "thing", "value": "kayak",
+            "evidence": [{"input": 0, "quote": "red kayak"}, {"input": 1, "quote": "kayak"}]}]});
+        assert!(validated(&reply.to_string(), &[field("kayak"), candidate]).is_none());
+    }
+
+    #[test]
+    fn validates_literal_value_prefixes_without_a_language_allowlist() {
+        let fields = [field("เห็นเรือในแม่น้ำ. القارب على الماء. นกในสวน")];
+        let claim = |value, quote, prefix| {
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [{"input": 0, "quote": quote, "value_prefix": prefix}]})
+        };
+        let reply = json!({"claims": [
+            claim("เรือ", "เห็นเรือในแม่น้ำ", "เห็น"),
+            claim("قارب", "القارب على الماء", "ال"),
+            claim("นก", "นกในสวน", ""),
+            claim("قارب", "القارب على الماء", "ا"),
+            claim("boat", "เห็นเรือในแม่น้ำ", "เห็น"),
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        assert_eq!(checked.mismatches.len(), 2);
+        assert_eq!(checked.findings.len(), 3);
+        assert_eq!(checked.findings[0]["evidence"][0]["quote"], "เห็นเรือในแม่น้ำ");
+        assert_eq!(
+            checked.findings[1]["evidence"][0]["start"],
+            "เห็นเรือในแม่น้ำ. ".len()
+        );
+    }
+
+    #[test]
+    fn a_short_quote_or_prefix_cannot_hide_ascii_word_edges() {
+        let fields = [field("A starfish and two kayaks sit by the water.")];
+        let claim = |value, quote, prefix| {
+            let mut evidence = json!({"input": 0, "quote": quote});
+            if let Some(prefix) = prefix {
+                evidence["value_prefix"] = json!(prefix);
+            }
+            json!({"predicate": "depicts", "type": "thing", "value": value,
+                "evidence": [evidence]})
+        };
+        let reply = json!({"claims": [
+            claim("fish", "fish", None),
+            claim("fish", "starfish", Some("star")),
+            claim("kayak", "two kayaks", Some("two ")),
+            claim("kayak", "two kayak", None),
+            claim("kayaks", "two kayaks", Some("two ")),
+        ]});
+        let checked = validated(&reply.to_string(), &fields).unwrap();
+        assert_eq!(checked.mismatches.len(), 4);
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(checked.findings[0]["value"], "kayaks");
+    }
+
+    #[test]
+    fn validates_localized_event_place_citations() {
+        let fields = [field("งานเทศกาลจัดขึ้นที่กรุงเทพฯ. งานเทศกาล, กรุงเทพฯ")];
+        let event = json!({"predicate": "taken_during", "type": "event", "value": "งานเทศกาล",
+            "evidence": [{"input": 0, "quote": "งานเทศกาลจัดขึ้นที่กรุงเทพฯ", "value_prefix": ""}]});
+        let place = |quote, prefix| {
+            json!({"predicate": "took_place_at", "type": "place", "subject": "งานเทศกาล",
+                "value": "กรุงเทพฯ", "evidence": [{"input": 0, "quote": quote, "value_prefix": prefix}]})
+        };
+        let checked = validated(
+            &json!({"claims": [
+                event,
+                place("งานเทศกาลจัดขึ้นที่กรุงเทพฯ", "งานเทศกาลจัดขึ้นที่"),
+                place("งานเทศกาล, กรุงเทพฯ", "งานเทศกาล, "),
+            ]})
+            .to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 2);
+        assert_eq!(checked.mismatches.len(), 1);
+        assert_eq!(checked.findings[1]["provisional"], true);
+    }
+}
+
+/// The graph extraction prompt that every Analyze request sends.
+pub use crate::prompts::GRAPH_CLAIMS as PROMPT;
+pub const SCHEMA_VERSION: u64 = 4;
+/// `feedback` is the rejected reply and its problems, when the model is asked to repair it.
+pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>) -> String {
+    let data: Vec<_> = inputs.iter().enumerate().map(|(i, evidence)| {
+        json!({"input": i, "field": evidence.field, "primary": evidence.media == inputs[0].media,
+               "text": evidence.text})
+    }).collect();
+    let base = crate::prompts::render(
+        &PROMPT.template,
+        &[
+            ("max_claims", &MAX_CLAIMS.to_string()),
+            ("max_evidence", &MAX_EVIDENCE.to_string()),
+            ("pairs", &json!(PREDICATES).to_string()),
+            ("data", &json!(data).to_string()),
+        ],
+    );
+    let Some(feedback) = feedback else {
+        return base;
+    };
+    let repair = crate::prompts::render(
+        &PROMPT.sections["repair"].template,
+        &[
+            ("reply", &feedback["reply"].to_string()),
+            ("problems", &feedback["problems"].to_string()),
+        ],
+    );
+    format!("{base}\n{repair}")
+}
+
+pub fn schema() -> Value {
+    json!({
+        "type": "object", "additionalProperties": false, "required": ["claims"],
+        "properties": {"claims": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["predicate", "type", "value", "evidence"],
+            "properties": {
+                "predicate": {"type": "string"}, "type": {"type": "string"},
+                "subject": {"type": "string"},
+                "value": {"type": "string"},
+                "identity_context": {"type": "string"},
+                "evidence": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": false, "required": ["input", "quote"],
+                    "properties": {"input": {"type": "integer"}, "quote": {"type": "string"},
+                        "start": {"type": "integer"}, "value_prefix": {"type": "string"}}
+                }}
+            }
+        }}}
+    })
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    #[test]
+    fn asks_for_up_to_24_claims() {
+        let evidence = Evidence {
+            media: "fixture".into(),
+            version: "text-1".into(),
+            field: "description",
+            text: "kayak".into(),
+        };
+        assert!(prompt(&[evidence], None).contains("Extract up to 24 photo claims"));
+    }
+}

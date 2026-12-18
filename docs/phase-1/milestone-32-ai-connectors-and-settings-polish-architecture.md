@@ -14,7 +14,7 @@ How the alt-ai v5.1.0 upgrade, the type changes, the oMLX sheet, and the shared 
 - `Cargo.toml` pins alt-ai with `rev = "251ea0d8551ee7bbe5a25e89e15f28c29e59a454"`, the `v5.1.0` tag's commit, with the tag in a comment. The v5.1.0 notes report no source-breaking changes, and their oMLX scope matches this plan: one still image per one-shot request, only on oMLX 0.8.5 with `Qwen4-35B-A3B-oQ6e-mtp`.
 - `tokio` gains the `rt-multi-thread` feature for the Settings worker, which the owner approved on 2026-12-17. See [Desktop](#desktop).
 
-## Core (`crates/agentic-graph-rag-core/src/ai.rs`)
+## Core (`crates/domain/src/ai.rs`)
 
 - `Kind::ALL` becomes `[Codex, ClaudeCode, Ollama, Omlx]`. Delete `Kind::QwenAcp` and `GrantPolicy::Required`, which only Qwen used, along with the code that only they reach. That includes `Kind::requires()`, so `candidate` checks only the grants each task needs.
 - Labels: `Codex App Server - Remote`, `Claude Code print mode - Remote`, `Ollama native chat - Local`, `oMLX Chat Completions - Local`. The codes stay. oMLX's code is `omlx`.

@@ -1,18 +1,16 @@
 //! Reads Browse independently of the job queue and its write locks.
 
-use crate::{
-    browse_controller::ffi::BrowseController,
-    local_library::{
-        Connection, Failure,
-        browse::{Browse, DateFilter},
-    },
-};
-use agentic_graph_rag_core::{
+use crate::browse_controller::ffi::BrowseController;
+use agr_domain::{
     browse::{
         AccountOption, Cursor, CursorOrder, DateRow, Details, Located, Page, Position, Row,
         Selection, SelectionBase, date_rows,
     },
     removal::{self, RemovalStore},
+};
+use agr_library::{
+    Connection, Failure,
+    browse::{Browse, DateFilter},
 };
 use cxx_qt::CxxQtThread;
 use std::{

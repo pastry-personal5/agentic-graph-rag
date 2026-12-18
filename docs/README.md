@@ -56,10 +56,14 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M11 execution plan](phase-1/milestone-11-removal-and-reimport-execution-plan.md) | Implementation sequence, race fixtures and milestone closeout. |
 | [P1-M12 overview](phase-1/milestone-12-settings-and-ai-backends-overview.md) | Backends, task assignments, permissions and default call limit. |
 | [P1-M12 architecture](phase-1/milestone-12-settings-and-ai-backends-architecture.md) | Private preferences, Codex model discovery and capability checks. |
+| [P1-M30 overview](phase-1/milestone-30-ollama-local-settings-overview.md) | Local Ollama host, port and thinking controls. |
+| [P1-M30 architecture](phase-1/milestone-30-ollama-local-settings-architecture.md) | Endpoint validation, settings sheet and backend preferences. |
 | [P1-M31 overview](phase-1/milestone-31-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
 | [P1-M31 architecture](phase-1/milestone-31-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
 | [P1-M32 overview](phase-1/milestone-32-ai-connectors-and-settings-polish-overview.md) | alt-ai v5.1.0, connector names, oMLX, Qwen Code removal, wider Type selector and completion checklist. |
 | [P1-M32 architecture](phase-1/milestone-32-ai-connectors-and-settings-polish-architecture.md) | Type table, Qwen migration, oMLX sheet and shared API key. |
+| [P1-M33 overview](phase-1/milestone-33-gui-polish-overview.md) | Bottom pane alignment, saved layout and history behavior. |
+| [P1-M33 architecture](phase-1/milestone-33-gui-polish-architecture.md) | Window geometry and persistent pane state. |
 | [P1-M13 overview](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-overview.md) | Job estimates, limits and deterministic recovery checks. |
 | [P1-M13 architecture](phase-1/milestone-13-recoverable-ai-tasks-and-call-limits-architecture.md) | Task leases, attempt settlement and shared controls. |
 | [P1-M14 overview](phase-1/milestone-14-photo-titles-and-descriptions-overview.md) | Photo description scope, image preparation, and acceptance checks. |
@@ -74,10 +78,24 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M15 architecture](phase-1/milestone-15-analyze-architecture.md) | Durable work sets, evidence validation and atomic publication. |
 | [P1-M36 overview](phase-1/milestone-36-gui-and-import-pipeline-polish-overview.md) | Navigation, Import views, Settings controls, Browse removal and acceptance checks. |
 | [P1-M36 architecture](phase-1/milestone-36-gui-and-import-pipeline-polish-architecture.md) | Pane routing, saved import options, capture-place recovery and delivery sequence. |
+| [P1-M37 overview](phase-1/milestone-37-refactoring-overview.md) | Modular code, agent-friendly validation, documentation and completion checklist. |
+| [P1-M37 architecture](phase-1/milestone-37-refactoring-architecture.md) | Module ownership, proposed extractions, independent suites, test output and documentation audit. |
 | [P1-M16 overview](phase-1/milestone-16-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |
 | [P1-M16 architecture](phase-1/milestone-16-video-descriptions-and-evidence-architecture.md) | Opening frame sampling, recoverable Describe, and timestamped Analyze evidence. |
 | [P1-M17 overview](phase-1/milestone-17-photo-search-overview.md) | Searchable text, owner decisions, and Google Photos comparison. |
 | [P1-M17 architecture](phase-1/milestone-17-photo-search-architecture.md) | Local text matching, result ranking, paging, and main window integration. |
+| [P1-M18 overview](phase-1/milestone-18-visual-similarity-and-themes-overview.md) | Local image vectors, similarity, tentative themes and acceptance checks. |
+| [P1-M18 architecture](phase-1/milestone-18-visual-similarity-and-themes-architecture.md) | Encoder port, embedding index, similarity ranking and theme queries. |
+| [P1-M19 overview](phase-1/milestone-19-graph-exploration-overview.md) | Graph destination, Relationships list, cross-links and acceptance checks. |
+| [P1-M19 architecture](phase-1/milestone-19-graph-exploration-architecture.md) | Neighbourhood and evidence queries, bounded rendering and navigation. |
+| [P1-M20 overview](phase-1/milestone-20-owner-corrections-overview.md) | Correct details, owner precedence, competing findings and acceptance checks. |
+| [P1-M20 architecture](phase-1/milestone-20-owner-corrections-architecture.md) | Correction command, slot control, invalidation and publication changes. |
+| [P1-M21 overview](phase-1/milestone-21-web-research-overview.md) | Web search ownership rules, provider research task and acceptance checks. |
+| [P1-M21 architecture](phase-1/milestone-21-web-research-architecture.md) | Search ports, typed agent lookups, accounting and evidence cache. |
+| [P1-M22 overview](phase-1/milestone-22-ask-overview.md) | Ask mode, citations, abstention and acceptance checks. |
+| [P1-M22 architecture](phase-1/milestone-22-ask-architecture.md) | Typed query plan, citation verification and answer refresh. |
+| [P1-M23 overview](phase-1/milestone-23-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |
+| [P1-M23 architecture](phase-1/milestone-23-confirm-moves-and-copies-architecture.md) | Candidates, confirmation commits and the historical filter. |
 
 ## Research archive
 

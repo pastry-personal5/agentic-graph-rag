@@ -238,6 +238,16 @@ Plan: [Overview](milestone-36-gui-and-import-pipeline-polish-overview.md) · [Ar
 
 Notes: Import has separate setup and history views, recent-account completion, saved reimport and capture-place choices, and a continuation action for blocked capture-place lookups. Settings has Import and AI Task categories, and Browse has a header removal menu. The navigation sidebar collapses to an icon rail. [Acceptance evidence](milestone-36-gui-and-import-pipeline-polish-overview.md#completion-validation)
 
+### P1-M37 — Refactoring
+
+Status: Done
+
+Goal: Establish clear module boundaries for application workflows, adapters and desktop presentation, modularize test suites and provide quick, concise validation for coding agents, and reconcile the documentation with the implementation.
+
+Plan: [Overview](milestone-37-refactoring-overview.md) · [Architecture](milestone-37-refactoring-architecture.md)
+
+Notes: Feature runners for Import, Analyze and Remove and a separate foreground Update session. Shared AI execution and Qt-free evidence validation. Extracted desktop pane components. Nine Cargo packages whose layers `make check-boundaries` checks against Cargo metadata, with Qt-free workflows, storage, sources and AI adapters. A cataloged suite runner with quick, focused, changed and full modes. Schema 11 and the existing preferences remain current. [Completion evidence](milestone-37-refactoring-overview.md#completion-evidence)
+
 ### P1-M16 — Video Descriptions and Evidence
 
 Status: Planned
@@ -264,11 +274,15 @@ Status: Planned
 
 Goal: Use local indexing and Neo4j vector search to find visually similar items, and use current text and effective graph claims to find shared themes.
 
+Plan: [Overview](milestone-18-visual-similarity-and-themes-overview.md) · [Architecture](milestone-18-visual-similarity-and-themes-architecture.md)
+
 ### P1-M19 — Graph Exploration
 
 Status: Planned
 
 Goal: Explore media, entities, relationships and evidence interactively.
+
+Plan: [Overview](milestone-19-graph-exploration-overview.md) · [Architecture](milestone-19-graph-exploration-architecture.md)
 
 ### P1-M20 — Owner Corrections
 
@@ -276,13 +290,17 @@ Status: Planned
 
 Goal: Correct metadata and claims, with owner edits taking precedence over AI findings.
 
+Plan: [Overview](milestone-20-owner-corrections-overview.md) · [Architecture](milestone-20-owner-corrections-architecture.md)
+
 ### P1-M21 — Web Research
 
 Status: Planned
 
 Goal: Let Analyze use independently configured text and visual search providers, meter the calls, and retain evidence for reuse in later analyses and reviews.
 
-Notes: See the [deferred search provider choices](../product-behavior.md#deferred-owner-decisions).
+Plan: [Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md)
+
+Notes: Research and document the text and visual search providers before implementation. See the [deferred search provider choices](../product-behavior.md#deferred-owner-decisions).
 
 ### P1-M22 — Ask
 
@@ -290,11 +308,15 @@ Status: Planned
 
 Goal: Answer natural-language questions with citations to supporting photos.
 
+Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md)
+
 ### P1-M23 — Confirm Moves and Copies
 
 Status: Planned
 
 Goal: Confirm likely transfers between accounts in batches, preserve both records' histories, and hide historical move sources by default.
+
+Plan: [Overview](milestone-23-confirm-moves-and-copies-overview.md) · [Architecture](milestone-23-confirm-moves-and-copies-architecture.md)
 
 ### P1-M24 — Keyboard Shortcuts
 

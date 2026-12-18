@@ -6,7 +6,7 @@ Launch a minimal Qt Quick desktop app on the owner's Mac and exercise one comple
 
 ## Scope
 
-- Create two crates in one Cargo workspace: the `agentic-graph-rag` desktop executable and the Qt-independent `agentic-graph-rag-core` library. Wire the desktop to an in-memory query adapter at startup.
+- Create two crates in one Cargo workspace: the `agentic-graph-rag` desktop executable and the Qt-independent `agr-domain` library. Wire the desktop to an in-memory query adapter at startup.
 - Expose a minimal **Find photos** view with a **Search photos** field, selectable result rows, and a way to request the next page. Exercise the same search use case in core tests and through the running app.
 - Cover normal queued delivery, a delayed page after selection changes, and a result delivered after the receiver closes.
 - Provide an application diagnostics log that rotates automatically and retains segments for up to seven days.

@@ -1,20 +1,21 @@
 //! Threads and library access for the job queue. The queue itself decides what
 //! runs. Nothing here depends on Qt or on an open window.
 
-use crate::{
-    app_log::{AppLog, Level},
-    local_library::{Connection, Failure, IssueRow, Jobs, ViewerIssue, Writable},
-    takeout_import::{ImportRunner, source},
-};
-use agentic_graph_rag_core::{
+use agr_domain::media::MediaDecoder;
+use agr_domain::{
     browse::{Duplicates, Position},
     import::Interruption,
     jobs::{
-        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Outcome, Reason, Request, Selection,
-        State, StoreError, View,
+        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Reason, Request, Selection, State,
+        StoreError, View,
     },
-    update::{self, Playback, ViewerPort},
+    update::ViewerPort,
 };
+use agr_library::{Connection, Failure, IssueRow, Jobs, ViewerIssue, Writable};
+use agr_platform::app_log::{AppLog, Level};
+use agr_takeout::source;
+use agr_workflows::Runner;
+use agr_workflows::Services;
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
@@ -28,6 +29,9 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+
+mod foreground;
+use foreground::ForegroundRun;
 
 pub const HISTORY_PAGE: usize = 50;
 pub const ISSUE_PAGE: usize = 100;
@@ -218,8 +222,9 @@ pub enum Update {
 
 struct OpenQueue {
     epoch: u64,
-    queue: JobQueue<Jobs, ImportRunner>,
+    queue: JobQueue<Jobs, Runner>,
     library: Arc<Writable>,
+    services: Services,
     hidden_imports: Arc<Mutex<HashSet<String>>>,
     /// The last library check failed, so no new job starts.
     suspended: AtomicBool,
@@ -234,20 +239,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct ForegroundRun {
-    id: String,
-    library_id: String,
-    generation: u64,
-    epoch: u64,
-    playback: Playback,
-    seconds: u32,
-    closing: Arc<AtomicBool>,
-    library_lost: Arc<AtomicBool>,
-    thread: JoinHandle<Option<(Claim, Reason)>>,
-}
-
 struct Service {
-    photos: Option<Arc<crate::photo_text::Service>>,
+    ai: Option<Arc<agr_ai::execution::Service>>,
+    places: Option<Arc<agr_places::Service>>,
+    media: Arc<dyn MediaDecoder>,
     foreground: Option<ForegroundRun>,
     pending_update_stops: HashMap<String, (Claim, Reason)>,
     playback_status: (&'static str, u32),
@@ -350,38 +345,6 @@ impl Service {
         self.retire();
     }
 
-    fn publish_update(&mut self, epoch: u64, id: &str) {
-        let Some(open) = self.current().filter(|open| open.epoch == epoch) else {
-            return;
-        };
-        if self.settle_update_stop(&open.library).is_err() {
-            return;
-        }
-        if let Ok(Some(job)) = open.queue.store().job(id) {
-            self.send(Update::Notice {
-                epoch,
-                notice: Notice::Changed(Box::new(job)),
-                hidden_from_history: false,
-            });
-        }
-        let _ = open.queue.publish();
-    }
-
-    fn publish_playback(&mut self) {
-        let status = self
-            .foreground
-            .as_ref()
-            .filter(|run| !run.thread.is_finished())
-            .map_or(("", 0), |run| (run.playback.status(), run.seconds));
-        if self.playback_status != status {
-            self.playback_status = status;
-            self.send(Update::Playback {
-                state: status.0,
-                seconds: status.1,
-            });
-        }
-    }
-
     fn send(&self, update: Update) {
         if let Some(sink) = &*lock(&self.sink) {
             sink(update);
@@ -418,27 +381,6 @@ impl Service {
 
     fn current(&self) -> Option<Arc<OpenQueue>> {
         lock(&self.open).clone()
-    }
-
-    fn join_foreground(&mut self, run: ForegroundRun) {
-        if let Ok(Some(stop)) = run.thread.join() {
-            self.pending_update_stops.insert(run.library_id, stop);
-        }
-    }
-
-    fn settle_update_stop(&mut self, library: &Arc<Writable>) -> Result<(), Failure> {
-        if let Some(stop) = self.pending_update_stops.get(&library.library_id) {
-            Jobs(library.clone()).recover_updates(Some(stop))?;
-            self.pending_update_stops.remove(&library.library_id);
-        }
-        Ok(())
-    }
-
-    fn stop_update_for_library_loss(&self) {
-        if let Some(run) = &self.foreground {
-            run.library_lost.store(true, Ordering::Relaxed);
-            run.playback.stop();
-        }
     }
 
     /// End the running job without recording anything, and let the runner
@@ -530,12 +472,9 @@ impl Service {
 
     fn open_queue(&mut self, library_id: &str) -> Result<Arc<OpenQueue>, Failure> {
         let mut library = lock(&self.connection).open_writable()?;
-        library.photos = self.photos.clone();
-        library.places = self
-            .photos
-            .as_ref()
-            .and_then(|photos| photos.places.clone());
-        let library = Arc::new(library);
+        library.places = self.places.clone();
+        let services = Services::new(library, self.ai.clone(), self.media.clone());
+        let library = services.library.clone();
         if library.library_id != library_id {
             return Err(Failure::WrongLibrary);
         }
@@ -551,7 +490,7 @@ impl Service {
         self.pending_update_stops.remove(library_id);
         let queue = JobQueue::open(
             jobs,
-            ImportRunner(library.clone()),
+            Runner(services.clone()),
             !self.seen.contains(library_id),
             Box::new(move |notice| {
                 if let (Notice::Changed(job), Some(log)) = (&notice, &log) {
@@ -574,6 +513,7 @@ impl Service {
             epoch,
             queue,
             library,
+            services,
             hidden_imports,
             suspended: AtomicBool::new(false),
             assets_ready: AtomicBool::new(false),
@@ -602,127 +542,6 @@ impl Service {
                 self.send(Update::UpgradeFailed(reason.code()));
             }
         }
-    }
-
-    fn start_update(
-        &mut self,
-        request: Request,
-        resume: Option<&str>,
-        seconds: u32,
-    ) -> Result<(), Failure> {
-        if self
-            .foreground
-            .as_ref()
-            .is_some_and(|run| !run.thread.is_finished())
-        {
-            return Err(Failure::Busy);
-        }
-        if !self.viewer.attached() {
-            return Err(Failure::Unavailable);
-        }
-        if let Some(run) = self.foreground.take() {
-            self.join_foreground(run);
-        }
-        let open = self
-            .current()
-            .filter(|open| !open.suspended.load(Ordering::Relaxed))
-            .ok_or(Failure::Unavailable)?;
-        if !open.assets_ready.load(Ordering::Acquire) {
-            return Err(Failure::Busy);
-        }
-        let library = open.library.clone();
-        self.settle_update_stop(&library)?;
-        let owner = library.lock_playback()?;
-        let jobs = Jobs(library.clone());
-        let (job, seconds) = jobs.begin_update(request, resume, seconds)?;
-        let playback = Playback::default();
-        let runner = playback.clone();
-        let viewer = self.viewer.clone();
-        let closing = Arc::new(AtomicBool::new(false));
-        let retired = closing.clone();
-        let library_lost = Arc::new(AtomicBool::new(false));
-        let disconnected = library_lost.clone();
-        let commands = self.commands.clone();
-        let epoch = open.epoch;
-        let running = job.clone();
-        let thread = thread::spawn(move || {
-            let changed = || {
-                let _ = commands.send(Command::UpdateChanged {
-                    epoch,
-                    id: running.id.clone(),
-                });
-            };
-            let describe = |request: &update::Request<'_>,
-                            item: &update::VerifiedItem,
-                            original: Option<&[u8]>| {
-                crate::photo_text::describe_slide(&library, &viewer, request, item, original)
-            };
-            let outcome = update::run_foreground_describing(
-                library.as_ref(),
-                &viewer,
-                &running,
-                &runner,
-                Duration::from_secs(seconds.into()),
-                library
-                    .photos
-                    .is_some()
-                    .then_some(&describe as &update::Describe<'_>),
-                |_| changed(),
-            );
-            let reason = match outcome {
-                Outcome::Finished => None,
-                _ if viewer.app_closing() => Some(Reason::AppClosed),
-                _ if disconnected.load(Ordering::Relaxed) => Some(Reason::LibraryUnavailable),
-                _ if retired.load(Ordering::Relaxed) => Some(Reason::AppClosed),
-                Outcome::Interrupted(_) if runner.stopped() => Some(Reason::Owner),
-                Outcome::Interrupted(_) => Some(Reason::Internal),
-                Outcome::UpdateInterrupted(reason) => Some(Reason::Update(reason)),
-                Outcome::Storage => Some(Reason::Storage),
-                Outcome::LibraryChanged => Some(Reason::LibraryChanged),
-                Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
-                Outcome::CallLimit => Some(Reason::CallLimit),
-                Outcome::Waiting(reason) => Some(Reason::Wait(reason)),
-                Outcome::Place(reason) => Some(Reason::Place(reason)),
-            };
-            let unsettled = reason.and_then(|reason| {
-                // Keep playback ownership until Stop settles. On quit, the next open
-                // recovers the session if another writer still owns the lock.
-                loop {
-                    match jobs.interrupt_update(&running, reason) {
-                        Ok(()) => return None,
-                        Err(Failure::Busy)
-                            if !retired.load(Ordering::Relaxed) && !viewer.app_closing() =>
-                        {
-                            thread::sleep(Duration::from_millis(25));
-                        }
-                        Err(_) => return Some((running.claim(), reason)),
-                    }
-                }
-            });
-            drop(owner);
-            let _ = commands.send(Command::UpdateEnded {
-                epoch,
-                id: running.id,
-                generation: running.generation,
-            });
-            unsettled
-        });
-        let id = job.id.clone();
-        self.foreground = Some(ForegroundRun {
-            id: id.clone(),
-            library_id: open.library.library_id.clone(),
-            generation: job.generation,
-            epoch,
-            playback,
-            seconds,
-            closing,
-            library_lost,
-            thread,
-        });
-        self.send(Update::Started(job));
-        self.with_queue(Command::View(id));
-        self.with_queue(Command::History(Kind::Update, None));
-        Ok(())
     }
 
     fn with_queue(&self, command: Command) {
@@ -974,21 +793,32 @@ impl JobWorker {
         log: Option<Arc<AppLog>>,
         viewer: ViewerPort,
     ) -> io::Result<Self> {
-        Self::start_describing(connection, log, viewer, None)
+        Self::start_with_services(
+            connection,
+            log,
+            viewer,
+            None,
+            None,
+            Arc::new(agr_media::NativeMedia),
+        )
     }
 
-    pub fn start_describing(
+    pub fn start_with_services(
         connection: Arc<Mutex<Connection>>,
         log: Option<Arc<AppLog>>,
         viewer: ViewerPort,
-        photos: Option<Arc<crate::photo_text::Service>>,
+        ai: Option<Arc<agr_ai::execution::Service>>,
+        places: Option<Arc<agr_places::Service>>,
+        media: Arc<dyn MediaDecoder>,
     ) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
         // One pending wake covers all starts and checks during a long job.
         let (wake, waiting) = mpsc::sync_channel(1);
         let open = Shared::default();
         let service = Service {
-            photos,
+            ai,
+            places,
+            media,
             foreground: None,
             pending_update_stops: HashMap::new(),
             playback_status: ("", 0),

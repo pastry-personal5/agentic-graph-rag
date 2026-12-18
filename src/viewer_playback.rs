@@ -1,6 +1,6 @@
 //! Adapts the worker's serialized viewer calls to page probes on the Qt thread.
 
-use agentic_graph_rag_core::{
+use agr_domain::{
     import::{Place, exif_time},
     jobs::UpdateReason,
     update::{
@@ -579,8 +579,8 @@ fn details(value: &Value) -> Details {
 }
 
 fn new_directory(root: &Path) -> Option<DownloadDirectory> {
-    let path = root.join(crate::local_library::new_id().ok()?);
-    crate::local_library::private_directory(&path).ok()?;
+    let path = root.join(agr_library::new_id().ok()?);
+    agr_library::private_directory(&path).ok()?;
     Some(DownloadDirectory(path))
 }
 
@@ -604,12 +604,12 @@ fn read_download(directory: &Path) -> Result<Reply, Stop> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::takeout_import::fixtures::TempDirectory;
-    use agentic_graph_rag_core::{
+    use agr_domain::{
         jobs::{Cancel, Claim},
         update::{Request, ViewerPort, ViewerSource},
         viewer::Kind,
     };
+    use agr_takeout::testing::TempDirectory;
 
     fn item(id: &str, route: u64) -> VerifiedItem {
         VerifiedItem {

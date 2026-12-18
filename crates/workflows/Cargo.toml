@@ -1,0 +1,17 @@
+[package]
+name = "agr-workflows"
+description = "Job workflows: Import, Describe, Analyze and the queued-job dispatcher, over the library, source, AI and media ports."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agr-ai = { path = "../ai" }
+agr-domain = { path = "../domain" }
+agr-library = { path = "../library" }
+agr-takeout = { path = "../takeout" }
+
+[features]
+# Staging and inventory counters for other crates' tests.
+test-support = ["agr-takeout/test-support"]

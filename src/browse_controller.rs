@@ -5,24 +5,30 @@ use crate::{
     },
     job_controller,
     job_worker::Command,
-    local_library::{
-        Failure,
-        browse::{DateFilter, PAGE_SIZE},
-        new_id,
-    },
 };
-use agentic_graph_rag_core::{
+use agr_domain::{
     browse::{
-        AccountOption, Cursor, CursorOrder, DateNode, DateRow, Details, Direction, Located, Page,
-        Position, Row, Selection, SelectionBase, ViewerPosition,
+        AccountOption, Cursor, DateNode, DateRow, Details, Direction, Located, Position, Row,
+        Selection, SelectionBase,
     },
-    import::{Account, Origin},
+    import::Account,
     jobs::{Payload, Request as JobRequest},
     removal::{self, AllowReimport, Remove},
 };
+use agr_library::{
+    Failure,
+    browse::{DateFilter, PAGE_SIZE},
+    new_id,
+};
+mod presentation;
+mod window;
+use presentation::{details_json, row_json};
+
+#[cfg(test)]
+use agr_domain::browse::{Page, ViewerPosition};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QTimeZone};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{collections::HashMap, path::PathBuf, pin::Pin};
 
 const RETAINED_ROWS: usize = PAGE_SIZE * 3;
@@ -1270,231 +1276,6 @@ impl ffi::BrowseController {
             self.rows_changed();
         }
     }
-}
-
-impl BrowseControllerRust {
-    fn change_scope(&mut self, scope: Option<String>) {
-        self.scope = scope;
-        self.viewport = None;
-        self.focus = None;
-        self.range_anchor = None;
-        self.notice = "";
-        self.pending_step = None;
-        self.clear_window();
-        self.selection = Selection::default();
-        self.selection_version += 1;
-        // A resolve reads the date filter when it is sent, so a scope change
-        // would resolve different items than the sheet's summary names.
-        self.bulk_resolving = false;
-        for lane in [
-            Lane::Window,
-            Lane::Details,
-            Lane::Count,
-            Lane::Poll,
-            Lane::Resolve,
-        ] {
-            self.pending[lane as usize] = None;
-            self.latest[lane as usize] = 0;
-        }
-    }
-
-    fn lookup(&self, id: &str) -> Option<&Position> {
-        self.rows
-            .iter()
-            .find(|row| row.position.id == id)
-            .map(|row| &row.position)
-    }
-
-    fn clear_window(&mut self) {
-        self.rows.clear();
-        self.earlier = None;
-        self.later = None;
-        self.view_revision = None;
-        self.accounts_revision = None;
-        self.known_revision = 0;
-        self.details = None;
-        self.count = None;
-        self.count_revision = None;
-        self.scroll_id.clear();
-    }
-
-    fn bump_images(&mut self) {
-        browse_images::release(self.image_epoch);
-        self.image_epoch = browse_images::next_epoch();
-    }
-
-    fn restore_selection(&mut self, current: Located<Position>, range: SelectionBase) {
-        let single_viewer_row = self.viewer_order
-            && self.selection.overrides.is_empty()
-            && matches!(self.selection.base, SelectionBase::Single(_));
-        self.notice = if matches!(current, Located::OutsideAccount) {
-            "outside"
-        } else if matches!(current, Located::Missing) && self.current.is_some() {
-            "missing"
-        } else {
-            ""
-        };
-        self.current = match current {
-            Located::Found(key) => Some(key),
-            _ => None,
-        };
-        if matches!(self.selection.base, SelectionBase::Range { .. })
-            && range == SelectionBase::Explicit
-            || self.selection == Selection::default()
-            || single_viewer_row
-        {
-            self.selection = self
-                .current
-                .as_ref()
-                .map_or_else(Selection::default, |key| Selection::single(&key.id));
-            self.range_anchor = self.current.clone();
-        } else {
-            self.selection.base = range;
-            if let SelectionBase::Range { low, high } = &self.selection.base
-                && let Some(anchor) = &mut self.range_anchor
-            {
-                *anchor = if anchor.id == low.id {
-                    low.clone()
-                } else {
-                    high.clone()
-                };
-            }
-        }
-    }
-
-    fn replace(&mut self, page: Page) {
-        self.rows = page.rows;
-        self.earlier = page.earlier;
-        self.later = page.later;
-    }
-
-    fn extend(&mut self, page: Page, cursor: &Cursor) -> Option<(Position, Step)> {
-        let direction = cursor.direction;
-        let (same, opposite) = match direction {
-            Direction::Earlier => (page.earlier.is_some(), self.later.is_some()),
-            Direction::Later => (page.later.is_some(), self.earlier.is_some()),
-        };
-        let mut rows = if self.viewer_order {
-            let mut previous = std::mem::take(&mut self.rows);
-            let mut added = page.rows;
-            match direction {
-                Direction::Earlier => {
-                    previous.append(&mut added);
-                    previous
-                }
-                Direction::Later => {
-                    added.append(&mut previous);
-                    added
-                }
-            }
-        } else {
-            let mut by_id: HashMap<_, _> = self
-                .rows
-                .drain(..)
-                .map(|row| (row.position.id.clone(), row))
-                .collect();
-            by_id.extend(
-                page.rows
-                    .into_iter()
-                    .map(|row| (row.position.id.clone(), row)),
-            );
-            let mut rows: Vec<_> = by_id.into_values().collect();
-            rows.sort_unstable_by(|a, b| b.position.cmp(&a.position));
-            rows
-        };
-        let excess = rows.len().saturating_sub(RETAINED_ROWS);
-        if direction == Direction::Earlier {
-            rows.drain(..excess);
-        } else {
-            rows.truncate(RETAINED_ROWS);
-        }
-        let edge = |row: &Row, direction| Cursor {
-            position: row.position.clone(),
-            direction,
-            order: match (&cursor.order, &row.viewer) {
-                (CursorOrder::Viewer { revision, .. }, Some(viewer)) => CursorOrder::Viewer {
-                    revision: *revision,
-                    position: viewer.position.clone(),
-                },
-                _ => CursorOrder::Capture,
-            },
-            ..cursor.clone()
-        };
-        let (later, earlier) = match direction {
-            Direction::Earlier => (opposite || excess > 0, same),
-            Direction::Later => (same, opposite || excess > 0),
-        };
-        self.later = rows
-            .first()
-            .filter(|_| later)
-            .map(|row| edge(row, Direction::Later));
-        self.earlier = rows
-            .last()
-            .filter(|_| earlier)
-            .map(|row| edge(row, Direction::Earlier));
-        self.rows = rows;
-
-        let step = self.pending_step.take()?;
-        if step.direction != direction
-            || self
-                .focus
-                .as_ref()
-                .is_none_or(|focus| focus.id != step.from)
-        {
-            return None;
-        }
-        let index = self
-            .rows
-            .iter()
-            .position(|row| row.position.id == step.from)?;
-        let next = if direction == Direction::Earlier {
-            index.checked_add(1)
-        } else {
-            index.checked_sub(1)
-        };
-        let next = self.rows.get(next?)?.position.clone();
-        Some((next, step))
-    }
-}
-
-fn row_json(row: &Row, image_epoch: u64) -> Value {
-    let group = row.viewer.as_ref().map(|viewer| match &viewer.position {
-        ViewerPosition::Linked { head, .. } => head.as_str(),
-        _ => "unverified",
-    });
-    json!({
-        "id": row.position.id,
-        "group": group,
-        "instant": row.position.instant_ms,
-        "localTime": row.local_time,
-        "kind": row.kind,
-        "title": row.title,
-        "accounts": row.accounts.iter().map(|account| &account.address).collect::<Vec<_>>(),
-        "image": browse_images::source(image_epoch, row.thumbnail.as_ref()),
-    })
-}
-
-fn details_json(details: &Details, image_epoch: u64) -> Value {
-    json!({
-        "row": row_json(&details.row, image_epoch),
-        "origin": details.capture_origin.map(Origin::code),
-        "accountValues": details.account_values.iter().map(|seen| json!({
-            "account": seen.address, "instant": seen.instant_ms,
-            "localTime": seen.local_time, "caption": seen.caption,
-        })).collect::<Vec<_>>(),
-        "caption": details.caption,
-        "description": details.description,
-        "descriptionRevision": details.description_revision,
-        "capturePlace": details.capture_place,
-        "capturePlaceAttribution": details.capture_place_attribution,
-        "location": details.location.map(|p| json!({
-            "lat": p.latitude, "lon": p.longitude, "alt": p.altitude, "fromViewer": details.location_from_viewer
-        })),
-        "format": details.format,
-        "size": details.dimensions,
-        "duration": details.duration_ms,
-        "poster": details.poster_ms,
-    })
 }
 
 #[cfg(test)]

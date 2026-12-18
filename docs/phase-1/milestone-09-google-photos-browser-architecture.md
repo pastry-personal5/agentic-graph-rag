@@ -8,7 +8,7 @@ Keep the embedded browser and its session in the desktop layer. The core decides
 
 | File | Responsibility |
 | --- | --- |
-| `crates/agentic-graph-rag-core/src/viewer.rs` | Page classification, reply validation, account matching and viewer states. No Qt types. |
+| `crates/domain/src/viewer.rs` | Page classification, reply validation, account matching and viewer states. No Qt types. |
 | `src/webengine.rs` | CXX-Qt bridge for `QtWebEngineQuick::initialize()` and the startup override checks. |
 | `src/viewer_controller.rs` | `ViewerController`, which owns the profile paths and lock, the epochs and the current state. |
 | `src/viewer-probe.js` | The read-only page script, embedded with `include_str!`. |

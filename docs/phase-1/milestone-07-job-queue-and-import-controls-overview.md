@@ -55,7 +55,7 @@ Implemented on 2026-12-12 and accepted on 2026-12-13. All checks used synthetic 
 
 | Check | Result | Covers |
 | --- | --- | --- |
-| `cargo test --package agentic-graph-rag-core` | 27 passed | Transitions, queue order, resume order, recovery on open, outcome mapping and Problems rules without Qt or Neo4j. |
+| `cargo test --package agr-domain` | 27 passed | Transitions, queue order, resume order, recovery on open, outcome mapping and Problems rules without Qt or Neo4j. |
 | `disposable_neo4j_runs_the_job_queue` | Passed in 10.8 s. Stop returned in 39 ms and the next job was importing after 121 ms. | Lost replies, fenced writes, a Stop that loses to a finished import, moved, changed and empty exports, a lost library, reopening during an open commit, a second queue owner in the same process, and clearing Problems. |
 | `disposable_neo4j_imports_and_recovers` | Passed in 15.5 s | The P1-M6 import cases with every write fenced by a running job. |
 | `disposable_neo4j_recovers_planned_initialization` | Passed uninterrupted and with each of the three interruptions | A new library at schema version 3, and recovery before the schema, after a partial schema and after a lost commit reply. |

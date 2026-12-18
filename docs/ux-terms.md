@@ -2,7 +2,7 @@
 
 Status: Active
 
-This glossary defines component names, UI labels and implementation identifiers for the [main window layout](ux-information-architecture.md#main-window-layout), the [draft destination layouts](ux-information-architecture.md#draft-destination-layouts), and the [Settings window layout](ux-settings-information-architecture.md#settings-window-layout). The [canonical app actions](ux-actions.md) define the commands those components can invoke.
+This glossary defines component names, UI labels and implementation identifiers for the [main window layout](ux-information-architecture.md#main-window-layout), the [destination layouts](ux-information-architecture.md#destination-layouts), and the [Settings window layout](ux-settings-information-architecture.md#settings-window-layout). The [canonical app actions](ux-actions.md) define the commands those components can invoke.
 
 Use component names as ordinary nouns in prose. Use sentence case for UI labels and headings, preserving proper names such as Google Photos. Use the visible label as the accessible name. For an icon-only control, use the listed label for both its tooltip and accessible name. When a region needs an accessible name, describe what it contains, such as **Search results** for the list pane in photo search. Use an ellipsis for a command that needs more input before it takes effect.
 
@@ -84,7 +84,7 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 
 ## Draft destination components
 
-Use these names and labels in the [draft destination layouts](ux-information-architecture.md#draft-destination-layouts).
+Use these names and labels in the [destination layouts](ux-information-architecture.md#destination-layouts).
 
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|

@@ -1,9 +1,7 @@
-use crate::{
-    app_log::{AppLog, Level},
-    job_worker::{Command, Ready},
-    local_library::{Action, Connection, Failure, Status},
-};
-use agentic_graph_rag_core::library::Library;
+use crate::job_worker::{Command, Ready};
+use agr_domain::library::Library;
+use agr_library::{Action, Connection, Failure, Status};
+use agr_platform::app_log::{AppLog, Level};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use std::{

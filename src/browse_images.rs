@@ -1,7 +1,8 @@
 //! Only assets that an open view registered can reach the provider.
 
-use crate::{local_library::browse::thumbnail_bytes, takeout_import::media::THUMBNAIL_SIDE};
-use agentic_graph_rag_core::browse::ThumbnailRef;
+use agr_domain::browse::ThumbnailRef;
+use agr_domain::media::THUMBNAIL_SIDE;
+use agr_library::browse::thumbnail_bytes;
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
@@ -106,15 +107,10 @@ fn browse_thumbnail_registered(epoch: u64, version: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) fn verify_provider() {
-    use crate::{
-        local_library::Writable,
-        takeout_import::{
-            THUMBNAIL_RECIPE,
-            fixtures::{OFFSET_JPEG, TempDirectory},
-            media::THUMBNAIL_BYTES,
-        },
-    };
-    use agentic_graph_rag_core::import::Digest;
+    use agr_domain::import::Digest;
+    use agr_domain::media::{THUMBNAIL_BYTES, THUMBNAIL_RECIPE};
+    use agr_library::Writable;
+    use agr_takeout::testing::{OFFSET_JPEG, TempDirectory};
     use std::{ffi::CString, fs, os::unix::fs::PermissionsExt};
 
     unsafe extern "C" {

@@ -1,0 +1,30 @@
+//! The services that composition supplies to each workflow.
+
+use agr_ai::execution as ai_execution;
+use agr_domain::{ai::ProfileSnapshots, media::MediaDecoder};
+use agr_library::Writable;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct Services {
+    pub library: Arc<Writable>,
+    /// `None` when no AI backend is configured.
+    pub ai: Option<Arc<ai_execution::Service>>,
+    pub media: Arc<dyn MediaDecoder>,
+}
+
+impl Services {
+    /// Bind the AI service to the library, which freezes its profiles into new work.
+    pub fn new(
+        mut library: Writable,
+        ai: Option<Arc<ai_execution::Service>>,
+        media: Arc<dyn MediaDecoder>,
+    ) -> Self {
+        library.ai = ai.clone().map(|ai| ai as Arc<dyn ProfileSnapshots>);
+        Self {
+            library: Arc::new(library),
+            ai,
+            media,
+        }
+    }
+}
