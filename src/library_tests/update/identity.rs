@@ -58,11 +58,7 @@ pub(super) fn reconciles_a_qualified_id_during_reimport(
         let job = jobs.claim().unwrap().unwrap();
         assert_eq!(job.id, queued.id);
         assert_eq!(
-            Runner(crate::workflow_tests::IntoServices::into_services(library)).run(
-                &job,
-                &cancel,
-                &|_, _| {}
-            ),
+            Runner(crate::library_tests::services(library)).run(&job, &cancel, &|_, _| {}),
             Outcome::Finished
         );
     };

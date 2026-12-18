@@ -129,7 +129,7 @@ fn fenced_writes(library: &Arc<Writable>, root: &Path) {
                 &job.account,
                 chosen,
                 Limits::default(),
-                std::sync::Arc::new(agr_media::NativeMedia),
+                crate::tests::media(),
             ),
             None => start(
                 library,
@@ -137,7 +137,7 @@ fn fenced_writes(library: &Arc<Writable>, root: &Path) {
                 &job.account,
                 chosen,
                 Limits::default(),
-                std::sync::Arc::new(agr_media::NativeMedia),
+                crate::tests::media(),
             ),
         }
     };
@@ -284,7 +284,7 @@ fn sources(library: &Arc<Writable>, root: &Path) {
         &claimed.account,
         Selection::from(claimed.payload.export().unwrap()),
         Limits::default(),
-        std::sync::Arc::new(agr_media::NativeMedia),
+        crate::tests::media(),
     );
     let Ok(Opened::Ready(mut attempt)) = opened else {
         panic!("import did not start");

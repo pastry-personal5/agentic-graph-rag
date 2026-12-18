@@ -123,7 +123,7 @@ fn disposable_neo4j_reimports_removed_photos() {
         &claimed.account,
         Selection::from(claimed.payload.export().unwrap()),
         Limits::default(),
-        std::sync::Arc::new(agr_media::NativeMedia),
+        crate::tests::media(),
     )
     .unwrap() else {
         panic!("expected an open reimport");

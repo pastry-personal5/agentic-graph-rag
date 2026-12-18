@@ -12,6 +12,12 @@ agr-domain = { path = "../domain" }
 agr-library = { path = "../library" }
 agr-takeout = { path = "../takeout" }
 
-[features]
-# Staging and inventory counters for other crates' tests.
-test-support = ["agr-takeout/test-support"]
+[dev-dependencies]
+agr-ai = { path = "../ai", features = ["test-support"] }
+agr-domain = { path = "../domain", features = ["test-support"] }
+agr-library = { path = "../library", features = ["test-support"] }
+agr-places = { path = "../places", features = ["test-support"] }
+agr-platform = { path = "../platform", features = ["test-support"] }
+agr-takeout = { path = "../takeout", features = ["test-support"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"

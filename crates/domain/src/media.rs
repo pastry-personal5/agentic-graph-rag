@@ -9,6 +9,9 @@ use crate::{
 };
 use std::path::Path;
 
+#[cfg(feature = "test-support")]
+pub mod testing;
+
 /// Changes when the same media would produce a different thumbnail.
 pub const THUMBNAIL_RECIPE: u64 = 1;
 pub const THUMBNAIL_SIDE: i32 = 512;
@@ -46,14 +49,14 @@ pub struct PreparedPhoto {
     pub format: PhotoFormat,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Thumbnail {
     pub jpeg: Vec<u8>,
     /// Presentation offset of the frame used for a video.
     pub frame_ms: Option<i64>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Media {
     pub kind: &'static str,
     pub format: String,

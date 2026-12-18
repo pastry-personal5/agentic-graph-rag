@@ -17,7 +17,7 @@ The Cargo workspace has nine packages in four layers. The domain owns rules, con
 | [`agr-ai`](../crates/ai/src/lib.rs) | Adapter | AI preferences, backend qualification and provider requests through alt-ai | domain, platform |
 | [`agr-media`](../crates/media/src/lib.rs) | Adapter, Qt | Image I/O and AVFoundation recognition, thumbnails and AI photo encoding | domain, platform |
 | [`agr-library`](../crates/library/src/lib.rs) | Adapter | The Neo4j library: connection, schema, jobs, imports, Update, removal, Browse and places | domain, platform, places |
-| [`agr-workflows`](../crates/workflows/src/lib.rs) | Workflows | Import, Describe, Analyze and queued-job dispatch | domain, library, takeout, ai |
+| [`agr-workflows`](../crates/workflows/src/lib.rs) | Workflows | Import, Describe, Analyze and queued-job dispatch | domain, library, takeout, ai; platform and places for tests only |
 | `agr-desktop` (root, binary `agentic-graph-rag`) | Composition, Qt | Controllers, workers, startup and integration tests that need native media | all |
 
 ```mermaid
@@ -61,7 +61,7 @@ Use feature modules inside the domain for jobs, import, evidence and claims, all
 | Sources, media and capture places | [Takeout source](../crates/takeout/src/source.rs) owns inventory, identity and matching, with [archive verification and streaming](../crates/takeout/src/source/archives.rs) separate. [Native media](../crates/media/src/lib.rs) implements the media port. [Geoapify](../crates/places/src/lib.rs) owns lookup, ledger and cache, with separate [geometry](../crates/places/src/geometry.rs). [Private files](../crates/platform/src/files.rs) owns safe file, directory and lock operations. |
 | Desktop | CXX-Qt controllers handle commands and delivery. [MainWindow.qml](../qml/MainWindow.qml) composes the destination pane components [Browse](../qml/BrowsePanes.qml), [Import](../qml/ImportPanes.qml), [Analyze](../qml/AnalyzePanes.qml) and [Update](../qml/UpdatePanes.qml), with explicit properties and signals. |
 
-`make check-boundaries` checks the package layers. Each Qt-free package builds and runs its own tests without Qt. Integration tests that need native media and a disposable Neo4j instance live in the desktop crate, under [library tests](../src/library_tests.rs) and [workflow tests](../src/workflow_tests.rs). The [test catalog](../scripts/test_suites.py) reads the packages from Cargo metadata and identifies focused validation for these modules. The following use-case contracts include planned features, whose implementation status is tracked in the [phase document](phase-1/phase-1.md).
+`make check-boundaries` checks the package layers. Each Qt-free package builds and runs its own tests without Qt. The [workflow integration tests](../crates/workflows/src/tests.rs) run in `agr-workflows` against a disposable Neo4j instance. They decode media through `agr_domain::media::testing::RecordedMedia`, which replays the native adapter's recorded output, and an `agr-media` test checks that recording against the native decoder. The [library tests](../src/library_tests.rs) that drive the job worker and the Update session stay in the desktop crate with native media. The [test catalog](../scripts/test_suites.py) reads the packages from Cargo metadata and identifies focused validation for these modules. The following use-case contracts include planned features, whose implementation status is tracked in the [phase document](phase-1/phase-1.md).
 
 ### Use cases and ports
 

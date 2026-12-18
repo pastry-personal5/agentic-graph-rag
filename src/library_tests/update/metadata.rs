@@ -250,11 +250,7 @@ pub(super) fn places_viewer_metadata_on_the_capture_timeline(
     let claimed = jobs.claim().unwrap().unwrap();
     assert_eq!(claimed.id, import.id);
     assert_eq!(
-        Runner(crate::workflow_tests::IntoServices::into_services(library)).run(
-            &claimed,
-            &cancel,
-            &|_, _| {}
-        ),
+        Runner(crate::library_tests::services(library)).run(&claimed, &cancel, &|_, _| {}),
         Outcome::Finished
     );
     assert_eq!(preview(&photo).media_id(), photo_id);

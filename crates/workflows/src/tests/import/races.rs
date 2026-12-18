@@ -414,7 +414,7 @@ pub(super) fn stale_repair_discards_after_removal(
         .unwrap();
     // The export bytes still supply a thumbnail.
     let written = root.join("repair-race").join(format!("{ENGLISH}/race.jpg"));
-    let media = agr_domain::media::MediaDecoder::read(&agr_media::NativeMedia, &written).unwrap();
+    let media = agr_domain::media::MediaDecoder::read(&*crate::tests::media(), &written).unwrap();
     let claim = library.fixture_claim("repair-race");
     let repair_session = session(library, "repair-race");
     // A stale repair cannot attach to the retired ID.

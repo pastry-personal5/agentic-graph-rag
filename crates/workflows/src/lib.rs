@@ -9,3 +9,6 @@ pub mod services;
 
 pub use runner::Runner;
 pub use services::Services;
+
+#[cfg(test)]
+mod tests;

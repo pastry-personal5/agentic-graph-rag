@@ -24,7 +24,7 @@ pub(super) fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc
         let claimed = jobs.claim().unwrap().unwrap();
         assert_eq!(claimed.id, queued.id);
         assert_eq!(
-            Runner(crate::workflow_tests::IntoServices::into_services(library)).run(
+            Runner(crate::library_tests::services(library)).run(
                 &claimed,
                 &Cancel::default(),
                 &|_, _| {}

@@ -65,7 +65,7 @@ fn configured_analysis(fixture: &FixtureLibrary, mock: Option<fn(&Call) -> Reply
         Some(mock) => agr_ai::execution::Service::with_fixture(directory, config, mock),
         None => agr_ai::execution::Service::new(directory, config, Default::default()).unwrap(),
     };
-    crate::workflow_tests::services(library, Some(ai))
+    crate::tests::services(library, Some(ai))
 }
 
 #[test]
@@ -761,7 +761,10 @@ fn disposable_neo4j_analyzes_with_ollama() {
     let export = temp.0.join("analyze-photos");
     fs::create_dir_all(export.join(ENGLISH)).unwrap();
     fs::copy(
-        "tests/fixtures/local.heic",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/local.heic"
+        ),
         export.join(ENGLISH).join("original.heic"),
     )
     .unwrap();

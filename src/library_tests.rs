@@ -13,3 +13,12 @@ pub(crate) fn writer(library: &Writable) -> UpdateWriter<'_> {
         media: &agr_media::NativeMedia,
     }
 }
+
+/// Workflow services without AI for a test library, with the native decoder.
+pub(crate) fn services(library: &std::sync::Arc<Writable>) -> agr_workflows::Services {
+    agr_workflows::Services {
+        library: library.clone(),
+        ai: None,
+        media: std::sync::Arc::new(agr_media::NativeMedia),
+    }
+}

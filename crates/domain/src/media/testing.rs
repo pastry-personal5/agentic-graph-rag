@@ -1,0 +1,112 @@
+//! A decoder that replays the native adapter's recorded output, so workflow
+//! tests run without Qt. `agr-media` checks the recording against the native
+//! decoder; regenerate it with `cargo run -p agr-media --example record_media`.
+
+use super::{AcceptPhoto, Media, MediaDecoder, PhotoFormat, PreparedPhoto};
+use crate::{ai::Kind, import::Issue, jobs::tasks::OriginalPhotoMetadata};
+use std::path::Path;
+
+mod recorded;
+
+/// The adapter's result for one format.
+#[derive(Clone, Copy)]
+pub struct Render {
+    /// The adapter offers the original file unchanged first.
+    pub reuses_original: bool,
+    /// What it encodes when the original is not offered or is rejected.
+    pub encoded: Option<&'static [u8]>,
+}
+
+#[derive(Clone)]
+pub struct Recording {
+    pub read: Result<Media, Issue>,
+    /// Indexed by `[other backends, oMLX]`, then in `PhotoFormat::ALL` order.
+    pub renders: [[Render; 3]; 2],
+    pub dimensions: [usize; 2],
+    pub metadata: OriginalPhotoMetadata,
+}
+
+/// Recognizes the recorded fixtures, and any input that extends one of them.
+pub struct RecordedMedia(Vec<(Vec<u8>, Recording)>);
+
+impl RecordedMedia {
+    /// `fixtures` pairs each recorded name with its bytes, as
+    /// `agr_platform::testing::media_fixtures` does.
+    pub fn new(fixtures: Vec<(&str, Vec<u8>)>) -> Self {
+        let mut entries: Vec<_> = fixtures
+            .into_iter()
+            .map(|(name, bytes)| (bytes, recorded::recording(name)))
+            .collect();
+        entries.sort_by_key(|(bytes, _)| std::cmp::Reverse(bytes.len()));
+        Self(entries)
+    }
+
+    fn find(&self, bytes: &[u8]) -> Option<&Recording> {
+        let (_, recording) = self
+            .0
+            .iter()
+            .find(|(fixture, _)| bytes.starts_with(fixture))?;
+        Some(recording)
+    }
+}
+
+impl MediaDecoder for RecordedMedia {
+    fn read(&self, path: &Path) -> Result<Media, Issue> {
+        let bytes = std::fs::read(path).map_err(|_| Issue::UnsupportedMedia)?;
+        self.find(&bytes)
+            .ok_or(Issue::UnsupportedMedia)?
+            .read
+            .clone()
+    }
+
+    fn render_original(
+        &self,
+        path: &Path,
+        formats: &[PhotoFormat],
+        backend: Kind,
+        accept: AcceptPhoto<'_>,
+    ) -> Option<PreparedPhoto> {
+        let original = std::fs::read(path).ok()?;
+        let recording = self.find(&original)?;
+        let renders = &recording.renders[usize::from(backend == Kind::Omlx)];
+        // Like the native encoder, try the source's own format first.
+        let source = match recording.metadata.format.as_deref() {
+            Some("public.jpeg") => Some(PhotoFormat::Jpeg),
+            Some("public.png") => Some(PhotoFormat::Png),
+            Some("org.webmproject.webp") => Some(PhotoFormat::Webp),
+            _ => None,
+        };
+        let order: Vec<_> = source.into_iter().chain(PhotoFormat::ALL).collect();
+        let allowed = || {
+            let mut seen = vec![];
+            order.iter().filter_map(move |&format| {
+                if !formats.contains(&format) || seen.contains(&format) {
+                    return None;
+                }
+                seen.push(format);
+                Some((
+                    format,
+                    renders[PhotoFormat::ALL.iter().position(|&f| f == format)?],
+                ))
+            })
+        };
+        // Then reuse the unchanged original before encoding.
+        let reused = allowed()
+            .filter(|(_, render)| render.reuses_original)
+            .map(|(format, _)| (format, original.clone()));
+        let encoded =
+            allowed().filter_map(|(format, render)| Some((format, render.encoded?.to_vec())));
+        // A rejected original gets one fresh encoding, as in the adapter.
+        reused
+            .take(1)
+            .chain(encoded.take(1))
+            .find_map(|(format, bytes)| {
+                Some(PreparedPhoto {
+                    bytes: accept(format, bytes)?,
+                    dimensions: recording.dimensions,
+                    metadata: recording.metadata.clone(),
+                    format,
+                })
+            })
+    }
+}

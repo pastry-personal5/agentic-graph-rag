@@ -27,7 +27,7 @@ pub struct Attempt {
     originals: HashMap<usize, Arc<agr_library::Staged>>,
     media: Arc<dyn MediaDecoder>,
     /// Largest number of bytes staged at one time.
-    #[cfg(feature = "test-support")]
+    #[cfg(test)]
     pub peak_staging: u64,
 }
 
@@ -99,7 +99,7 @@ fn attempt(
         prepared: None,
         originals: HashMap::new(),
         media,
-        #[cfg(feature = "test-support")]
+        #[cfg(test)]
         peak_staging: 0,
     }))
 }
@@ -236,12 +236,12 @@ impl Attempt {
         Ok(repaired)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(test)]
     pub fn inventory_bytes(&self) -> usize {
         self.source.inventory_bytes
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(test)]
     pub fn tar_scans(&self) -> u64 {
         self.source.tar_scans
     }
@@ -365,7 +365,7 @@ impl Attempt {
                 CopyError::Source(reason) => ImportError::Interrupted(reason),
                 CopyError::Destination => ImportError::Library(agr_library::Failure::Storage),
             })?;
-        #[cfg(feature = "test-support")]
+        #[cfg(test)]
         {
             self.peak_staging = self.peak_staging.max(self.source.work[position].bytes);
         }

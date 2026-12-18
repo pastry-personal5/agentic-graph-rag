@@ -40,6 +40,32 @@ pub mod testing {
     pub const CLIP_MP4: &[u8] = include_bytes!("../../../tests/fixtures/clip.mp4");
     pub const CLIP_MOV: &[u8] = include_bytes!("../../../tests/fixtures/clip.mov");
 
+    /// Every sample whose decoding `agr_domain::media::testing` records, by
+    /// fixture name. Inputs that extend one of these decode the same way.
+    pub fn media_fixtures() -> Vec<(&'static str, Vec<u8>)> {
+        macro_rules! fixture {
+            ($name:literal) => {
+                (
+                    $name,
+                    include_bytes!(concat!("../../../tests/fixtures/", $name)).to_vec(),
+                )
+            };
+        }
+        vec![
+            fixture!("offset.jpg"),
+            fixture!("local.heic"),
+            fixture!("clip.mp4"),
+            fixture!("clip.mov"),
+            ("broken.mp4", broken_video()),
+            ("invalid-gps.jpg", invalid_gps_jpeg()),
+            fixture!("gps-zero.heic"),
+            fixture!("no-gps.jpg"),
+            fixture!("pixel.webp"),
+            fixture!("readable-brand.jpg"),
+            fixture!("blurred-brand.jpg"),
+        ]
+    }
+
     /// A clip with a valid description and destroyed frames.
     pub fn broken_video() -> Vec<u8> {
         let mut bytes = CLIP_MP4.to_vec();
@@ -47,6 +73,19 @@ pub mod testing {
         // AVAssetWriter stores the size in 64 bits after the name.
         let size = u64::from_be_bytes(bytes[start + 4..start + 12].try_into().unwrap()) as usize;
         bytes[start + 12..start - 4 + size].fill(0);
+        bytes
+    }
+
+    /// `offset.jpg` with an out-of-range EXIF latitude and an intact image.
+    pub fn invalid_gps_jpeg() -> Vec<u8> {
+        // The fixture stores latitude as 33 degrees and 30 minutes in EXIF rationals.
+        let latitude = [0, 0, 0, 33, 0, 0, 0, 1, 0, 0, 0, 30, 0, 0, 0, 1];
+        let mut bytes = OFFSET_JPEG.to_vec();
+        let offset = bytes
+            .windows(latitude.len())
+            .position(|window| window == latitude)
+            .unwrap();
+        bytes[offset + 3] = 100;
         bytes
     }
 

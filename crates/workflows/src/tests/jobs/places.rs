@@ -15,35 +15,27 @@ fn disposable_neo4j_resumes_capture_place() {
         &mut files,
         ENGLISH,
         "gps.jpg",
-        include_bytes!("../../../tests/fixtures/offset.jpg").to_vec(),
+        include_bytes!("../../../../../tests/fixtures/offset.jpg").to_vec(),
     );
     pair(
         &mut files,
         ENGLISH,
         "no-gps.heic",
-        include_bytes!("../../../tests/fixtures/local.heic").to_vec(),
+        include_bytes!("../../../../../tests/fixtures/local.heic").to_vec(),
     );
     pair(
         &mut files,
         ENGLISH,
         "gps-zero.heic",
-        include_bytes!("../../../tests/fixtures/gps-zero.heic").to_vec(),
+        include_bytes!("../../../../../tests/fixtures/gps-zero.heic").to_vec(),
     );
     pair(
         &mut files,
         ENGLISH,
         "no-gps.jpg",
-        include_bytes!("../../../tests/fixtures/no-gps.jpg").to_vec(),
+        include_bytes!("../../../../../tests/fixtures/no-gps.jpg").to_vec(),
     );
-    // The fixture stores latitude as 33 degrees and 30 minutes in EXIF
-    // rationals. Keep its image intact while making the latitude invalid.
-    let mut invalid_gps = OFFSET_JPEG.to_vec();
-    let latitude = [0, 0, 0, 33, 0, 0, 0, 1, 0, 0, 0, 30, 0, 0, 0, 1];
-    let offset = invalid_gps
-        .windows(latitude.len())
-        .position(|bytes| bytes == latitude)
-        .unwrap();
-    invalid_gps[offset + 3] = 100;
+    let invalid_gps = agr_platform::testing::invalid_gps_jpeg();
     pair(&mut files, ENGLISH, "invalid-gps.jpg", invalid_gps);
     write_folder(&root, &files);
     fs::write(
@@ -115,7 +107,7 @@ fn disposable_neo4j_resumes_capture_place() {
                 Ok(r#"{"results":[{"city":"Fixture locality","country":"Fixture country","result_type":"city","datasource":{"attribution":"© OpenStreetMap contributors"}}]}"#.as_bytes().to_vec())
             },
         )));
-        crate::workflow_tests::services(library, ai)
+        crate::tests::services(library, ai)
     };
 
     let services = open_library();
@@ -330,7 +322,7 @@ fn disposable_neo4j_skips_import_capture_places() {
     agr_ai::preferences::save(&prefs, &preferences, agr_ai::preferences::FileState::Ready).unwrap();
 
     static REQUESTS: AtomicUsize = AtomicUsize::new(0);
-    let gps_zero = include_bytes!("../../../tests/fixtures/gps-zero.heic").to_vec();
+    let gps_zero = include_bytes!("../../../../../tests/fixtures/gps-zero.heic").to_vec();
     let open_library = || {
         let mut library = fixture.open("app").unwrap();
         let ai = Some(agr_ai::execution::Service::with_fixture(
@@ -362,7 +354,7 @@ fn disposable_neo4j_skips_import_capture_places() {
                 }
             },
         )));
-        crate::workflow_tests::services(library, ai)
+        crate::tests::services(library, ai)
     };
     let owner = "skip-place@example.invalid";
     let off_root = inputs.0.join("off");
@@ -399,7 +391,7 @@ fn disposable_neo4j_skips_import_capture_places() {
     let mut files = vec![];
     pair(&mut files, ENGLISH, "00.jpg", jpeg(100));
     pair(&mut files, ENGLISH, "01.heic", gps_zero);
-    let no_gps = include_bytes!("../../../tests/fixtures/no-gps.jpg");
+    let no_gps = include_bytes!("../../../../../tests/fixtures/no-gps.jpg");
     for index in 2..MAX_BATCH_ENTRIES {
         pair(
             &mut files,
@@ -550,7 +542,7 @@ fn disposable_neo4j_resumes_update_capture_place() {
         }
         Ok(br#"{"results":[{"state":"Fixture region","country":"Fixture country","result_type":"state"}]}"#.to_vec())
     })));
-    let services = crate::workflow_tests::services(library, ai);
+    let services = crate::tests::services(library, ai);
     let library = services.library.clone();
     let store = Jobs(library.clone());
     let response =
@@ -578,11 +570,11 @@ fn disposable_neo4j_resumes_update_capture_place() {
         limit: 10,
     };
     let describe = |request: &update::Request<'_>, item: &VerifiedItem, bytes: Option<&[u8]>| {
-        agr_workflows::describe::describe_slide(&services, &viewer, request, item, bytes)
+        crate::describe::describe_slide(&services, &viewer, request, item, bytes)
     };
     let run = |job: &Job| {
         update::run_foreground_describing(
-            &crate::library_tests::writer(&library),
+            &crate::tests::writer(&library),
             &viewer,
             job,
             &Playback::default(),
@@ -643,7 +635,7 @@ fn disposable_neo4j_resumes_update_capture_place() {
     let queued = store.claim().unwrap().unwrap();
     let run_queued = |claim: &Job| {
         update::run_describing(
-            &crate::library_tests::writer(&library),
+            &crate::tests::writer(&library),
             &viewer,
             claim,
             &Default::default(),
@@ -699,7 +691,7 @@ fn disposable_neo4j_resumes_update_capture_place() {
 
     let changed = PhotoViewer {
         item: viewer.item.clone(),
-        original: include_bytes!("../../../tests/fixtures/gps-zero.heic"),
+        original: include_bytes!("../../../../../tests/fixtures/gps-zero.heic"),
         downloads: Default::default(),
         advances: Default::default(),
     };
@@ -711,11 +703,11 @@ fn disposable_neo4j_resumes_update_capture_place() {
     let claimed = store.claim().unwrap().unwrap();
     let describe_changed =
         |request: &update::Request<'_>, item: &VerifiedItem, bytes: Option<&[u8]>| {
-            agr_workflows::describe::describe_slide(&services, &changed, request, item, bytes)
+            crate::describe::describe_slide(&services, &changed, request, item, bytes)
         };
     assert_eq!(
         update::run_describing(
-            &crate::library_tests::writer(&library),
+            &crate::tests::writer(&library),
             &changed,
             &claimed,
             &Default::default(),

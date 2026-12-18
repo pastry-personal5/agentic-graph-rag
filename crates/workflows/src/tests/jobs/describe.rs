@@ -321,7 +321,10 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
     let export = inputs.0.join("originals");
     fs::create_dir_all(export.join(ENGLISH)).unwrap();
     fs::copy(
-        "tests/fixtures/local.heic",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/local.heic"
+        ),
         export.join(ENGLISH).join("original.heic"),
     )
     .unwrap();
@@ -340,7 +343,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
     if check_labels {
         for name in ["readable-brand.jpg", "blurred-brand.jpg"] {
             fs::copy(
-                Path::new("tests/fixtures").join(name),
+                Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures")).join(name),
                 export.join(ENGLISH).join(name),
             )
             .unwrap();
@@ -405,7 +408,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
         )
         .unwrap(),
     });
-    let services = crate::workflow_tests::services(library, ai);
+    let services = crate::tests::services(library, ai);
     let queue = open(&services, true);
     let mut job = request("original-photos", "photos@example.invalid", &export);
     if !live {
@@ -554,7 +557,10 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
         let mixed = inputs.0.join("mixed");
         fs::create_dir_all(mixed.join(ENGLISH)).unwrap();
         fs::copy(
-            "tests/fixtures/pixel.webp",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/fixtures/pixel.webp"
+            ),
             mixed.join(ENGLISH).join("failed.webp"),
         )
         .unwrap();
@@ -608,16 +614,16 @@ fn verify_described_update(fixture: &FixtureLibrary, services: &Services) {
     let (job, _) = store.begin_update(request.clone(), None, 1).unwrap();
     let viewer = PhotoViewer {
         item,
-        original: include_bytes!("../../../tests/fixtures/offset.jpg"),
+        original: include_bytes!("../../../../../tests/fixtures/offset.jpg"),
         downloads: Default::default(),
         advances: Default::default(),
     };
     let describe = |request: &update::Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
-        agr_workflows::describe::describe_slide(services, &viewer, request, item, original)
+        crate::describe::describe_slide(services, &viewer, request, item, original)
     };
     let run = |job: &Job| {
         update::run_foreground_describing(
-            &crate::library_tests::writer(library),
+            &crate::tests::writer(library),
             &viewer,
             job,
             &Playback::default(),
@@ -665,11 +671,11 @@ fn verify_described_update(fixture: &FixtureLibrary, services: &Services) {
     );
 
     let viewer = PhotoViewer {
-        original: include_bytes!("../../../tests/fixtures/readable-brand.jpg"),
+        original: include_bytes!("../../../../../tests/fixtures/readable-brand.jpg"),
         ..viewer
     };
     let describe = |request: &update::Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
-        agr_workflows::describe::describe_slide(services, &viewer, request, item, original)
+        crate::describe::describe_slide(services, &viewer, request, item, original)
     };
     for (id, used, described) in [
         ("original-legacy-update", 2, 1),
@@ -686,7 +692,7 @@ fn verify_described_update(fixture: &FixtureLibrary, services: &Services) {
         assert_eq!(legacy.id, id);
         assert_eq!(
             update::run_describing(
-                &crate::library_tests::writer(library),
+                &crate::tests::writer(library),
                 &viewer,
                 &legacy,
                 &Default::default(),
@@ -722,10 +728,10 @@ fn verify_changed_download(
     let run = |job: &Job, viewer: &PhotoViewer| {
         let describe =
             |request: &update::Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
-                agr_workflows::describe::describe_slide(services, viewer, request, item, original)
+                crate::describe::describe_slide(services, viewer, request, item, original)
             };
         update::run_foreground_describing(
-            &crate::library_tests::writer(library),
+            &crate::tests::writer(library),
             viewer,
             job,
             &Playback::default(),
@@ -768,7 +774,7 @@ fn verify_changed_download(
 
     request.id = "changed-download".into();
     request.limit = 1;
-    viewer.original = include_bytes!("../../../tests/fixtures/offset.jpg");
+    viewer.original = include_bytes!("../../../../../tests/fixtures/offset.jpg");
     let (job, _) = store.begin_update(request.clone(), None, 1).unwrap();
     assert_eq!(run(&job, &viewer), jobs::Outcome::CallLimit);
     store.interrupt_update(&job, Reason::CallLimit).unwrap();
@@ -779,7 +785,7 @@ fn verify_changed_download(
     let (resumed, _) = store
         .begin_update(request.clone(), Some(&job.id), 1)
         .unwrap();
-    viewer.original = include_bytes!("../../../tests/fixtures/blurred-brand.jpg");
+    viewer.original = include_bytes!("../../../../../tests/fixtures/blurred-brand.jpg");
     assert_eq!(run(&resumed, &viewer), jobs::Outcome::Finished);
     let failed = store.job(&job.id).unwrap().unwrap();
     assert_eq!(

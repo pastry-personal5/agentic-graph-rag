@@ -5,6 +5,7 @@ PYTHON ?= python3
 BASE ?= HEAD
 SUITES ?=
 EXCLUDE ?=
+JOBS ?= 4
 VERBOSE ?=
 
 .PHONY: help run run-trace dev-run-mac dev-run-trace-mac rel-run-mac dev-build rel-build fmt fmt-check lint test test-list test-quick test-focused test-changed test-automated test-full check-docs check-boundaries check clean
@@ -26,7 +27,7 @@ help:
 		'test' 'Run Rust tests' \
 		'test-list' 'List selectable suites and prerequisites' \
 		'test-quick' 'Run the independent Rust core' \
-		'test-focused' 'Run SUITES (comma-separated); optional EXCLUDE' \
+		'test-focused' 'Run SUITES (comma-separated); optional EXCLUDE, JOBS (default 4)' \
 		'test-changed' 'Select tests from changed paths relative to BASE' \
 		'test-automated' 'Run all non-service Rust and Qt Quick suites' \
 		'test-full' 'Run automated and disposable Neo4j suites' \
@@ -73,19 +74,19 @@ test-list:
 	@$(PYTHON) -B scripts/test_suites.py list
 
 test-quick:
-	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py quick --exclude "$(EXCLUDE)" $(VERBOSE)
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py quick --exclude "$(EXCLUDE)" --jobs "$(JOBS)" $(VERBOSE)
 
 test-focused:
-	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py focused --suites "$(SUITES)" --exclude "$(EXCLUDE)" $(VERBOSE)
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py focused --suites "$(SUITES)" --exclude "$(EXCLUDE)" --jobs "$(JOBS)" $(VERBOSE)
 
 test-changed:
-	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py changed --base "$(BASE)" --exclude "$(EXCLUDE)" $(VERBOSE)
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py changed --base "$(BASE)" --exclude "$(EXCLUDE)" --jobs "$(JOBS)" $(VERBOSE)
 
 test-automated:
-	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py focused --suites automated --exclude "$(EXCLUDE)" $(VERBOSE)
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py focused --suites automated --exclude "$(EXCLUDE)" --jobs "$(JOBS)" $(VERBOSE)
 
 test-full:
-	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py full --exclude "$(EXCLUDE)" $(VERBOSE)
+	@CARGO="$(CARGO)" $(PYTHON) -B scripts/test_suites.py full --exclude "$(EXCLUDE)" --jobs "$(JOBS)" $(VERBOSE)
 
 check-docs:
 	@$(PYTHON) -B scripts/check_docs.py

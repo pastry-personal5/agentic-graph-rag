@@ -2,6 +2,7 @@
 """Select native test suites, capture diagnostics, and report actual results."""
 
 import argparse
+import concurrent.futures
 from dataclasses import dataclass
 import json
 import os
@@ -11,6 +12,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from functools import cache
 
@@ -82,9 +84,9 @@ def database(name, selectors, paths, level="database"):
 
 database("db-init", "disposable_neo4j_recovers_planned_initialization", "crates/library/src/neo4j crates/library/src/settings crates/library/src/writable crates/library/src/native crates/library/src/lib.rs crates/domain/src/library.rs")
 database("db-upgrade", "disposable_neo4j_upgrades_a_previous_library", "crates/library/src/neo4j crates/library/src/writable crates/domain/src/library.rs", "upgrade")
-database("db-import", "disposable_neo4j_imports_and_recovers", "crates/workflows/src/import src/workflow_tests/ crates/library/src/imports crates/library/src/merge crates/library/src/writes")
+database("db-import", "disposable_neo4j_imports_and_recovers", "crates/workflows/src/import crates/workflows/src/tests/ crates/library/src/imports crates/library/src/merge crates/library/src/writes")
 database("db-receipts", "disposable_neo4j_import_interruptions disposable_neo4j_update_receipts disposable_neo4j_update_preserves_interrupted_order", "crates/library/src/imports crates/library/src/updates crates/library/src/writes")
-database("db-import-repair", "disposable_neo4j_import_duplicate_report disposable_neo4j_import_thumbnail_repair", "crates/library/src/duplicates crates/library/src/writable src/workflow_tests/import/reports src/workflow_tests/import/recovery")
+database("db-import-repair", "disposable_neo4j_import_duplicate_report disposable_neo4j_import_thumbnail_repair", "crates/library/src/duplicates crates/library/src/writable crates/workflows/src/tests/import/reports crates/workflows/src/tests/import/recovery")
 database("db-jobs", "disposable_neo4j_runs_the_job_queue disposable_neo4j_accounts_for_ai_tasks", "crates/workflows/src/runner src/job_worker crates/workflows/src/import/runner crates/library/src/jobs crates/library/src/tasks crates/library/src/describe crates/domain/src/jobs/")
 database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
 database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
@@ -93,7 +95,7 @@ database("db-browse", "disposable_neo4j_browses_capture_time", "crates/library/s
 database("db-update", "disposable_neo4j_updates_the_library", "crates/library/src/updates crates/library/src/sessions src/library_tests/update src/viewer_playback src/library_update crates/domain/src/update")
 database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
-database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports src/workflow_tests/jobs/history")
+database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
 database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx", "", "live-db")
 database("live-ollama", "disposable_neo4j_checks_ollama_photo_input disposable_neo4j_describes_original_takeout_with_ollama disposable_neo4j_analyzes_with_ollama", "", "live-db")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
@@ -152,6 +154,22 @@ RUST_TOTAL = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) i
 QML_TOTAL = re.compile(r"Totals: (\d+) passed, (\d+) failed, (\d+) skipped")
 
 
+# Each scenario starts its own Neo4j server, so these suites can run side by side.
+# The upgrade suite restarts its server without retrying, and a parallel start
+# could take the port it frees, so it runs alone.
+PARALLEL = {"database"}
+# Timing and live provider suites run alone, after the rest.
+LAST = {"live", "live-db", "expensive-db"}
+
+
+def phases(selected):
+    """Split the selection into sequential, parallel and final phases, in catalog order."""
+    groups = [([name for name in selected if SUITES[name].level not in PARALLEL | LAST], False),
+              ([name for name in selected if SUITES[name].level in PARALLEL], True),
+              ([name for name in selected if SUITES[name].level in LAST], False)]
+    return [group for group in groups if group[0]]
+
+
 def totals(output, pattern):
     matches = pattern.findall(output)
     return tuple(sum(int(row[index]) for row in matches) for index in range(3))
@@ -164,9 +182,10 @@ class Run:
         self.directory = Path(tempfile.mkdtemp(prefix="run-", dir=target))
         self.verbose = verbose
         self.excluded = excluded
-        self.failures = []
-        self.results = []
         self.rust_names = None
+        self.discovery_error = None
+        # Set on Ctrl-C so running suites stop before their next scenario.
+        self.stopping = threading.Event()
         self.cargo = os.environ.get("CARGO", "cargo")
 
     def cargo_command(self, level, selector="", ignored=False, package=None):
@@ -185,23 +204,64 @@ class Run:
 
     def rust_name(self, suffix):
         """Find the one package and full test name that end with `suffix`."""
-        if self.rust_names is None:
-            self.rust_names = []
-            with (self.directory / "discovery.log").open("w") as log:
-                for package in packages():
-                    result = subprocess.run([self.cargo, "test", "--quiet", "-p", package, "--", "--list"],
-                                            capture_output=True, text=True)
-                    log.write(result.stdout + result.stderr)
-                    if result.returncode:
-                        raise RuntimeError("Rust test discovery failed; see discovery.log")
-                    self.rust_names += [(package, line.removesuffix(": test")) for line in result.stdout.splitlines()
-                                        if line.endswith(": test")]
+        self.discover()
         matches = [match for match in self.rust_names if match[1].rsplit("::", 1)[-1] == suffix]
         if len(matches) != 1:
             raise RuntimeError(f"{suffix}: expected exactly one test, found {len(matches)}")
         return matches[0]
 
-    def execute(self, command, log, env=None):
+    def discover(self):
+        """List every package's tests once, before suites run in parallel."""
+        if self.discovery_error:
+            raise self.discovery_error
+        if self.rust_names is None:
+            try:
+                self.rust_names = []
+                with (self.directory / "discovery.log").open("w") as log:
+                    for package in packages():
+                        result = subprocess.run([self.cargo, "test", "--quiet", "-p", package, "--", "--list"],
+                                                capture_output=True, text=True)
+                        log.write(result.stdout + result.stderr)
+                        if result.returncode:
+                            raise RuntimeError("Rust test discovery failed; see discovery.log")
+                        self.rust_names += [(package, line.removesuffix(": test")) for line in result.stdout.splitlines()
+                                            if line.endswith(": test")]
+            except Exception as error:
+                # Every suite that needs a test name reports this as blocked.
+                self.rust_names, self.discovery_error = None, error
+                raise
+
+    def run_phase(self, names, jobs):
+        """Run suites up to `jobs` at a time; results keep the order of `names`."""
+        def guarded(name):
+            try:
+                return self.run_suite(name)
+            except Exception as error:  # A crashed worker must not hide the other suites.
+                text = f"{name}: blocked\n  {error}"
+                return {"suite": name, "status": "blocked", "passed": 0, "failed": 0, "skipped": 0,
+                        "seconds": 0, "output_bytes": 0, "reason": str(error), "commands": [],
+                        "failures": [], "live_provider_calls": 0, "live_provider_tokens": 0, "log": None}, text
+        if jobs == 1:
+            return [guarded(name) for name in names]
+        try:
+            self.discover()
+        except Exception:
+            pass  # Each suite reports the stored error as blocked.
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+        futures = {pool.submit(guarded, name): name for name in names}
+        try:
+            for future in concurrent.futures.as_completed(futures):
+                print(f"{futures[future]}: done", flush=True)
+        except KeyboardInterrupt:
+            # Drop queued suites; running ones stop before their next scenario
+            # and clean up their Neo4j servers on the way out.
+            self.stopping.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+        pool.shutdown()
+        return [future.result() for future in futures]
+
+    def execute(self, command, log, failures, env=None):
         log.write((f"\n$ {shlex.join(command)}\n").encode())
         log.flush()
         start = log.tell()
@@ -215,13 +275,13 @@ class Run:
             log.write(b"No selected tests executed.\n")
             result = 1
         if result:
-            self.failures.append({"command": command, "excerpt": "\n".join(output.splitlines()[-20:])})
+            failures.append({"command": command, "excerpt": "\n".join(output.splitlines()[-20:])})
         return result
 
     def run_suite(self, name):
         suite = SUITES[name]
         start = time.monotonic()
-        self.failures = []
+        failures = []
         path = self.directory / f"{name}.log"
         commands = []
         status = "passed"
@@ -229,29 +289,31 @@ class Run:
         with path.open("wb") as log:
             try:
                 for selector in suite.selectors:
+                    if self.stopping.is_set():
+                        raise RuntimeError("interrupted")
                     if suite.level in ("core", "rust"):
                         command = self.cargo_command(suite.level, selector, package=suite.package)
                         commands.append(command)
-                        result = self.execute(command, log)
+                        result = self.execute(command, log, failures)
                     elif suite.level in ("qml", "browser"):
                         command = ["qmltestrunner", "-input", "tests/" + selector]
                         if suite.level == "browser":
                             command = [sys.executable, "tests/viewer_server.py", *command]
                         commands.append(command)
-                        result = self.execute(command, log, dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen")))
+                        result = self.execute(command, log, failures, dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen")))
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
                         commands.append(command)
                         if suite.level == "live":
-                            result = self.execute(command, log)
+                            result = self.execute(command, log, failures)
                         else:
                             with disposable_neo4j(log) as (env, root):
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
                                     env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "10-populated")
-                                result = self.execute(command, log, env)
+                                result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
                                     backup = root / "backup"
@@ -259,7 +321,7 @@ class Run:
                                     subprocess.run(["neo4j-admin", "database", "dump", "neo4j", f"--to-path={backup}"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
                                     subprocess.run(["neo4j", "start"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
                                     env["AGR_FIXTURE_BACKUP"] = str(backup / "neo4j.dump")
-                                    result = self.execute(command, log, env)
+                                    result = self.execute(command, log, failures, env)
                     if result:
                         status = "failed"
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -273,23 +335,23 @@ class Run:
         if status == "passed" and suite.level == "browser" and skipped:
             status, reason = "failed", "browser tests unexpectedly skipped"
         elapsed = round(time.monotonic() - start, 2)
-        print(f"{name}: {status} ({passed} passed, {failed} failed, {skipped} skipped; {elapsed:.2f}s)", flush=True)
+        lines = [f"{name}: {status} ({passed} passed, {failed} failed, {skipped} skipped; {elapsed:.2f}s)"]
         if reason:
-            print(f"  {reason}")
+            lines.append(f"  {reason}")
         if self.verbose:
-            print(output)
+            lines.append(output)
         elif status != "passed":
-            for failure in self.failures:
-                print(failure["excerpt"])
-                print("  command:", shlex.join(failure["command"]))
-            if not self.failures:
-                print("\n".join(output.splitlines()[-24:]))
-            print(f"  log: {path.relative_to(ROOT)}")
-        self.results.append({"suite": name, "status": status, "passed": passed, "failed": failed,
-                             "skipped": skipped, "seconds": elapsed, "output_bytes": path.stat().st_size,
-                             "reason": reason, "commands": commands, "failures": self.failures,
-                             "live_provider_calls": None if suite.level in ("live", "live-db") else 0,
-                             "live_provider_tokens": None if suite.level in ("live", "live-db") else 0, "log": str(path.relative_to(ROOT))})
+            for failure in failures:
+                lines += [failure["excerpt"], "  command: " + shlex.join(failure["command"])]
+            if not failures:
+                lines.append("\n".join(output.splitlines()[-24:]))
+            lines.append(f"  log: {path.relative_to(ROOT)}")
+        return {"suite": name, "status": status, "passed": passed, "failed": failed,
+                "skipped": skipped, "seconds": elapsed, "output_bytes": path.stat().st_size,
+                "reason": reason, "commands": commands, "failures": failures,
+                "live_provider_calls": None if suite.level in ("live", "live-db") else 0,
+                "live_provider_tokens": None if suite.level in ("live", "live-db") else 0,
+                "log": str(path.relative_to(ROOT))}, "\n".join(lines)
 
 
 def main():
@@ -301,11 +363,15 @@ def main():
     parser.add_argument("--exclude", default="")
     parser.add_argument("--base", default="HEAD")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--jobs", type=int, default=os.environ.get("JOBS") or "4")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     if args.mode == "list":
         for name, suite in SUITES.items():
             print(f"{name:17} {suite.requirement}; {', '.join(suite.selectors) or 'all'}")
         print("Groups:", ", ".join(GROUPS))
+        print("Database suites run JOBS at a time (default 4); live suites and scale run alone.")
         return 0
     reasons = {}
     try:
@@ -329,13 +395,23 @@ def main():
     print(f"{args.mode}: {', '.join(selected)}; {len(omitted)} other suites omitted", flush=True)
     if excluded:
         print("Excluded:", ", ".join(sorted(excluded)), flush=True)
-    for name in selected:
-        runner.run_suite(name)
+    results = []
+    for names, parallel in phases(selected):
+        if parallel:
+            done = runner.run_phase(names, args.jobs)
+            results += [result for result, _ in done]
+            for _, text in done:
+                print(text, flush=True)
+        else:
+            for name in names:
+                result, text = runner.run_phase([name], 1)[0]
+                results.append(result)
+                print(text, flush=True)
     report = runner.directory / "report.json"
     report.write_text(json.dumps({"mode": args.mode, "selected": selected, "omitted": omitted,
-                                  "selection_reasons": reasons, "results": runner.results}, indent=2) + "\n")
+                                  "selection_reasons": reasons, "results": results}, indent=2) + "\n")
     print(f"Report: {report.relative_to(ROOT)}")
-    return int(any(result["status"] != "passed" for result in runner.results))
+    return int(any(result["status"] != "passed" for result in results))
 
 
 if __name__ == "__main__":

@@ -22,7 +22,8 @@ LAYERS = {
     "agr-ai": {"agr-domain", "agr-platform"},
     "agr-media": {"agr-domain", "agr-platform"},
     "agr-library": {"agr-domain", "agr-platform", "agr-places"},
-    "agr-workflows": {"agr-domain", "agr-library", "agr-takeout", "agr-ai"},
+    "agr-workflows": {"agr-domain", "agr-platform", "agr-places", "agr-library", "agr-takeout",
+                      "agr-ai"},
     "agr-desktop": {"agr-domain", "agr-platform", "agr-places", "agr-takeout", "agr-ai",
                     "agr-media", "agr-library", "agr-workflows"},
 }

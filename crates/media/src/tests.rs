@@ -297,3 +297,46 @@ fn noisy_bitmap(width: u32, height: u32) -> Vec<u8> {
     }
     bitmap
 }
+
+/// Workflow tests decode through the recording, so it must give the native
+/// output for every fixture, for the extended copies those tests make, and
+/// for every format set either backend class can ask for.
+#[test]
+fn recorded_media_matches_native() {
+    use agr_domain::media::{MediaDecoder, testing::RecordedMedia};
+    let recorded = RecordedMedia::new(agr_platform::testing::media_fixtures());
+    let directory = TempDirectory::new();
+    let mut inputs = vec![b"not an image".to_vec()];
+    for (_, bytes) in agr_platform::testing::media_fixtures() {
+        inputs.push([&bytes[..], &7u64.to_be_bytes()].concat());
+        inputs.push([&bytes[..], b"\0\0\0\x08free"].concat());
+        inputs.push(bytes);
+    }
+    let summary = |photo: Option<PreparedPhoto>| {
+        photo.map(|photo| (photo.bytes, photo.dimensions, photo.format, photo.metadata))
+    };
+    for (index, bytes) in inputs.iter().enumerate() {
+        let path = directory.0.join(format!("{index}.{}", extension(bytes)));
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(
+            recorded.read(&path),
+            NativeMedia.read(&path),
+            "input {index}"
+        );
+        for backend in [Kind::Ollama, Kind::Omlx] {
+            for mask in 1..8 {
+                let formats: Vec<_> = PhotoFormat::ALL
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(bit, _)| mask & (1 << bit) != 0)
+                    .map(|(_, format)| format)
+                    .collect();
+                assert_eq!(
+                    summary(recorded.render_original(&path, &formats, backend, &accept)),
+                    summary(render(&path, &formats, backend)),
+                    "input {index}, {backend:?}, {formats:?}"
+                );
+            }
+        }
+    }
+}

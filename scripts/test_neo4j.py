@@ -1,4 +1,7 @@
-"""One isolated Neo4j process per integration scenario."""
+"""One isolated Neo4j process per integration scenario. A failed start is
+retried on fresh ports, because parallel suites can race for a free port."""
+
+ATTEMPTS = 3
 
 import base64
 import contextlib
@@ -6,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -14,11 +18,16 @@ import urllib.request
 import uuid
 
 
-@contextlib.contextmanager
-def disposable_neo4j(log):
+def installation():
     home = Path(os.environ.get("AGR_TEST_NEO4J_HOME", "/opt/homebrew/opt/neo4j/libexec")).resolve()
     if not (home / "conf/neo4j.conf").is_file() or not shutil.which("neo4j") or not shutil.which("neo4j-admin"):
         raise RuntimeError("Neo4j Community installation and CLI required")
+    return home
+
+
+def launch(log, home):
+    """Start one private server and wait until it answers. A failed start
+    stops what it started and removes its root before re-raising."""
     root = Path(tempfile.mkdtemp(prefix="agentic-m37-", dir="/private/tmp"))
     for name in ("app", "conf", "data", "logs", "run", "import", "plugins"):
         (root / name).mkdir(mode=0o700)
@@ -89,12 +98,56 @@ server.memory.pagecache.size=128m
                 time.sleep(0.25)
         else:
             raise RuntimeError("disposable Neo4j did not become ready")
+        return env, root
+    except BaseException:
+        if started or (root / "run/neo4j.pid").exists():
+            stop(root, env, log)
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+
+
+@contextlib.contextmanager
+def disposable_neo4j(log):
+    home = installation()
+    for attempt in range(ATTEMPTS):
+        try:
+            env, root = launch(log, home)
+            break
+        except (RuntimeError, subprocess.SubprocessError):
+            # Parallel suites can pick the same free port; try again with new ones.
+            if attempt == ATTEMPTS - 1:
+                raise
+    try:
         yield env, root
     finally:
         # A failed start can have left a PID file; stop only this private service.
-        if started or (root / "run/neo4j.pid").exists():
-            stopped = subprocess.run(["neo4j", "stop"], env=env, stdout=log,
-                                     stderr=subprocess.STDOUT, timeout=120)
-            if stopped.returncode and (root / "run/neo4j.pid").exists():
-                raise RuntimeError(f"could not stop disposable Neo4j at {root}")
+        if (root / "run/neo4j.pid").exists():
+            stop(root, env, log)
         shutil.rmtree(root)
+
+
+def stop(root, env, log):
+    """Kill the private service: its data is deleted next, so a graceful
+    shutdown would only spend time checkpointing it."""
+    pid_file = root / "run/neo4j.pid"
+    try:
+        pid = int(pid_file.read_text().strip())
+        command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                                 capture_output=True, text=True).stdout
+    except (OSError, ValueError):
+        pid, command = None, ""
+    # The PID file can outlive its process; never signal a process outside this root.
+    if pid and str(root / "conf") in command:
+        os.kill(pid, signal.SIGKILL)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        raise RuntimeError(f"could not stop disposable Neo4j at {root}")
+    stopped = subprocess.run(["neo4j", "stop"], env=env, stdout=log,
+                             stderr=subprocess.STDOUT, timeout=120)
+    if stopped.returncode and pid_file.exists():
+        raise RuntimeError(f"could not stop disposable Neo4j at {root}")

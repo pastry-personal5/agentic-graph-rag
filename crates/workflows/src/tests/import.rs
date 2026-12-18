@@ -1,5 +1,6 @@
 //! Runs complete imports against a disposable Neo4j instance.
 
+use crate::import::*;
 use agr_domain::browse::Located;
 use agr_domain::import::Counts;
 use agr_domain::import::{Account, Hasher, Interruption, Issue, Receipt};
@@ -13,7 +14,6 @@ use agr_library::{
 };
 use agr_takeout::source::{Limits, Selection};
 use agr_takeout::testing::*;
-use agr_workflows::import::*;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -57,7 +57,7 @@ fn open(
         &account,
         selection.clone(),
         Limits::default(),
-        std::sync::Arc::new(agr_media::NativeMedia),
+        crate::tests::media(),
     )
 }
 
@@ -74,7 +74,7 @@ fn reopen(
         &Account::new(owner)?,
         selection.clone(),
         Limits::default(),
-        std::sync::Arc::new(agr_media::NativeMedia),
+        crate::tests::media(),
     )
 }
 

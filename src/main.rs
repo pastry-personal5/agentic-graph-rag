@@ -23,8 +23,6 @@ mod viewer_controller;
 mod viewer_playback;
 #[cfg(target_os = "macos")]
 mod webengine;
-#[cfg(all(test, target_os = "macos"))]
-mod workflow_tests;
 
 use std::{
     io,

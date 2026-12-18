@@ -11,10 +11,7 @@ pub(super) fn drive_update_through_queue(fixture: &FixtureLibrary, library: &Arc
     let viewer = port.attach();
     let queue = JobQueue::open(
         Jobs(library.clone()),
-        Runner::new(
-            crate::workflow_tests::IntoServices::into_services(library),
-            port,
-        ),
+        Runner::new(crate::library_tests::services(library), port),
         false,
         Box::new(|_| {}),
     )

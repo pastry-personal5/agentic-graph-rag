@@ -46,7 +46,6 @@ agr-library = { path = "crates/library", features = ["test-support"] }
 agr-places = { path = "crates/places", features = ["test-support"] }
 agr-platform = { path = "crates/platform", features = ["test-support"] }
 agr-takeout = { path = "crates/takeout", features = ["test-support"] }
-agr-workflows = { path = "crates/workflows", features = ["test-support"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 
 [build-dependencies]

@@ -1,6 +1,8 @@
 //! Runs the job queue with real imports against a disposable Neo4j instance.
 
 use super::IntoServices;
+use crate::import::*;
+use crate::{Runner, Services};
 use agr_domain::import::{Account, Digest, Hasher, Interruption};
 use agr_domain::{
     ai::{self, Profile, Task, WaitReason},
@@ -15,8 +17,6 @@ use agr_library::{Batch, ImportError, Writable};
 use agr_library::{FAULT, Failure, Fault, Jobs, import_fixture::FixtureLibrary};
 use agr_takeout::source::{Limits, Selection};
 use agr_takeout::testing::*;
-use agr_workflows::import::*;
-use agr_workflows::{Runner, Services};
 use serde_json::json;
 use std::{
     fs,
