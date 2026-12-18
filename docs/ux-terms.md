@@ -18,7 +18,8 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Google Photos status | — | `googlePhotosStatus` | `google_photos_status` | Line above the page that names the signed-in account, the open item or the next step. [States](phase-1/milestone-09-google-photos-browser-architecture.md#viewer-states) |
 | Google Photos site | — | `googlePhotosSite` | `google_photos_site` | Current site host, or the host of a link that the app blocked. |
 | Reload button | Reload | `reloadGooglePhotosButton` | `reload_google_photos_button` | Loads the current page again, including after the page stops working. |
-| Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Left sidebar for switching destinations and opening Settings. |
+| Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Collapsible left rail or labeled sidebar for switching destinations and opening Settings. |
+| Toggle navigation sidebar | Collapse navigation sidebar / Expand navigation sidebar | `toggleNavigationSidebar` | `toggle_navigation_sidebar` | Switches between labeled navigation and an icon rail. |
 | Search destination | Search | `searchDestination` | `search_destination` | Find photos or ask a question about the library. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
 | Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
@@ -97,9 +98,11 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Icon-only strip of the two Browse views, between the navigation sidebar and the list pane. |
 | Capture time view button | Browse by capture time | `browseByCaptureTime` | `browse_by_capture_time` | Shows the capture date tree and lists the selected nodes by capture time across accounts. |
 | Google Photos order view button | Browse by Google Photos order | `browseByGooglePhotosOrder` | `browse_by_google_photos_order` | Lists one account's items in the sequence observed in Google Photos. |
-| Capture date tree | Capture date | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
-| Remove selected button | Remove… | `removeSelectedButton` | `remove_selected_button` | Opens bulk removal confirmation. It has its own row below the capture date tree heading and appears as an icon in the Google Photos order list header. |
-| Thumbnail list | Capture timeline, Google Photos timeline | `thumbnailList` | `thumbnail_list` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
+| Capture date tree | Date groups | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
+| Date group actions | Date group actions | `dateGroupsMoreButton` | `date_groups_more_button` | Opens the three-dot menu in the Date groups heading. |
+| Remove date groups action | Remove selected from library… | `removeDateGroupsAction` | `remove_date_groups_action` | Opens bulk removal confirmation for the selected date groups. |
+| Remove selected button | Remove selected from library… | `removeSelectedButton` | `remove_selected_button` | Opens bulk removal confirmation from the Google Photos order list header. |
+| Thumbnail list | Timeline, Google Photos order | `thumbnailList` | `thumbnail_list` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
 | More button | More | `browseMoreButton` | `browse_more_button` | Three-dot menu in the list pane header with **Select all**, **Clear selection** and **Remove selected from library…** |
 | Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos in Browse. The thumbnail list shows it. |
 | Filters | Filters | `filters` | `filters` | Controls for selecting an account or including historical records. |
@@ -116,7 +119,9 @@ Use these names and labels in the [draft destination layouts](ux-information-arc
 | Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |
 | Import setup | Import Photos | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Reimport checkbox | Reimport previously removed photos | `reimportRemovedPhotos` | — | Lets the selected Takeout job import eligible photos removed before the job was accepted. |
-| Import account field | Google account | `importAccountField` | `import_account_field` | Text field for the Google account email address that the export came from. |
+| Import account field | Google account | `importAccountField` | `import_account_field` | Gmail name or full email address of the export's Google account, with prefix completion. |
+| Recent accounts | Recent accounts | `recentImportAccounts` | `recent_import_accounts` | Selector for accounts from accepted imports in visible history. |
+| Selected export field | Selected Takeout export | `exportSummary` | `export_summary` | Read-only field showing the selected export or empty state. |
 | Takeout export button | Choose Export… | `chooseTakeoutExportButton` | `choose_takeout_export_button` | Opens the system picker for one Takeout export as an extracted folder or archive parts. |
 | Replace export button | Choose Export… | `replaceExportButton` | `replace_export_button` | Opens the same picker for a job that stopped because of its export. |
 | Start import button | Start Import | `startImportButton` | `start_import_button` | Starts importing the selected export for its source account. |

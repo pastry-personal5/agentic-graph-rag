@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 Pane {
     id: root
@@ -91,7 +92,7 @@ Pane {
                 focusPolicy: Qt.NoFocus
                 highlighted: rowId === root.openId
                 padding: 10
-                text: job.account || qsTr("All accounts")
+                text: GoogleAccounts.display(job.account) || qsTr("All accounts")
                 Accessible.name: [text, words.status(job), words.when(job.started ?? job.created)].join(", ")
                 onClicked: {
                     list.currentIndex = index

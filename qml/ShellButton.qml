@@ -25,6 +25,8 @@ Button {
             sourceSize.height: 48
             Layout.preferredWidth: 17
             Layout.preferredHeight: 17
+            Layout.fillWidth: root.display === AbstractButton.IconOnly
+            fillMode: Image.PreserveAspectFit
             Accessible.ignored: true
         }
 
@@ -32,6 +34,7 @@ Button {
             id: caption
             Layout.fillWidth: true
             text: root.text
+            visible: root.display !== AbstractButton.IconOnly
             font.weight: root.highlighted ? Font.DemiBold : Font.Normal
             color: !root.enabled || root.quiet ? root.palette.placeholderText
                 : root.highlighted ? "#201638" : root.palette.buttonText

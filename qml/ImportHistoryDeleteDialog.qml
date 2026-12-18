@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Fusion
+import "google-accounts.js" as GoogleAccounts
 
 Dialog {
     id: root
@@ -36,7 +37,7 @@ Dialog {
         text: (root.target?.actions?.cancel
             ? qsTr("Delete the history entry for %1 (%2). Imported photos and videos stay in the library. You can still find this import in Jobs.")
             : qsTr("Delete the history entry for %1 (%2). Imported photos and videos stay in the library."))
-            .arg(root.target?.account ?? "")
+            .arg(GoogleAccounts.display(root.target?.account))
             .arg(words.when(root.target?.started ?? root.target?.created))
         textFormat: Text.PlainText
         wrapMode: Text.Wrap

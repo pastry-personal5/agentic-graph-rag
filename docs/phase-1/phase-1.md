@@ -236,7 +236,7 @@ Theme: Polish the GUI and Import pipeline as the owner requests.
 
 Plan: [Overview](milestone-36-gui-and-import-pipeline-polish-overview.md) · [Architecture](milestone-36-gui-and-import-pipeline-polish-architecture.md)
 
-Notes: Import has separate setup and history views, saved reimport and capture-place choices, and a continuation action for blocked capture-place lookups. Settings has Import and AI Task categories, and Browse has a dedicated removal row. [Acceptance evidence](milestone-36-gui-and-import-pipeline-polish-overview.md#completion-validation)
+Notes: Import has separate setup and history views, recent-account completion, saved reimport and capture-place choices, and a continuation action for blocked capture-place lookups. Settings has Import and AI Task categories, and Browse has a header removal menu. The navigation sidebar collapses to an icon rail. [Acceptance evidence](milestone-36-gui-and-import-pipeline-polish-overview.md#completion-validation)
 
 ### P1-M16 — Video Descriptions and Evidence
 

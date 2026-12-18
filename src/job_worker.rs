@@ -152,6 +152,10 @@ pub enum Update {
         rows: Vec<Job>,
         first: bool,
     },
+    ImportAccounts {
+        epoch: u64,
+        addresses: Vec<String>,
+    },
     View {
         epoch: u64,
         id: String,
@@ -286,6 +290,9 @@ impl Service {
                 Command::Attach(sink) => {
                     *lock(&self.sink) = Some(sink);
                     self.set_state(self.state);
+                    if let Some(open) = self.current() {
+                        self.publish_import_accounts(&open);
+                    }
                 }
                 Command::Library(ready) => self.library(ready),
                 Command::Idle { epoch, lost } => self.idle(epoch, lost),
@@ -378,6 +385,15 @@ impl Service {
     fn send(&self, update: Update) {
         if let Some(sink) = &*lock(&self.sink) {
             sink(update);
+        }
+    }
+
+    fn publish_import_accounts(&self, open: &OpenQueue) {
+        if let Ok(addresses) = open.queue.store().import_accounts() {
+            self.send(Update::ImportAccounts {
+                epoch: open.epoch,
+                addresses,
+            });
         }
     }
 
@@ -500,6 +516,9 @@ impl Service {
                 self.seen.insert(ready.library_id);
                 *lock(&self.open) = Some(open);
                 self.set_state("ready");
+                if let Some(open) = self.current() {
+                    self.publish_import_accounts(&open);
+                }
                 self.with_queue(Command::History(Kind::Import, None));
                 self.with_queue(Command::History(Kind::Update, None));
                 self.with_queue(Command::History(Kind::Analyze, None));
@@ -726,6 +745,9 @@ impl Service {
             {
                 queue.start(&request).map(|job| {
                     let _ = self.wake.try_send(());
+                    if job.payload.kind() == Kind::Import {
+                        self.publish_import_accounts(&open);
+                    }
                     self.send(Update::Started(job));
                 })
             }
@@ -812,6 +834,8 @@ impl Service {
                 let mut hidden = lock(&open.hidden_imports);
                 hidden.insert(id.clone());
                 self.send(Update::ImportHistoryDeleted { epoch, id });
+                drop(hidden);
+                self.publish_import_accounts(&open);
             }),
             Command::Issues {
                 id,

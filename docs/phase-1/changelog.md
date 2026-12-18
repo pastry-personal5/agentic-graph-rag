@@ -6,6 +6,10 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-18 — Refined the P1-M36 navigation sidebar with a remembered collapse toggle, moved date-group removal into the header menu, and organized Import Photos into four cards with information popups and a blue primary action. [P1-M36](milestone-36-gui-and-import-pipeline-polish-overview.md#navigation-and-setup-polish)
+
+- 2026-12-18 — Added P1-M36 account-entry polish at the owner's request. Import Photos accepts Gmail names, offers recent accounts and Tab or Right Arrow completion, and uses abbreviated Gmail labels across the app. [P1-M36](milestone-36-gui-and-import-pipeline-polish-overview.md#account-entry-polish)
+
 - 2026-12-18 — Reviewed P1-M36 and corrected import start replay validation, repeat-removal marker ownership, capture-place continuation after the blocked item is removed, and the route from Analyze to Import Photos. [Review evidence](milestone-36-gui-and-import-pipeline-polish-overview.md#review-and-follow-up-validation)
 
 - 2026-12-18 — Completed P1-M36 at the owner's request. Import saves its reimport eligibility and capture-place choice with each job. A blocked capture-place lookup can be skipped for that import through a confirmed, durable queue transition. Settings separates Import and AI Task controls, and the Browse capture date tree has a dedicated removal row. The full automated suites and applicable disposable-library regressions passed. [Acceptance evidence](milestone-36-gui-and-import-pipeline-polish-overview.md#completion-validation)

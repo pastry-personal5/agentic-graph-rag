@@ -379,6 +379,7 @@ pub struct JobControllerRust {
     snapshot: Snapshot,
     history: Vec<Job>,
     more_history: bool,
+    import_accounts: Vec<String>,
     slideshow: (&'static str, u32),
     update_history: Vec<Job>,
     more_update_history: bool,
@@ -884,6 +885,7 @@ impl ffi::JobController {
             "names": selection.map(names).unwrap_or_default(),
             "pendingLimit": self.pending.as_ref().map(|request| request.limit),
             "pendingReimport": self.pending.as_ref().map(|request| request.payload.reimports_removed_photos()),
+            "accountHistory": self.import_accounts,
         }))
     }
 
@@ -909,7 +911,7 @@ impl ffi::JobController {
     }
 
     fn valid_account(&self, address: &QString) -> bool {
-        Account::new(&address.to_string()).is_ok()
+        Account::from_google_input(&address.to_string()).is_ok()
     }
 
     fn check(mut self: Pin<&mut Self>, list: &QString, target: Option<Target>) -> bool {
@@ -957,9 +959,10 @@ impl ffi::JobController {
         let Ok(limit) = ai::call_limit(&limit.to_string()) else {
             return self.refused(QString::from("call_limit"));
         };
-        let (Ok(account), Some(selection)) =
-            (Account::new(&address.to_string()), self.selection.clone())
-        else {
+        let (Ok(account), Some(selection)) = (
+            Account::from_google_input(&address.to_string()),
+            self.selection.clone(),
+        ) else {
             return;
         };
         let request = match local_library::new_id() {
@@ -1143,6 +1146,10 @@ impl ffi::JobController {
                 }
                 self.as_mut().history_changed();
                 self.import_history_deleted(QString::from(id.as_str()));
+            }
+            Update::ImportAccounts { epoch, addresses } if epoch == current => {
+                self.as_mut().rust_mut().import_accounts = addresses;
+                self.setup_changed();
             }
             Update::History {
                 epoch,
@@ -1363,6 +1370,7 @@ impl ffi::JobController {
                 current.snapshot = Snapshot::default();
                 current.history.clear();
                 current.more_history = false;
+                current.import_accounts.clear();
                 current.update_history.clear();
                 current.more_update_history = false;
                 current.analysis_history.clear();
@@ -1387,6 +1395,7 @@ impl ffi::JobController {
         if other {
             self.as_mut().active_changed();
             self.as_mut().history_changed();
+            self.as_mut().setup_changed();
             self.as_mut().update_history_changed();
             self.as_mut().analysis_history_changed();
             self.as_mut().analysis_setup_changed();
@@ -1629,6 +1638,20 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     };
 
     deliver(state(1, "one", "ready"));
+    deliver(Update::ImportAccounts {
+        epoch: 1,
+        addresses: vec!["owner@gmail.com".into(), "other@example.com".into()],
+    });
+    deliver(Update::ImportAccounts {
+        epoch: 0,
+        addresses: vec![],
+    });
+    with_controller(&mut |controller| {
+        assert_eq!(
+            parse(controller.setup())["accountHistory"],
+            json!(["owner@gmail.com", "other@example.com"])
+        );
+    });
     deliver(Update::History {
         kind: Kind::Import,
         epoch: 1,
@@ -1664,7 +1687,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         request: requests[0],
         result: Err(Interruption::MissingPart),
     });
-    let owner = QString::from("owner@example.com");
+    let owner = QString::from("owner");
     with_controller(&mut |mut controller| {
         let setup = parse(controller.setup());
         assert_eq!(setup["names"], json!(["new"]));
@@ -1698,7 +1721,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         };
         assert_eq!(request.limit, 25);
         assert!(request.payload.reimports_removed_photos());
-        assert_eq!(request.account.address, "owner@example.com");
+        assert_eq!(request.account.address, "owner@gmail.com");
         assert_eq!(
             request.payload.export(),
             Some(&Selection::Folder("/private/new".into()))

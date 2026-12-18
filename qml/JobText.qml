@@ -1,4 +1,5 @@
 import QtQuick
+import "google-accounts.js" as GoogleAccounts
 
 /// Words for job states, reasons and issues.
 QtObject {
@@ -17,9 +18,9 @@ QtObject {
                 : job.analysisProgress?.total ? qsTr("Remove from library · %L1 items").arg(job.analysisProgress.total)
                 : qsTr("Remove from library")
         if (job.kind === "analyze")
-            return qsTr("Analyze · %1").arg(job.account || qsTr("All accounts"))
-        return job.kind === "update" ? qsTr("Update library · %1").arg(job.account)
-            : qsTr("Import · %1").arg(job.account)
+            return qsTr("Analyze · %1").arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
+        return job.kind === "update" ? qsTr("Update library · %1").arg(GoogleAccounts.display(job.account))
+            : qsTr("Import · %1").arg(GoogleAccounts.display(job.account))
     }
 
     function ordinal(position: int): string {
@@ -99,7 +100,7 @@ QtObject {
         case "account_conflict":
             return qsTr("The export names a different Google account. Start a new import with that account.")
         case "invalid_account":
-            return qsTr("The account address is not valid. Start a new import with a full email address.")
+            return qsTr("The account address is not valid. Start a new import with a Gmail name or email address.")
         case "unsupported_inventory":
             return qsTr("A different version of the app started this import. Start a new import.")
         default:
@@ -164,7 +165,7 @@ QtObject {
         case "import_incomplete":
             return qsTr("Finish the account’s initial import, then start a new update.")
         case "viewer_account":
-            return qsTr("Open %1 in Google Photos, then resume.").arg(job.account)
+            return qsTr("Open %1 in Google Photos, then resume.").arg(GoogleAccounts.display(job.account))
         case "signed_out":
             return qsTr("Sign in to Google Photos, then resume.")
         case "account_unclear":

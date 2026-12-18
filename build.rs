@@ -45,6 +45,9 @@ fn main() {
         "qml/AnalyzeSetup.qml",
         "qml/ImportProgress.qml",
         "qml/ImportSetup.qml",
+        "qml/GoogleAccountField.qml",
+        "qml/BitmapButton.qml",
+        "qml/InfoHelpButton.qml",
         "qml/UpdateSetup.qml",
         "qml/UpdateProgress.qml",
         "qml/ViewerIssues.qml",
@@ -89,6 +92,10 @@ fn main() {
             "browse_order",
             "import_photos",
             "import_history",
+            "sidebar_collapse",
+            "sidebar_expand",
+            "more",
+            "info",
         ]
         .into_iter()
         .flat_map(|icon| {
@@ -100,6 +107,7 @@ fn main() {
         .collect::<Vec<_>>(),
     );
     builder = builder.qrc_resources([
+        "qml/google-accounts.js",
         "qml/preview/seongsan.jpg",
         "qml/preview/lighthouse.jpg",
         "qml/preview/trail.jpg",

@@ -12,7 +12,9 @@ The owner approved implementation and requested completion on 2026-12-18.
 
 - Label the existing navigation destinations **Traverse**, **Import**, and **Update**. **Update history** remains inside **Update**.
 - Add an **Import view bar** next to the navigation sidebar within **Import**. Its bitmap buttons are **Import Photos** (a photo with an inward arrow) and **Import History** (a clock), in that order. Use each view name as its tooltip and accessible name and show the selected view.
-- In **Import Photos**, show the Google account and Takeout export setup in the main pane. Use **Start Import** as the primary action and place the editable **Call limit** and call estimate beside it.
+- Remove the Library heading and provide a bitmap navigation toggle with a short animation respecting Reduce Motion. Preserve destination icons and selection in the collapsed rail.
+- In **Import Photos**, group setup in **Google account**, **Takeout export**, **Import options**, and **AI call budget** cards. Add information overlays to the account and export headings. Keep an empty export field visible and use a distinct highlighted **Start Import** action below the cards.
+- Accept a Gmail name or full Google account address. Show Gmail accounts without the `@gmail.com` suffix on app-owned surfaces, retaining the full address for matching. Offer **Recent accounts** from visible Import History entries, in most-recent order. Complete a typed prefix with Tab or Right Arrow when a suggestion is shown.
 - Add **Reimport previously removed photos** to the setup, checked by default. The choice applies to eligible photos in the selected export and is saved with the job for resume. When unchecked, existing removal suppression applies.
 - In **Import History**, show import jobs in the list pane and the selected job's details, progress, and available actions in the main pane.
 
@@ -24,7 +26,7 @@ The owner approved implementation and requested completion on 2026-12-18.
 
 ## Browse by capture time
 
-- Place the bulk removal button in a dedicated row below the capture date tree header and above the tree items. Use the trash icon and visible **Remove…** text, with **Remove selected from library…** as the tooltip and accessible name. Open the existing confirmation for the selected date nodes.
+- Title the capture date tree **Date groups** and the chronological photo list **Timeline**. Move bulk removal to **Remove selected from library…** in the three-dot menu next to the date group heading. Open the existing confirmation for the selected date nodes.
 
 ## Scope boundaries
 
@@ -36,7 +38,7 @@ Limit the new job options and Geoapify fallback to Takeout Import. Use the exist
 - [x] Import a synthetic export with a previously removed photo under both checkbox values. Verify the default, account isolation, duplicate handling, and saved choice after a restart and resume. Exercise an unconfirmed start and a removal racing import preparation.
 - [x] Verify that an import started with capture-place lookup off sends no Geoapify requests and still saves normal photo descriptions. With lookup on, exercise both responses to a simulated provider block and confirm that the pending photo, saved texts and places, job counts, and queue ownership settle correctly after restart.
 - [x] Verify both Settings categories, the relocation of existing saved values and assignments, and the effect of a changed default on new jobs versus existing jobs. Verify the estimate and per-job override on **Import Photos**.
-- [x] At minimum date-tree width, verify that the new removal row fits, enables for a valid selection, and opens the existing confirmation and removal workflow.
+- [x] At minimum date-tree width, verify that the removal menu fits its header, enables for a valid selection, and opens the existing confirmation and removal workflow.
 - [x] Record applicable [validation](../contribution-guide.md#required-validation) and [macOS visual verification](../contribution-guide.md#gui-verification-with-peekaboo). Update affected GUI, Settings, action, glossary, product, and user-guide docs when the behavior ships.
 
 ## Implementation evidence
@@ -69,3 +71,20 @@ Limit the new job options and Geoapify fallback to Takeout Import. Use the exist
 - Continuing without capture places also works when the blocked photo was removed while the job was stopped. The capture-place fixture verifies this case alongside ordinary fallback and restart recovery.
 - **Go to Import** from an empty Analyze setup opens **Import Photos**, preserving the draft and prior history selection. The Import Jobs test and Peekaboo checks at 1500 × 900 confirmed the transition, retained account, export and call limit, and restoration of the selected history job.
 - `make check` passed (111 desktop and 79 core tests, with 44 ignored fixtures). `make dev-build` and QML lint passed. The full Qt Quick suite passed in offscreen mode (130 passed and one deferred skip) after the native runner could not activate its test windows. Eight fresh disposable Neo4j fixtures passed for reimport, capture-place fallback, ordinary Import and Update capture-place retry, shared removal, bulk removal, the job queue, and full Takeout import recovery.
+
+## Account entry polish
+
+- [x] Verify recent accounts after reopening the library, case-insensitive deduplication, and removal of a suggestion when its last import history entry is deleted.
+- [x] Verify Tab and Right Arrow completion, normal text editing, full-address submission, and the abbreviated account labels in Import, Browse, and the Google Photos browser.
+- [x] Record Cargo, Qt Quick, disposable-library, and Peekaboo validation.
+
+The disposable `disposable_neo4j_deletes_import_history_entries` fixture passed. Controller tests verified that a Gmail name becomes a full address before submission and that old-library history updates are ignored. The Qt Quick suite verified both completion keys, ordinary cursor movement, recent-account selection, full-domain retention, and abbreviated labels. `make check` passed (111 desktop and 79 core tests, with 44 ignored fixtures), as did `make dev-build`, QML lint, and the full offscreen Qt Quick suite (131 passed and one deferred skip). Peekaboo confirmed the inline suggestion and recent-account dropdown at 1500 × 900 with synthetic data and verified that selecting a shortened Gmail account filled the field. The popup was opened by the synthetic preview after the background selector click was unavailable. The ordinary popup interaction was verified by Qt Quick. Other Neo4j fixtures are not applicable to this presentation and account-history change.
+
+## Navigation and setup polish
+
+- [x] Verify collapse and expand, restored sidebar state, and selection in both modes.
+- [x] Verify the Date groups menu at 160 points and the existing bulk-removal confirmation.
+- [x] Verify the four Import Photos cards, empty export field, help overlays, distinct primary action, and existing account and call-limit behavior.
+- [x] Record automated and macOS visual checks.
+
+`make check` passed (111 desktop and 79 core tests, with 44 ignored fixtures), as did the desktop build, QML lint and the full offscreen Qt Quick suite (132 passed and one deferred skip). Peekaboo confirmed expanded and collapsed navigation, the Date groups and Timeline headings at the minimum date-tree width, and the date-group menu opening the three-item removal confirmation in a synthetic library. The preview also showed the empty export field, the blue enabled Start Import action, the four cards and the AI call estimate, and confirmed that switching between the help buttons closes the previous overlay. The synthetic preview was closed. The GUI-only changes do not require additional Neo4j fixtures. The app reads Reduce Motion from macOS for each toggle. Its live accessibility test remains deferred to P1-M64.

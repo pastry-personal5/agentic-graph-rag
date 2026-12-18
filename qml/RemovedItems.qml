@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 FocusScope {
     id: root
@@ -96,7 +97,7 @@ FocusScope {
                                         kinds.push(qsTr("Takeout"))
                                     if (modelData.viewer)
                                         kinds.push(qsTr("Google Photos"))
-                                    return [modelData.address, kinds.join(", ")].filter(Boolean).join(" · ")
+                                    return [GoogleAccounts.display(modelData.address), kinds.join(", ")].filter(Boolean).join(" · ")
                                 }
                             }
                         }

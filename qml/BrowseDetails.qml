@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 Item {
     id: root
@@ -79,7 +80,7 @@ Item {
         const item = details.row
         const data = [
             {name: item.accounts.length > 1 ? qsTr("Source accounts") : qsTr("Source account"),
-                value: item.accounts.join(", ")},
+                value: item.accounts.map(GoogleAccounts.display).join(", ")},
             {name: qsTr("Capture date and time"), value: captureText}
         ]
         if (details.origin)
@@ -90,7 +91,7 @@ Item {
             data.push({name: qsTr("Caption"), value: details.caption})
         // The accounts recorded different dates or captions.
         for (const seen of details.accountValues ?? [])
-            data.push({name: qsTr("Recorded in %1").arg(seen.account),
+            data.push({name: qsTr("Recorded in %1").arg(GoogleAccounts.display(seen.account)),
                 value: [capture.describe(seen), seen.caption].filter(Boolean).join(" · ")})
         if (details.location) {
             const coordinates = qsTr("%1°, %2°").arg(details.location.lat).arg(details.location.lon)

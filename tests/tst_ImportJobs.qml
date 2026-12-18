@@ -194,13 +194,32 @@ Item {
             const start = control("startImportButton");
             const hint = control("startHint");
             compare(start.enabled, false);
-            compare(hint.text, "Enter the account and choose an export to start.");
+            compare(hint.visible, false);
+            const exportField = control("exportSummary");
+            verify(exportField.visible);
+            compare(exportField.text, "");
+            compare(exportField.placeholderText, "No export selected");
+            for (const name of ["importAccountCard", "importExportCard", "importOptionsCard", "importCallBudgetCard"])
+                verify(control(name).visible);
+            const accountHelp = control("googleAccountHelp");
+            click(accountHelp);
+            const accountPopup = accountHelp.popup;
+            tryCompare(accountPopup, "visible", true);
+            verify(accountPopup.contentItem.text.includes("Gmail name"));
+            const exportHelp = control("takeoutExportHelp");
+            click(exportHelp);
+            const exportPopup = exportHelp.popup;
+            tryCompare(exportPopup, "visible", true);
+            tryCompare(accountPopup, "visible", false);
+            verify(exportPopup.contentItem.text.includes("every ZIP or TGZ part"));
+            click(exportHelp);
+            tryCompare(exportPopup, "visible", false);
             const field = control("importAccountField");
             click(field);
             for (const key of "me@example.com")
                 keyClick(key);
             compare(field.text, "me@example.com");
-            compare(hint.text, "Choose an export to start.");
+            compare(hint.visible, false);
 
             jobs.panel.answer = JSON.stringify(["/exports/a.zip"]);
             const previous = lastCall();
@@ -210,11 +229,13 @@ Item {
             for (const code of ["missing_part", "mixed_export", "unsupported_source", "repeated_part", "source_unavailable"]) {
                 choose([], code);
                 compare(start.enabled, false);
-                verify(control("exportSummary").visible);
-                verify(!control("exportSummary").text.includes("could not continue"), code);
+                verify(exportField.visible);
+                verify(control("exportError").visible);
+                verify(!control("exportError").text.includes("could not continue"), code);
             }
             choose(["a-001.zip", "a-002.zip"]);
             compare(control("exportParts").text, "a-001.zip\na-002.zip");
+            compare(exportField.text, "2 parts selected");
             compare(start.enabled, true);
             compare(hint.visible, false);
 
@@ -239,6 +260,53 @@ Item {
             click(control("importPhotosView"));
             tryCompare(control("importAccountField"), "text", "");
             verify(control("reimportRemovedPhotos").checked);
+        }
+
+        function test_importAccountHistoryCompletesAndKeepsFullAddressesInternally() {
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
+                names: ["export"], accountHistory: ["Alice@gmail.com", "alicia@gmail.com", "owner@example.invalid"]
+            }));
+            shell.run("open_import", null);
+            const field = control("importAccountField");
+            const recent = control("recentImportAccounts");
+            compare(recent.model, ["Alice", "alicia", "owner@example.invalid"]);
+            click(field);
+            for (const key of "ali")
+                keyClick(key);
+            tryCompare(control("accountCompletion"), "text", "ce");
+            keyClick(Qt.Key_Right);
+            compare(field.text, "Alice");
+            compare(field.completion, "");
+            field.text = "ali";
+            field.cursorPosition = 1;
+            compare(field.completion, "");
+            keyClick(Qt.Key_Right);
+            compare(field.cursorPosition, 2);
+            compare(field.text, "ali");
+            field.selectAll();
+            for (const key of "own")
+                keyClick(key);
+            tryCompare(field, "completion", "owner@example.invalid");
+            keyClick(Qt.Key_Tab);
+            compare(field.text, "owner@example.invalid");
+            click(recent);
+            tryCompare(recent.popup, "visible", true);
+            tryVerify(() => recent.popup.contentItem.itemAtIndex(1) !== null);
+            click(recent.popup.contentItem.itemAtIndex(1));
+            tryCompare(field, "text", "alicia");
+            field.selectAll();
+            for (const key of "Alice@GMAIL.COM")
+                keyClick(key);
+            click(control("startImportButton"));
+            compare(lastCall(), "start Alice@gmail.com 10000 true");
+            compare(field.text, "Alice");
+
+            const saved = jobs.row("gmail", "done", {account: "Alice@gmail.com"});
+            jobs.history = JSON.stringify({rows: [saved], more: false});
+            jobs.publish([saved]);
+            shell.runJob("view_progress", saved);
+            compare(control("importAccount").text, "Alice");
+            compare(control("history-gmail").text, "Alice");
         }
 
         function test_setupCallLimitWarnsAndUsesTheDefault() {

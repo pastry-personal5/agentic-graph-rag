@@ -78,6 +78,16 @@ ScaffoldWindow {
     property alias bottomHeight: bottom.requestedHeight
     property alias bottomTab: bottom.selectedTab
     property alias listWidths: workspace.widths
+    property bool navigationCollapsed: false
+    property real navigationWidth: navigationCollapsed ? 52 : 112
+    property int navigationAnimationDuration: 0
+
+    Behavior on navigationWidth {
+        NumberAnimation {
+            duration: root.navigationAnimationDuration
+            easing.type: Easing.InOutCubic
+        }
+    }
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
         || capturePlaceSheet.visible
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
@@ -759,10 +769,15 @@ ScaffoldWindow {
             spacing: 0
 
             Pane {
+                id: navigationPane
                 objectName: "navigationSidebar"
                 Layout.fillHeight: true
-                Layout.preferredWidth: 112
-                topPadding: 24
+                Layout.preferredWidth: root.navigationWidth
+                Layout.minimumWidth: root.navigationWidth
+                Layout.maximumWidth: root.navigationWidth
+                readonly property bool compact: root.navigationCollapsed || width < 108
+                clip: true
+                topPadding: 12
                 bottomPadding: 13
                 leftPadding: 6
                 rightPadding: 6
@@ -781,13 +796,16 @@ ScaffoldWindow {
                     anchors.fill: parent
                     spacing: 8
 
-                    Label {
-                        Layout.leftMargin: 8
-                        text: qsTr("Library")
-                        color: root.mutedText
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        Accessible.role: Accessible.Heading
+                    BitmapButton {
+                        objectName: "toggleNavigationSidebar"
+                        Layout.alignment: Qt.AlignRight
+                        text: root.navigationCollapsed ? qsTr("Expand navigation sidebar") : qsTr("Collapse navigation sidebar")
+                        icon.source: root.navigationCollapsed ? "icons/sidebar_expand.png" : "icons/sidebar_collapse.png"
+                        enabled: !root.consentOpen
+                        onClicked: {
+                            root.navigationAnimationDuration = root.settingsController?.reduceMotion?.() ? 0 : 180
+                            root.navigationCollapsed = !root.navigationCollapsed
+                        }
                     }
 
                     Sidebar {
@@ -796,6 +814,7 @@ ScaffoldWindow {
                         Layout.fillHeight: true
                         entries: root.destinations
                         selectedIndex: root.selectedDestination
+                        compact: navigationPane.compact
                         accessibleLabel: qsTr("Navigation")
                         onChosen: index => root.run(root.destinations[index].id, sidebar)
                     }
@@ -806,6 +825,7 @@ ScaffoldWindow {
                         Layout.fillWidth: true
                         text: qsTr("Settings")
                         quiet: true
+                        display: navigationPane.compact ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                         // Lines up with the destination icons above.
                         leftPadding: 8
                         icon.source: "icons/settings.png"

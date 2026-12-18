@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 Pane {
     id: root
@@ -66,7 +67,7 @@ Pane {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
-            text: root.address
+            text: GoogleAccounts.display(root.address)
         }
 
         Label {
@@ -102,7 +103,7 @@ Pane {
             ComboBox {
                 id: picker
                 Layout.preferredWidth: 280
-                model: root.importedAccounts
+                model: GoogleAccounts.displayRows(root.importedAccounts)
                 textRole: "address"
                 valueRole: "id"
                 Accessible.name: qsTr("Confirm Google Photos account")

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 /// The running job, queued jobs in order and stopped jobs.
 ListView {
@@ -88,7 +89,7 @@ ListView {
             ShellButton {
                 objectName: "viewProgressButton"
                 text: qsTr("View progress")
-                Accessible.name: qsTr("%1, import for %2").arg(text).arg(row.job.account)
+                Accessible.name: qsTr("%1, import for %2").arg(text).arg(GoogleAccounts.display(row.job.account))
                 onClicked: root.commandRequested("view_progress", row.job)
             }
         }

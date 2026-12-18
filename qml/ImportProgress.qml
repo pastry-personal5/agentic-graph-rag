@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 ScrollView {
     id: root
@@ -132,7 +133,7 @@ ScrollView {
                     Label {
                         objectName: "importAccount"
                         Layout.fillWidth: true
-                        text: root.job.account
+                        text: GoogleAccounts.display(root.job.account)
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         font.pixelSize: 17

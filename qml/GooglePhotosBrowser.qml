@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 import QtWebEngine
+import "google-accounts.js" as GoogleAccounts
 
 /// The embedded Google Photos page. The controller decides where it may go
 /// and what it shows.
@@ -59,7 +60,7 @@ FocusScope {
     signal analyzeRequested()
 
     function openSavedItem(account: string, address: string, item: string): void {
-        openItemMessage = qsTr("Open the Google Photos timeline for %1, then select Open Item again.").arg(address)
+        openItemMessage = qsTr("Open the Google Photos timeline for %1, then select Open Item again.").arg(GoogleAccounts.display(address))
         if (!page || !controller.savedItemUrl)
             return
         const current = page.url
@@ -99,7 +100,7 @@ FocusScope {
             return qsTr("Google Photos did not settle on the next item. Select Reload before resuming the slideshow.")
         if (openItemMessage !== "")
             return openItemMessage
-        const address = status.address ?? ""
+        const address = GoogleAccounts.display(status.address)
         switch (status.state) {
         case "unavailable":
             return qsTr("Google Photos is unavailable. Quit other copies of the app and check folder access, then reopen the app.")
@@ -110,7 +111,7 @@ FocusScope {
         case "unsupported":
             return qsTr("The app could not read this page. Select Reload or open the item again.")
         case "account_unclear":
-            return status.confirmedAddress ? qsTr("Account confirmed as %1.").arg(status.confirmedAddress)
+            return status.confirmedAddress ? qsTr("Account confirmed as %1.").arg(GoogleAccounts.display(status.confirmedAddress))
                 : qsTr("The signed-in account could not be identified.")
         case "account_not_in_library":
             return (upgradeRequired ? qsTr("Upgrade the local library in Import to look for %1.")

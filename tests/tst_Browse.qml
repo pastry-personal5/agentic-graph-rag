@@ -329,19 +329,19 @@ Item {
             const app = createTemporaryObject(browseFixture, root)
             verify(!!app, "Component exists")
             const photo = {id: "one", kind: "photo", instant: 0, localTime: null,
-                accounts: ["a@example.invalid", "b@example.invalid"], image: ""}
+                accounts: ["a@gmail.com", "b@example.invalid"], image: ""}
             app.stub.rows = JSON.stringify([photo])
             const list = findChild(app, "browseTimeline")
             tryCompare(list, "count", 1)
             tryVerify(() => list.itemAtIndex(0))
-            compare(list.itemAtIndex(0).accounts, "a@example.invalid, b@example.invalid")
+            compare(list.itemAtIndex(0).accounts, "a, b@example.invalid")
             const details = {row: photo, duration: null, poster: null, accountValues: [
-                {account: "a@example.invalid", instant: 0, localTime: null, caption: "First"},
+                {account: "a@gmail.com", instant: 0, localTime: null, caption: "First"},
                 {account: "b@example.invalid", instant: null, localTime: "2026-12-12", caption: null}]}
             const rows = app.details.detailRows(details, "")
             const value = name => rows.find(row => row.name === name)?.value
-            compare(value("Source accounts"), "a@example.invalid, b@example.invalid")
-            compare(value("Recorded in a@example.invalid"), "1970-01-01 00:00:00 UTC · First")
+            compare(value("Source accounts"), "a, b@example.invalid")
+            compare(value("Recorded in a"), "1970-01-01 00:00:00 UTC · First")
             compare(value("Recorded in b@example.invalid"), "2026-12-12 (date only)")
         }
 
@@ -427,9 +427,14 @@ Item {
             compare(stub.dateCommands.pop(), "[]")
 
             stub.update({dateNodes: ["//2019/3//", "a////unknown"]})
-            const remove = findChild(tree, "removeSelectedButton")
+            const more = findChild(tree, "dateGroupsMoreButton")
+            verify(!!more)
+            mouseClick(more)
+            const menu = findChild(tree, "dateGroupsMoreMenu")
+            tryCompare(menu, "visible", true)
+            const remove = menu.itemAt(0)
             tryCompare(remove, "enabled", true)
-            compare(remove.text, "Remove…")
+            compare(remove.text, "Remove selected from library…")
             mouseClick(remove)
             compare(stub.bulkCommand, "prepare true March 2019, fixture@example.invalid · Unknown capture time"
                 .replace("March", Qt.locale().standaloneMonthName(2, Locale.LongFormat)))

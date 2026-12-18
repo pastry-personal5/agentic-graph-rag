@@ -334,10 +334,10 @@ Item {
             viewer.show("verified", {address: "<b>one</b>", kind: "video"})
             compare(status.text, "<b>one</b> · Video open")
             compare(status.textFormat, Text.PlainText)
-            viewer.show("account_not_in_library", {address: "two@example.com"})
-            verify(status.text.startsWith("two@example.com has no imported items"))
+            viewer.show("account_not_in_library", {address: "two@gmail.com"})
+            verify(status.text.startsWith("two has no imported items"))
             browser.upgradeRequired = true
-            compare(status.text, "Upgrade the local library in Import to look for two@example.com.")
+            compare(status.text, "Upgrade the local library in Import to look for two.")
         }
     }
 }

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 /// The commands that a job accepts now.
 GridLayout {
@@ -49,9 +50,9 @@ GridLayout {
         if (job?.kind === "remove")
             return qsTr("%1, removal from library").arg(action)
         if (job?.kind === "analyze")
-            return qsTr("%1, analysis for %2").arg(action).arg(job.account || qsTr("All accounts"))
-        return job?.kind === "update" ? qsTr("%1, update for %2").arg(action).arg(job.account)
-            : qsTr("%1, import for %2").arg(action).arg(job?.account ?? "")
+            return qsTr("%1, analysis for %2").arg(action).arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
+        return job?.kind === "update" ? qsTr("%1, update for %2").arg(action).arg(GoogleAccounts.display(job.account))
+            : qsTr("%1, import for %2").arg(action).arg(GoogleAccounts.display(job?.account))
     }
 
     columns: Math.max(1, Math.min(4, Math.floor(room / 140)))

@@ -31,7 +31,7 @@ Main window
     └── Problems (unresolved failures and blocks)
 ```
 
-The middle row contains the navigation sidebar, optional side bar, optional side panel, optional list pane and content pane from left to right. The side panel has its own divider, and the content pane keeps at least 520 points. The [bottom pane](ux-gui.md#bottom-pane) sits at the bottom of the main window, beneath the entire middle row. Both the expanded pane and the collapsed tab strip span the full window width. A horizontal divider at the top of the expanded pane adjusts its height and the height available to the middle row. The toolbar, navigation sidebar and bottom pane stay available across destinations. Where a list pane is present, its divider lets the owner redistribute space between the list and content. Otherwise the content pane fills the available space beside the navigation sidebar.
+The middle row contains the navigation sidebar, optional side bar, optional side panel, optional list pane and content pane from left to right. The side panel has its own divider, and the content pane keeps at least 520 points. The [bottom pane](ux-gui.md#bottom-pane) sits at the bottom of the main window, beneath the entire middle row. Both the expanded pane and the collapsed tab strip span the full window width. A horizontal divider at the top of the expanded pane adjusts its height and the height available to the middle row. The toolbar, navigation sidebar and bottom pane stay available across destinations. The navigation sidebar toggles between the labeled view and an icon rail. Where a list pane is present, its divider lets the owner redistribute space between the list and content. Otherwise the content pane fills the available space beside the navigation sidebar.
 
 The **Settings** button opens a separate window described in the [Settings information architecture](ux-settings-information-architecture.md).
 
@@ -41,10 +41,10 @@ The **Settings** button opens a separate window described in the [Settings infor
 |---------------------|-----------|--------------|
 | Search · Find photos | Search results and filters | Search mode control, search field and photo actions above a two-column view. The photo is on the left. The title, Findings, Metadata and any confirmed move history form a vertical column on the right. |
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
-| Browse · Capture time | Side bar: Browse view bar. Side panel: capture date tree. List pane: thumbnail list of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
+| Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Traverse | Hidden | Graph view with media and entity nodes, beside graph details with relationships and evidence for the current selection. |
-| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | Google account, Takeout export, and the reimport checkbox. |
+| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account**, **Takeout export**, **Import options**, and **AI call budget** cards, followed by **Start Import**. |
 | Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
 | Update | Update history | Update setup or progress for the selected update. |
 | Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
@@ -54,7 +54,7 @@ Filters near the photo search results, question field and timeline let the owner
 
 Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
 
-Import setup places the **Google account** text field above **Takeout export**, where **Choose Export…** sits beside the selected folder, file or archive part count. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. **Confirm moves and copies** opens from the job that found possible transfers. Import setup places **Call limit** and its estimate beside **Start Import**.
+Import setup places the account and export fields in separate cards, each with an information button. **Choose Export…** sits beside the read-only export field. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. **Confirm moves and copies** opens from the job that found possible transfers. Import setup places **Call limit** and its estimate in the **AI call budget** card above **Start Import**.
 
 Analysis setup places the **Account** choice above the **Items** options and shows the matching item count beside **Start analysis**. Analysis progress shows items analyzed, triples published, failed items, call usage and available controls.
 

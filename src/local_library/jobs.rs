@@ -353,6 +353,21 @@ pub(super) fn finish(
 pub struct Jobs(pub Arc<Writable>);
 
 impl Jobs {
+    /// Distinct addresses from accepted, visible imports in most-recent order.
+    pub fn import_accounts(&self) -> Result<Vec<String>, Failure> {
+        self.0.store().select(
+            "MATCH (j:AGRJob)
+             WHERE coalesce(j.kind, 'import') = 'import'
+                 AND NOT coalesce(j.import_history_hidden, false) AND j.address IS NOT NULL
+             WITH j ORDER BY j.created_ms DESC, j.id DESC
+             WITH coalesce(j.account_key, toLower(trim(j.address))) AS key, head(collect(j)) AS latest
+             RETURN latest.address ORDER BY latest.created_ms DESC, latest.id DESC",
+            json!({}),
+        )?.iter().map(|row| {
+            row.first().and_then(Value::as_str).map(str::to_owned).ok_or(Failure::Protocol)
+        }).collect()
+    }
+
     pub fn hidden_import_ids(&self) -> Result<HashSet<String>, Failure> {
         self.0
             .store()

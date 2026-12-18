@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 ScrollView {
     id: root
@@ -64,7 +65,7 @@ ScrollView {
                 id: accountChoice
                 objectName: "analysisAccount"
                 Layout.fillWidth: true
-                model: root.accounts
+                model: GoogleAccounts.displayRows(root.accounts)
                 textRole: "address"
                 valueRole: "id"
                 currentIndex: Math.max(0, root.accounts.findIndex(row => row.id === root.account))

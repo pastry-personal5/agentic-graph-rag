@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 /// Items of a finished import that other accounts also hold.
 ColumnLayout {
@@ -45,7 +46,7 @@ ColumnLayout {
 
             required property var modelData
             readonly property string title: capture.title
-            readonly property string accounts: modelData.accounts.join(", ")
+            readonly property string accounts: modelData.accounts.map(GoogleAccounts.display).join(", ")
 
             objectName: "duplicate-" + modelData.id
             Layout.fillWidth: true

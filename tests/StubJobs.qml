@@ -45,10 +45,12 @@ QtObject {
     }
 
     function call(...args): void { calls = [...calls, args.join(" ")] }
-    function validAccount(address: string): bool { return /^\S+@\S+\.\S+$/.test(address) }
+    function validAccount(address: string): bool { return /^[^\s@]+(?:@[^\s@]+)?$/.test(address.trim()) }
     function chooseExport(paths: string): void { call("chooseExport", paths) }
     function replaceExport(id: string, generation: int, paths: string): void { call("replaceExport", id, generation, paths) }
-    function start(address: string, limit: string, reimport: bool): void { call("start", address, limit, reimport) }
+    function start(address: string, limit: string, reimport: bool): void {
+        call("start", address.includes("@") ? address : address + "@gmail.com", limit, reimport)
+    }
     function setLimit(id: string, generation: int, limit: string): void { call("setLimit", id, generation, limit) }
     function stop(id: string, generation: int): void { call("stop", id, generation) }
     function resume(id: string, generation: int): void { call("resume", id, generation) }

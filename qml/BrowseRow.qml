@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Fusion
+import "google-accounts.js" as GoogleAccounts
 
 /// One item in the thumbnail list: a full-width thumbnail and one caption line.
 Column {
@@ -12,7 +13,7 @@ Column {
     property string groupHeading: ""
     required property bool selected
     required property bool focused
-    readonly property string accounts: photo.accounts.join(", ")
+    readonly property string accounts: photo.accounts.map(GoogleAccounts.display).join(", ")
     readonly property string caption: [capture.localText || capture.instantText, photo.title]
         .filter(Boolean).join(" · ") || capture.kindText
     signal invoked(string id, bool toggle, bool range)

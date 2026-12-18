@@ -4,6 +4,10 @@
 
 #include <dispatch/dispatch.h>
 
+extern "C" bool native_reduce_motion() {
+    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
+
 // Call on the main thread. Reports each chosen path, or none after Cancel.
 extern "C" void open_panel_choose(bool one_file, bool one_folder, const char* message, const char* prompt,
     void* context, void (*accept)(void*, const char*)) {

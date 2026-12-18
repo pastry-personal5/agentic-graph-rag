@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 Item {
     id: root
@@ -123,13 +124,12 @@ Item {
                 spacing: 6
 
                 Label {
-                    objectName: "browseSelectedCount"
+                    objectName: "browseTimelineHeading"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    color: palette.placeholderText
-                    text: root.view.count === null ? qsTr("Counting selection…")
-                        : root.view.count > 0 ? qsTr("%L1 selected").arg(root.view.count)
-                        : root.viewerOrder ? qsTr("Google Photos order") : qsTr("Capture time")
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                    text: root.viewerOrder ? qsTr("Google Photos order") : qsTr("Timeline")
                 }
 
                 ToolButton {
@@ -150,21 +150,11 @@ Item {
                     onClicked: root.removeSelected()
                 }
 
-                ToolButton {
+                BitmapButton {
                     id: moreButton
                     objectName: "browseMoreButton"
                     text: qsTr("More")
-                    display: AbstractButton.TextOnly
-                    contentItem: Label {
-                        text: "•••"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        Accessible.ignored: true
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: text
-                    Accessible.name: text
+                    icon.source: "icons/more.png"
                     enabled: root.view.status !== "unavailable"
                     onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
 
@@ -204,6 +194,17 @@ Item {
                 }
             }
 
+            Label {
+                objectName: "browseSelectedCount"
+                Layout.fillWidth: true
+                visible: text !== ""
+                elide: Text.ElideRight
+                font.pixelSize: 12
+                color: palette.placeholderText
+                text: root.view.count === null ? qsTr("Counting selection…")
+                    : root.view.count > 0 ? qsTr("%L1 selected").arg(root.view.count) : ""
+            }
+
             ComboBox {
                 id: account
                 objectName: "browseAccount"
@@ -212,7 +213,7 @@ Item {
                 implicitHeight: 36
                 leftPadding: 12
                 rightPadding: 28
-                model: root.accounts
+                model: GoogleAccounts.displayRows(root.accounts)
                 textRole: "address"
                 valueRole: "id"
                 currentIndex: Math.max(0, indexOfValue(root.view.account))

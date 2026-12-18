@@ -10,6 +10,7 @@ FocusScope {
     required property var entries
     required property int selectedIndex
     required property string accessibleLabel
+    property bool compact: false
     signal chosen(int index)
 
     function focusSelection(): void {
@@ -37,8 +38,8 @@ FocusScope {
 
                 Layout.fillWidth: true
                 implicitHeight: 40
-                leftPadding: 8
-                rightPadding: 8
+                leftPadding: root.compact ? Math.max(0, (width - 18) / 2) : 8
+                rightPadding: leftPadding
                 objectName: row.modelData.id
                 text: row.modelData.label
                 checkState: index === root.selectedIndex ? Qt.Checked : Qt.Unchecked
@@ -51,6 +52,9 @@ FocusScope {
                 Accessible.name: text
                 Accessible.onPressAction: row.click()
                 Accessible.onToggleAction: row.click()
+                ToolTip.visible: root.compact && hovered
+                ToolTip.delay: 600
+                ToolTip.text: text
                 onClicked: {
                     root.chosen(index)
                     row.forceActiveFocus()
@@ -78,6 +82,7 @@ FocusScope {
                         Accessible.ignored: true
                     }
                     Label {
+                        visible: !root.compact
                         Layout.fillWidth: true
                         text: row.text
                         color: row.checked ? row.palette.highlightedText : row.palette.placeholderText

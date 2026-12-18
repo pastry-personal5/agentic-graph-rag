@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 /// Accounts, years, months and days with item counts. Several nodes can be
 /// selected; the list pane shows their union.
@@ -31,7 +32,7 @@ FocusScope {
 
     function label(row: var): string {
         if (row.depth === 0)
-            return row.account ? row.address ?? row.account : qsTr("All accounts")
+            return row.account ? GoogleAccounts.display(row.address ?? row.account) : qsTr("All accounts")
         if (row.unknown)
             return qsTr("Unknown capture time")
         if (row.day)
@@ -47,7 +48,7 @@ FocusScope {
             : row.month && !row.day ? qsTr("%1 %2").arg(label(row)).arg(row.year)
             : label(row)
         if (row.account && row.depth > 0)
-            text = qsTr("%1 · %2").arg(row.address ?? row.account).arg(text)
+            text = qsTr("%1 · %2").arg(GoogleAccounts.display(row.address ?? row.account)).arg(text)
         return text
     }
 
@@ -95,30 +96,42 @@ FocusScope {
         anchors.fill: parent
         spacing: 0
 
-        Label {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 10
-            Layout.bottomMargin: 6
-            text: qsTr("Capture date")
-            elide: Text.ElideRight
-            font.weight: Font.DemiBold
-            Accessible.role: Accessible.Heading
-        }
-
-        ShellButton {
-            objectName: "removeSelectedButton"
-            Layout.alignment: Qt.AlignLeft
             Layout.leftMargin: 10
-            Layout.bottomMargin: 6
-            icon.source: "icons/trash.png"
-            text: qsTr("Remove…")
-            enabled: root.rows.some(row => root.selectedKeys.includes(row.key) && row.count > 0)
-                && !root.view.bulk?.resolving
-            ToolTip.visible: hovered
-            ToolTip.delay: 600
-            ToolTip.text: qsTr("Remove selected from library…")
-            Accessible.name: ToolTip.text
-            onClicked: root.removeSelected()
+            Layout.rightMargin: 6
+            Layout.topMargin: 14
+            Layout.bottomMargin: 14
+            spacing: 4
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Date groups")
+                elide: Text.ElideRight
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
+
+            BitmapButton {
+                id: moreButton
+                objectName: "dateGroupsMoreButton"
+                icon.source: "icons/more.png"
+                text: qsTr("Date group actions")
+                onClicked: dateMenu.popup(moreButton, 0, moreButton.height)
+
+                Menu {
+                    id: dateMenu
+                    objectName: "dateGroupsMoreMenu"
+
+                    MenuItem {
+                        objectName: "removeDateGroupsAction"
+                        text: qsTr("Remove selected from library…")
+                        enabled: root.rows.some(row => root.selectedKeys.includes(row.key) && row.count > 0)
+                            && !root.view.bulk?.resolving
+                        onTriggered: root.removeSelected()
+                    }
+                }
+            }
         }
 
         Rectangle {

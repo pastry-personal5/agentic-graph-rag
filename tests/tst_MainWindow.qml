@@ -133,6 +133,22 @@ Item {
             verify(workspace.sideWidth >= workspace.sideMinimum);
         }
 
+        function test_navigationCollapsesAndExpands() {
+            const pane = control("navigationSidebar");
+            const toggle = control("toggleNavigationSidebar");
+            compare(pane.width, 112);
+            mouseClick(toggle);
+            tryCompare(shell, "navigationCollapsed", true);
+            tryCompare(pane, "width", 52);
+            mouseClick(control("open_browse"));
+            tryCompare(shell, "browseActive", true);
+            verify(control("settingsButton").visible);
+            mouseClick(toggle);
+            tryCompare(pane, "width", 112);
+            compare(shell.browseActive, true);
+            compare(shell.navigationCollapsed, false);
+        }
+
         function test_browserCoversTheWorkspaceAndRestoresFocus() {
             const workspace = control("workspace");
             const open = control("openGooglePhotosButton");
@@ -250,6 +266,8 @@ Item {
             mouseClick(control("show_problems"));
             tryCompare(shell, "bottomExpanded", true);
             shell.bottomHeight = 300;
+            mouseClick(control("toggleNavigationSidebar"));
+            tryCompare(shell, "navigationCollapsed", true);
             // macOS limits the window to the screen, so use the widest it allows up to 1600.
             shell.width = 1600;
             tryVerify(() => shell.width > 1500, 5000, "the screen leaves room above the 1500-pixel minimum");
@@ -266,6 +284,8 @@ Item {
             compare(shell.bottomExpanded, true);
             compare(shell.bottomTab, 2);
             compare(shell.bottomHeight, 300);
+            compare(shell.navigationCollapsed, true);
+            tryCompare(control("navigationSidebar"), "width", 52);
             shell.destinationList = fixtureList;
             tryCompare(control("workspace"), "listWidth", 400);
             tryCompare(shell, "width", width);

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
 
 Dialog {
     id: root
@@ -56,7 +57,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             visible: !root.bulk
-            text: root.target?.accounts?.join(", ") ?? ""
+            text: (root.target?.accounts ?? []).map(GoogleAccounts.display).join(", ")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: palette.placeholderText

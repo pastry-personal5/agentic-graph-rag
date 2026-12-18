@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Fusion
+import "google-accounts.js" as GoogleAccounts
 
 /// Confirms ending one job. It keeps the job it was opened for.
 Dialog {
@@ -60,7 +61,7 @@ Dialog {
     }
 
     contentItem: Label {
-        text: qsTr("The import for %1 will end and cannot be resumed. Everything it has already saved stays in the library.").arg(root.account)
+        text: qsTr("The import for %1 will end and cannot be resumed. Everything it has already saved stays in the library.").arg(GoogleAccounts.display(root.account))
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
     }

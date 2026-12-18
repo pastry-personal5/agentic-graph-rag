@@ -356,15 +356,32 @@ fn disposable_neo4j_deletes_import_history_entries() {
     let library = Arc::new(fixture.open("app").unwrap());
     let inputs = TempDirectory::new();
     let folder = export(&inputs.0, "history", 1..2);
-    let first = request("history-first", "first@example.invalid", &folder);
+    let first = request("history-first", "first@gmail.com", &folder);
     let second = request("history-second", "second@example.invalid", &folder);
     let queue = open(&library, true);
     let store = queue.store();
     let queued = queue.start(&first).unwrap();
     queue.start(&second).unwrap();
     assert_eq!(queue.history(Kind::Import, None, 10).unwrap().len(), 2);
+    assert_eq!(
+        store.import_accounts().unwrap(),
+        ["second@example.invalid", "first@gmail.com"]
+    );
+    let repeated = request("history-third", "First@GMAIL.COM", &folder);
+    let repeated_job = queue.start(&repeated).unwrap();
+    assert_eq!(
+        store.import_accounts().unwrap(),
+        ["First@GMAIL.COM", "second@example.invalid"]
+    );
     store.hide_import(&first.id).unwrap();
     store.hide_import(&first.id).unwrap();
+    assert_eq!(
+        store.import_accounts().unwrap(),
+        ["First@GMAIL.COM", "second@example.invalid"]
+    );
+    store.hide_import(&repeated.id).unwrap();
+    queue.cancel(&repeated.id, repeated_job.generation).unwrap();
+    assert_eq!(store.import_accounts().unwrap(), ["second@example.invalid"]);
     assert_eq!(store.job(&first.id), Ok(Some(queued)));
     assert!(queue.run_next().unwrap());
     assert_eq!(job(&queue, &first.id).state, State::Done);
@@ -377,8 +394,12 @@ fn disposable_neo4j_deletes_import_history_entries() {
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].id, second.id);
     assert_eq!(
+        queue.store().import_accounts().unwrap(),
+        ["second@example.invalid"]
+    );
+    assert_eq!(
         queue.store().hidden_import_ids().unwrap(),
-        [first.id].into()
+        [first.id, repeated.id].into()
     );
 }
 

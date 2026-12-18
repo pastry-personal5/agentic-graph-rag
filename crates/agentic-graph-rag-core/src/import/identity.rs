@@ -64,6 +64,16 @@ pub struct Account {
 impl Account {
     pub const LOOKUP_VERSION: u64 = 1;
 
+    /// The import form accepts a Gmail name or a full Google account address.
+    pub fn from_google_input(input: &str) -> Result<Self, Interruption> {
+        let input = input.trim();
+        if input.contains('@') {
+            Self::new(input)
+        } else {
+            Self::new(&format!("{input}@gmail.com"))
+        }
+    }
+
     pub fn new(address: &str) -> Result<Self, Interruption> {
         let key = address.trim().to_ascii_lowercase();
         let valid = key.len() <= 320
@@ -160,6 +170,25 @@ mod tests {
             account.check_exporter(Some("firstlast@example.com")),
             Err(Interruption::AccountConflict)
         );
+        let gmail = Account::from_google_input("  First.Last+Tag  ").unwrap();
+        assert_eq!(gmail.address, "First.Last+Tag@gmail.com");
+        assert_eq!(gmail.key, "first.last+tag@gmail.com");
+        assert_eq!(
+            gmail.key,
+            Account::from_google_input("first.last+tag@GMAIL.COM")
+                .unwrap()
+                .key
+        );
+        assert_eq!(
+            Account::from_google_input("owner@example.com").unwrap().key,
+            "owner@example.com"
+        );
+        for invalid in ["", "a b", "a@", "@gmail.com", "a@b@c"] {
+            assert_eq!(
+                Account::from_google_input(invalid),
+                Err(Interruption::InvalidAccount)
+            );
+        }
     }
 
     #[test]

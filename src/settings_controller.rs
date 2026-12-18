@@ -54,6 +54,10 @@ mod ffi {
         /// empty when no folder is set.
         fn layout_location(self: &SettingsController) -> QUrl;
 
+        #[qinvokable]
+        #[cxx_name = "reduceMotion"]
+        fn reduce_motion(self: &SettingsController) -> bool;
+
         /// Loads preferences and checks every backend again.
         #[qinvokable]
         fn open(self: Pin<&mut SettingsController>);
@@ -288,7 +292,15 @@ pub(crate) fn geoapify_usage() -> QString {
     QString::from(value.to_string().as_str())
 }
 
+unsafe extern "C" {
+    fn native_reduce_motion() -> bool;
+}
+
 impl ffi::SettingsController {
+    fn reduce_motion(&self) -> bool {
+        unsafe { native_reduce_motion() }
+    }
+
     fn geoapify_usage(&self) -> QString {
         geoapify_usage()
     }

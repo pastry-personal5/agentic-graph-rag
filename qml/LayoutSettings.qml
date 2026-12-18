@@ -24,6 +24,7 @@ QtObject {
         property bool bottomExpanded
         property int bottomTab
         property string listWidths
+        property bool navigationCollapsed
     }
 
     // Keep the last windowed frame, so full screen never becomes the saved size.
@@ -62,10 +63,12 @@ QtObject {
         }
         shell.bottomTab = saved.bottomTab >= 0 && saved.bottomTab < 3 ? saved.bottomTab : 0
         shell.bottomExpanded = saved.bottomExpanded
+        shell.navigationCollapsed = saved.navigationCollapsed
         saved.bottomHeight = Qt.binding(() => shell.bottomHeight)
         saved.bottomExpanded = Qt.binding(() => shell.bottomExpanded)
         saved.bottomTab = Qt.binding(() => shell.bottomTab)
         saved.listWidths = Qt.binding(() => shell.listWidths)
+        saved.navigationCollapsed = Qt.binding(() => shell.navigationCollapsed)
         ready = true
     }
 }

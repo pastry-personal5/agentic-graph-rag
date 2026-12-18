@@ -15,6 +15,7 @@ ColumnLayout {
     /// Calls already used and reserved. A lower limit is refused.
     property real spent: 0
     property bool showEstimate: true
+    property bool prominentEstimate: false
     /// The limit can't change, as while an unconfirmed start keeps it.
     property bool locked: false
     /// Names the job in accessible names, when this belongs to one.
@@ -70,8 +71,9 @@ ColumnLayout {
         visible: root.showEstimate
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        font.pixelSize: 12
-        color: root.palette.placeholderText
+        font.pixelSize: root.prominentEstimate ? 14 : 12
+        font.weight: root.prominentEstimate ? Font.DemiBold : Font.Normal
+        color: root.prominentEstimate ? root.palette.text : root.palette.placeholderText
         text: root.estimate === 0 ? qsTr("No metered AI calls are expected.")
             : root.estimate < 0 ? qsTr("The calls needed can’t be estimated until the items are known.")
             : qsTr("At least %L1 calls").arg(root.estimate)

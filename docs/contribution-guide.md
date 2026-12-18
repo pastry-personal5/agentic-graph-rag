@@ -82,6 +82,7 @@ Run only the tests [related to the milestone](#test-scope-by-milestone).
 | `disposable_neo4j_recovers_planned_initialization` | Connection, credentials, Neo4j transport, the schema or library initialization |
 | `disposable_neo4j_imports_and_recovers` | Takeout import, import storage, thumbnails or the schema |
 | `disposable_neo4j_runs_the_job_queue` | The job queue, job storage, AI tasks and call accounting, the import runner or the schema |
+| `disposable_neo4j_deletes_import_history_entries` | Import History deletion and recent-account history ordering, deduplication and recovery |
 | `disposable_neo4j_reimports_removed_photos` | Job-scoped Takeout reimport, removal ordering, and restart or retry behavior |
 | `disposable_neo4j_resumes_capture_place` and `disposable_neo4j_resumes_update_capture_place` | Capture place lookup, source checkpoints and stop/resume with scripted Geoapify responses. |
 | `disposable_neo4j_skips_import_capture_places` | Takeout imports with capture-place lookup off and continuation after a blocked lookup |
