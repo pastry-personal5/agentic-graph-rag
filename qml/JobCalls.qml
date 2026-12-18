@@ -41,8 +41,8 @@ ColumnLayout {
     Label {
         objectName: "descriptionFailures"
         visible: !root.analysis && (root.calls.failed ?? 0) > 0
-        text: root.calls.failed === 1 ? qsTr("1 photo could not be described")
-            : qsTr("%L1 photos could not be described").arg(root.calls.failed ?? 0)
+        text: root.calls.failed === 1 ? qsTr("1 item could not be described")
+            : qsTr("%L1 items could not be described").arg(root.calls.failed ?? 0)
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }

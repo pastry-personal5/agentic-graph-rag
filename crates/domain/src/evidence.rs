@@ -198,6 +198,15 @@ fn finding(
             });
             continue;
         }
+        if kind == "people"
+            && input.field == "observation"
+            && denies_people(&input.text, start, end)
+        {
+            mismatch.get_or_insert_with(|| {
+                format!("input {number} explicitly says people are absent in the cited passage; use a passage describing a visible person or drop the claim")
+            });
+            continue;
+        }
         let mut spans = if kind == "date" {
             if quote != input.text || value != input.text {
                 mismatch
@@ -341,6 +350,48 @@ fn finding(
             "shared": shared, "provisional": identity_context.is_some() || matches!(kind, "event" | "place"),
             "identity_context": identity_context, "identity_media": identity_media, "evidence": evidence}),
     )))
+}
+
+// Frame Describe produces English prose. Check the surrounding sentence so
+// trimming a negation from the quote cannot turn it into positive evidence.
+fn denies_people(text: &str, start: usize, end: usize) -> bool {
+    const SENTENCE_END: [char; 6] = ['.', '!', '?', ';', '\n', '\r'];
+    let before = text[..start]
+        .rsplit(SENTENCE_END)
+        .next()
+        .unwrap_or_default();
+    let after = if text[..end].ends_with(SENTENCE_END) {
+        ""
+    } else {
+        text[end..].split(SENTENCE_END).next().unwrap_or_default()
+    };
+    let passage = format!("{before}{}{after}", &text[start..end]);
+    let person = |word: &str| matches!(word, "people" | "person" | "humans");
+    passage.split(SENTENCE_END).any(|sentence| {
+        let sentence = sentence.to_ascii_lowercase();
+        let words: Vec<_> = sentence
+            .split_whitespace()
+            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+            .collect();
+        let absence = |word: &str| matches!(word, "no" | "without");
+        let presence = |word: &str| matches!(word, "visible" | "present" | "shown" | "seen");
+        words.windows(2).any(|w| absence(w[0]) && person(w[1]))
+            || words.windows(3).any(|w| {
+                (absence(w[0]) && matches!(w[1], "visible" | "any") && person(w[2]))
+                    || (person(w[0]) && matches!(w[1], "are" | "is") && w[2] == "absent")
+                    || (person(w[0])
+                        && matches!(w[1], "aren't" | "aren’t" | "isn't" | "isn’t")
+                        && presence(w[2]))
+                    || (w[0] == "nobody" && w[1] == "is" && presence(w[2]))
+                    || (absence(w[0])
+                        && w[1] == "human"
+                        && matches!(w[2], "figure" | "figures" | "subjects"))
+            })
+            || words.windows(4).any(|w| {
+                (person(w[0]) && matches!(w[1], "are" | "is") && w[2] == "not" && presence(w[3]))
+                    || (w[..3] == ["no", "one", "is"] && presence(w[3]))
+            })
+    })
 }
 
 // A quote or value_prefix can select part of a word. Verify ASCII word edges
@@ -489,6 +540,51 @@ mod tests {
             (&evidence["start"], &evidence["end"]),
             (&json!(start), &json!(start + "카약".len()))
         );
+    }
+
+    #[test]
+    fn negative_video_observations_do_not_support_people() {
+        for (text, quote, expected) in [
+            (
+                "A white box. No people are visible.",
+                "No people are visible",
+                false,
+            ),
+            (
+                "A white box. No people are visible.",
+                "people are visible",
+                false,
+            ),
+            ("People are not visible behind the box.", "People", false),
+            ("People aren’t visible behind the box.", "People", false),
+            (
+                "No one is visible behind the box.",
+                "No one is visible",
+                false,
+            ),
+            ("No human figures appear.", "human figures appear", false),
+            (
+                "People are absent from the foreground. A person opens a door.",
+                "A person opens a door",
+                true,
+            ),
+            ("A person is not wearing a jacket.", "A person", true),
+            (
+                "Three people stand by the door.",
+                "Three people stand by the door",
+                true,
+            ),
+        ] {
+            let input = Evidence {
+                field: "observation",
+                ..field(text)
+            };
+            let reply = json!({"claims": [{"predicate": "depicts", "type": "people", "value": "people",
+                "evidence": [{"input": 0, "quote": quote}]}]});
+            let checked = validated(&reply.to_string(), &[input]).unwrap();
+            assert_eq!(checked.findings.len(), usize::from(expected), "{text}");
+            assert_eq!(checked.mismatches.len(), usize::from(!expected), "{text}");
+        }
     }
 
     #[test]

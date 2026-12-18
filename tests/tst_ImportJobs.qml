@@ -439,6 +439,15 @@ Item {
             ];
         }
 
+        function test_descriptionFailuresCountMediaItems() {
+            const job = jobs.row("job", "done", {calls: {described: 2, failed: 1}});
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            shell.runJob("view_progress", job);
+            const failures = within(control("importProgress"), "descriptionFailures");
+            verify(failures.visible);
+            compare(failures.text, "1 item could not be described");
+        }
+
         function test_controlsFollowTheAvailableActions(data) {
             const job = jobs.row("job", data.state, data.extra);
             jobs.history = JSON.stringify({rows: [job], more: false});

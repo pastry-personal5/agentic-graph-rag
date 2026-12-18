@@ -560,10 +560,10 @@ pub(super) fn publish(
         }
     }
     let published = fallback.filter(|_| use_fallback).or_else(|| {
-        let checked = checked.filter(|result| {
-            !result.findings.is_empty()
-                || (input.feedback.is_none() && result.mismatches.is_empty())
-        })?;
+        // A valid empty repair can retire stale findings when the first reply
+        // contained only unsupported claims. Keep any verified fallback above.
+        let checked =
+            checked.filter(|result| !result.findings.is_empty() || result.mismatches.is_empty())?;
         Some((attempt.id.as_str(), &answer, checked))
     });
     let Some((producing_attempt, answer, checked)) = published else {

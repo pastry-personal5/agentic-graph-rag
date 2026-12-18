@@ -1155,7 +1155,7 @@ fn disposable_neo4j_reuses_verified_video_findings_after_repair() {
                 panic!("unexpected call {call:?}")
             };
             Reply::Answer(
-                json!({"title": "Clip", "observation": format!("A white box in frame {ordinal}.")})
+                json!({"title": "Clip", "observation": format!("A white box in frame {ordinal}. No people are visible.")})
                     .to_string(),
             )
         },
@@ -1191,15 +1191,16 @@ fn disposable_neo4j_reuses_verified_video_findings_after_repair() {
         json!({"signature": input.signature, "reply": json!({"claims": claims}).to_string()})
             .to_string()
     };
-    // One verified citation of the second frame, and one quote no frame holds.
+    // The second frame supports the box. An exact quote with the negation
+    // cropped out still cannot support people in the third frame.
     let lease = store.lease(&claim, 1).unwrap().remove(0);
     let input = store.analysis_input(&lease).unwrap().unwrap();
     let attempt = store.reserve(&lease, true, 5).unwrap().unwrap();
     let first = json!([
         {"predicate": "depicts", "type": "thing", "value": "white box",
          "evidence": [{"input": 1, "quote": "white box in frame 1"}]},
-        {"predicate": "depicts", "type": "thing", "value": "red kayak",
-         "evidence": [{"input": 2, "quote": "red kayak"}]}
+        {"predicate": "depicts", "type": "people", "value": "people",
+         "evidence": [{"input": 2, "quote": "people are visible"}]}
     ]);
     store
         .settle(&attempt.id, Some(&answer(&input, first)))
@@ -1214,7 +1215,12 @@ fn disposable_neo4j_reuses_verified_video_findings_after_repair() {
     // The repair returns nothing usable, so the verified finding is kept.
     let lease = store.lease(&claim, 1).unwrap().remove(0);
     let input = store.analysis_input(&lease).unwrap().unwrap();
-    assert!(input.feedback.is_some());
+    assert!(
+        input.feedback.as_ref().unwrap()["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("explicitly says people are absent")
+    );
     let attempt = store.reserve(&lease, true, 5).unwrap().unwrap();
     store
         .settle(&attempt.id, Some(&answer(&input, json!([]))))
@@ -1230,5 +1236,32 @@ fn disposable_neo4j_reuses_verified_video_findings_after_repair() {
              RETURN v.text, collect(f.ordinal)"
         ),
         [[json!("white box"), json!([1])]]
+    );
+
+    store.finish_analysis(&claim).unwrap();
+    store
+        .add(
+            &store
+                .analysis_request(None, true, "empty-video-repair".into(), 5)
+                .unwrap(),
+        )
+        .unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    let people = json!([{"predicate": "depicts", "type": "people", "value": "people",
+        "evidence": [{"input": 2, "quote": "No people are visible"}]}]);
+    for claims in [people, json!([])] {
+        let lease = store.lease(&claim, 1).unwrap().remove(0);
+        let input = store.analysis_input(&lease).unwrap().unwrap();
+        let attempt = store.reserve(&lease, true, 5).unwrap().unwrap();
+        store
+            .settle(&attempt.id, Some(&answer(&input, claims)))
+            .unwrap();
+        assert!(store.publish(&lease, &attempt.id).unwrap());
+    }
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(job(&queue, &claim.job_id).analysis.unwrap().succeeded, 1);
+    assert_eq!(
+        fixture.query("MATCH (c:AGRClaim {effective: true}) RETURN count(c)"),
+        [[json!(0)]]
     );
 }

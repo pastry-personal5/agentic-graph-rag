@@ -1,6 +1,6 @@
 # Text-only graph extraction for Analyze (src/analysis.rs).
 # Raise version when the rendered prompt changes: it is part of each claim's signature.
-version: 11
+version: 12
 variables: [max_claims, max_evidence, pairs, data]
 template: >-
   Extract up to {max_claims} media item claims as one JSON object with only a claims key.
@@ -49,7 +49,10 @@ template: >-
   names the event. A quote that merely lists both names cannot support this claim.
   A video has one observation input per sampled frame and a video_title for context.
   Cite the observation that shows each visual detail, and never cite video_title.
-  For people in a video, use generic people.
+  For people in a video, use generic people and quote an observation that explicitly
+  describes a person present in that frame. Omit claims about details that the
+  observation says are absent or uncertain. For example, "No people are visible"
+  supports no people claim, even if the quote is shortened to "people are visible".
   For insufficient evidence return {"claims":[]}. Evidence: {data}
 sections:
   # Appended on a new line when the last reply had claims whose value or quote
@@ -66,6 +69,7 @@ sections:
       exact value_prefix. Keep attached particles in source quotes. For captured_on
       use the entire capture_date field.
       If a person's identity lacks corroboration, use generic people.
+      Drop a video people claim if no cited frame explicitly describes a person present.
       If you rename an event, update its place claim's subject to the same value.
       Drop unsupported claims and return the full corrected JSON object.
       Reply: {reply}. Problems: {problems}.

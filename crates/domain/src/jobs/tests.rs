@@ -1,7 +1,7 @@
 use super::*;
 use std::{
     collections::VecDeque,
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::Duration,
 };
@@ -319,6 +319,34 @@ fn only_the_documented_transitions_are_allowed() {
     // A command based on an earlier run changes nothing.
     let mut job = Job::new(request("a"), None, 1);
     assert_eq!(job.apply(1, &Event::Claim, None, 2), Err(Rejected));
+}
+
+#[test]
+fn a_claimed_job_uses_only_phases_reported_by_its_runner() {
+    let store = Memory::default();
+    let script = Script::new(&store, [Step::Finish]);
+    let phases = Arc::new(Mutex::new(Vec::new()));
+    let reported = Arc::clone(&phases);
+    let queue = JobQueue::open(
+        &store,
+        &script,
+        true,
+        Box::new(move |notice| match notice {
+            Notice::Snapshot(snapshot) => {
+                for view in snapshot.jobs {
+                    if view.job.state == State::Running {
+                        reported.lock().unwrap().push(view.phase);
+                    }
+                }
+            }
+            Notice::Progress { phase, .. } => reported.lock().unwrap().push(Some(phase)),
+            _ => {}
+        }),
+    )
+    .unwrap();
+    queue.start(&request("a")).unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(*phases.lock().unwrap(), [None, Some(Phase::Importing)]);
 }
 
 #[test]

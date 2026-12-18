@@ -93,7 +93,7 @@ struct Run {
     job_id: String,
     generation: u64,
     cancel: Cancel,
-    phase: Phase,
+    phase: Option<Phase>,
 }
 
 #[derive(Default)]
@@ -220,7 +220,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 job_id: job.id.clone(),
                 generation: job.generation,
                 cancel: cancel.clone(),
-                phase: Phase::default(),
+                phase: None,
             });
             job
         };
@@ -232,7 +232,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 let Some(run) = current.run.as_mut().filter(|run| !run.cancel.is_set()) else {
                     return;
                 };
-                run.phase = phase;
+                run.phase = Some(phase);
                 drop(current);
                 if matches!(
                     phase,
@@ -380,7 +380,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             .run
             .as_ref()
             .filter(|run| run.job_id == job.id && run.generation == job.generation)
-            .map(|run| run.phase);
+            .and_then(|run| run.phase);
         let source = job.needs_source();
         let actions = Actions {
             stop: job.state == State::Running,
