@@ -124,6 +124,14 @@ ColumnLayout {
         filtersRequested(JSON.stringify(value))
     }
 
+    function activateRelationship(key: string): void {
+        if (graphView.selectedEdge === key) {
+            inspector.tab = 1
+            return
+        }
+        controller.selectRelationship(key)
+    }
+
     Component.onCompleted: syncPresentation()
     onGraphViewChanged: syncPresentation()
 
@@ -206,6 +214,7 @@ ColumnLayout {
                 controller: root.controller
                 view: root.graphView
                 forceLayout: root.forceLayout
+                onRelationshipRequested: key => root.activateRelationship(key)
                 onPresentationChanged: root.savePresentation()
                 onDetailsRequested: node => {
                     root.controller.select(node)
@@ -269,6 +278,8 @@ ColumnLayout {
             view: root.graphView
             onFiltersCleared: root.filtersRequested("{}")
             onBrowseRequested: (media, account) => root.browseRequested(media, account)
+            onRefocusRequested: root.run("graph_refocus")
+            onRelationshipRequested: key => root.activateRelationship(key)
             onPresentationChanged: root.savePresentation()
         }
     }

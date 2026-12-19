@@ -10,12 +10,20 @@ Rectangle {
     required property var controller
     required property bool forceLayout
     signal detailsRequested(string node)
+    signal relationshipRequested(string key)
     signal presentationChanged
     property real zoom: 1
     property real panX: 0
     property real panY: 0
-    readonly property var routes: edgeRoutes(view.nodes ?? [], view.edges ?? [])
-    readonly property var labels: visibleLabels(routes, zoom, view.selectedEdge)
+    readonly property var nodes: view.nodes ?? []
+    readonly property var routes: edgeRoutes(nodes, view.edges ?? [])
+    // Keep the Repeater models stable across selection and read-state updates.
+    readonly property string nodeKeys: JSON.stringify(nodes.map(node => node.key))
+    readonly property string routeKeys: JSON.stringify(routes.map(route => route.edge.key))
+    readonly property var nodesByKey: new Map(nodes.map(node => [node.key, node]))
+    readonly property var routesByKey: new Map(routes.map(route => [route.edge.key, route]))
+    readonly property var emptyRoute: ({edge: {}, ax: 0, ay: 0, bx: 0, by: 0, cx: 0, cy: 0, mx: 0, my: 0})
+    readonly property var labels: visibleLabels(routes, zoom, view.selectedEdge, view.selected)
     color: palette.window
     clip: true
 
@@ -37,8 +45,10 @@ Rectangle {
                 if (!a || !b)
                     continue
                 if (edge.from === edge.to) {
-                    routes.push({edge, ax: a.x + 20, ay: a.y - 32, bx: a.x - 20, by: a.y - 32,
-                        cx: a.x, cy: a.y - 142 - index * 38, mx: a.x, my: a.y - 87 - index * 19})
+                    const top = a.y - (a.media ? 54 : 33)
+                    const control = top - 110 - index * 38
+                    routes.push({edge, ax: a.x + 20, ay: top, bx: a.x - 20, by: top,
+                        cx: a.x, cy: control, mx: a.x, my: (top + control) / 2})
                     continue
                 }
                 const dx = b.x - a.x
@@ -65,13 +75,14 @@ Rectangle {
         return Math.min((node.media ? 74 : 66) / Math.abs(dx), (node.media ? 54 : 33) / Math.abs(dy))
     }
 
-    function visibleLabels(routes: var, zoom: real, selected: var): var {
+    function visibleLabels(routes: var, zoom: real, selected: var, node: var): var {
         const labels = {}
         const boxes = []
-        const ordered = routes.slice().sort((a, b) => Number(b.edge.key === selected) - Number(a.edge.key === selected))
+        const priority = edge => edge.key === selected ? 2 : edge.from === node || edge.to === node ? 1 : 0
+        const ordered = routes.slice().sort((a, b) => priority(b.edge) - priority(a.edge))
         for (const route of ordered) {
             const id = route.edge.key
-            if (id !== selected && zoom < 0.60)
+            if (priority(route.edge) === 0 && zoom < 0.60)
                 continue
             const box = {x: route.mx * zoom, y: route.my * zoom}
             if (id !== selected && boxes.some(other => Math.abs(other.x - box.x) < 108 && Math.abs(other.y - box.y) < 24))
@@ -82,17 +93,33 @@ Rectangle {
         return labels
     }
 
+    function curveExtreme(start: real, control: real, end: real): real {
+        const t = (start - control) / (start - 2 * control + end)
+        if (!(t > 0 && t < 1))
+            return start
+        const inverse = 1 - t
+        return inverse * inverse * start + 2 * inverse * t * control + t * t * end
+    }
+
     function fit(): void {
-        const nodes = view.nodes ?? []
-        if (nodes.length === 0)
+        const availableHeight = height - 42
+        if (nodes.length === 0 || width <= 0 || availableHeight <= 0)
             return
-        const left = Math.min(...nodes.map(node => node.x)) - 94
-        const right = Math.max(...nodes.map(node => node.x)) + 94
-        const top = Math.min(...nodes.map(node => node.y)) - 74
-        const bottom = Math.max(...nodes.map(node => node.y)) + 74
-        zoom = Math.max(0.18, Math.min(1, width / (right - left), height / (bottom - top)))
+        let left = Math.min(...nodes.map(node => node.x)) - 94
+        let right = Math.max(...nodes.map(node => node.x)) + 94
+        let top = Math.min(...nodes.map(node => node.y)) - 74
+        let bottom = Math.max(...nodes.map(node => node.y)) + 74
+        for (const route of routes) {
+            const x = curveExtreme(route.ax, route.cx, route.bx)
+            const y = curveExtreme(route.ay, route.cy, route.by)
+            left = Math.min(left, x - 18)
+            right = Math.max(right, x + 18)
+            top = Math.min(top, y - 18)
+            bottom = Math.max(bottom, y + 18)
+        }
+        zoom = Math.min(1, width / (right - left), availableHeight / (bottom - top))
         panX = -(left + right) * zoom / 2
-        panY = -(top + bottom) * zoom / 2
+        panY = -(top + bottom) * zoom / 2 - 21
         presentationChanged()
     }
 
@@ -101,7 +128,7 @@ Rectangle {
     }
 
     function magnify(factor: real, x: real, y: real): void {
-        const next = Math.max(0.18, Math.min(2.5, zoom * factor))
+        const next = Math.max(Math.min(zoom, 0.18), Math.min(2.5, zoom * factor))
         const ratio = next / zoom
         const cx = x - width / 2
         const cy = y - height / 2
@@ -158,36 +185,40 @@ Rectangle {
         transformOrigin: Item.TopLeft
 
         Repeater {
-            model: root.routes
+            model: JSON.parse(root.routeKeys)
             delegate: GraphEdge {
-                required property var modelData
-                route: modelData
-                labelVisible: root.labels[route.edge.key] ?? false
-                selected: root.view.selectedEdge === route.edge.key
+                required property string modelData
+                readonly property var currentRoute: root.routesByKey.get(modelData)
+                route: currentRoute ?? root.emptyRoute
+                visible: Boolean(currentRoute)
+                labelVisible: root.labels[modelData] ?? false
+                selected: root.view.selectedEdge === modelData
                 zoom: root.zoom
-                onChosen: root.controller.selectRelationship(route.edge.key)
+                onChosen: root.relationshipRequested(modelData)
             }
         }
 
         Repeater {
-            model: root.view.nodes ?? []
+            model: JSON.parse(root.nodeKeys)
             delegate: GraphCard {
-                required property var modelData
-                node: modelData
-                objectName: "graphNode-" + node.key
-                x: node.x - width / 2
-                y: node.y - height / 2
-                selected: root.view.selected === node.key
-                focusedRoot: root.view.root === node.key
+                required property string modelData
+                readonly property var currentNode: root.nodesByKey.get(modelData)
+                node: currentNode ?? ({})
+                visible: Boolean(currentNode)
+                objectName: "graphNode-" + modelData
+                x: (node.x ?? 0) - width / 2
+                y: (node.y ?? 0) - height / 2
+                selected: root.view.selected === modelData
+                focusedRoot: root.view.root === modelData
                 forceLayout: root.forceLayout
                 zoom: root.zoom
-                branchState: root.view.states?.[node.key] ?? ""
-                onChosen: root.controller.select(node.key)
-                onDetailsRequested: root.detailsRequested(node.key)
-                onExpandRequested: root.controller.expand(node.key)
-                onCollapseRequested: root.controller.collapse(node.key)
-                onRetryRequested: root.controller.retry(node.key)
-                onMoved: (horizontal, vertical) => root.controller.moveNode(node.key, node.x + horizontal, node.y + vertical)
+                branchState: root.view.states?.[modelData] ?? ""
+                onChosen: root.controller.select(modelData)
+                onDetailsRequested: root.detailsRequested(modelData)
+                onExpandRequested: root.controller.expand(modelData)
+                onCollapseRequested: root.controller.collapse(modelData)
+                onRetryRequested: root.controller.retry(modelData)
+                onMoved: (horizontal, vertical) => root.controller.moveNode(modelData, node.x + horizontal, node.y + vertical)
             }
         }
     }

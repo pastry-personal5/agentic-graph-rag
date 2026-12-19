@@ -12,6 +12,8 @@ FocusScope {
     required property var view
     required property var controller
     signal browseRequested(string media, string account)
+    signal relationshipRequested(string key)
+    signal refocusRequested
     signal presentationChanged
     signal filtersCleared
     property int tab: 0
@@ -20,6 +22,7 @@ FocusScope {
     property alias evidenceScroll: evidence.contentY
     readonly property var node: (view.nodes ?? []).find(item => item.key === view.selected)
     readonly property string branchState: view.states?.[view.selected] ?? ""
+    readonly property bool selectedEdgeOnCanvas: (view.edges ?? []).some(edge => edge.key === view.selectedEdge)
 
     function focusDetails(): void {
         relationTab.forceActiveFocus()
@@ -191,7 +194,7 @@ FocusScope {
                 compact: true
                 visible: root.view.selected !== root.view.root
                 text: qsTr("Focus here")
-                onClicked: root.controller.refocus()
+                onClicked: root.refocusRequested()
             }
         }
 
@@ -317,10 +320,11 @@ FocusScope {
                                     text: qsTr("%1 %2 · %3").arg(modelData.from === root.view.selected ? "→" : "←")
                                         .arg(GraphLabels.relation(modelData.kind)).arg(GraphLabels.title(related))
                                         + (modelData.accountAddress ? qsTr(" · %1").arg(GoogleAccounts.display(modelData.accountAddress)) : "")
+                                        + (highlighted && !root.selectedEdgeOnCanvas ? qsTr(" · Outside graph view") : "")
                                     Accessible.name: text
                                     ToolTip.text: text
                                     ToolTip.visible: hovered
-                                    onClicked: root.controller.selectRelationship(modelData.key)
+                                    onClicked: root.relationshipRequested(modelData.key)
                                 }
                             }
                             ShellButton {

@@ -117,9 +117,10 @@ Control {
 
     HoverHandler { id: mouse }
 
-    TapHandler {
-        onTapped: root.chosen()
-        onDoubleTapped: root.detailsRequested()
+    MouseArea {
+        anchors.fill: parent
+        onClicked: root.chosen()
+        onDoubleClicked: root.detailsRequested()
     }
 
     DragHandler {

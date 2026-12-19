@@ -16,6 +16,10 @@ ColumnLayout {
     readonly property var relation: header?.relation
     readonly property var claim: header?.claim
     readonly property string stateText: view.states?.citations ?? ""
+    readonly property string selectedRelationship: view.selectedEdge ?? ""
+    readonly property var linkedGroups: ["competition", "history"]
+
+    onSelectedRelationshipChanged: provenance.checked = false
 
     spacing: 9
 
@@ -73,15 +77,16 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 text: GraphLabels.title(citation.modelData.media)
-                    + (citation.modelData.seconds != null ? qsTr(" · %L1 s").arg(citation.modelData.seconds) : "")
+                    + (typeof citation.modelData.seconds === "number" ? qsTr(" · %L1 s").arg(citation.modelData.seconds) : "")
                 font.weight: Font.DemiBold
             }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: qsTr("“%1”").arg(citation.modelData.quote)
-                font.weight: Font.DemiBold
+                text: citation.modelData.context ? qsTr("“%1”").arg(citation.modelData.quote)
+                    : qsTr("Saved quote · “%1”").arg(citation.modelData.quote)
+                font.weight: citation.modelData.context ? Font.DemiBold : Font.Normal
             }
             ShellButton {
                 id: sourceContext
@@ -98,7 +103,7 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 color: palette.placeholderText
                 text: citation.modelData.context ? citation.modelData.context[0] + citation.modelData.quote + citation.modelData.context[1]
-                    : qsTr("The original cited context is unavailable.")
+                    : qsTr("The cited source could not be verified.")
             }
             RowLayout {
                 Image {
@@ -116,8 +121,8 @@ ColumnLayout {
                     display: AbstractButton.IconOnly
                     icon.source: "icons/browse.png"
                     text: qsTr("Show in Browse")
-                    Accessible.name: text
-                    ToolTip.text: text
+                    Accessible.name: qsTr("Show %1 in Browse").arg(GraphLabels.title(citation.modelData.media))
+                    ToolTip.text: Accessible.name
                     ToolTip.visible: hovered
                     onClicked: root.browseRequested(citation.modelData.media.media, citation.modelData.media.account ?? "")
                 }
@@ -167,7 +172,7 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
-        visible: provenance.checked
+        visible: Boolean(root.header) && provenance.checked
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
         text: {
@@ -192,13 +197,18 @@ ColumnLayout {
     }
 
     Repeater {
-        model: root.claim ? ["competition", "history"] : []
+        model: root.linkedGroups
         delegate: ColumnLayout {
             id: disclosure
             required property string modelData
             readonly property var entry: root.view.evidence?.[modelData]
             readonly property string status: root.view.states?.[modelData] ?? ""
-            visible: modelData === "history" || Boolean(root.relation?.competing)
+            visible: Boolean(root.claim) && (modelData === "history" || Boolean(root.relation?.competing))
+
+            Connections {
+                target: root
+                function onSelectedRelationshipChanged() { toggle.checked = false }
+            }
 
             ShellButton {
                 id: toggle

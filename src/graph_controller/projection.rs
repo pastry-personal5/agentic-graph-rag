@@ -253,7 +253,7 @@ impl GraphControllerRust {
             "decisions": self.rows.availability.as_ref().map(|known| known.rejected_decisions.iter().map(claim_value).collect::<Vec<_>>()),
             "moreDecisions": self.rows.availability.as_ref().is_some_and(|known| known.more_rejected_decisions),
             "groups": groups, "relationshipNodes": relationship_nodes, "evidence": evidence, "states": states,
-            "back": !self.history.is_empty(), "total": self.coverage.map(|coverage| coverage.total),
+            "back": self.can_cancel_focus_change() || !self.history.is_empty(), "total": self.coverage.map(|coverage| coverage.total),
             "waiting": self.coverage.map(|coverage| coverage.waiting),
             "presentation": self.focus.presentation, "presentationEpoch": self.presentation_epoch,
             "filtered": !self.filters.is_empty(),

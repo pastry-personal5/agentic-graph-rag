@@ -288,6 +288,7 @@ impl ffi::GraphController {
                 state.target = Some(node.clone());
                 state.focus.selected = Some(node);
                 state.focus.selected_edge = None;
+                state.restore_selection = None;
                 state.clear_evidence();
                 state.missing = false;
                 state.pending.remove(&Lane::Root);
@@ -305,7 +306,14 @@ impl ffi::GraphController {
         if self.focus.scene.root.as_ref() == Some(&node) {
             return;
         }
-        self.as_mut().rust_mut().target = Some(node.clone());
+        {
+            let mut state = self.as_mut().rust_mut();
+            if state.target.as_ref() != Some(&node) {
+                state.restore_selection = None;
+            }
+            state.target = Some(node.clone());
+            state.missing = false;
+        }
         let filters = self.filters.clone();
         self.dispatch(
             Lane::Root,
@@ -401,6 +409,9 @@ impl ffi::GraphController {
         let Some(edge) = edge else {
             return;
         };
+        if self.focus.selected_edge.as_ref().map(|edge| &edge.id) == Some(&edge.id) {
+            return;
+        }
         let selected = self.focus.selected.as_ref();
         let change = selected != Some(&edge.from) && selected != Some(&edge.to);
         {
@@ -498,6 +509,18 @@ impl ffi::GraphController {
     }
 
     fn back(mut self: Pin<&mut Self>) {
+        if self.rust().can_cancel_focus_change() {
+            {
+                let mut state = self.as_mut().rust_mut();
+                state.target = state.focus.scene.root.clone();
+                state.target_account = state.focus.account.clone();
+                state.restore_selection = None;
+                state.pending.remove(&Lane::Root);
+                state.missing = false;
+            }
+            self.publish();
+            return;
+        }
         if self.history.is_empty() {
             return;
         }
@@ -850,6 +873,10 @@ impl GraphControllerRust {
 
     fn arrange(&mut self) {
         self.focus.scene.arrange(self.mode, &self.filters);
+    }
+
+    fn can_cancel_focus_change(&self) -> bool {
+        self.focus.scene.root.is_some() && self.target != self.focus.scene.root
     }
 
     fn visible_node(&self, key: &str) -> Option<NodeId> {

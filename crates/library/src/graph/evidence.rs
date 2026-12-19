@@ -49,9 +49,9 @@ impl Browse {
             RelationId::Claim(id) => (
                 RelationKind::Claim,
                 self.query(
-                    &format!("MATCH (c:AGRClaim {{id: $id}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                    &format!("MATCH (c:AGRClaim {{id: $id, effective: true}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
                         MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                        WHERE NOT coalesce(m.historical, false)
+                        WHERE NOT coalesce(c.rejected, false) AND NOT coalesce(m.historical, false)
                         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                         RETURN {{edge: {{namespace: 'entity', neighbor: v.key, key: c.id, other_key: '',
                             from_type: CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END,

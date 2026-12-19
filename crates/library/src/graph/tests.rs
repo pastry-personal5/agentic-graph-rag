@@ -83,6 +83,14 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
          SET c.job_id = 'job', c.attempt = 'attempt'",
     );
     use agr_domain::graph::{EvidenceGroup, EvidenceItems};
+    for id in ["retired", "rejected"] {
+        assert_eq!(
+            db.graph_evidence(&claim(id), EvidenceGroup::Citations, None)
+                .unwrap()
+                .value,
+            Some(None)
+        );
+    }
     let evidence = db
         .graph_evidence(&claim("c1"), EvidenceGroup::Citations, None)
         .unwrap()

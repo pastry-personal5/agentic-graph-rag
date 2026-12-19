@@ -40,6 +40,7 @@ Item {
                 property string lastRetry: ""
                 property string pagedGroup: ""
                 property string movedNode: ""
+                property int relationshipReads: 0
                 readonly property point placePosition: Qt.point(data.nodes[1]?.x ?? 0, data.nodes[1]?.y ?? 0)
 
                 function retry(lane: string): void { lastRetry = lane }
@@ -62,6 +63,7 @@ Item {
                 }
 
                 function selectRelationship(edge: string): void {
+                    ++relationshipReads
                     data = Object.assign({}, data, {selectedEdge: edge})
                 }
 
@@ -106,6 +108,11 @@ Item {
         name: "Traverse"
         when: windowShown
 
+        SignalSpy {
+            id: details
+            signalName: "detailsRequested"
+        }
+
         function test_selectRelationshipAndReturnToNode() {
             const pane = createTemporaryObject(fixture, host)
             const row = findChild(pane, "graphRelationship-claim:place")
@@ -115,8 +122,12 @@ Item {
             tryCompare(findChild(pane, "graphEvidence"), "visible", true)
             const node = findChild(pane, "graphNode-entity:place")
             verify(node, "Object exists")
-            mouseClick(node)
+            details.target = findChild(pane, "graphCanvas")
+            verify(details.valid)
+            mouseDoubleClickSequence(node)
+            tryCompare(details, "count", 1)
             tryCompare(findChild(pane, "graphRelationships"), "visible", true)
+            compare(findChild(pane, "graphNode-entity:place"), node)
         }
 
         function test_restorePresentationWithoutAnEdge() {
@@ -171,6 +182,11 @@ Item {
             mouseClick(relationshipsTab)
             tryCompare(relationships, "visible", true)
             tryCompare(relationships, "contentY", 200)
+            relationships.contentY = 0
+            mouseClick(row)
+            tryCompare(evidence, "visible", true)
+            compare(evidence.contentY, 100)
+            compare(pane.controller.relationshipReads, 1)
         }
 
         function test_emptyLoadingFailedAndMissingFocus() {
