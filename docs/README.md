@@ -15,9 +15,11 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [Software architecture](software-architecture.md) | Runtime boundaries, persistence, processing and retrieval contracts. |
 | [ux-terms.md](ux-terms.md) | Canonical component names, UI labels and implementation identifiers. |
 | [ux-actions.md](ux-actions.md) | Canonical app action IDs, behavior, shortcut contexts and factory defaults. |
-| [ux-information-architecture.md](ux-information-architecture.md) | Main window structure and draft destination layouts. |
+| [ux-information-architecture.md](ux-information-architecture.md) | Main window structure, current destination layouts, and planned views. |
+| [ux-graph-information-architecture.md](ux-graph-information-architecture.md) | Traverse workspace, navigation, relationships and evidence. |
 | [ux-settings-information-architecture.md](ux-settings-information-architecture.md) | Settings window structure, sidebar categories and control placement. |
 | [ux-gui.md](ux-gui.md) | Dark-only macOS interface, interaction and accessibility requirements, and GUI acceptance checks. |
+| [ux-graph-gui.md](ux-graph-gui.md) | Graph canvas, inspector, controls, visual feedback and acceptance checks. |
 | [Archived HTML UX prototype](archive/prototypes/index.html) · [Walkthrough](archive/prototypes/README.md) | Offline prototype for the planned destinations, settings and job queue. |
 
 ## Phase 1

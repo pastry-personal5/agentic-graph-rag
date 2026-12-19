@@ -374,7 +374,7 @@ Goal: Measure import and retrieval on the owner's Mac with approximately 100,000
 
 Status: Planned
 
-Goal: Verify the complete [v1.0.0 workflow](../product-behavior.md#intended-capabilities), [GUI acceptance checks](../ux-gui.md#gui-acceptance-checks), and [trust boundaries](../software-architecture.md#trust-boundaries) on the owner's Mac, including an end-to-end run at the target library size.
+Goal: Verify the complete [v1.0.0 workflow](../product-behavior.md#intended-capabilities), [GUI acceptance checks](../ux-gui.md#gui-acceptance-checks), [Graph GUI acceptance checks](../ux-graph-gui.md#graph-gui-acceptance-checks), and [trust boundaries](../software-architecture.md#trust-boundaries) on the owner's Mac, including an end-to-end run at the target library size.
 
 Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-scope-by-milestone) and remove their skips.
 

@@ -2,9 +2,9 @@
 
 Status: Active
 
-This glossary defines component names, UI labels and implementation identifiers for the [main window layout](ux-information-architecture.md#main-window-layout), the [destination layouts](ux-information-architecture.md#destination-layouts), and the [Settings window layout](ux-settings-information-architecture.md#settings-window-layout). The [canonical app actions](ux-actions.md) define the commands those components can invoke.
+This glossary defines component names, UI labels and conventions for identifiers for the [main window layout](ux-information-architecture.md#main-window-layout), the [destination layouts](ux-information-architecture.md#destination-layouts), and the [Settings window layout](ux-settings-information-architecture.md#settings-window-layout). The [canonical app actions](ux-actions.md) define the commands those components can invoke.
 
-Use component names as ordinary nouns in prose. Use sentence case for UI labels and headings, preserving proper names such as Google Photos. Use the visible label as the accessible name. For an icon-only control, use the listed label for both its tooltip and accessible name. When a region needs an accessible name, describe what it contains, such as **Search results** for the list pane in photo search. Use an ellipsis for a command that needs more input before it takes effect.
+Use component names as ordinary nouns in prose. Use sentence case for new labels, preserving established labels and proper names such as **Import Photos** and **Google Photos**. Use the visible label as the accessible name. For an icon-only control, use the listed label for both its tooltip and accessible name. When a region needs an accessible name, describe what it contains, such as **Search results** for the list pane in photo search. Use an ellipsis for a command that needs more input before it takes effect.
 
 ## Main window and navigation
 
@@ -20,27 +20,27 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Reload button | Reload | `reloadGooglePhotosButton` | `reload_google_photos_button` | Loads the current page again, including after the page stops working. |
 | Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Collapsible left rail or labeled sidebar for switching destinations and opening Settings. |
 | Toggle navigation sidebar | Collapse navigation sidebar / Expand navigation sidebar | `toggleNavigationSidebar` | `toggle_navigation_sidebar` | Switches between labeled navigation and an icon rail. |
-| Search destination | Search | `searchDestination` | `search_destination` | Find photos or ask a question about the library. |
+| Search destination | Search | `searchDestination` | `search_destination` | Search saved library text or view similarity results. Ask is planned. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
-| Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
+| Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data and inspect supporting evidence. Owner corrections are planned. |
 | Import destination | Import | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
 | Library update destination | Update | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
 | Index destination | Index | `indexDestination` | `index_destination` | Index retained photo thumbnails for local visual similarity. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
-| Review destination | Review | `reviewDestination` | `review_destination` | Check and automatically fix the triples for a set of photos and videos. |
+| Review destination | Review | `reviewDestination` | `review_destination` | Placeholder for checking and automatically fixing graph triples in the planned Review workflow. |
 | Side bar | — | `sideBar` | `side_bar` | Optional fixed-width strip between the navigation sidebar and the list pane, such as the Browse view bar. |
 | Side panel | — | `sidePanel` | `side_panel` | Optional resizable pane after the side bar, such as the capture date tree. |
 | List pane | — | `listPane` | `list_pane` | Optional pane for the active destination's results, timeline or job history. |
 | Content pane | — | `contentPane` | `content_pane` | Pane for the active destination's content or the embedded browser. |
 | Settings button | Settings | `settingsButton` | `settings_button` | Gear button that opens the settings window. |
 
-A dash indicates that the component has no prescribed UI label.
+A dash indicates no prescribed label or identifier in that column. The ID columns provide naming conventions for current and planned components.
 
 ## Jobs
 
 | Term | Meaning |
 |------|---------|
-| Job | An import, Index, analysis, review or bulk removal that the owner starts and controls. |
+| Job | A Takeout import, Index, analysis, bulk removal, or planned Review that the owner starts and controls. |
 | Update session | A foreground Google Photos slideshow run controlled through the browser bar. |
 | Job queue | The order in which jobs run, one at a time. [Queue rules](product-behavior.md#jobs-and-the-job-queue) |
 | Task | One unit of work inside a job, such as describing one photo. Use this term in code and architecture docs, not in the UI. |
@@ -56,11 +56,12 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Settings category | Varies by category | `settingsCategory` | `settings_category` | Selectable sidebar row with a bitmap icon and a text label. |
 | Settings pane | Varies by category | `settingsPane` | `settings_pane` | Right pane that shows the selected category's heading and controls. |
 | Settings card | Varies by group | `settingsCard` | `settings_card` | Optional titled group of related controls in the settings pane. |
-| General settings | General | `generalSettings` | `general_settings` | Category for shared application preferences, including the call limit. |
-| AI backend settings | AI backends | `aiBackendSettings` | `ai_backend_settings` | Category for backend configuration, task assignments, and permissions. |
+| Import settings | Import | `importSettings` | `import_settings` | Category for Takeout capture-place lookups and Geoapify usage. |
+| AI task settings | AI Task | `taskSettings` | `task_settings` | Category for the default call limit and task assignments. |
+| AI backend settings | AI backends | `backendSettings` | `backend_settings` | Category for backend configuration, permissions, and throttling. |
 | Task assignments card | Task assignments | `taskAssignmentsCard` | `task_assignments_card` | Table assigning a saved backend to each AI task category. |
-| Web search settings | Web search | `webSearchSettings` | `web_search_settings` | Category for independent text and visual web search providers. |
-| Keyboard shortcut settings | Keyboard Shortcuts | `keyboardShortcutSettings` | `keyboard_shortcut_settings` | Category for viewing and changing app action shortcuts. |
+| Web search settings | Web search | `webSettings` | `web_settings` | Placeholder for independent text and visual web search providers. |
+| Keyboard shortcut settings | Keyboard Shortcuts | `shortcutSettings` | `shortcut_settings` | Placeholder for viewing and changing app action shortcuts. |
 | Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
 | Shortcut editor | — | `shortcutEditor` | `shortcut_editor` | Edits the current shortcut list for one action. |
 | Remove shortcut button | Remove shortcut | `removeShortcutButton` | `remove_shortcut_button` | Bitmap minus button beside each current shortcut. Removes that shortcut alone. |
@@ -74,18 +75,18 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|
-| Bottom pane | — | `bottomPane` | `bottom_pane` | Pane spanning the full main window width beneath all three middle-row regions. |
+| Bottom pane | — | `bottomPane` | `bottom_pane` | Pane spanning the full main window width beneath the navigation sidebar and all visible workspace panes. |
 | Bottom pane resize divider | Resize bottom pane | `bottomPaneResizeDivider` | `bottom_pane_resize_divider` | Horizontal divider above the tab strip that adjusts the height of the expanded bottom pane. |
 | Activity tab | Activity | `activityTab` | `activity_tab` | Opens the chronological activity log. |
 | Activity log | — | `activityLog` | `activity_log` | Scrollable history of messages from across the app. |
 | Jobs tab | Jobs | `jobsTab` | `jobs_tab` | Shows running, queued and stopped jobs with their controls. |
 | Problems tab | Problems | `problemsTab` | `problems_tab` | Shows unresolved failures and blocks. Its label includes a count when problems need attention. |
 | Collapse bottom pane button | Collapse bottom pane | `collapseBottomPaneButton` | `collapse_bottom_pane_button` | Collapses the pane to its tab strip. |
-| View progress button | View progress | `viewProgressButton` | `view_progress_button` | Opens the referenced job in its destination. |
+| View progress button | View progress | `viewProgressButton` | `view_progress_button` | Opens the referenced job or update session in its destination. |
 
-## Draft destination components
+## Destination components
 
-Use these names and labels in the [destination layouts](ux-information-architecture.md#destination-layouts).
+This section covers current and planned components. Use these names and labels in the [destination layouts](ux-information-architecture.md#destination-layouts).
 
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|
@@ -93,7 +94,8 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Question mode | Ask | `askMode` | `ask_mode` | Mode in Search for asking questions about the library. |
 | Search field | Search photos | `searchField` | `search_field` | Input for a photo search query. |
 | Question field | Ask a question | `questionField` | `question_field` | Input for a question about the library. |
-| Search results | Search results | `searchResults` | `search_results` | Photos that match the query. |
+| Search results | Search results | `liveSearchResults` | `live_search_results` | Photos and videos that match the saved-text query. The synthetic preview uses `searchResults`. |
+| Similar photos | Similar photos | `liveSearchResults` | `live_search_results` | The same list in similarity mode, with ranked photo results and index coverage. |
 | Answer | Answer | `answer` | `answer` | Written response with citations to supporting evidence. |
 | Supporting photos | Supporting photos | `supportingPhotos` | `supporting_photos` | Evidence for a question, available even when the app cannot provide a written answer. |
 | Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Bitmap buttons for capture time order, Google Photos order, and **Removed items**. |
@@ -106,7 +108,7 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Thumbnail list | Timeline, Google Photos order | `thumbnailList` | `thumbnail_list` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
 | More button | More | `browseMoreButton` | `browse_more_button` | Three-dot menu in the list pane header with **Select all**, **Clear selection** and **Remove selected from library…** |
 | Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos in Browse. The thumbnail list shows it. |
-| Filters | Filters | `filters` | `filters` | Controls for selecting an account or including historical records. |
+| Search account selector | Account | `searchAccount` | `search_account` | Filters text or similarity results by account. |
 | Item details | Item details | `itemDetails` | `item_details` | Preview, metadata, findings and actions for the selected photo or video. |
 | Finding timestamps | Seen at | `browseFindingTimestamps` | `browse_finding_timestamps` | Secondary line below a video finding listing the elapsed times of the frames it cites. |
 | Remove from library command | Remove from library… | `removeFromLibraryAction` | `remove_from_library_action` | Opens a confirmation before removing an item and its local analysis and corrections. |
@@ -115,21 +117,21 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Allow reimport button | Allow reimport | `allowReimportButton` | `allow_reimport_button` | Makes a removed item eligible for a future import or update. |
 | Graph view | Graph view | `graphView` | `graph_view` | Interactive view of graph nodes and relationships. |
 | Graph details | Graph details | `graphDetails` | `graph_details` | Resizable inspector with a pinned node header and Relationships and Evidence tabs. |
-| Graph details tabs | — | `graphDetailsTabs` | `graph_details_tabs` | Switch between Relationships and Evidence while retaining the selected node context. |
-| Relationship list | Relationships | `relationshipList` | `relationship_list` | Keyboard-operable list of relationships for the selected node. |
+| Graph details tabs | — | `graphDetailTabs` | `graph_detail_tabs` | Switch between Relationships and Evidence while retaining the selected node context. |
+| Relationship list | Relationships | `graphRelationships` | `graph_relationships` | Keyboard-operable list of relationships for the selected node. |
 | Graph toolbar | — | `graphToolbar` | `graph_toolbar` | Local Back, root title, layout, filters and rearrangement controls. |
 | Graph back | Back | `graphBack` | `graph_back` | Restore the previous root and its scene. |
 | Focus graph node | Focus here | `graphRefocus` | `graph_refocus` | Make the selected node the new root. |
 | Graph viewport controls | — | `graphViewportControls` | `graph_viewport_controls` | Zoom percentage, zoom and Fit graph controls. |
 | Fit graph | Fit graph | `graphFit` | `graph_fit` | Frame the visible scene in the canvas. |
-| Relationship evidence | Evidence | `relationshipEvidence` | `relationship_evidence` | Evidence tab supplying the selected relationship, supporting media and provenance. |
+| Relationship evidence | Evidence | `graphEvidence` | `graph_evidence` | Evidence tab supplying the selected relationship, supporting media and provenance. |
 | Graph layout selector | Layout | `graphLayoutSelector` | `graph_layout_selector` | Switch between Radial and Force-directed layouts. |
 | Graph filters | Filters | `graphFilters` | `graph_filters` | Shared relationship-type and entity-category toggles. |
 | Graph expansion | Expand | `graphExpand` | `graph_expand` | Expand a node from Graph view or Graph details. |
 | Graph collapse | Collapse | `graphCollapse` | `graph_collapse` | Collapse expansions from a node while preserving shared relationships. |
 | Graph rearrangement | Rearrange | `graphRearrange` | `graph_rearrange` | Recalculate the loaded scene in Force-directed mode. |
-| Graph item link | Show in Graph | `showInGraphLink` | `show_in_graph_link` | Bitmap link in Browse and Search that focuses the current photo or video in Traverse. |
-| Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph details that focuses the selected or supporting photo or video in Browse. |
+| Graph item link | Show in Graph | `showInGraph` | `show_in_graph` | Bitmap link in Browse and Search that focuses the current photo or video in Traverse. |
+| Browse item link | Show in Browse | `graphShowInBrowse` | `graph_show_in_browse` | Bitmap link in Graph details that focuses the selected or supporting photo or video in Browse. |
 | Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |
 | Import setup | Import Photos | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Reimport checkbox | Reimport previously removed photos | `reimportRemovedPhotos` | — | Lets the selected Takeout job import eligible photos removed before the job was accepted. |
@@ -159,14 +161,14 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Index history | Index history | `indexHistory` | `index_history` | Current and previous Index jobs. |
 | Index progress | Index progress | `indexProgress` | `index_progress` | Photo counts, status and controls for the selected Index job. |
 | Go to Index button | Go to Index | `goToIndexButton` | `go_to_index_button` | Opens Index from similarity coverage guidance. |
-| Analysis setup | New analysis | `analysisSetup` | `analysis_setup` | Account and item choices for the next analyze job. |
+| Analysis setup | New analysis | `analysisSetup` | `analysis_setup` | Account and item choices for the next analysis job. |
 | Waiting items option | Waiting items | `waitingItemsOption` | `waiting_items_option` | Analyzes items that are new or whose description changed. |
 | All items option | All items | `allItemsOption` | `all_items_option` | Also analyzes completed items again. |
-| Start analysis button | Start analysis | `startAnalysisButton` | `start_analysis_button` | Adds an analyze job for the selected items to the queue. |
+| Start analysis button | Start analysis | `startAnalysisButton` | `start_analysis_button` | Adds an analysis job for the selected items to the queue. |
 | Go to Analyze button | Go to Analyze | `goToAnalyzeButton` | `go_to_analyze_button` | Opens Analyze from a message about items waiting for analysis. |
 | Analyze view bar | Analyze views | `analysisViewBar` | `analysis_view_bar` | Bitmap buttons for **New analysis** and **Analysis history**. |
-| Analysis history | Analysis history | `analysisHistory` | `analysis_history` | Current and previous analyze jobs. |
-| Analysis progress | Analysis progress | `analysisProgress` | `analysis_progress` | Status, item counts, call usage and controls for the selected analyze job. |
+| Analysis history | Analysis history | `analysisHistory` | `analysis_history` | Current and previous analysis jobs. |
+| Analysis progress | Analysis progress | `analysisProgress` | `analysis_progress` | Status, item counts, call usage and controls for the selected analysis job. |
 | Review command | Review… | `reviewItemsAction` | `review_items_action` | Opens Review setup with the items selected in Browse or Search. |
 | Review setup | New review | `reviewSetup` | `review_setup` | Item, account and capture date choices for the next review. |
 | Selected items option | Selected items | `selectedItemsOption` | `selected_items_option` | Reviews the items selected in Browse or Search. |
@@ -179,9 +181,9 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Review changes | Changes | `reviewChanges` | `review_changes` | Fixes made by a review, with before and after values, reasons and evidence. |
 | Undo change button | Undo | `undoChangeButton` | `undo_change_button` | Reverses one review change and records that as the owner's decision. |
 | Undo all changes button | Undo all changes… | `undoReviewButton` | `undo_review_button` | Opens a confirmation before reversing all remaining changes from a review. |
-| View change button | View change | `viewChangeButton` | `view_change_button` | Opens the review change behind a value in Graph. |
+| View change button | View change | `viewChangeButton` | `view_change_button` | Opens the review change behind a value in Traverse. |
 | Job call limit field | Call limit | `jobCallLimitField` | `job_call_limit_field` | Call limit for one job, shown in setup and while the job is queued or stopped. |
-| Analyze when done checkbox | Analyze new items when done | `analyzeWhenDoneCheckbox` | `analyze_when_done_checkbox` | Adds an analyze job for the new items after an import or update is done. |
+| Analyze when done checkbox | Analyze new items when done | `analyzeWhenDoneCheckbox` | `analyze_when_done_checkbox` | Adds an analysis job for the new items after an import or update is done. |
 | Follow-up call limit field | Follow-up call limit | `followUpCallLimitField` | `follow_up_call_limit_field` | Call limit for the follow-up job, shown in setup when a follow-up checkbox is on. |
 | Review when done checkbox | Review when done | `reviewWhenDoneCheckbox` | `review_when_done_checkbox` | Adds a review job for the analyzed items after an analysis is done. |
 | Stop button | Stop | `stopButton` | `stop_button` | Stops the running job and keeps its checkpoint so it can be resumed. |

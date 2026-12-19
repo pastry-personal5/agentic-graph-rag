@@ -59,7 +59,7 @@ Keep layout coordinates per mode, viewport position and expansion history epheme
 
 ## Information architecture and GUI review — 2026-12-19
 
-The job of Traverse is to start from recognizable media, follow a connection and inspect its evidence. The project `qt-ui-design` and `apple-design` guidance and the [archived prototype](../archive/prototypes/README.md) informed the [revised workspace](../ux-information-architecture.md#traverse-workspace) and [GUI specification](../ux-gui.md#exploring-the-graph). Review findings and design responses:
+The job of Traverse is to start from recognizable media, follow a connection and inspect its evidence. The project `qt-ui-design` and `apple-design` guidance and the [archived prototype](../archive/prototypes/README.md) informed the [revised workspace](../ux-graph-information-architecture.md#traverse-workspace) and [GUI specification](../ux-graph-gui.md#exploring-the-graph). Review findings and design responses:
 
 | Priority | Finding in the prototype or draft plan | Design response |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Illustrative arrangement for an initial photo focus in M19:
 
 The example uses a compact semantic arrangement, with labels at useful zoom. Give observed Next and other directed claims arrowheads. M18 adds an undirected dashed similarity stroke and displays numeric scores in details or on the selected edge. Show every readable relationship label where space permits, prioritize selected and hovered labels in crowded areas, and provide a small legend when multiple kinds appear. Keep full labels in the Relationships list. Route several edges between the same pair with deterministic offsets, using direction, kind and relation ID to order them. Define an edge pick tolerance in screen coordinates, and resolve ambiguous picks using the list.
 
-Prefer larger, recognizable thumbnail cards at normal zoom. At lower zoom, hide secondary labels and use simple markers while retaining selection and edge type distinctions. During pan and zoom transform the viewport, avoiding per-node geometry updates. Preserve the viewport during expansion; Fit graph remains explicit. Do not encode confidence, rank or actual time intervals in arbitrary spatial distances. When a selected node has too many relationships to display, retain the current page and expose expansion or refocus controls. Keep preview decoding bounded to the visible scene's needs. Use the [GUI specification](../ux-gui.md#exploring-the-graph) media and entity bounds, screen-space node action strip and inspector hierarchy on both candidate renderers.
+Prefer larger, recognizable thumbnail cards at normal zoom. At lower zoom, hide secondary labels and use simple markers while retaining selection and edge type distinctions. During pan and zoom transform the viewport, avoiding per-node geometry updates. Preserve the viewport during expansion; Fit graph remains explicit. Do not encode confidence, rank or actual time intervals in arbitrary spatial distances. When a selected node has too many relationships to display, retain the current page and expose expansion or refocus controls. Keep preview decoding bounded to the visible scene's needs. Use the [GUI specification](../ux-graph-gui.md#exploring-the-graph) media and entity bounds, screen-space node action strip and inspector hierarchy on both candidate renderers.
 
 ## Local feasibility probe — 2026-12-19
 

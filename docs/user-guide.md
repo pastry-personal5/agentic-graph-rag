@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search uses saved library text, and Traverse shows saved relationships and their evidence. Owner corrections and Review are planned workflows. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search uses saved library text, and Traverse shows saved relationships and their evidence. Index computes vectors from retained thumbnails for visual similarity in Search and Traverse. Ask, owner corrections, and Review are planned workflows. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -22,10 +22,10 @@ To back up the library, stop Neo4j and run `scripts/backup-neo4j.sh`. It dumps e
 
 ### Use the main window
 
-- Choose a destination in the sidebar or the **Navigate** menu. Use Search, Browse and Traverse to explore the library. Use Import, Update and Analyze to build the library. Review is planned.
+- Choose a destination in the sidebar or the **Navigate** menu. Use Search, Browse and Traverse to explore the library. Use Import, Update, and Analyze to build the library, and Index to enable visual similarity. Review is planned.
 - Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. **Import**, **AI Task**, and **AI backends** have controls; the other categories arrive in later milestones.
 - Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library and job changes for the session. **Jobs** lists running, queued and stopped jobs. **Problems** lists what needs your attention.
-- The next session opens with the window size and position, the list pane widths, navigation sidebar state, and the bottom pane height, state and tab you left. The window returns to its default position when its screen is gone. The app saves the layout in `layout.ini` in `~/Library/Application Support/Agentic Graph RAG`. To reset it, quit the app and delete that file.
+- The next session opens with the window size and position, the list pane widths, navigation sidebar state, and the bottom pane height, state and tab you left. Traverse restores its layout mode, inspector width, and saved claim, entity category, and Observed Next filters. The window returns to its default position when its screen is gone. The app saves the layout in `layout.ini` in `~/Library/Application Support/Agentic Graph RAG`. To reset it, quit the app and delete that file.
 
 ### Upgrade the library
 
@@ -62,6 +62,8 @@ Select **Recheck** next to **Library connected** to run a manual check. If the s
 - If the password changed, update `config/global_config.yaml` and select **Retry**. The app rereads the file for every check.
 - If startup or initialization was interrupted, restart the service and select **Retry**. Keep the original database and the app’s private `library-state.json` together. The app uses the recorded identity to resume the approved setup.
 - If the app reports a different library, reconnect the original database. For an incompatible schema or a failed required index, check your Neo4j database and use a compatible app version. Keep an occupied database or unresolved initialization intact while investigating.
+
+## AI backends
 
 In **Settings → AI backends**, select **Add Backend**, choose its **Type**, and give it an alias. Codex also needs a **Profile Home** folder. **Ollama native chat - Local** connects to `127.0.0.1:8186` and **oMLX Chat Completions - Local** to `127.0.0.1:8196`, both with thinking off. To change that, select the **More** button (⋯) at the end of its row, then **Settings…**. The host must be on this Mac, because the connection is not encrypted. For oMLX, enter an IP address such as `127.0.0.1`, not `localhost`. If your oMLX server needs an API key, set `OMLX_API_KEY`, or add it under `config.ai_backend.omlx.api_key` in `config/global_config.yaml` as the [example file](../config/global_config.example.yaml) shows. Every oMLX backend uses that one key, and Settings never shows it. Select **Test Backend** to send one short prompt and see whether the backend answered. Assign a saved backend item to each task in **Settings → AI Task → Task assignments**. For Codex, Ollama, and oMLX, choose a model, and a reasoning effort when the model offers one. Each row shows whether alt-ai supports that task, or why not. You can also apply one backend item to all tasks. **Read files** and **Run commands** start off. Remote backends receive the data needed for the tasks you assign to them. Set **Default call limit** for new jobs in **Settings → AI Task**. In **Settings → AI backends → Throttling**, set the per-worker sleep interval after Describe or Analyze calls. **Auto** sleeps half the call duration, and 0 disables throttling. [AI processing](product-behavior.md#ai-processing)
 
@@ -136,7 +138,7 @@ Select a photo in Browse or Search and choose **Find similar photos**. The accou
 
 Open **Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
 
-Choose **All accounts** or one account above the results. Select an item to see its preview, Findings, and Metadata. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](phase-1/milestone-17-photo-search-overview.md)
+Choose **All accounts** or one account above the results. Select an item to see its preview and available detail cards, such as **Findings**, **Captured on**, **Shows**, and **Other metadata**. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](phase-1/milestone-17-photo-search-overview.md)
 
 ## Explore the graph
 
@@ -145,14 +147,14 @@ Select a photo or video in **Browse** or **Search**, then choose **Show in Graph
 - Select a node to see its **Relationships**. Double-click it to focus **Graph details**, where cards group the selected node, relationship sets, and evidence. Select a relationship on the canvas or in the list to see its **Evidence**, including saved excerpts, video timestamps, and links to supporting media.
 - Use **Expand** or the node’s **+** control to load more neighbors. Use **Collapse** or **−** to release that expansion. **Show more** in Relationships reads more rows independently of the visible canvas.
 - Choose **Focus here** to make the selected node the root. Use **Back** to restore the previous graph. Drag the background to pan, and choose **Fit graph** to bring the visible scene into view.
-- Switch between **Radial** and **Force-directed**. In Force-directed, drag a node to place it or choose **Rearrange** to recalculate the layout. Use **Filters** to hide relationship types or entity categories in both views. The app remembers your layout and filter choices.
+- Switch between **Radial** and **Force-directed**. In Force-directed, drag a node to place it or choose **Rearrange** to recalculate the layout. Use **Filters** to hide relationship types or entity categories in both views. The app remembers the layout and saved filters across launches. The **Similarity** filter applies during this session.
 - Use **Show in Browse** on a media node or supporting item to open it in capture order. **Observed Next** reports adjacency recorded in a specific Google Photos account. When items are waiting for analysis, **Go to Analyze** opens the job setup.
 
-Traverse reads the saved library. Exploring uses no AI calls. [Graph exploration](phase-1/milestone-19-graph-exploration-overview.md)
+Traverse reads the saved library. Exploring uses no AI calls. [Graph workspace](ux-graph-information-architecture.md)
 
 ## Manage your library
 
-Use **Confirm moves and copies** to check possible transfers between accounts. Confirmed moves keep the source record as history, which you can show with a filter. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
+[P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts and a filter for historical source records. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 In **Browse** or **Search**, select an item and choose **Remove from library…** above its preview. The confirmation lists every affected account.
 

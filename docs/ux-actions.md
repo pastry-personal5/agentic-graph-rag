@@ -2,12 +2,12 @@
 
 Status: Active
 
-This document is the source of truth for app commands that can be assigned shortcuts in [Settings → Keyboard Shortcuts](ux-gui.md#keyboard-shortcuts). It defines each command's stable ID, display name, shortcut context, explanation, and factory shortcuts.
+This catalog defines app command IDs, display names, target contexts, explanations, and factory shortcuts. The current app provides Command–F for **Find photos** and Command–Comma for **Settings**. User-editable shortcuts are planned for [P1-M24](phase-1/phase-1.md#p1-m24--keyboard-shortcuts).
 
 ## Action rules
 
 - A canonical action is one command with one stable ID. A menu item, toolbar button, and shortcut that invoke the same command use that ID and share its availability checks and any required confirmation. For example, the Settings gear and the app menu entry both invoke `open_settings`. Component labels and identifiers come from the [UX glossary](ux-terms.md).
-- **Original** shows the read-only list shipped with the app. **Current** shows the effective list. Each can contain zero, one, or several shortcuts. Start with the factory list and store changes by action ID, including an empty list if the owner clears all factory shortcuts. Applying the factory list or resetting removes the override.
+- In the planned shortcut editor, **Original** shows the read-only list shipped with the app. **Current** shows the effective list. Each can contain zero, one, or several shortcuts. Start with the factory list and store changes by action ID, including an empty list if the owner clears all factory shortcuts. Applying the factory list or resetting removes the override.
 - Standard macOS commands, text-editing bindings, and control navigation keep their native behavior. Tab navigation, arrow-key movement, Escape to dismiss a temporary view, and Return to submit a focused field belong to the control that handles them.
 - When adding an app action, define its ID, name, context, explanation, and factory list here. The action remains in the catalog even when its feature is unavailable in the current view.
 
@@ -15,15 +15,15 @@ This document is the source of truth for app commands that can be assigned short
 
 **App** actions are available while the app is active, subject to modal and editing rules. **Main window** actions require the main window to be active. A context that names a destination, pane, or setup requires that part of the main window to be visible and available for interaction. For example, **Collapse bottom pane** requires the pane to be expanded, and **Close Google Photos** requires the browser to be open.
 
-Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. Job shortcuts use the job selected in Import, Index, Analyze or Review and follow that job's current state. **Review…** uses every item selected in the list, or the item shown in Item details. **Start import**, **Start slideshow**, **Start indexing**, **Start analysis** and **Start review** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, and the list selection from the list header or the **More** menu. It opens the same sheet with a count from every entry point.
+Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. The Job menu uses the job selected in Import History, Index history, Analysis history, or Update history. Foreground updates resume from the saved item in the browser. Planned Review job actions use the selected review. **Review…** uses every item selected in the list, or the item shown in Item details. **Start Import** and **Start slideshow** have their own [setup prerequisites](ux-gui.md#importing-and-updating-the-library), as do [Index](ux-gui.md#indexing-photos), [Analyze](ux-gui.md#analyzing-the-library), and planned [Review](ux-gui.md#reviewing-the-graph). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, the Browse list selection from the header or **More** menu, or the Search selection from the toolbar above the preview area. It opens the same sheet with a count from every entry point.
 
-Traverse graph commands are enabled only while Traverse and a valid graph context are active. On-node controls and supporting media links supply an explicit target to the same command used by the menu or inspector. Add the graph controls to a Traverse group in the existing View menu, with Back, Focus here and the Browse/Graph links in Navigate. Layout choices and filter popover controls retain their usual keyboard behavior.
+The native menu places graph commands under **Navigate → Graph**. **Show in Graph** uses the active Browse or Search item. Graph controls require Traverse, and each action checks the state it needs. For example, **Back to previous root** needs a previous scene, and **Focus here** needs a selected node other than the root. Node controls and supporting media links supply their own target. [Graph links](ux-graph-gui.md#browse-and-graph-links)
 
 Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Stop** and **Resume** share a context even though each requires a different job state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
 
 ## Action catalog
 
-**None** means the action ships without a keyboard shortcut. The explanations below are the text for the **Explanation** column in Settings.
+**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, the Review setup and undo commands, and **Confirm moves and copies** describe planned workflows. **Open Review** already opens the placeholder.
 
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|
@@ -50,7 +50,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Update | `open_update_library` | Main window | None | Open the library update destination. |
 | Open Index | `open_index` | Main window | None | Open the photo indexing destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
-| Open Review | `open_review` | Main window | None | Open the graph review destination. |
+| Open Review | `open_review` | Main window | None | Open the Review placeholder. [P1-M25](phase-1/phase-1.md#p1-m25--review) adds the review workflow. |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
 | Open Item | `open_update_item` | Update progress | None | Open the stopped update’s last saved item, or its starting item if no step was saved, in the embedded browser. |
 | Close Google Photos | `close_google_photos` | Google Photos browser | None | Return to the previous destination while retaining the browser session. |
@@ -62,10 +62,10 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the single selected photo, with indexing guidance when its vector is unavailable. |
 | Review… | `review_items` | Item details or multiple selection | None | Open the review setup with the selected items. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
-| Remove selected from library… | `remove_selected_from_library` | Browse | None | Open the confirmation sheet for removing the selected date tree nodes or list items from the local library in one job. |
+| Remove selected from library… | `remove_selected_from_library` | Browse or Search selection | None | Open the confirmation sheet for removing items from the selected date groups or list results in one job. |
 | Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
 | Allow reimport | `allow_reimport` | Removed items | None | Make the selected removed item eligible for a future import or update. |
-| New import | `new_import` | Import History | None | Open the setup for a Takeout import. |
+| New import | `new_import` | Import | None | Open the setup for a Takeout import. |
 | Start Import | `start_import` | Import Photos | None | Start importing the selected Takeout export for its source account using the reimport choice from setup. |
 | Continue without capture places… | `continue_without_capture_places` | Import progress | None | Confirm skipping pending and remaining capture-place lookups and requeue the stopped import. |
 | New update | `new_update` | Update | None | Open the setup for a library update. |

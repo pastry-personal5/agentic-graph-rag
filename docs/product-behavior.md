@@ -164,9 +164,9 @@ Cancel: Queued, Running or Stopped ──▶ Canceled
 
 ## Browse, Search, and Graph
 
-**Browse** shows the timeline in the list pane and the selected item in the content pane. In **Search**, photo actions sit above the image and details appear on the right. The planned **Traverse** destination supports direct selection of media nodes and bitmap links between the graph and the corresponding item in Browse. [Search, Browse and Graph](ux-gui.md#search-browse-and-graph)
+**Browse** shows the timeline in the list pane and the selected item in the content pane. In **Search**, item actions sit above the preview and the details sit beside or below it, depending on the pane width. The **Traverse** destination supports direct selection of media nodes and bitmap links between the graph and the corresponding item in Browse. [Search and Browse GUI](ux-gui.md#search-browse-and-graph) · [Graph GUI specification](ux-graph-gui.md)
 
-The shared toolbar opens the embedded Google Photos browser. The **Settings** gear sits at the bottom of the navigation sidebar. Settings uses a left sidebar with bitmap category icons and can group related controls into cards. **Keyboard Shortcuts** lets the owner add or remove bindings and reset each action to its factory defaults. [Main window layout](ux-gui.md#main-window-layout) · [Settings layout](ux-settings-information-architecture.md) · [Keyboard Shortcuts](ux-gui.md#keyboard-shortcuts)
+The shared toolbar opens the embedded Google Photos browser. The **Settings** gear sits at the bottom of the navigation sidebar. Settings uses a left sidebar with bitmap category icons and can group related controls into cards. The planned **Keyboard Shortcuts** editor will let the owner add or remove bindings and reset each action to its factory defaults. [Main window layout](ux-gui.md#main-window-layout) · [Settings layout](ux-settings-information-architecture.md) · [Keyboard Shortcuts](ux-gui.md#keyboard-shortcuts)
 
 ## Local data
 

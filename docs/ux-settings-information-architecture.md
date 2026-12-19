@@ -19,23 +19,23 @@ Settings window
     └── Category content
 ```
 
-The sidebar stays visible as the owner switches categories. The settings pane shows one category at a time and scrolls when its contents exceed the available height.
+The sidebar stays visible as the owner switches categories. The settings pane shows one category at a time and scrolls when its contents exceed the available height. Settings retains the selected category when reopened during the same app session and opens to **Import** on a fresh launch.
 
 | Category | Controls in the settings pane |
 |----------|------------------------------|
 | **Import** | **Look up capture places**, followed by **Geoapify usage** and the next eligible lookup time. |
 | **AI Task** | **Default call limit** and **Task assignments**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
 | **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
-| **Web search** | Independent provider controls for text and visual web searches. |
-| **Keyboard Shortcuts** | A table for viewing, editing, and resetting shortcuts, with one row per [app action](ux-actions.md#action-catalog). |
+| **Web search** | Placeholder for independent text and visual provider controls in [P1-M21](phase-1/phase-1.md#p1-m21--web-research). |
+| **Keyboard Shortcuts** | Placeholder for the shortcut table and editor in [P1-M24](phase-1/phase-1.md#p1-m24--keyboard-shortcuts). |
 
 ## Import settings layout
 
-**Look up capture places** defaults to on. The setting applies when a new Takeout job starts and stays with the job on resume. Below it, **Geoapify usage** shows the app's rolling 24-hour credit estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
+**Look up capture places** defaults to on. A new Takeout job saves the setting and uses it again on resume. Below it, **Geoapify usage** shows the app’s available credits out of 3,000 as a rolling 24-hour estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
 
 ## AI backends layout
 
-Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Backend permissions** and **Throttling** cards below the backend table. Use these columns in order.
+Put **Add Backend** above the table with a bitmap plus icon and a visible label. Follow it with one row per backend. Place the **Backend permissions** and **Throttling** cards below the backend table. Each row contains the following fields and actions.
 
 | Column | Content |
 |--------|---------|
@@ -44,7 +44,9 @@ Put **Add Backend** above the table with a bitmap plus icon and a visible label.
 | **Profile Home** | For Codex, show an editable folder path, with `~/.codex` as the placeholder, with a bitmap folder button on its right. **Choose Folder…** opens the native macOS folder picker. Choosing a folder fills the field. Canceling preserves its contents. Leave the cell empty for the other types. |
 | **Test Backend** | A text button on saved rows. It sends one short prompt to the backend and shows below the row whether it answered or why it failed. |
 | **Remove** | A bitmap minus button with the tooltip **Remove Backend**. Include the alias in the button's accessible name when available. |
-| **More** | On saved Ollama and oMLX rows, a ⋯ button with the tooltip **More**. Its menu has **Settings…**, which opens that type's own sheet with **Host**, **Port**, and **Allow thinking**, and **Restore Defaults**, **Cancel**, and **Save** buttons. The host must be on this Mac. oMLX needs an IP address such as `127.0.0.1`, not `localhost`. The defaults are port `8186` for Ollama and `8196` for oMLX, with thinking off. An invalid entry shows its message under the field and keeps the sheet open. Leave the cell empty for the other types. [P1-M30 plan](phase-1/milestone-30-ollama-local-settings-overview.md) · [P1-M32 plan](phase-1/milestone-32-ai-connectors-and-settings-polish-overview.md) |
+| **More** | On saved Ollama and oMLX rows, a ⋯ button with the tooltip **More**. Its menu has **Settings…**, which opens that type's own sheet with **Host**, **Port**, and **Allow thinking**, and **Restore Defaults**, **Cancel**, and **Save** buttons. The host must be on this Mac. Use a loopback IP address such as `127.0.0.1` for oMLX. The defaults are port `8186` for Ollama and `8196` for oMLX, with thinking off. An invalid entry shows its message under the field and keeps the sheet open. Leave the cell empty for the other types. [P1-M30 plan](phase-1/milestone-30-ollama-local-settings-overview.md) · [P1-M32 plan](phase-1/milestone-32-ai-connectors-and-settings-polish-overview.md) |
+
+All oMLX rows share one key. The app reads `OMLX_API_KEY` or the private global configuration and keeps the key out of Settings. [Backend configuration](user-guide.md#ai-backends)
 
 Move focus to the new row's **Type** selector after adding it. When the folder picker closes, return focus to **Choose Folder…**. Let the profile path column take the remaining width and keep the full path accessible in the text field. [P1-M12 plan](phase-1/milestone-12-settings-and-ai-backends-overview.md)
 
@@ -65,19 +67,19 @@ Choosing a different backend clears that row's model and effort selections. Chan
 
 **Apply backend to all tasks…** lets the owner choose a saved backend item and confirm the assignment to all rows. Rows already using that item keep their model and effort selections. Each changed Codex row prompts for its own choices. Show failures or unsupported task capabilities on the affected rows.
 
-Show the planned task catalog in workflow order. Each workflow enables dispatch for its rows when its milestone implements and qualifies them. Add a row when the app introduces another independently assignable AI task category. Keep the local visual index and text and visual search providers in their existing configuration paths.
+The table shows the task catalog in workflow order, including the planned Review and Ask tasks. Dispatch becomes available when the workflow is implemented and qualified. Local photo indexing uses the DINOv2 model configured for Index. Web providers belong in the planned **Web search** category.
 
 | Task | Workflow |
 |------|----------|
 | Generate photo title and description | Import and Update library, [P1-M14](phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
-| Generate video title and description | Takeout Import in [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence). Update library follows after viewer rendition qualification. |
+| Generate video title and description | Takeout Import with an oMLX image model in [P1-M16](phase-1/phase-1.md#p1-m16--video-descriptions-and-evidence). Update library follows after viewer rendition qualification. |
 | Build graph triples from descriptions | Analyze, [P1-M15](phase-1/phase-1.md#p1-m15--analyze) |
 | Review graph triples | Review, [P1-M25](phase-1/phase-1.md#p1-m25--review) |
 | Answer questions about the library | Ask, [P1-M22](phase-1/phase-1.md#p1-m22--ask) |
 
 ## Backend permissions layout
 
-Use a single card with one row per Codex or Claude Code backend, in backend table order. Omit Ollama and oMLX backends because they cannot read files or run commands. Put this explanation below the card heading:
+Use a single card with one row per Codex or Claude Code backend, in backend table order. Ollama and oMLX rows use the local inference connectors and have no file or command permission controls. Put this explanation below the card heading:
 
 > **Read files** lets the backend read any file your macOS account can open, including files outside the library. **Run commands** lets it run programs as your account, which can change or delete files and use the network.
 
@@ -91,7 +93,7 @@ Changing a backend's type or profile home turns off both permissions. A task tha
 
 ## Keyboard Shortcuts layout
 
-The keyboard shortcuts table sits directly below the category heading and uses the available pane width. Keep the header visible while the rows scroll. Use these columns in order.
+This is the [P1-M24 design](phase-1/phase-1.md#p1-m24--keyboard-shortcuts). The table sits directly below the category heading and uses the available pane width. Keep the header visible while the rows scroll. Use these columns in order.
 
 | Column | Content |
 |--------|---------|
