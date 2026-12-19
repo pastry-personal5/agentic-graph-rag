@@ -270,13 +270,15 @@ Notes: The owner deferred the **Wuliangye**, **Woman**, and **Tea** Google Photo
 
 ### P1-M19 — Graph Exploration
 
-Status: Active
+Status: Done
 
 Goal: Explore media, entities, relationships and evidence interactively in Traverse, with links to Browse and Search.
 
 Plan: [Overview](milestone-19-graph-exploration-overview.md) · [Architecture](milestone-19-graph-exploration-architecture.md) · [Presentation research](milestone-19-graph-presentation-research.md)
 
 Notes: The owner chose on 2026-12-19 to deliver M19 before M18. Traverse initially explores effective claims, entities, and observed Next. M18 adds computed photo similarity to the delivered destination.
+
+Notes: Traverse implementation, renderer qualification, automated and disposable database validation, and the completed native walkthrough are recorded in the overview.
 
 ### P1-M18 — Visual Similarity
 

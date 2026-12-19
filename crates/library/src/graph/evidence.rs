@@ -1,0 +1,281 @@
+//! On-demand evidence resolved against its saved, owner-verified sources.
+
+use super::*;
+use agr_domain::graph::{
+    Citation, ClaimRecord, EvidenceCursor, EvidenceGroup, EvidenceItems, EvidencePage, PAGE_SIZE,
+};
+
+const CLAIM_RECORD: &str = "c {.id, .predicate, .origin, .effective, .rejected,
+    .provisional, .job_id, .attempt, .model, .prompt_version, .created_ms, value: v.text}";
+
+impl Browse {
+    /// The inner None indicates a missing relationship. The outer None invalidates the read.
+    pub fn graph_evidence(
+        &self,
+        id: &RelationId,
+        group: EvidenceGroup,
+        cursor: Option<&EvidenceCursor>,
+    ) -> Result<Observed<Option<Option<EvidencePage>>>, Failure> {
+        let read = self.consistent(|db| {
+            let revision = db.revision()?;
+            if cursor.is_some_and(|cursor| {
+                &cursor.relation != id
+                    || cursor.group != group
+                    || cursor.library != db.binding.library_id
+                    || cursor.session != db.session
+                    || cursor.revision != revision
+            }) {
+                return Ok(None);
+            }
+            Ok(Some(db.read_graph_evidence(id, group, cursor, revision)?))
+        })?;
+        let read = stable(read);
+        Ok(Observed {
+            baseline: read.baseline,
+            started: read.started,
+            observed: read.observed,
+            value: read.value.flatten(),
+        })
+    }
+
+    fn read_graph_evidence(
+        &self,
+        id: &RelationId,
+        group: EvidenceGroup,
+        cursor: Option<&EvidenceCursor>,
+        revision: u64,
+    ) -> Result<Option<EvidencePage>, Failure> {
+        let (kind, rows) = match id {
+            RelationId::Claim(id) => (
+                RelationKind::Claim,
+                self.query(
+                    &format!("MATCH (c:AGRClaim {{id: $id}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                        MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                        WHERE NOT coalesce(m.historical, false)
+                        OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
+                        RETURN {{edge: {{namespace: 'entity', neighbor: v.key, key: c.id, other_key: '',
+                            from_type: CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END,
+                            from_id: coalesce(subject.key, m.id), to_type: 'entity', to_id: v.key,
+                            owner: m.id, predicate: c.predicate, origin: c.origin,
+                            provisional: coalesce(c.provisional, false),
+                            competing: COUNT {{ MATCH (c)-[:AGR_COMPETES_WITH]-(other:AGRClaim) RETURN DISTINCT other.id }}}},
+                        claim: {CLAIM_RECORD}}} AS result LIMIT 1"),
+                    json!({"id": id}),
+                )?,
+            ),
+            RelationId::ObservedNext { account, from_source, to_source } => (
+                RelationKind::ObservedNext,
+                self.query(
+                    "MATCH (m:AGRMedia)<-[:AGR_SOURCE_OF]-(a:AGRSource {key: $from})-[edge:AGR_NEXT]->
+                            (b:AGRSource {key: $to})-[:AGR_SOURCE_OF]->(n:AGRMedia)
+                     WHERE a.kind = 'viewer' AND b.kind = 'viewer' AND a.account_id = $account
+                        AND b.account_id = $account AND m.id <> n.id
+                        AND NOT coalesce(m.historical, false) AND NOT coalesce(n.historical, false)
+                     RETURN {edge: {namespace: 'media', neighbor: n.id, key: a.key, other_key: b.key,
+                        from_type: 'media', from_id: m.id, to_type: 'media', to_id: n.id,
+                        account: a.account_id, job: edge.job_id, step: edge.step, seen_ms: edge.seen_ms}} AS result
+                     LIMIT 1",
+                    json!({"account": account, "from": from_source, "to": to_source}),
+                )?,
+            ),
+        };
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        let (relationship, _) = read_relationship(&row[0]["edge"], kind)?;
+        let mut ids = BTreeSet::from([relationship.from.clone(), relationship.to.clone()]);
+        if let RelationDetails::Claim { owner, .. } = &relationship.details {
+            ids.insert(NodeId::Media(owner.clone()));
+        }
+        let endpoints = self.graph_nodes(&ids)?.into_values().collect();
+        let claim = row[0].get("claim").map(read_claim).transpose()?;
+        let after = cursor.map_or("", |cursor| cursor.after.as_str());
+        let (items, after) = match (id, group) {
+            (RelationId::Claim(id), EvidenceGroup::Citations) => {
+                let offset = after.parse().unwrap_or(0);
+                let (citations, more) = self.graph_citations(id, offset)?;
+                (
+                    EvidenceItems::Citations(citations),
+                    more.then(|| (offset + PAGE_SIZE).to_string()),
+                )
+            }
+            (RelationId::Claim(id), group) => {
+                let (claims, next) = self.graph_linked_claims(id, group, after)?;
+                (EvidenceItems::Claims(claims), next)
+            }
+            _ => (EvidenceItems::Citations(vec![]), None),
+        };
+        Ok(Some(EvidencePage {
+            relationship,
+            endpoints,
+            claim,
+            items,
+            next: after.map(|after| EvidenceCursor {
+                relation: id.clone(),
+                group,
+                library: self.binding.library_id.clone(),
+                session: self.session,
+                revision,
+                after,
+            }),
+            revision,
+        }))
+    }
+
+    pub(super) fn rejected_graph_decisions(
+        &self,
+        id: &str,
+    ) -> Result<(Vec<ClaimRecord>, bool), Failure> {
+        let rows = self.query(
+            "MATCH (:AGRMedia {id: $id})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective:true, rejected:true, origin:'owner'})
+             WITH DISTINCT c ORDER BY c.id LIMIT $limit
+             RETURN c {.id, .predicate, .origin, .effective, .rejected, .provisional,
+                       .job_id, .attempt, .model, .prompt_version, .created_ms} AS result
+             ORDER BY c.id",
+            json!({"id": id, "limit": PAGE_SIZE + 1}),
+        )?;
+        let decisions = rows
+            .iter()
+            .take(PAGE_SIZE)
+            .map(|row| read_claim(&row[0]))
+            .collect::<Result<_, _>>()?;
+        Ok((decisions, rows.len() > PAGE_SIZE))
+    }
+
+    fn graph_linked_claims(
+        &self,
+        id: &str,
+        group: EvidenceGroup,
+        after: &str,
+    ) -> Result<(Vec<ClaimRecord>, Option<String>), Failure> {
+        let link = match group {
+            EvidenceGroup::History => "AGR_SUPERSEDES",
+            EvidenceGroup::Competition => "AGR_COMPETES_WITH",
+            EvidenceGroup::Citations => return Err(Failure::Protocol),
+        };
+        let rows = self.query(
+            &format!(
+                "MATCH (:AGRClaim {{id: $id}})-[:{link}]-(c:AGRClaim)-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                WHERE c.id > $after AND NOT coalesce(m.historical, false)
+                WITH DISTINCT c ORDER BY c.id LIMIT $limit
+                OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                RETURN {CLAIM_RECORD} AS result ORDER BY c.id"
+            ),
+            json!({"id": id, "after": after, "limit": PAGE_SIZE + 1}),
+        )?;
+        let claims: Vec<_> = rows
+            .iter()
+            .take(PAGE_SIZE)
+            .map(|row| read_claim(&row[0]))
+            .collect::<Result<_, _>>()?;
+        let next = claims
+            .last()
+            .filter(|_| rows.len() > PAGE_SIZE)
+            .map(|claim| claim.id.clone());
+        Ok((claims, next))
+    }
+
+    fn graph_citations(&self, id: &str, offset: usize) -> Result<(Vec<Citation>, bool), Failure> {
+        let rows = self.query(
+            "MATCH (c:AGRClaim {id: $id})-[cite:AGR_CITES]->(source:AGRMedia)
+             WHERE NOT coalesce(source.historical, false)
+             WITH DISTINCT c, source, cite.version AS version, cite.field AS field,
+                cite.start AS start, cite.end AS end, cite.quote AS quote
+             ORDER BY source.id, version, field, start, end, quote SKIP $offset LIMIT $limit
+             OPTIONAL MATCH (g:AGRGeneratedText {id: version})-[:AGR_TEXT_OF]->(source)
+             OPTIONAL MATCH (candidate:AGRClaim {id: version})-[:AGR_CLAIM_OF]->(source)
+             OPTIONAL MATCH (candidate)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+             OPTIONAL MATCH (o:AGRObservation {key: version})-[:AGR_OBSERVED_IN]->(:AGRSource)-[:AGR_SOURCE_OF]->(source)
+             OPTIONAL MATCH (g)-[span:AGR_OBSERVES]->(frame:AGRVideoFrame {media_id: source.id})<-[:AGR_SUPPORTED_BY]-(c)
+             WHERE field = 'observation' AND span.start <= start AND end <= span.end
+             WITH source, version, field, start, end, quote, g, v, o, frame ORDER BY frame.key
+             WITH source, version, field, start, end, quote, g, v, o, head(collect(frame)) AS frame
+             RETURN {media: source.id, version: version, field: field, start: start, end: end, quote: quote,
+                text: CASE
+                    WHEN field = 'candidate' THEN v.text
+                    WHEN field = 'capture_date' THEN coalesce(g.original_capture_date, substring(o.local_time, 0, 10))
+                    WHEN field = 'title' AND g.kind = 'photo_title' THEN g.text
+                    WHEN field = 'video_title' AND g.kind = 'video_title' THEN g.text
+                    WHEN field IN ['description', 'nearby_description'] AND g.kind IN ['photo_description', 'video_description'] THEN g.text
+                    WHEN field = 'observation' AND g.kind = 'video_description' AND frame IS NOT NULL THEN g.text
+                END, offset: frame.offset_value, timescale: frame.offset_timescale} AS result
+             ORDER BY source.id, version, field, start, end, quote",
+            json!({"id": id, "offset": offset, "limit": PAGE_SIZE + 1}),
+        )?;
+        let ids = rows
+            .iter()
+            .take(PAGE_SIZE)
+            .map(|row| string(&row[0]["media"]).map(NodeId::Media))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let nodes = self.graph_nodes(&ids)?;
+        let citations = rows
+            .iter()
+            .take(PAGE_SIZE)
+            .map(|row| read_citation(&row[0], &nodes))
+            .collect::<Result<_, _>>()?;
+        Ok((citations, rows.len() > PAGE_SIZE))
+    }
+}
+
+fn read_claim(value: &Value) -> Result<ClaimRecord, Failure> {
+    Ok(ClaimRecord {
+        id: string(&value["id"])?,
+        predicate: string(&value["predicate"])?,
+        value: optional_string(&value["value"]),
+        origin: string(&value["origin"])?,
+        effective: value["effective"].as_bool().unwrap_or(false),
+        rejected: value["rejected"].as_bool().unwrap_or(false),
+        provisional: value["provisional"].as_bool().unwrap_or(false),
+        job: optional_string(&value["job_id"]),
+        attempt: optional_string(&value["attempt"]),
+        model: optional_string(&value["model"]),
+        prompt_version: optional_string(&value["prompt_version"]),
+        created_ms: value["created_ms"].as_i64(),
+    })
+}
+
+fn read_citation(value: &Value, nodes: &BTreeMap<NodeId, Node>) -> Result<Citation, Failure> {
+    let media = nodes
+        .get(&NodeId::Media(string(&value["media"])?))
+        .cloned()
+        .ok_or(Failure::Protocol)?;
+    let bound = |key: &str| {
+        value[key]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(Failure::Protocol)
+    };
+    let start = bound("start")?;
+    let end = bound("end")?;
+    let quote = string(&value["quote"])?;
+    let context = value["text"].as_str().and_then(|text| {
+        if text.get(start..end)? != quote {
+            return None;
+        }
+        let before: String = text[..start]
+            .chars()
+            .rev()
+            .take(100)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let after = text[end..].chars().take(100).collect();
+        Some((before, after))
+    });
+    let frame_time = context.as_ref().and_then(|_| {
+        value["offset"]
+            .as_i64()
+            .zip(value["timescale"].as_u64().filter(|scale| *scale > 0))
+    });
+    Ok(Citation {
+        media,
+        version: string(&value["version"])?,
+        field: string(&value["field"])?,
+        start,
+        end,
+        quote,
+        context,
+        frame_time,
+    })
+}

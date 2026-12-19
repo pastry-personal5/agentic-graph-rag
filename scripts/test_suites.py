@@ -68,6 +68,7 @@ SUITES = {
     "media": Suite("rust", ("",), ("crates/media/", "tests/fixtures/"), "Native media decoding", "agr-media"),
     "geo": Suite("core", ("",), ("crates/places/",), "SQLite, scripted HTTP, macOS clock", "agr-places"),
     "viewer": Suite("rust", ("viewer_controller::", "viewer_playback::", "webengine::"), ("src/viewer", "src/webengine.rs"), "Qt build"),
+    "qml-graph": Suite("qml", ("tst_Graph.qml",), ("qml/Graph", "qml/graph-labels.js", "tests/tst_Graph.qml"), "Qt Quick"),
     "qml-search": Suite("qml", ("tst_LibrarySearch.qml",), ("qml/Search", "qml/BulkRemovalSheet", "tests/tst_LibrarySearch.qml"), "Qt Quick"),
     "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
     "qml-import": Suite("qml", ("tst_ImportJobs.qml",), ("qml/Import", "qml/Job", "qml/GoogleAccountField", "qml/CapturePlaceSheet", "tests/tst_ImportJobs.qml"), "Qt Quick"),
@@ -93,6 +94,7 @@ database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j
 database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims disposable_neo4j_drops_video_evidence_from_a_superseded_rendition disposable_neo4j_reuses_verified_video_findings_after_repair", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
 database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resolves_sidecar_and_video_places disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
 database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/library/src/graph crates/domain/src/graph.rs")
+database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
 database("search-scale", "disposable_neo4j_measures_photo_search", "", "expensive-db")
 database("db-browse", "disposable_neo4j_browses_capture_time", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")

@@ -9,6 +9,7 @@ Button {
 
     property bool quiet: false
     property bool compact: false
+    property bool wrapCaption: false
     implicitHeight: compact ? Math.max(24, implicitContentHeight + topPadding + bottomPadding) : 36
     leftPadding: compact ? 8 : quiet ? 11 : 12
     rightPadding: leftPadding
@@ -34,6 +35,8 @@ Button {
             id: caption
             Layout.fillWidth: true
             text: root.text
+            textFormat: Text.PlainText
+            wrapMode: root.wrapCaption ? Text.Wrap : Text.NoWrap
             visible: root.display !== AbstractButton.IconOnly
             font.weight: root.highlighted ? Font.DemiBold : Font.Normal
             color: !root.enabled || root.quiet ? root.palette.placeholderText

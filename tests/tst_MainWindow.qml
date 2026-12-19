@@ -21,6 +21,12 @@ Item {
     StubJobs { id: jobs }
     StubViewer { id: viewer }
 
+    QtObject {
+        id: graphController
+        readonly property string view: "{}"
+        function enter(revision: string): void {}
+    }
+
     TestCase {
         id: test
         name: "MainWindow"
@@ -31,7 +37,7 @@ Item {
         function init() {
             component = Qt.createComponent(Qt.resolvedUrl("../qml/MainWindow.qml"));
             verify(component.status === Component.Ready, component.errorString());
-            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel, viewerController: viewer});
+            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel, viewerController: viewer, graphController: graphController});
             verify(!!shell, "Component exists");
             shell.requestActivate();
             tryCompare(shell, "mainWindowActive", true);
@@ -266,6 +272,9 @@ Item {
             mouseClick(control("show_problems"));
             tryCompare(shell, "bottomExpanded", true);
             shell.bottomHeight = 300;
+            shell.graphForceLayout = true;
+            shell.graphInspectorWidth = 480;
+            shell.graphFilters = JSON.stringify({predicates: ["depicts"], categories: ["place"], next: true});
             mouseClick(control("toggleNavigationSidebar"));
             tryCompare(shell, "navigationCollapsed", true);
             // macOS limits the window to the screen, so use the widest it allows up to 1600.
@@ -285,6 +294,9 @@ Item {
             compare(shell.bottomTab, 2);
             compare(shell.bottomHeight, 300);
             compare(shell.navigationCollapsed, true);
+            compare(shell.graphForceLayout, true);
+            compare(shell.graphInspectorWidth, 480);
+            compare(JSON.parse(shell.graphFilters), {predicates: ["depicts"], categories: ["place"], next: true});
             tryCompare(control("navigationSidebar"), "width", 52);
             shell.destinationList = fixtureList;
             tryCompare(control("workspace"), "listWidth", 400);
@@ -429,8 +441,11 @@ Item {
             settings.close();
             tryCompare(shell, "mainWindowActive", true);
             tryCompare(gear, "activeFocus", true);
-            graph.Accessible.toggleAction();
-            compare(shell.selectedDestination, 2);
+            compare(graph.enabled, false);
+            shell.libraryState = "ready";
+            tryCompare(graph, "enabled", true);
+            mouseClick(graph);
+            tryCompare(shell, "selectedDestination", 2);
             compare(graph.checked, true);
             shell.run("open_settings", gear);
             tryCompare(settings, "visible", true);

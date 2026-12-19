@@ -14,6 +14,15 @@ ScaffoldWindow {
     required property var openPanel
     property var browseController: null
     property var searchController: null
+    property var graphController: null
+    property bool graphForceLayout: false
+    property string graphFilters: "{}"
+    property real graphInspectorWidth: 400
+    readonly property bool graphActive: destinations[selectedDestination].id === "open_graph"
+    readonly property bool graphAvailable: libraryState === "ready" && graphController !== null && !importUpgrade
+    onGraphActiveChanged: if (graphActive && graphAvailable) graphController.enter(browseView.revision ?? "")
+    onGraphForceLayoutChanged: graphController?.setLayout(graphForceLayout)
+    onGraphFiltersChanged: graphController?.setFilters(graphFilters)
     property string searchDraft: ""
     readonly property var searchView: searchController ? JSON.parse(searchController.view) : ({})
     readonly property bool searchActive: destinations[selectedDestination].id === "open_search"
@@ -117,7 +126,7 @@ ScaffoldWindow {
     readonly property var destinations: [
         {id: "open_search", label: qsTr("Search"), menu: qsTr("Open Search"), icon: "search", description: qsTr("Photo search will be available here.")},
         {id: "open_browse", label: qsTr("Browse"), menu: qsTr("Open Browse"), icon: "browse", description: ""},
-        {id: "open_graph", label: qsTr("Traverse"), menu: qsTr("Open Traverse"), icon: "graph", description: qsTr("Graph exploration will be available here.")},
+        {id: "open_graph", label: qsTr("Traverse"), menu: qsTr("Open Traverse"), icon: "graph", description: ""},
         {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: ""},
         {id: "open_update_library", label: qsTr("Update"), menu: qsTr("Open Update"), icon: "update", description: qsTr("Library updates will be available here.")},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
@@ -126,6 +135,39 @@ ScaffoldWindow {
     signal retryRequested()
     signal setupConfirmed()
     signal setupCanceled()
+
+    function canRunGraph(command: string): bool {
+        if (!mainCommandsAvailable || browserOpen || !graphAvailable)
+            return false
+        if (command === "show_in_graph")
+            return Boolean((browseActive ? (workspace.contentItem as BrowseDetails)?.graphMedia
+                : searchActive ? (workspace.contentItem as SearchContent)?.graphMedia : ""))
+        return graphActive && (workspace.contentItem as GraphWorkspace)?.canRun(command) === true
+    }
+
+    function runGraph(command: string): void {
+        if (!canRunGraph(command))
+            return
+        if (command === "show_in_graph") {
+            if (browseActive) {
+                const details = workspace.contentItem as BrowseDetails
+                showInGraph(details.graphMedia, details.graphAccount)
+            } else if (searchActive) {
+                const details = workspace.contentItem as SearchContent
+                showInGraph(details.graphMedia, details.graphAccount)
+            }
+        } else {
+            (workspace.contentItem as GraphWorkspace)?.run(command)
+        }
+    }
+
+    function showInGraph(id: string, account: string): void {
+        if (graphAvailable && id) {
+            browserOpen = false
+            graphController.open(id, account)
+            selectedDestination = destinations.findIndex(entry => entry.id === "open_graph")
+        }
+    }
 
     function revealInBrowse(id: string, account: string): void {
         if (libraryState === "ready" && browseController) {
@@ -162,7 +204,7 @@ ScaffoldWindow {
                 openBrowser()
             } else if (command === "close_google_photos") {
                 closeBrowser()
-            } else if (destination >= 0) {
+            } else if (destination >= 0 && (command !== "open_graph" || graphAvailable)) {
                 browserOpen = false
                 selectedDestination = destination
                 if (analysisActive)
@@ -468,6 +510,25 @@ ScaffoldWindow {
             upgradeRequired: root.importUpgrade
             canRemove: root.jobsAvailable && !root.importUpgrade
             onDraftEdited: value => root.searchDraft = value
+            graphAvailable: root.graphAvailable
+            onShowInGraph: (id, account) => root.showInGraph(id, account)
+        }
+    }
+
+    Component {
+        id: graphPane
+        GraphWorkspace {
+            controller: root.graphController
+            forceLayout: root.graphForceLayout
+            filterSettings: root.graphFilters
+            inspectorWidth: root.graphInspectorWidth
+            onLayoutRequested: force => root.graphForceLayout = force
+            onFiltersRequested: json => root.graphFilters = json
+            onInspectorResized: width => root.graphInspectorWidth = width
+            onBrowseRequested: (media, account) => root.revealInBrowse(media, account)
+            onGoToBrowse: root.run("open_browse", null)
+            onGoToAnalyze: root.run("open_analyze", null)
+            onGoToImport: root.run("open_import", null)
         }
     }
 
@@ -476,6 +537,8 @@ ScaffoldWindow {
         controller: root.browseController
         view: root.browseView
         upgradeRequired: root.importUpgrade
+        graphAvailable: root.graphAvailable
+        onShowInGraph: (id, account) => root.showInGraph(id, account)
     }
 
     ImportPanes {
@@ -718,6 +781,7 @@ ScaffoldWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         entries: root.destinations
+                        disabledIds: root.graphAvailable ? [] : ["open_graph"]
                         selectedIndex: root.selectedDestination
                         compact: navigationPane.compact
                         accessibleLabel: qsTr("Navigation")
@@ -776,9 +840,10 @@ ScaffoldWindow {
                             : root.updateActive && root.jobsAvailable ? updatePanes.updateListPane
                             : root.analysisActive && root.jobsAvailable ? analyzePanes.analysisListPane
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
-                            : root.destinationList
+                            : root.graphActive ? null : root.destinationList
                         destinationContent: root.searchActive && root.searchController ? searchContentPane
                             : root.browseActive && root.browseController ? browsePanes.browseDetailsPane
+                            : root.graphActive && root.graphAvailable ? graphPane
                             : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateSetupPane)
                             : root.analysisActive && root.jobsAvailable
                                 ? (root.analysisJobId === "" ? analyzePanes.analysisSetupPane

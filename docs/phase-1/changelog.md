@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Completed P1-M19 after verifying the final native Search, inspector tab and restart regressions. The full automated validation, applicable disposable suites and QML lint passed. [Completion evidence](milestone-19-graph-exploration-overview.md#implementation-and-validation-evidence)
+
+- 2026-12-19 — Resumed Traverse implementation in the main workspace. Recovered the native renderer measurements, verified the native graph and reciprocal Browse/Search routes with disposable libraries, corrected gesture and inspector state handling, and passed the applicable automated and disposable database suites. The final native regression check was blocked by the locked macOS session. [M19 evidence](milestone-19-graph-exploration-overview.md#implementation-and-validation-evidence)
+
+- 2026-12-19 — Selected native Qt Quick Shapes for Traverse after the shared renderer probe. The implementation uses the two owner-selected layouts and the existing Cargo/CXX-Qt build. Native-window renderer acceptance remains open. [Renderer decision](milestone-19-graph-presentation-research.md#renderer-decision-and-measurements)
+
 - 2026-12-19 — The owner selected separate Relationships and Evidence tabs instead of inline evidence, with automatic edge-to-Evidence navigation and return to Relationships on node selection. Both tabs have a pinned compact node header and actions. Media nodes show thumbnails with short titles; entity nodes have small colored category icons on neutral surfaces. The owner confirmed the segmented layout control, filter popover, stable viewport during expansion, selected/hovered node controls, and evidence excerpts/media by default with technical details collapsed. [Owner decisions](milestone-19-graph-exploration-overview.md#owner-decisions)
 
 - 2026-12-19 — Reviewed the Traverse information architecture and GUI plan using the project Qt UI Design and Apple design guidance. Specified a photo-centered canvas with one local toolbar, resizable single Graph details inspector, inline evidence below the selected edge, shared filter popover, persistent layout and viewport controls, palette contrast roles and responsive min-window behavior. [Workspace](../ux-information-architecture.md#traverse-workspace) · [GUI specification](../ux-gui.md#exploring-the-graph)

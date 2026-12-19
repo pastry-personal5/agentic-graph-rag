@@ -1,6 +1,6 @@
 # P1-M19 — Graph Presentation Research
 
-Status: Planned
+Status: Done
 
 Research conducted on 2026-12-19 for the Traverse destination. Compare prior graph exploration interfaces, reusable rendering and layout libraries, and the cost of a small native implementation for the owner's Mac. The recommendation and qualification procedure inform the [M19 architecture](milestone-19-graph-exploration-architecture.md).
 
@@ -117,3 +117,27 @@ Use the same projected synthetic graph and scripted interaction sequence for eac
 ## Recommendation
 
 Use native Shapes with deterministic Radial and bounded Force-directed layouts as the baseline for evaluating QuickQanava. Evaluate it early enough to benefit from its graph presentation and interaction components if it qualifies. Keep native item delegates and the existing Graph details pane even if the edge implementation changes. Consider Graphviz or a Rust force layout for layout computation only if the native layout needs them. Compare Cytoscape.js if another browser-based option is needed. A browser-based presentation can use the same graph data contracts, subject to the project approval and trust boundaries.
+
+## Renderer decision and measurements
+
+Use native Qt Quick Shapes for Traverse. Both renderers drew the same synthetic 60-node, 120-edge directed graph on the target Mac using Qt 6.11.2 offscreen. The probe measured synchronous scene creation with fixed positions and plain delegates.
+
+| Renderer | 60 nodes and 120 edges | Integration |
+| --- | ---: | --- |
+| Native Qt Quick Shapes | 2 ms | Uses the existing Qt installation and Cargo/CXX-Qt QML module. |
+| QuickQanava 2.50 | 13 ms | Built the BSD-3-Clause static module after removing an incompatible `qt_wrap_cpp` invocation in the isolated checkout. The sample needed explicit source and `qrc:/` QML import paths. |
+
+QuickQanava accepted multiple directed edges between the same pair of nodes, exposed node positions, and provided custom delegates and graph navigation. It would add static module registration and packaging to the existing build. Native Shapes leaves edge routing, hit testing and label placement in the app, and lets both layouts share the same canvas and inspector. The dependency stayed in the isolated comparison checkout. [QuickQanava 2.50 source](https://github.com/cneben/QuickQanava/tree/56bdf78d5b1d41fb60ae3b8ea2292df45787ecff)
+
+The isolated renderer harnesses also ran in 1500 × 900 native Cocoa windows. Both created 12 nodes and 12 relationships, expanded to 60 nodes and 120 relationships, then manipulated the viewport for approximately two seconds. The timings from Qt's render callbacks were recovered from the interrupted qualification run.
+
+| Renderer | First rendered scene | Render after expansion | Viewport frames | p95 frame interval | Maximum interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native Qt Quick Shapes | 168 ms | 19 ms | 116 | 18 ms | 32 ms |
+| QuickQanava 2.50 | 348 ms | 36 ms | 117 | 18 ms | 34 ms |
+
+First rendered scene includes window initialization. Expansion measures the model update through the next render callback. These synthetic timings use fixed geometry and simple delegates. Both approaches came close to the 16.7 ms frame interval target, and native Shapes had lower creation and expansion latency. The samples do not quantify cold decoding of distinct thumbnails, memory growth over long sessions, or production input-to-render latency.
+
+The integrated Radial and Force-directed layouts share the typed scene and preserve separate positions. Deterministic tests verify repeatability, spacing, fixed existing nodes during expansion, and release of manual positions on rearrangement. On the 60-node, 120-edge integrated layout fixture, Radial took 3.1 ms and Force-directed took 51.1 ms, both below the 250 ms cached-page layout budget. The resumed native app walkthrough verified graph selection, expansion, refocus, Back, filters, viewport fit, and evidence links on the selected renderer.
+
+On a disposable schema-12 Neo4j library with 100,000 synthetic media items and a shared high-degree entity, first entity pages took 149–162 ms warm and 769 ms cold. Continuations took 179–182 ms warm and 299 ms cold. Observed Next took 120–132 ms warm and 368 ms cold. The profiled first page returned 12 results plus one lookahead, with 3,286 bytes of relationship values. The busiest operator emitted 100,000 rows and the plan recorded 1,200,081 database hits. These measurements meet the initial one-second warm page budget. [Traverse scale fixture](../../crates/library/src/graph/tests.rs)

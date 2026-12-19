@@ -1,5 +1,6 @@
 import QtCore
 import QtQuick
+import "graph-labels.js" as GraphLabels
 
 // Restores the main window layout, then saves each change. Create it only with
 // a location: an empty one writes to the default macOS preferences.
@@ -25,6 +26,9 @@ QtObject {
         property int bottomTab
         property string listWidths
         property bool navigationCollapsed
+        property bool graphForceLayout
+        property string graphFilters: "{}"
+        property real graphInspectorWidth: 400
     }
 
     // Keep the last windowed frame, so full screen never becomes the saved size.
@@ -64,6 +68,23 @@ QtObject {
         shell.bottomTab = saved.bottomTab >= 0 && saved.bottomTab < 3 ? saved.bottomTab : 0
         shell.bottomExpanded = saved.bottomExpanded
         shell.navigationCollapsed = saved.navigationCollapsed
+        shell.graphForceLayout = saved.graphForceLayout
+        shell.graphInspectorWidth = Math.max(340, Math.min(480, saved.graphInspectorWidth))
+        try {
+            const filters = JSON.parse(saved.graphFilters)
+            if (filters && typeof filters === "object" && !Array.isArray(filters)) {
+                const predicates = Array.isArray(filters.predicates)
+                    ? GraphLabels.relationKeys().filter(key => key !== "next" && filters.predicates.includes(key)) : []
+                const categories = Array.isArray(filters.categories)
+                    ? GraphLabels.categoryKeys().filter(key => filters.categories.includes(key)) : []
+                shell.graphFilters = JSON.stringify({predicates, categories, next: filters.next === true})
+            }
+        } catch (unreadable) {
+            // Keep the default filters.
+        }
+        saved.graphForceLayout = Qt.binding(() => shell.graphForceLayout)
+        saved.graphFilters = Qt.binding(() => shell.graphFilters)
+        saved.graphInspectorWidth = Qt.binding(() => shell.graphInspectorWidth)
         saved.bottomHeight = Qt.binding(() => shell.bottomHeight)
         saved.bottomExpanded = Qt.binding(() => shell.bottomExpanded)
         saved.bottomTab = Qt.binding(() => shell.bottomTab)

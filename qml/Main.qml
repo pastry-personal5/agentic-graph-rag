@@ -12,6 +12,7 @@ MainWindow {
     jobController: jobs
     browseController: browse
     searchController: search
+    graphController: graph
     openPanel: panel
     viewerController: viewer
     settingsController: settingsController
@@ -21,6 +22,7 @@ MainWindow {
     onBrowseLibraryChanged: {
         browse.bind(browseLibrary)
         search.bindSearch(browseLibrary)
+        graph.bind(browseLibrary)
         searchDraft = ""
         viewer.setLibrary(browseLibrary, browseAccounts)
     }
@@ -45,6 +47,10 @@ MainWindow {
     BrowseController {
         id: search
         onRecoveryRequested: controller.checkReady()
+    }
+
+    GraphController {
+        id: graph
     }
 
     OpenPanel {
@@ -79,8 +85,12 @@ MainWindow {
         interval: 1500
         repeat: true
         triggeredOnStart: true
-        running: (root.browseActive || root.updateActive || root.browserOpen) && root.browseLibrary !== "" && !root.shuttingDown
-        onTriggered: browse.poll()
+        running: (root.browseActive || root.graphActive || root.updateActive || root.browserOpen) && root.browseLibrary !== "" && !root.shuttingDown
+        onTriggered: {
+            browse.poll()
+            if (root.graphActive && root.graphAvailable)
+                graph.enter(root.browseView.revision ?? "")
+        }
     }
 
     Timer {
@@ -99,6 +109,7 @@ MainWindow {
         if (shuttingDown) {
             browse.bind("")
             search.bindSearch("")
+            graph.bind("")
             controller.close()
             jobs.close()
         }

@@ -91,7 +91,7 @@ Native.MenuBar {
                 required property var modelData
                 text: modelData.menu
                 role: Native.MenuItem.NoRole
-                enabled: root.shell.mainCommandsAvailable
+                enabled: root.shell.mainCommandsAvailable && (modelData.id !== "open_graph" || root.shell.graphAvailable)
                 onTriggered: root.shell.run(modelData.id, null)
             }
             onObjectAdded: (index, item) => navigate.insertItem(index, item)
@@ -99,6 +99,39 @@ Native.MenuBar {
         }
 
         Native.MenuSeparator {}
+
+        Native.Menu {
+            id: graphMenu
+            title: qsTr("Graph")
+            enabled: root.shell.graphAvailable && root.shell.mainCommandsAvailable
+
+            Instantiator {
+                model: [
+                    {action: "show_in_graph", label: qsTr("Show in Graph")},
+                    {action: "show_in_browse", label: qsTr("Show in Browse")},
+                    {action: "graph_back", label: qsTr("Back to previous root")},
+                    {action: "graph_refocus", label: qsTr("Focus here")},
+                    {action: "graph_expand", label: qsTr("Expand")},
+                    {action: "graph_collapse", label: qsTr("Collapse")},
+                    {action: "graph_rearrange", label: qsTr("Rearrange")},
+                    {action: "graph_zoom_in", label: qsTr("Zoom in")},
+                    {action: "graph_zoom_out", label: qsTr("Zoom out")},
+                    {action: "graph_fit", label: qsTr("Fit graph")},
+                    {action: "graph_filters", label: qsTr("Graph filters")},
+                    {action: "graph_layout_radial", label: qsTr("Radial layout")},
+                    {action: "graph_layout_force_directed", label: qsTr("Force-directed layout")}
+                ]
+                delegate: Native.MenuItem {
+                    required property var modelData
+                    role: Native.MenuItem.NoRole
+                    text: modelData.label
+                    enabled: root.shell.canRunGraph(modelData.action)
+                    onTriggered: root.shell.runGraph(modelData.action)
+                }
+                onObjectAdded: (index, item) => graphMenu.insertItem(index, item)
+                onObjectRemoved: (index, item) => graphMenu.removeItem(item)
+            }
+        }
 
         Native.MenuItem {
             text: qsTr("Find photos")

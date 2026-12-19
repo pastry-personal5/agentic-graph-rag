@@ -6,8 +6,9 @@ use crate::{
     browse::{Browse, Observed, read_row, row_fields},
 };
 use agr_domain::graph::{
-    AnalysisState, Coverage, Cursor, Direction, EntityNode, MediaNode, Node, NodeId, Page,
-    PagePosition, RelationDetails, RelationId, RelationKind, Relationship, Request,
+    AnalysisState, Availability, Coverage, Cursor, Direction, EntityNode, Filters, GROUPS,
+    MediaNode, Node, NodeId, Page, PagePosition, RelationDetails, RelationId, RelationKind,
+    Relationship, Request,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -74,6 +75,104 @@ impl Browse {
         }
     }
 
+    pub fn graph_availability(
+        &self,
+        focus: NodeId,
+        filters: Filters,
+        root: Option<NodeId>,
+    ) -> Result<Observed<Option<Availability>>, Failure> {
+        let filters = filters.normalized();
+        let read = self.consistent(|db| {
+            let revision = db.revision()?;
+            let node = db
+                .graph_nodes(&BTreeSet::from([focus.clone()]))?
+                .remove(&focus);
+            let groups = if node.is_some() {
+                db.available_groups(
+                    &focus,
+                    &filters,
+                    root.as_ref(),
+                    agr_domain::graph::PAGE_SIZE,
+                )?
+            } else {
+                vec![]
+            };
+            let unfiltered = if node.is_some() && !filters.is_empty() {
+                db.available_groups(&focus, &Filters::default(), root.as_ref(), 1)?
+            } else {
+                groups.clone()
+            };
+            let (rejected_decisions, more_rejected_decisions) = match &node {
+                Some(Node::Media(media)) => db.rejected_graph_decisions(&media.position.id)?,
+                _ => (vec![], false),
+            };
+            Ok(Availability {
+                node,
+                hidden_relationships: groups.is_empty() && !unfiltered.is_empty(),
+                unfiltered_claims: unfiltered
+                    .iter()
+                    .any(|((kind, _), _)| *kind == RelationKind::Claim),
+                groups,
+                rejected_decisions,
+                more_rejected_decisions,
+                revision,
+            })
+        })?;
+        Ok(stable(read))
+    }
+
+    fn available_groups(
+        &self,
+        focus: &NodeId,
+        filters: &Filters,
+        root: Option<&NodeId>,
+        limit: usize,
+    ) -> Result<Vec<(agr_domain::graph::Group, usize)>, Failure> {
+        let mut branches = Vec::new();
+        let mut parameters = json!({});
+        for (index, (kind, direction)) in GROUPS.into_iter().enumerate() {
+            let request = Request {
+                focus: focus.clone(),
+                kind,
+                direction,
+                size: 1,
+                filters: filters.clone(),
+                root: root.cloned(),
+            };
+            if let Some(statement) = statement(&request, true) {
+                // Scope each LIMIT to its availability group before combining the results.
+                branches.push(format!(
+                    "CALL () {{ {statement} }} RETURN {{group:{index}, count:count(result)}} AS result"
+                ));
+                parameters = page_parameters(&request, None);
+            }
+        }
+        if branches.is_empty() {
+            return Ok(vec![]);
+        }
+        parameters["limit"] = json!(limit);
+        let mut groups = Vec::new();
+        for row in self.query(&branches.join(" UNION ALL "), parameters)? {
+            let row = row.first().ok_or(Failure::Protocol)?;
+            let count = number(&row["count"])? as usize;
+            if count > 0 {
+                groups.push((number(&row["group"])? as usize, count));
+            }
+        }
+        groups.sort_unstable();
+        let groups = groups
+            .into_iter()
+            .map(|(index, count)| {
+                GROUPS
+                    .get(index)
+                    .copied()
+                    .map(|group| (group, count))
+                    .ok_or(Failure::Protocol)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(groups)
+    }
+
     pub fn graph_coverage(&self) -> Result<Observed<Option<Coverage>>, Failure> {
         let read = self.consistent(|db| {
             let rows = db.query(
@@ -102,24 +201,13 @@ impl Browse {
         request: &Request,
         cursor: Option<&Cursor>,
     ) -> Result<Vec<(Relationship, PagePosition)>, Failure> {
-        let Some(statement) = statement(request) else {
+        let Some(statement) = statement(request, false) else {
             return Ok(vec![]);
         };
-        let focus = match &request.focus {
-            NodeId::Media(id) | NodeId::Entity(id) => id,
-        };
-        let after = cursor.map(|cursor| {
-            let after = &cursor.after;
-            json!({"namespace": after.namespace, "neighbor": after.neighbor,
-                "key": after.key, "other_key": after.other_key})
-        });
-        self.query(
-            &statement,
-            json!({"focus": focus, "after": after, "limit": request.size + 1}),
-        )?
-        .iter()
-        .map(|row| read_relationship(&row[0], request.kind))
-        .collect()
+        self.query(&statement, page_parameters(request, cursor))?
+            .iter()
+            .map(|row| read_relationship(&row[0], request.kind))
+            .collect()
     }
 
     fn graph_nodes(&self, ids: &BTreeSet<NodeId>) -> Result<BTreeMap<NodeId, Node>, Failure> {
@@ -198,25 +286,57 @@ const PAGE: &str = "WHERE $after IS NULL OR namespace > $after.namespace
     OR (key = $after.key AND other_key > $after.other_key)))))
     ORDER BY namespace, neighbor, key, other_key LIMIT $limit";
 
-fn statement(request: &Request) -> Option<String> {
+pub(super) fn stable<T>(read: Observed<T>) -> Observed<Option<T>> {
+    Observed {
+        baseline: read.baseline,
+        started: read.started,
+        observed: read.observed,
+        value: (read.started == read.observed).then_some(read.value),
+    }
+}
+
+fn page_parameters(request: &Request, cursor: Option<&Cursor>) -> Value {
+    let focus = match &request.focus {
+        NodeId::Media(id) | NodeId::Entity(id) => id,
+    };
+    let after = cursor.map(|cursor| {
+        let after = &cursor.after;
+        json!({"namespace": after.namespace, "neighbor": after.neighbor,
+            "key": after.key, "other_key": after.other_key})
+    });
+    let root = match &request.root {
+        Some(NodeId::Entity(id)) => Some(id),
+        _ => None,
+    };
+    json!({"focus": focus, "after": after, "limit": request.size + 1,
+        "predicates": request.filters.predicates, "categories": request.filters.categories, "root": root})
+}
+
+fn statement(request: &Request, existence: bool) -> Option<String> {
     match request.kind {
         RelationKind::Claim => {
-            let (pattern, direction_filter, namespace, neighbor) = match (&request.focus, request.direction) {
+            let (pattern, direction_filter, namespace, neighbor, category) = match (&request.focus, request.direction) {
                 (NodeId::Media(_), Direction::Outgoing) => (
                     "MATCH (m:AGRMedia {id: $focus})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)",
-                    "AND subject IS NULL", "'entity'", "v.key"),
+                    "AND subject IS NULL", "'entity'", "v.key", "v.kind"),
                 (NodeId::Entity(_), Direction::Outgoing) => (
                     "MATCH (:AGRClaimValue {key: $focus})<-[:AGR_CLAIM_SUBJECT]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_OF]->(m:AGRMedia)
                      MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)",
-                    "", "'entity'", "v.key"),
+                    "", "'entity'", "v.key", "v.kind"),
                 (NodeId::Entity(_), Direction::Incoming) => (
                     "MATCH (v:AGRClaimValue {key: $focus})<-[:AGR_CLAIM_VALUE]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_OF]->(m:AGRMedia)",
-                    "", "CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END", "coalesce(subject.key, m.id)"),
+                    "", "CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END", "coalesce(subject.key, m.id)", "subject.kind"),
                 (NodeId::Media(_), Direction::Incoming) => return None,
             };
-            Some(format!("{pattern}
+            let base = format!("{pattern}
                 OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                 WITH c, m, v, subject WHERE NOT coalesce(c.rejected, false) AND NOT coalesce(m.historical, false) {direction_filter}
+                AND NOT c.predicate IN $predicates
+                AND ({category} IS NULL OR NOT {category} IN $categories OR coalesce({neighbor} = $root, false))");
+            if existence {
+                return Some(format!("{base} RETURN 1 AS result LIMIT $limit"));
+            }
+            Some(format!("{base}
                 WITH DISTINCT c, m, v, subject, {namespace} AS namespace, {neighbor} AS neighbor, c.id AS key, '' AS other_key
                 {PAGE}
                 RETURN {{namespace: namespace, neighbor: neighbor, key: key, other_key: other_key,
@@ -226,7 +346,7 @@ fn statement(request: &Request) -> Option<String> {
                     competing: COUNT {{ MATCH (c)-[:AGR_COMPETES_WITH]-(other:AGRClaim) RETURN DISTINCT other.id }}}} AS result"))
         }
         RelationKind::ObservedNext => {
-            if !matches!(request.focus, NodeId::Media(_)) {
+            if request.filters.hide_next || !matches!(request.focus, NodeId::Media(_)) {
                 return None;
             }
             let (pattern, neighbor) = match request.direction {
@@ -239,9 +359,13 @@ fn statement(request: &Request) -> Option<String> {
                     "m.id",
                 ),
             };
-            Some(format!("{pattern}
+            let base = format!("{pattern}
                 WHERE a.kind = 'viewer' AND b.kind = 'viewer' AND a.account_id = b.account_id AND m.id <> n.id
-                  AND NOT coalesce(m.historical, false) AND NOT coalesce(n.historical, false)
+                  AND NOT coalesce(m.historical, false) AND NOT coalesce(n.historical, false)");
+            if existence {
+                return Some(format!("{base} RETURN 1 AS result LIMIT $limit"));
+            }
+            Some(format!("{base}
                 WITH DISTINCT a, b, m, n, edge, 'media' AS namespace, {neighbor} AS neighbor, a.key AS key, b.key AS other_key
                 {PAGE}
                 RETURN {{namespace: namespace, neighbor: neighbor, key: key, other_key: other_key,
@@ -319,3 +443,5 @@ fn number(value: &Value) -> Result<u64, Failure> {
 
 #[cfg(test)]
 mod tests;
+
+mod evidence;

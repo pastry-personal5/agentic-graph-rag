@@ -7,6 +7,8 @@ fn request(focus: NodeId, kind: RelationKind, direction: Direction, size: usize)
         kind,
         direction,
         size,
+        filters: Filters::default(),
+        root: None,
     }
 }
 
@@ -62,6 +64,137 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
                 (mb)-[:AGR_NEXT]->(nb), (ma2)-[:AGR_NEXT]->(ma),
                 (na)-[:AGR_NEXT]->(ha), (na)-[:AGR_NEXT_PENDING]->(ma2), (nb)-[:AGR_NEXT_PAST]->(mb)",
     );
+    fixture.query(
+        "MATCH (m:AGRMedia {id:'m'}), (n:AGRMedia {id:'n'}), (c:AGRClaim {id:'c1'}),
+               (other:AGRClaim {id:'retired'})
+         CREATE (text:AGRGeneratedText {id:'earlier', kind:'photo_description', text:'船 café at the harbor',
+                   original_capture_date:'2026-08-25'})-[:AGR_TEXT_OF]->(m),
+                (video:AGRGeneratedText {id:'video-text', kind:'video_description', text:'waves at dusk'})-[:AGR_TEXT_OF]->(n),
+                (video)-[:AGR_OBSERVES {start:0, end:13}]->(frame:AGRVideoFrame {key:'f', media_id:'n', offset_value:7, offset_timescale:2}),
+                (c)-[:AGR_SUPPORTED_BY]->(frame),
+                (c)-[:AGR_CITES {version:'earlier',field:'description',start:4,end:9,quote:'café'}]->(m),
+                (c)-[:AGR_CITES {version:'earlier',field:'capture_date',start:0,end:10,quote:'2026-08-25'}]->(m),
+                (c)-[:AGR_CITES {version:'missing',field:'title',start:0,end:4,quote:'Boat'}]->(m),
+                (vtitle:AGRGeneratedText {id:'video-title', kind:'video_title', text:'Evening video'})-[:AGR_TEXT_OF]->(n),
+                (c)-[:AGR_CITES {version:'video-title',field:'video_title',start:0,end:7,quote:'Evening'}]->(n),
+                (c)-[:AGR_CITES {version:'retired',field:'candidate',start:0,end:6,quote:'Harbor'}]->(m),
+                (c)-[:AGR_CITES {version:'video-text',field:'observation',start:0,end:5,quote:'waves'}]->(n),
+                (c)-[:AGR_SUPERSEDES]->(other)
+         SET c.job_id = 'job', c.attempt = 'attempt'",
+    );
+    use agr_domain::graph::{EvidenceGroup, EvidenceItems};
+    let evidence = db
+        .graph_evidence(&claim("c1"), EvidenceGroup::Citations, None)
+        .unwrap()
+        .value
+        .flatten()
+        .unwrap();
+    let provenance = evidence.claim.unwrap();
+    assert_eq!(provenance.attempt.as_deref(), Some("attempt"));
+    assert_eq!(provenance.job.as_deref(), Some("job"));
+    let EvidenceItems::Citations(citations) = evidence.items else {
+        panic!("missing citations")
+    };
+    assert_eq!(citations.len(), 6);
+    assert!(
+        citations
+            .iter()
+            .any(|cite| cite.field == "video_title" && cite.context.is_some())
+    );
+    assert!(
+        citations
+            .iter()
+            .any(|cite| cite.field == "candidate" && cite.context.is_some())
+    );
+    assert!(citations.iter().any(|citation| citation.quote == "café"
+        && citation.context == Some(("船 ".into(), " at the harbor".into()))));
+    assert!(
+        citations
+            .iter()
+            .any(|citation| citation.field == "capture_date" && citation.context.is_some())
+    );
+    assert!(
+        citations
+            .iter()
+            .any(|citation| citation.quote == "Boat" && citation.context.is_none())
+    );
+    assert!(
+        citations
+            .iter()
+            .any(|citation| citation.frame_time == Some((7, 2)))
+    );
+    for group in [EvidenceGroup::History, EvidenceGroup::Competition] {
+        let evidence = db
+            .graph_evidence(&claim("c1"), group, None)
+            .unwrap()
+            .value
+            .flatten()
+            .unwrap();
+        assert!(
+            matches!(evidence.items, EvidenceItems::Claims(records) if records[0].id == "retired")
+        );
+    }
+    let mut filtered = request(media("m"), RelationKind::Claim, Direction::Outgoing, 1);
+    filtered.filters.categories.insert("event".into());
+    let page = db
+        .graph_page(filtered.clone(), None)
+        .unwrap()
+        .value
+        .unwrap();
+    assert_eq!(page.relationships[0].id, claim("c4"));
+    assert!(page.next.is_none());
+    filtered.filters.predicates.insert("depicts".into());
+    filtered.filters.hide_next = true;
+    let availability = db
+        .graph_availability(filtered.focus, filtered.filters, None)
+        .unwrap()
+        .value
+        .unwrap();
+    assert!(availability.node.is_some());
+    assert!(availability.groups.is_empty());
+    assert!(availability.hidden_relationships);
+    assert!(availability.unfiltered_claims);
+    assert_eq!(availability.rejected_decisions[0].id, "rejected");
+    fixture.query(
+        "MATCH (m:AGRMedia {id:'m'}), (c:AGRClaim {id:'c1'})
+         UNWIND range(1,15) AS i
+         CREATE (earlier:AGRClaim {id:'version-'+toString(i),effective:false,origin:'ai',predicate:'taken_during'})
+                -[:AGR_CLAIM_OF]->(m)
+         CREATE (c)-[:AGR_SUPERSEDES]->(earlier)",
+    );
+    let history = db
+        .graph_evidence(&claim("c1"), EvidenceGroup::History, None)
+        .unwrap()
+        .value
+        .flatten()
+        .unwrap();
+    let history_cursor = history.next.as_ref().unwrap();
+    let continuation = db
+        .graph_evidence(&claim("c1"), EvidenceGroup::History, Some(history_cursor))
+        .unwrap()
+        .value
+        .flatten()
+        .unwrap();
+    assert!(matches!(continuation.items, EvidenceItems::Claims(records) if records.len() == 4));
+    assert!(continuation.next.is_none());
+    assert!(
+        db.graph_evidence(
+            &claim("c1"),
+            EvidenceGroup::Competition,
+            Some(history_cursor)
+        )
+        .unwrap()
+        .value
+        .is_none()
+    );
+    assert!(
+        fixture
+            .browse(6)
+            .graph_evidence(&claim("c1"), EvidenceGroup::History, Some(history_cursor))
+            .unwrap()
+            .value
+            .is_none()
+    );
     let revision = db.revision().unwrap();
     let coverage = db.graph_coverage().unwrap().value.unwrap();
     assert_eq!(
@@ -84,6 +217,39 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
         matches!(&first.relationships[0].details, RelationDetails::Claim { origin, competing: 1, .. } if origin == "owner")
     );
     let cursor = first.next.as_ref().unwrap();
+    let mut changed_filters = out.clone();
+    changed_filters.filters.categories.insert("event".into());
+    assert!(
+        db.graph_page(changed_filters, Some(cursor))
+            .unwrap()
+            .value
+            .is_none()
+    );
+    let mut root_exception = request(
+        entity("event"),
+        RelationKind::Claim,
+        Direction::Outgoing,
+        12,
+    );
+    root_exception.filters.categories.insert("place".into());
+    assert!(
+        db.graph_page(root_exception.clone(), None)
+            .unwrap()
+            .value
+            .unwrap()
+            .relationships
+            .is_empty()
+    );
+    root_exception.root = Some(entity("place"));
+    assert_eq!(
+        db.graph_page(root_exception, None)
+            .unwrap()
+            .value
+            .unwrap()
+            .relationships[0]
+            .id,
+        claim("c3")
+    );
     let second = db
         .graph_page(out.clone(), Some(cursor))
         .unwrap()
@@ -247,6 +413,12 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
     assert_eq!(db.revision().unwrap(), revision);
     fixture.query("MATCH (l:AGRLibrary {key:'library'}) SET l.revision = l.revision + 1");
     assert!(db.graph_page(out, Some(cursor)).unwrap().value.is_none());
+    assert!(
+        db.graph_evidence(&claim("c1"), EvidenceGroup::History, Some(history_cursor))
+            .unwrap()
+            .value
+            .is_none()
+    );
 
     fixture.query("MATCH (m:AGRMedia {id:'n'}), (subject:AGRClaimValue {key:'same'}), (value:AGRClaimValue {key:'place'})
         UNWIND range(0,25) AS i
@@ -278,4 +450,179 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
         [claim("high-24"), claim("high-25")]
     );
     assert!(tail.next.is_none());
+
+    // The merge leaves the viewer occurrences attached to the retained media.
+    // The old canonical focus must disappear and same-media Next edges are suppressed.
+    fixture.query(
+        "MATCH (kept:AGRMedia {id:'m'}), (merged:AGRMedia {id:'n'})
+         MATCH (source:AGRSource)-[ownership:AGR_SOURCE_OF]->(merged)
+         MERGE (source)-[:AGR_SOURCE_OF]->(kept)
+         DELETE ownership
+         WITH DISTINCT merged
+         DETACH DELETE merged
+         WITH count(*) AS merged
+         MATCH (l:AGRLibrary {key:'library'}) SET l.revision = l.revision + merged",
+    );
+    let merged = db
+        .graph_availability(media("n"), Filters::default(), None)
+        .unwrap()
+        .value
+        .unwrap();
+    assert!(merged.node.is_none());
+    let kept = db
+        .graph_page(
+            request(
+                media("m"),
+                RelationKind::ObservedNext,
+                Direction::Outgoing,
+                12,
+            ),
+            None,
+        )
+        .unwrap()
+        .value
+        .unwrap();
+    assert!(kept.focus.is_some());
+    assert!(kept.relationships.is_empty());
+
+    fixture.query(
+        "MATCH (m:AGRMedia {id:'m'})
+         DETACH DELETE m
+         WITH count(*) AS removed
+         MATCH (l:AGRLibrary {key:'library'}) SET l.revision = l.revision + removed",
+    );
+    let removed = db
+        .graph_availability(media("m"), Filters::default(), None)
+        .unwrap()
+        .value
+        .unwrap();
+    assert!(removed.node.is_none());
+    let removed_evidence = db
+        .graph_evidence(&claim("c1"), EvidenceGroup::Citations, None)
+        .unwrap()
+        .value
+        .unwrap();
+    assert!(removed_evidence.is_none());
+    assert_eq!(db.graph_coverage().unwrap().value.unwrap().total, 0);
+}
+
+#[test]
+#[ignore = "requires a disposable Neo4j instance and 100,000 synthetic items"]
+fn disposable_neo4j_measures_graph_pages() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    fixture.query(
+        "CREATE (:AGRAccount {id:'scale', address:'scale@example.invalid'}),
+        (:AGRClaimValue {key:'shared', kind:'place', text:'Harbor'}),
+        (:AGRClaimValue {key:'hidden', kind:'event', text:'Harbor'})",
+    );
+    for chunk in 0..20 {
+        let first = 5000 * chunk;
+        fixture.query(&format!(
+            "MATCH (shared:AGRClaimValue {{key:'shared'}}), (hidden:AGRClaimValue {{key:'hidden'}})
+             UNWIND range({first}, {}) AS i
+             CREATE (m:AGRMedia {{id:'media-'+toString(i), kind:'photo', filename:'synthetic.jpg',
+                 capture_ms:i, owner_title:'Harbor'}})
+             CREATE (:AGRCopy {{key:m.id+':scale', account_id:'scale', media_id:m.id}})-[:AGR_COPY_OF]->(m)
+             CREATE (:AGRSource {{key:'source-'+toString(i), kind:'viewer', account_id:'scale'}})-[:AGR_SOURCE_OF]->(m)
+             CREATE (c:AGRClaim {{id:'claim-'+toString(i), effective:true, origin:'ai', predicate:'taken_at'}})
+                   -[:AGR_CLAIM_OF]->(m),
+                    (c)-[:AGR_CLAIM_VALUE]->(shared)
+             WITH m, i, hidden
+             WHERE i % 2 = 0
+             CREATE (hiddenClaim:AGRClaim {{id:'hidden-'+toString(i), effective:true, origin:'ai', predicate:'taken_during'}})
+                   -[:AGR_CLAIM_OF]->(m),
+                    (hiddenClaim)-[:AGR_CLAIM_VALUE]->(hidden)",
+            first + 4999,
+        ));
+        fixture.query(&format!(
+            "UNWIND range({first}, {}) AS i
+             MATCH (a:AGRSource {{key:'source-'+toString(i)}}), (b:AGRSource {{key:'source-'+toString(i+1)}})
+             CREATE (a)-[:AGR_NEXT {{step:i}}]->(b)",
+            (first + 4999).min(99998),
+        ));
+    }
+    let db = fixture.browse(1);
+    let page_request = request(
+        entity("shared"),
+        RelationKind::Claim,
+        Direction::Incoming,
+        12,
+    );
+    let next_request = request(
+        media("media-0"),
+        RelationKind::ObservedNext,
+        Direction::Outgoing,
+        12,
+    );
+    for attempt in 0..4 {
+        let start = std::time::Instant::now();
+        let first = db
+            .graph_page(page_request.clone(), None)
+            .unwrap()
+            .value
+            .unwrap();
+        let initial = start.elapsed();
+        let start = std::time::Instant::now();
+        let next = db
+            .graph_page(page_request.clone(), first.next.as_ref())
+            .unwrap()
+            .value
+            .unwrap();
+        let continuation = start.elapsed();
+        let start = std::time::Instant::now();
+        let observation = db
+            .graph_page(next_request.clone(), None)
+            .unwrap()
+            .value
+            .unwrap();
+        let observed = start.elapsed();
+        assert_eq!(first.relationships.len(), 12);
+        assert_eq!(next.relationships.len(), 12);
+        assert!(
+            first
+                .relationships
+                .iter()
+                .all(|edge| !next.relationships.contains(edge))
+        );
+        assert_eq!(observation.relationships[0].to, media("media-1"));
+        eprintln!(
+            "graph trial {attempt}: entity first {initial:?}, continuation {continuation:?}, observed Next {observed:?}"
+        );
+    }
+    let query = statement(&page_request, false).unwrap();
+    let params = page_parameters(&page_request, None);
+    let (plan, result_bytes) = fixture.with_store(|store| {
+        let plan = store.profile_fixture(&query, params.clone());
+        let rows = store.select(&query, params).unwrap();
+        (plan, serde_json::to_vec(&rows).unwrap().len())
+    });
+    fn bounded(plan: &Value) -> bool {
+        (plan["operatorType"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("Top") || name.starts_with("Limit"))
+            && plan["records"].as_u64() == Some(13))
+            || plan["children"]
+                .as_array()
+                .is_some_and(|children| children.iter().any(bounded))
+    }
+    assert_eq!(plan["records"].as_u64(), Some(13));
+    assert!(bounded(&plan));
+
+    fn plan_counts(plan: &Value) -> (u64, u64) {
+        let records = plan["records"].as_u64().unwrap_or_default();
+        let hits = plan["dbHits"].as_u64().unwrap_or_default();
+        plan["children"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(plan_counts)
+            .fold((records, hits), |(most, total), (count, hits)| {
+                (most.max(count), total + hits)
+            })
+    }
+    let (peak_operator_rows, total_db_hits) = plan_counts(&plan);
+    eprintln!(
+        "claim page plan: at most {peak_operator_rows} rows from one operator, {total_db_hits} DB hits, {result_bytes} bytes of relationship values"
+    );
 }

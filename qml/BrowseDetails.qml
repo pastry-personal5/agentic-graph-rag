@@ -12,8 +12,13 @@ Item {
     required property bool upgradeRequired
     readonly property var view: JSON.parse(controller.view)
     property bool searchMode: false
+    property bool graphAvailable: false
+    signal showInGraph(string media, string account)
     readonly property var detail: searchMode && (view.count ?? 0) > 1 ? null : view.details
     readonly property var photo: detail?.row
+    readonly property string graphMedia: graphAvailable && !showingRemoved
+        && !view.bulkSelection && (view.count ?? 0) <= 1 ? photo?.id ?? "" : ""
+    readonly property string graphAccount: view.account ?? ""
     readonly property string captureText: capture.detailText
     readonly property RemoveItemSheet confirmation: removeSheetLoader.item as RemoveItemSheet
     readonly property bool confirmationOpen: confirmation?.visible ?? false
@@ -150,6 +155,18 @@ Item {
                 Layout.fillWidth: true
                 visible: !root.upgradeRequired && root.view.status !== "unavailable" && (!root.searchMode || Boolean(root.photo))
                 spacing: 12
+
+                ShellButton {
+                    objectName: "showInGraph"
+                    visible: root.graphMedia !== ""
+                    display: AbstractButton.IconOnly
+                    icon.source: "icons/graph.png"
+                    text: qsTr("Show in Graph")
+                    Accessible.name: text
+                    ToolTip.text: text
+                    ToolTip.visible: hovered
+                    onClicked: root.showInGraph(root.graphMedia, root.graphAccount)
+                }
 
                 ShellButton {
                     id: removeButton

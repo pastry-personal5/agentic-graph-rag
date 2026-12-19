@@ -11,12 +11,21 @@ ColumnLayout {
     required property var view
     required property string draft
     required property bool upgradeRequired
+    property bool graphAvailable: false
+    signal showInGraph(string media, string account)
     required property bool canRemove
+    readonly property string graphMedia: details.graphMedia
+    readonly property string graphAccount: details.graphAccount
     readonly property bool confirmationOpen: details.confirmationOpen || bulkSheet.confirmationOpen
     signal draftEdited(string value)
 
     function focusQuery(): void {
         searchField.forceActiveFocus()
+    }
+
+    function submit(): void {
+        root.draftEdited(searchField.text)
+        controller.submitSearch(searchField.text)
     }
 
     Label {
@@ -41,7 +50,7 @@ ColumnLayout {
             Accessible.name: qsTr("Search photos")
             Accessible.searchEdit: true
             onTextEdited: root.draftEdited(text)
-            onAccepted: root.controller.submitSearch(text)
+            onAccepted: root.submit()
         }
 
         ShellButton {
@@ -49,7 +58,7 @@ ColumnLayout {
             text: qsTr("Search")
             highlighted: true
             enabled: searchField.enabled
-            onClicked: root.controller.submitSearch(searchField.text)
+            onClicked: root.submit()
         }
     }
 
@@ -103,5 +112,7 @@ ColumnLayout {
         controller: root.controller
         upgradeRequired: root.upgradeRequired
         searchMode: true
+        graphAvailable: root.graphAvailable
+        onShowInGraph: (id, account) => root.showInGraph(id, account)
     }
 }

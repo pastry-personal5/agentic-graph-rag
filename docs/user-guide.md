@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search has a synthetic preview. Search against the library, Traverse, owner corrections and Review are planned workflows. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search uses saved library text, and Traverse shows saved relationships and their evidence. Owner corrections and Review are planned workflows. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -22,7 +22,7 @@ To back up the library, stop Neo4j and run `scripts/backup-neo4j.sh`. It dumps e
 
 ### Use the main window
 
-- Choose a destination in the sidebar or the **Navigate** menu. Browse, Import, Update and Analyze are implemented. Search, Traverse and Review show a placeholder while their workflows are pending.
+- Choose a destination in the sidebar or the **Navigate** menu. Use Search, Browse and Traverse to explore the library. Use Import, Update and Analyze to build the library. Review is planned.
 - Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. **Import**, **AI Task**, and **AI backends** have controls; the other categories arrive in later milestones.
 - Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library and job changes for the session. **Jobs** lists running, queued and stopped jobs. **Problems** lists what needs your attention.
 - The next session opens with the window size and position, the list pane widths, navigation sidebar state, and the bottom pane height, state and tab you left. The window returns to its default position when its screen is gone. The app saves the layout in `layout.ini` in `~/Library/Application Support/Agentic Graph RAG`. To reset it, quit the app and delete that file.
@@ -129,6 +129,18 @@ In [P1-M25](phase-1/phase-1.md#p1-m25--review), open **Review** and choose a set
 Open **Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
 
 Choose **All accounts** or one account above the results. Select an item to see its preview, Findings, and Metadata. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](phase-1/milestone-17-photo-search-overview.md)
+
+## Explore the graph
+
+Select a photo or video in **Browse** or **Search**, then choose the **Show in Graph** icon above its preview. The item becomes the root in **Traverse**. If you open Traverse directly, it remembers the current root until you close the app or switch libraries. With no root, choose **Go to Browse** to pick an item.
+
+- Select a node to see its **Relationships**. Double-click it to focus **Graph details**. Select a relationship on the canvas or in the list to see its **Evidence**, including saved excerpts, video timestamps, and links to supporting media.
+- Use **Expand** or the node’s **+** control to load more neighbors. Use **Collapse** or **−** to release that expansion. **Show more** in Relationships reads more rows independently of the visible canvas.
+- Choose **Focus here** to make the selected node the root. Use **Back** to restore the previous graph. Drag the background to pan, and choose **Fit graph** to bring the visible scene into view.
+- Switch between **Radial** and **Force-directed**. In Force-directed, drag a node to place it or choose **Rearrange** to recalculate the layout. Use **Filters** to hide relationship types or entity categories in both views. The app remembers your layout and filter choices.
+- Use **Show in Browse** on a media node or supporting item to open it in capture order. **Observed Next** reports adjacency recorded in a specific Google Photos account. When items are waiting for analysis, **Go to Analyze** opens the job setup.
+
+Traverse reads the saved library. Exploring uses no AI calls. [Graph exploration](phase-1/milestone-19-graph-exploration-overview.md)
 
 ## Manage your library
 

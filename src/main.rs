@@ -5,6 +5,8 @@ mod browse_images;
 #[cfg(target_os = "macos")]
 mod browse_worker;
 #[cfg(target_os = "macos")]
+mod graph_controller;
+#[cfg(target_os = "macos")]
 mod job_controller;
 #[cfg(target_os = "macos")]
 mod job_worker;
@@ -168,6 +170,7 @@ fn start_workers(
     library_controller::LibraryWorker,
     job_worker::JobWorker,
     browse_worker::BrowseWorker,
+    graph_controller::GraphWorker,
     Option<webengine::BrowserHome>,
 )> {
     // The library works without the browser, which reports its own failure.
@@ -193,6 +196,7 @@ fn start_workers(
     )?;
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;
+    let graph = graph_controller::GraphWorker::start(connection.clone())?;
     let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;
-    Ok((library, jobs, browse, home))
+    Ok((library, jobs, browse, graph, home))
 }

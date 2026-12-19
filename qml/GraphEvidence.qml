@@ -1,0 +1,240 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Fusion
+import QtQuick.Layouts
+import "graph-labels.js" as GraphLabels
+
+ColumnLayout {
+    id: root
+
+    required property var view
+    required property var controller
+    signal browseRequested(string media, string account)
+    readonly property var evidence: view.evidence?.citations
+    readonly property var header: evidence?.header
+    readonly property var relation: header?.relation
+    readonly property var claim: header?.claim
+    readonly property string stateText: view.states?.citations ?? ""
+
+    spacing: 9
+
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: !root.view.selectedEdge ? qsTr("Select a relationship to see what supports it.")
+            : root.stateText === "loading" && !root.header ? qsTr("Loading evidence…")
+            : root.stateText === "failed" ? qsTr("Evidence could not be loaded.")
+            : root.view.evidenceMissing ? qsTr("This relationship is no longer available.") : ""
+        visible: text !== ""
+        color: palette.placeholderText
+    }
+
+    ShellButton {
+        objectName: "graphRetryEvidence"
+        visible: root.stateText === "failed"
+        compact: true
+        text: qsTr("Retry evidence")
+        onClicked: root.controller.retry("citations")
+    }
+
+    Label {
+        visible: Boolean(root.relation)
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        text: root.relation ? qsTr("%1 → %2 → %3").arg(GraphLabels.title(root.header.from))
+            .arg(GraphLabels.relation(root.relation.kind)).arg(GraphLabels.title(root.header.to)) : ""
+        font.weight: Font.DemiBold
+        Accessible.role: Accessible.Heading
+    }
+
+    Label {
+        visible: Boolean(root.relation)
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: root.claim ? GraphLabels.status(root.claim.origin, root.claim.provisional)
+            : root.relation?.kind === "next" ? root.relation.accountAddress ?? qsTr("Observed in Google Photos") : ""
+        color: palette.placeholderText
+    }
+
+    Repeater {
+        model: root.evidence?.rows ?? []
+        delegate: ColumnLayout {
+            id: citation
+
+            required property var modelData
+            Layout.fillWidth: true
+            spacing: 4
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: GraphLabels.title(citation.modelData.media)
+                    + (citation.modelData.seconds != null ? qsTr(" · %L1 s").arg(citation.modelData.seconds) : "")
+                font.weight: Font.DemiBold
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: qsTr("“%1”").arg(citation.modelData.quote)
+                font.weight: Font.DemiBold
+            }
+            ShellButton {
+                id: sourceContext
+                visible: Boolean(citation.modelData.context)
+                checkable: true
+                compact: true
+                text: qsTr("Source context")
+                highlighted: checked
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: !citation.modelData.context || sourceContext.checked
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: palette.placeholderText
+                text: citation.modelData.context ? citation.modelData.context[0] + citation.modelData.quote + citation.modelData.context[1]
+                    : qsTr("The original cited context is unavailable.")
+            }
+            RowLayout {
+                Image {
+                    visible: source.toString() !== ""
+                    source: citation.modelData.media.image ?? ""
+                    sourceSize: Qt.size(80, 80)
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 36
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: false
+                }
+                ShellButton {
+                    compact: true
+                    display: AbstractButton.IconOnly
+                    icon.source: "icons/browse.png"
+                    text: qsTr("Show in Browse")
+                    Accessible.name: text
+                    ToolTip.text: text
+                    ToolTip.visible: hovered
+                    onClicked: root.browseRequested(citation.modelData.media.media, citation.modelData.media.account ?? "")
+                }
+            }
+        }
+    }
+
+    ShellButton {
+        visible: root.evidence?.more ?? false
+        compact: true
+        enabled: root.stateText !== "loading"
+        text: qsTr("More evidence")
+        onClicked: root.controller.loadEvidence("citations")
+    }
+
+    Label {
+        Layout.fillWidth: true
+        visible: Boolean(root.claim) && (root.evidence?.rows?.length ?? 0) === 0
+        wrapMode: Text.WordWrap
+        color: palette.placeholderText
+        text: qsTr("No supporting excerpt is available.")
+    }
+
+    Repeater {
+        model: root.header?.media ?? []
+        delegate: ShellButton {
+            required property var modelData
+            Layout.maximumWidth: root.width
+            compact: true
+            icon.source: "icons/browse.png"
+            text: GraphLabels.title(modelData)
+            wrapCaption: true
+            Accessible.name: qsTr("Show %1 in Browse").arg(text)
+            ToolTip.text: Accessible.name
+            ToolTip.visible: hovered
+            onClicked: root.browseRequested(modelData.media, modelData.account ?? "")
+        }
+    }
+
+    ShellButton {
+        id: provenance
+        visible: Boolean(root.header)
+        compact: true
+        checkable: true
+        text: checked ? qsTr("Hide provenance") : qsTr("Show provenance")
+    }
+
+    Label {
+        Layout.fillWidth: true
+        visible: provenance.checked
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: {
+            const claim = root.claim
+            const relation = root.relation
+            const values = claim ? [
+                claim.job ? qsTr("Job %1").arg(claim.job) : "",
+                claim.attempt ? qsTr("Attempt %1").arg(claim.attempt) : "",
+                claim.model ? qsTr("Model %1").arg(claim.model) : "",
+                claim.prompt ? qsTr("Prompt %1").arg(claim.prompt) : "",
+                claim.created != null ? qsTr("Recorded %1").arg(new Date(claim.created).toLocaleString()) : ""
+            ] : [
+                relation?.account ? qsTr("Account %1").arg(relation.account) : "",
+                relation?.job ? qsTr("Job %1").arg(relation.job) : "",
+                relation?.step != null ? qsTr("Step %L1").arg(relation.step) : "",
+                relation?.seen != null ? qsTr("Observed %1").arg(new Date(relation.seen).toLocaleString()) : ""
+            ]
+            for (const citation of root.evidence?.rows ?? [])
+                values.push(qsTr("%1 · Version %2 · Bytes %L3–%L4").arg(citation.field).arg(citation.version).arg(citation.start).arg(citation.end))
+            return values.filter(Boolean).join("\n") || qsTr("No technical provenance is available.")
+        }
+    }
+
+    Repeater {
+        model: root.claim ? ["competition", "history"] : []
+        delegate: ColumnLayout {
+            id: disclosure
+            required property string modelData
+            readonly property var entry: root.view.evidence?.[modelData]
+            readonly property string status: root.view.states?.[modelData] ?? ""
+            visible: modelData === "history" || Boolean(root.relation?.competing)
+
+            ShellButton {
+                id: toggle
+                compact: true
+                checkable: true
+                text: disclosure.modelData === "history" ? qsTr("Claim history")
+                    : qsTr("Competing findings (%L1)").arg(root.relation?.competing ?? 0)
+                highlighted: checked
+                onToggled: if (checked && !disclosure.entry) root.controller.loadEvidence(disclosure.modelData)
+            }
+
+            Label {
+                visible: toggle.checked && (disclosure.entry?.rows?.length ?? 0) === 0 && disclosure.status !== "failed"
+                text: disclosure.status === "loading" ? qsTr("Loading…") : qsTr("No linked findings.")
+                color: palette.placeholderText
+            }
+            Repeater {
+                model: toggle.checked ? disclosure.entry?.rows ?? [] : []
+                delegate: Label {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: [modelData.value || GraphLabels.relation(modelData.kind),
+                        GraphLabels.status(modelData.origin, modelData.provisional),
+                        modelData.rejected ? qsTr("Rejected") : modelData.effective ? "" : qsTr("Retired")].filter(Boolean).join(" · ")
+                }
+            }
+            ShellButton {
+                visible: toggle.checked && (disclosure.entry?.more || disclosure.status === "failed")
+                enabled: disclosure.status !== "loading"
+                compact: true
+                text: disclosure.status === "failed" ? qsTr("Retry") : qsTr("More findings")
+                onClicked: disclosure.status === "failed" ? root.controller.retry(disclosure.modelData)
+                    : root.controller.loadEvidence(disclosure.modelData)
+            }
+        }
+    }
+}

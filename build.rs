@@ -10,6 +10,13 @@ fn main() {
         "qml/FindPhotos.qml",
         "qml/SearchContent.qml",
         "qml/SearchResults.qml",
+        "qml/GraphWorkspace.qml",
+        "qml/GraphToolbar.qml",
+        "qml/GraphCanvas.qml",
+        "qml/GraphCard.qml",
+        "qml/GraphEdge.qml",
+        "qml/GraphInspector.qml",
+        "qml/GraphEvidence.qml",
         "qml/BulkRemovalSheet.qml",
         "qml/PhotoResult.qml",
         "qml/MainWindow.qml",
@@ -115,6 +122,7 @@ fn main() {
     );
     builder = builder.qrc_resources([
         "qml/google-accounts.js",
+        "qml/graph-labels.js",
         "qml/preview/seongsan.jpg",
         "qml/preview/lighthouse.jpg",
         "qml/preview/trail.jpg",
@@ -124,6 +132,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         builder = builder
             .file("src/browse_controller.rs")
+            .file("src/graph_controller.rs")
             .file("src/browse_images.rs")
             .cpp_file("src/browse_images.cpp")
             .include_dir("src")

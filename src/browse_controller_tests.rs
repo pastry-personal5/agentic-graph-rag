@@ -223,10 +223,17 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         },
     );
     deliver(receive(), Data::Count(0));
-    with_controller(&mut |controller| {
+    with_controller(&mut |mut controller| {
         assert!(controller.details.is_none());
         assert!(controller.current.is_none());
         assert_eq!(controller.notice, "outside");
+        controller.as_mut().rust_mut().date_nodes = vec![DateNode {
+            account: Some("account".into()),
+            year: Some(2025),
+            month: None,
+            day: None,
+            unknown: false,
+        }];
         controller.reveal(&QString::from("far"), &QString::from("far-account"));
     });
     let request = receive();
@@ -234,6 +241,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         matches!(&request.action, Action::Reveal { id, account: Some(account) }
         if id == "far" && account == "far-account")
     );
+    assert!(request.filter.is_none());
     let mut far = row("far", -1);
     far.accounts.push(far.accounts[0].clone());
     far.accounts[0].id = "far-account".into();
@@ -251,6 +259,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert_eq!(controller.scroll_id, "far");
         assert_eq!(controller.reveal_epoch, 1);
         assert_eq!(controller.scope.as_deref(), Some("far-account"));
+        assert!(controller.date_nodes.is_empty());
         assert_eq!(controller.details.as_ref().unwrap().row.position.id, "far");
     });
 

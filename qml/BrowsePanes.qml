@@ -8,6 +8,8 @@ QtObject {
     required property var controller
     required property var view
     required property bool upgradeRequired
+    property bool graphAvailable: false
+    signal showInGraph(string media, string account)
 
     readonly property Component browseListPane: Component {
 
@@ -38,6 +40,8 @@ QtObject {
         BrowseDetails {
             controller: panes.controller
             upgradeRequired: panes.upgradeRequired
+            graphAvailable: panes.graphAvailable
+            onShowInGraph: (id, account) => panes.showInGraph(id, account)
         }
     }
 }

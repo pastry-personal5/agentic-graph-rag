@@ -1,6 +1,7 @@
 //! Read-only Traverse contracts over canonical media and saved claims.
 
 use crate::browse::{AccountOption, Position, ThumbnailRef};
+use std::collections::BTreeSet;
 
 pub const PAGE_SIZE: usize = 12;
 pub const MAX_PAGE_SIZE: usize = 24;
@@ -54,13 +55,13 @@ impl Node {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RelationKind {
     Claim,
     ObservedNext,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Direction {
     Incoming,
     Outgoing,
@@ -106,11 +107,61 @@ pub struct Request {
     pub kind: RelationKind,
     pub direction: Direction,
     pub size: usize,
+    pub filters: Filters,
+    pub root: Option<NodeId>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Filters {
+    pub predicates: BTreeSet<String>,
+    pub categories: BTreeSet<String>,
+    pub hide_next: bool,
+}
+
+impl Filters {
+    pub fn is_empty(&self) -> bool {
+        self.predicates.is_empty() && self.categories.is_empty() && !self.hide_next
+    }
+
+    pub fn normalized(mut self) -> Self {
+        self.predicates.retain(|value| {
+            crate::evidence::PREDICATES
+                .iter()
+                .any(|(key, _)| key == value)
+        });
+        self.categories.retain(|value| {
+            crate::evidence::PREDICATES
+                .iter()
+                .any(|(_, key)| key == value)
+        });
+        self
+    }
+}
+
+pub type Group = (RelationKind, Direction);
+
+pub const GROUPS: [Group; 4] = [
+    (RelationKind::ObservedNext, Direction::Incoming),
+    (RelationKind::ObservedNext, Direction::Outgoing),
+    (RelationKind::Claim, Direction::Incoming),
+    (RelationKind::Claim, Direction::Outgoing),
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Availability {
+    pub node: Option<Node>,
+    pub groups: Vec<(Group, usize)>,
+    pub hidden_relationships: bool,
+    pub unfiltered_claims: bool,
+    pub rejected_decisions: Vec<ClaimRecord>,
+    pub more_rejected_decisions: bool,
+    pub revision: u64,
 }
 
 impl Request {
     pub fn bounded(mut self) -> Self {
         self.size = self.size.clamp(1, MAX_PAGE_SIZE);
+        self.filters = self.filters.normalized();
         self
     }
 }
@@ -147,4 +198,66 @@ pub struct Coverage {
     pub total: u64,
     pub described: u64,
     pub waiting: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceGroup {
+    Citations,
+    History,
+    Competition,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EvidenceCursor {
+    pub relation: RelationId,
+    pub group: EvidenceGroup,
+    pub library: String,
+    pub session: u64,
+    pub revision: u64,
+    pub after: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaimRecord {
+    pub id: String,
+    pub predicate: String,
+    pub value: Option<String>,
+    pub origin: String,
+    pub effective: bool,
+    pub rejected: bool,
+    pub provisional: bool,
+    pub job: Option<String>,
+    pub attempt: Option<String>,
+    pub model: Option<String>,
+    pub prompt_version: Option<String>,
+    pub created_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Citation {
+    pub media: Node,
+    pub version: String,
+    pub field: String,
+    pub start: usize,
+    pub end: usize,
+    pub quote: String,
+    /// Excerpt before and after the verified quote, when the saved version resolves.
+    pub context: Option<(String, String)>,
+    pub frame_time: Option<(i64, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EvidenceItems {
+    Citations(Vec<Citation>),
+    Claims(Vec<ClaimRecord>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EvidencePage {
+    pub relationship: Relationship,
+    pub endpoints: Vec<Node>,
+    pub claim: Option<ClaimRecord>,
+    pub items: EvidenceItems,
+    pub next: Option<EvidenceCursor>,
+    pub revision: u64,
 }
