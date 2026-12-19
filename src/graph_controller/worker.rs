@@ -41,6 +41,7 @@ pub(super) enum Data {
         pages: Vec<(Group, Page)>,
     },
     Evidence(Option<Box<EvidencePage>>),
+    RestartSimilarity,
 }
 
 pub(super) struct Reply {
@@ -116,8 +117,12 @@ impl Action {
                         .value
                         .filter(|page| page.revision == revision)
                     else {
-                        return Ok(None);
+                        return Ok((group.0 == agr_domain::graph::RelationKind::Similarity)
+                            .then_some(Data::RestartSimilarity));
                     };
+                    if page.similarity == Some(agr_domain::graph::SimilarityStatus::Failed) {
+                        return Err(Failure::Query);
+                    }
                     pages.push((*group, page));
                 }
                 Ok(Some(Data::Pages {

@@ -580,7 +580,55 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     with_controller(&mut |mut controller| {
         assert_eq!(controller.count, Some(1));
         assert_eq!(controller.current_media.as_deref(), Some("kept"));
-        controller.as_mut().bind_search(&QString::from(""));
+        controller
+            .as_mut()
+            .find_similar(&QString::from("source"), &QString::from(""));
+    });
+    let similar_page = |result| {
+        Data::Similar(Box::new(browse_worker::SimilarityReply {
+            result,
+            anchor: None,
+            next: None,
+            coverage: None,
+            approximate: false,
+            capped: false,
+            unavailable: None,
+        }))
+    };
+    let first = receive();
+    assert!(
+        matches!(&first.action, Action::Similar { anchor, cursor: None } if anchor == "source")
+    );
+    at_new_revision(first, similar_page(None));
+    with_controller(&mut |controller| {
+        assert_eq!(
+            controller.search_view().unwrap()["status"],
+            "refreshPending"
+        );
+        assert!(controller.rows.is_empty());
+        assert!(controller.details.is_none());
+    });
+    assert!(idle(), "a raced first page must wait for the next poll");
+    with_controller(&mut |controller| controller.poll());
+    let retry = receive();
+    assert!(
+        matches!(&retry.action, Action::Similar { anchor, cursor: None } if anchor == "source")
+    );
+    at_new_revision(
+        retry,
+        similar_page(Some(SearchPage {
+            rows: vec![row("match", 12)],
+            accounts: row("match", 12).accounts,
+            next: None,
+            revision: 5,
+        })),
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(controller.search_view().unwrap()["status"], "ready");
+        assert_eq!(controller.rows[0].position.id, "match");
+        controller.bind_search(&QString::from(""));
+    });
+    with_controller(&mut |controller| {
         assert!(controller.accounts.is_empty());
         assert!(controller.rows.is_empty());
         assert!(controller.current_media.is_none());

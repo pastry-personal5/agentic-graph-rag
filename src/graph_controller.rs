@@ -809,6 +809,11 @@ impl ffi::GraphController {
             self.view_changed();
             return;
         };
+        if matches!(data, Data::RestartSimilarity) {
+            self.as_mut().restart(reply.revision);
+            self.view_changed();
+            return;
+        }
         let installed_root = lane == Lane::Root;
         {
             let mut state = self.as_mut().rust_mut();

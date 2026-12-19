@@ -175,6 +175,19 @@ fn disposable_neo4j_indexes_and_retrieves_photos() {
     fixture.query("DROP INDEX agr_photo_vector_dinov2");
     assert!(matches!(
         reader
+            .similar_photos("anchor", Some("a"), cutoff, 1, Some(next))
+            .unwrap(),
+        SimilarResult::Restart
+    ));
+    assert!(
+        reader
+            .graph_page(graph("anchor"), forward.next.as_ref())
+            .unwrap()
+            .value
+            .is_none()
+    );
+    assert!(matches!(
+        reader
             .similar_photos("anchor", None, cutoff, 48, None)
             .unwrap(),
         SimilarResult::Unavailable(agr_domain::similarity::Unavailable::IndexUnavailable)

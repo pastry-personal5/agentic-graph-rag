@@ -92,6 +92,7 @@ ColumnLayout {
                     : root.similarity.approximate ? qsTr("No similar photos were retrieved.") : qsTr("No similar photos in the indexed photos."))
                 : qsTr("No matching photos or videos.")
             case "failed": return root.rows.length ? qsTr("More results could not be loaded.") : qsTr("Search could not load results.")
+            case "refreshPending": return qsTr("The library is changing. Similar photos will refresh automatically.")
             case "refreshFailed": return qsTr("The library could not be checked for changes.")
             case "unavailable": return qsTr("Search is unavailable until the library is ready.")
             case "invalid": return qsTr("Use up to 256 characters and 16 distinct words.")

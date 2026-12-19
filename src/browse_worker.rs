@@ -207,8 +207,8 @@ impl Action {
                 cursor.as_ref(),
             )?;
             let (source, coverage, accounts) = if cursor.is_none() {
-                let source = match db.details(None, anchor)? {
-                    Located::Found(details) => Some(details.row),
+                let source = match db.find_row(None, anchor)? {
+                    Located::Found(row) => Some(row),
                     _ => None,
                 };
                 (source, Some(db.similarity_coverage(scope)?), db.accounts()?)

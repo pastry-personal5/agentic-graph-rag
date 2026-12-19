@@ -418,6 +418,15 @@ impl ffi::BrowseController {
             && self.error.is_some()
         {
             self.as_mut().reload();
+        } else if !self.window_loading
+            && self
+                .search
+                .as_ref()
+                .and_then(|search| search.similar.as_ref())
+                .is_some_and(|mode| mode.refresh_pending)
+        {
+            self.as_mut().restart_search(true);
+            self.publish(true);
         } else {
             let revision = self.accounts_revision;
             self.enqueue(Action::Poll(revision));

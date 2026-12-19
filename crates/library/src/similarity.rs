@@ -554,12 +554,17 @@ impl Browse {
         let deadline = Instant::now() + SEARCH_DEADLINE;
         let revision = self.revision()?;
         let (index_state, index_epoch) = self.observe_vector_index()?;
-        match index_state {
-            VectorIndexState::Online { .. } => {}
-            VectorIndexState::Populating => {
-                return Ok(SimilarResult::Unavailable(Unavailable::IndexPopulating));
-            }
-            _ => return Ok(SimilarResult::Unavailable(Unavailable::IndexUnavailable)),
+        let unavailable = match index_state {
+            VectorIndexState::Online { .. } => None,
+            VectorIndexState::Populating => Some(Unavailable::IndexPopulating),
+            _ => Some(Unavailable::IndexUnavailable),
+        };
+        if let Some(reason) = unavailable {
+            return Ok(if continuation.is_some() {
+                SimilarResult::Restart
+            } else {
+                SimilarResult::Unavailable(reason)
+            });
         }
         let page_size = page_size.clamp(1, crate::browse::PAGE_SIZE);
         let (snapshot, offset) = if let Some(token) = continuation {

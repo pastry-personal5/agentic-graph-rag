@@ -24,6 +24,7 @@ pub(super) struct State {
 
 pub(super) struct Similarity {
     anchor: String,
+    pub(super) refresh_pending: bool,
     pub(super) source: Option<Row>,
     cursor: Option<Continuation>,
     coverage: Option<Coverage>,
@@ -47,12 +48,18 @@ impl super::BrowseControllerRust {
         let state = self.search.as_ref()?;
         let status = if self.library.is_empty() {
             "unavailable"
-        } else if state.invalid {
+        } else if state.invalid && state.similar.is_none() {
             "invalid"
         } else if state.window_failed {
             "failed"
         } else if self.window_loading && self.rows.is_empty() {
             "loading"
+        } else if state
+            .similar
+            .as_ref()
+            .is_some_and(|mode| mode.refresh_pending)
+        {
+            "refreshPending"
         } else if state.poll_failed {
             "refreshFailed"
         } else if self.view_revision.is_some() && self.accounts.is_empty() {
@@ -105,6 +112,7 @@ impl ffi::BrowseController {
             let search = state.search.get_or_insert_with(State::default);
             search.similar = Some(Similarity {
                 anchor,
+                refresh_pending: false,
                 source: None,
                 cursor: None,
                 coverage: None,
@@ -173,7 +181,11 @@ impl ffi::BrowseController {
             search.cursor = None;
             if let Some(mode) = &mut search.similar {
                 mode.cursor = None;
+                mode.coverage = None;
+                mode.approximate = false;
+                mode.capped = false;
                 mode.unavailable = None;
+                mode.refresh_pending = false;
             }
             search.window_failed = false;
             search.detail_failed = false;
@@ -245,13 +257,29 @@ impl ffi::BrowseController {
         let Action::Similar { cursor, .. } = action else {
             unreachable!()
         };
-        if reply.result.is_some()
-            && let Some(mode) = self
+        if reply.result.is_none() {
+            if cursor.is_some() {
+                self.restart_search(true);
+            } else if let Some(mode) = self
                 .as_mut()
                 .rust_mut()
                 .search
                 .as_mut()
                 .and_then(|search| search.similar.as_mut())
+            {
+                // Wait until the next view poll before retrying a raced
+                // first page. Continuous indexing can advance the revision
+                // faster than the reader can materialize a ranking.
+                mode.refresh_pending = true;
+            }
+            return true;
+        }
+        if let Some(mode) = self
+            .as_mut()
+            .rust_mut()
+            .search
+            .as_mut()
+            .and_then(|search| search.similar.as_mut())
         {
             if cursor.is_none() {
                 mode.source = reply.anchor;
