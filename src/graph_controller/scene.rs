@@ -159,6 +159,7 @@ pub(super) fn relation_allowed(edge: &Relationship, filters: &Filters) -> bool {
     match &edge.details {
         RelationDetails::Claim { predicate, .. } => !filters.predicates.contains(predicate),
         RelationDetails::ObservedNext { .. } => !filters.hide_next,
+        RelationDetails::Similarity { .. } => !filters.hide_similarity,
     }
 }
 
@@ -248,6 +249,7 @@ fn force(
 pub(super) fn group_key(group: Group) -> &'static str {
     use agr_domain::graph::{Direction::*, RelationKind::*};
     match group {
+        (Similarity, _) => "similarity",
         (ObservedNext, Incoming) => "previous",
         (ObservedNext, Outgoing) => "next",
         (Claim, Incoming) => "incoming",

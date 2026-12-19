@@ -171,6 +171,7 @@ impl RemovalStore for Writable {
                 "receipt": key, "binding": binding, "markers": markers}),
         )?;
         super::analysis::purge(&transaction, &request.media_id)?;
+        super::similarity::skip_retired_work(&transaction, &json!(request.media_id))?;
         let boundaries = cut_boundaries(&transaction, &source_keys)?;
         for statement in [
             "MATCH (m:AGRMedia {id:$media}) WHERE m.capture_place_cache IS NOT NULL
@@ -184,6 +185,7 @@ impl RemovalStore for Writable {
             "MATCH (:AGRMedia {id: $media})<-[:AGR_COPY_OF]-(c:AGRCopy) DETACH DELETE c",
             "MATCH (:AGRMedia {id: $media})<-[:AGR_TEXT_OF]-(g:AGRGeneratedText) DETACH DELETE g",
             "MATCH (f:AGRVideoFrame {media_id: $media}) DETACH DELETE f",
+            "MATCH (e:AGRPhotoEmbeddingDinov2 {media_id: $media}) DETACH DELETE e",
             "MATCH (m:AGRMedia {id: $media}) DETACH DELETE m",
             // Fence the item's tasks. A later reply settles its attempt only.
             "MATCH (t:AGRTask {item: $media}) WHERE t.state <> 'done'

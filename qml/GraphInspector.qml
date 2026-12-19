@@ -11,6 +11,7 @@ FocusScope {
 
     required property var view
     required property var controller
+    signal goToIndex()
     signal browseRequested(string media, string account)
     signal relationshipRequested(string key)
     signal refocusRequested
@@ -283,6 +284,44 @@ FocusScope {
                         onClicked: root.filtersCleared()
                     }
 
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        wrapMode: Text.WordWrap
+                        color: palette.placeholderText
+                        text: {
+                            switch (root.view.similarity) {
+                            case "unindexed": return qsTr("Index this photo to find similar photos.")
+                            case "exactEmpty": return qsTr("No similar photos in the indexed photos.")
+                            case "empty": return qsTr("No similar photos were retrieved.")
+                            case "populating": return qsTr("The similarity index is being built.")
+                            case "unavailable": return qsTr("The similarity index is unavailable.")
+                            case "failed": return qsTr("Similarity could not be checked.")
+                            default: return ""
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: Boolean(root.view.similarity && root.view.photoIndexCoverage)
+                        wrapMode: Text.WordWrap
+                        color: palette.placeholderText
+                        text: qsTr("%L1 of %L2 photos indexed")
+                            .arg(root.view.photoIndexCoverage?.indexed ?? 0).arg(root.view.photoIndexCoverage?.total ?? 0)
+                    }
+                    ShellButton {
+                        compact: true
+                        visible: root.view.similarity === "unindexed"
+                        text: qsTr("Go to Index")
+                        onClicked: root.goToIndex()
+                    }
+                    ShellButton {
+                        compact: true
+                        visible: ["populating", "unavailable", "failed"].includes(root.view.similarity)
+                        text: qsTr("Retry similarity")
+                        onClicked: root.controller.retry("similarity")
+                    }
+
                     Repeater {
                         id: relationshipGroups
                         model: root.view.groups ?? []
@@ -298,6 +337,7 @@ FocusScope {
                                 Accessible.role: Accessible.Heading
                                 text: {
                                     switch (group.modelData.key) {
+                                    case "similarity": return qsTr("Similar photos")
                                     case "previous": return qsTr("Observed Next · Incoming")
                                     case "next": return qsTr("Observed Next · Outgoing")
                                     case "incoming": return qsTr("Claims · Incoming")
@@ -317,8 +357,9 @@ FocusScope {
                                     compact: true
                                     wrapCaption: true
                                     highlighted: root.view.selectedEdge === modelData.key
-                                    text: qsTr("%1 %2 · %3").arg(modelData.from === root.view.selected ? "→" : "←")
+                                    text: qsTr("%1 %2 · %3").arg(modelData.kind === "similarity" ? "↔" : modelData.from === root.view.selected ? "→" : "←")
                                         .arg(GraphLabels.relation(modelData.kind)).arg(GraphLabels.title(related))
+                                        + (modelData.kind === "similarity" ? qsTr(" · %1").arg(Number(modelData.score).toFixed(3)) : "")
                                         + (modelData.accountAddress ? qsTr(" · %1").arg(GoogleAccounts.display(modelData.accountAddress)) : "")
                                         + (highlighted && !root.selectedEdgeOnCanvas ? qsTr(" · Outside graph view") : "")
                                     Accessible.name: text

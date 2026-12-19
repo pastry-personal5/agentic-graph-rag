@@ -45,7 +45,57 @@ impl Browse {
         cursor: Option<&EvidenceCursor>,
         revision: u64,
     ) -> Result<Option<EvidencePage>, Failure> {
+        if let RelationId::Similarity {
+            first,
+            second,
+            profile,
+        } = id
+        {
+            if profile != agr_domain::similarity::PROFILE {
+                return Ok(None);
+            }
+            let first_current = crate::similarity::current_embedding("a", "x");
+            let second_current = crate::similarity::current_embedding("b", "y");
+            let rows = self.query(
+                &format!("MATCH (a:AGRMedia {{id:$first}})<-[:AGR_EMBEDDING_OF]-(x:AGRPhotoEmbeddingDinov2),
+                       (b:AGRMedia {{id:$second}})<-[:AGR_EMBEDDING_OF]-(y:AGRPhotoEmbeddingDinov2)
+                 WHERE {first_current} AND {second_current}
+                 RETURN {{score:vector.similarity.cosine(x.values,y.values),
+                    first:x.thumbnail, second:y.thumbnail, recipe:x.recipe}} AS result"),
+                json!({"first":first, "second":second}),
+            )?;
+            let Some(value) = rows.first().and_then(|row| row.first()) else {
+                return Ok(None);
+            };
+            let from = NodeId::Media(first.clone());
+            let to = NodeId::Media(second.clone());
+            let endpoints = self
+                .graph_nodes(&BTreeSet::from([from.clone(), to.clone()]))?
+                .into_values()
+                .collect();
+            let score = value["score"].as_f64().ok_or(Failure::Protocol)?;
+            return Ok(Some(EvidencePage {
+                relationship: Relationship {
+                    id: id.clone(),
+                    from,
+                    to,
+                    details: RelationDetails::Similarity {
+                        profile: profile.clone(),
+                        score_millionths: ((2.0 * score - 1.0) * 1_000_000.0).round() as i64,
+                        first_thumbnail: string(&value["first"])?,
+                        second_thumbnail: string(&value["second"])?,
+                        recipe: number(&value["recipe"])?,
+                    },
+                },
+                endpoints,
+                claim: None,
+                items: EvidenceItems::Citations(vec![]),
+                next: None,
+                revision,
+            }));
+        }
         let (kind, rows) = match id {
+            RelationId::Similarity { .. } => unreachable!(),
             RelationId::Claim(id) => (
                 RelationKind::Claim,
                 self.query(

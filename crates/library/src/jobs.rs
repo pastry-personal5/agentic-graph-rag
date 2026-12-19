@@ -42,7 +42,7 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              }} ELSE 0 END,
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
              j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary, j.reimport_through,
-             j.look_up_capture_places"
+             j.look_up_capture_places, j.index_account, j.index_failed"
     )
 });
 
@@ -60,6 +60,9 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             value => value.as_str()?,
         };
         let payload = match kind {
+            "index" => Payload::Index {
+                account_id: text(45),
+            },
             "analyze" => Payload::Analyze {
                 account_id: text(35),
                 all: row[36].as_bool()?,
@@ -129,7 +132,8 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 Payload::Analyze {
                     account_id: None,
                     ..
-                } | Payload::Remove { .. }
+                } | Payload::Index { account_id: None }
+                    | Payload::Remove { .. }
             ) {
                 Account {
                     key: String::new(),
@@ -152,7 +156,10 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 total,
                 succeeded: row[38].as_u64().unwrap_or_default(),
                 skipped: row[39].as_u64().unwrap_or_default(),
-                failed: row[32].as_u64().unwrap_or_default(),
+                failed: row[46]
+                    .as_u64()
+                    .or_else(|| row[32].as_u64())
+                    .unwrap_or_default(),
                 triples: row[40].as_u64().unwrap_or_default(),
             }),
             // Jobs from schema 7 have no counts.
@@ -222,6 +229,12 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
             json!({"id": job.id, "account": account_id, "all": all, "estimate": estimated_items}),
         )?;
     }
+    if let Payload::Index { account_id } = &job.payload {
+        transaction.run(
+            "MATCH (j:AGRJob {id:$id}) SET j.index_account = $account",
+            json!({"id":job.id, "account":account_id}),
+        )?;
+    }
     // Removal progress reuses the analysis counts: succeeded items were
     // removed and skipped ones were already gone.
     if let Payload::Remove { summary, media_ids } = &job.payload {
@@ -287,7 +300,9 @@ pub(super) fn properties(job: &Job) -> Value {
             account_id,
             start_item,
         } => (None, None, Some(account_id), Some(start_item)),
-        Payload::Analyze { .. } | Payload::Remove { .. } => (None, None, None, None),
+        Payload::Analyze { .. } | Payload::Index { .. } | Payload::Remove { .. } => {
+            (None, None, None, None)
+        }
     };
     json!({
         "kind": job.payload.kind().code(), "address": job.account.address, "account_key": job.account.key,
@@ -508,7 +523,19 @@ impl JobStore for Jobs {
             let same = if let Some(saved) = saved {
                 binding.as_deref() == Some(saved)
             } else {
-                job.payload.kind() == request.payload.kind()
+                let same_index_scope = match (&job.payload, &request.payload) {
+                    (
+                        Payload::Index {
+                            account_id: existing,
+                        },
+                        Payload::Index {
+                            account_id: incoming,
+                        },
+                    ) => existing == incoming,
+                    _ => true,
+                };
+                same_index_scope
+                    && job.payload.kind() == request.payload.kind()
                     && job.payload.reimports_removed_photos()
                         == request.payload.reimports_removed_photos()
                     && job.payload.capture_place_preference()
@@ -563,6 +590,13 @@ impl JobStore for Jobs {
         }
         save(&transaction, &job)?;
         if *event == Event::Cancel {
+            if job.payload.kind() == Kind::Index {
+                transaction.run(
+                    "MATCH (w:AGRIndexWork {job_id:$id}) WHERE w.state IN ['pending','leased']
+                     SET w.state = 'canceled' REMOVE w.lease, w.thumbnail, w.recipe, w.bytes",
+                    json!({"id":id}),
+                )?;
+            }
             transaction.run(
                 "MATCH (w:AGRPlaceWork {job_id:$id}) DETACH DELETE w",
                 json!({"id":id}),
@@ -607,6 +641,7 @@ impl JobStore for Jobs {
         let mut job = before.clone();
         job.apply(job.generation, &Event::Claim, None, now_ms())?;
         super::analysis::freeze(&transaction, &mut job)?;
+        super::similarity::freeze(&transaction, &mut job)?;
         save(&transaction, &job)?;
         let job = self.commit(transaction, Some(&before), job)?;
         Ok((job.state == State::Running).then_some(job))
@@ -659,6 +694,23 @@ impl JobStore for Jobs {
         )?;
         jobs.sort_by(|a, b| (b.created_ms, &b.id).cmp(&(a.created_ms, &a.id)));
         Ok(jobs)
+    }
+
+    fn index_failures(&self) -> Result<Vec<(Option<Job>, u64)>, StoreError> {
+        let rows = self.0.store().select(
+            "MATCH (i:AGRIssue {code:'index_failed', resolved:false})
+             RETURN i.job_id, count(i) ORDER BY i.job_id",
+            json!({}),
+        )?;
+        rows.iter()
+            .map(|row| {
+                let job = match row[0].as_str() {
+                    Some(id) => self.job(id)?,
+                    None => None,
+                };
+                Ok((job, row[1].as_u64().ok_or(StoreError::Unavailable)?))
+            })
+            .collect()
     }
 
     fn missing_thumbnails(&self) -> Result<u64, StoreError> {

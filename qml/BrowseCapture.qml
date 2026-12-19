@@ -10,7 +10,7 @@ QtObject {
     readonly property string detailText: describe(photo)
 
     function instantOf(value: var): string {
-        return value?.instant === null || !value ? ""
+        return typeof value?.instant !== "number" ? ""
             : qsTr("%1 UTC").arg(new Date(value.instant).toISOString()
                 .replace("T", " ").replace(/(\.000)?Z$/, ""))
     }

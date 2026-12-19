@@ -19,7 +19,7 @@ CATEGORIES = ("airplane", "bus", "cat", "dog", "pizza", "train")
 LICENSES = {4, 5, 8}
 
 
-def select_photos(annotations):
+def select_photos(annotations, excluded=frozenset(), seed=1800, selected_categories=CATEGORIES):
     categories = {row["id"]: row["name"] for row in annotations["categories"]}
     images = {row["id"]: row for row in annotations["images"]}
     licenses = {row["id"]: row for row in annotations["licenses"]}
@@ -27,20 +27,20 @@ def select_photos(annotations):
     for item in annotations["annotations"]:
         objects[item["image_id"]].append(item)
     selected = []
-    for category in CATEGORIES:
+    for category in selected_categories:
         candidates = []
         for image_id, instances in objects.items():
             image = images[image_id]
-            if image["license"] not in LICENSES:
+            if str(image_id) in excluded or image["license"] not in LICENSES:
                 continue
-            targets = {categories[item["category_id"]] for item in instances} & set(CATEGORIES)
+            targets = {categories[item["category_id"]] for item in instances} & set(selected_categories)
             if targets != {category}:
                 continue
             area = max(item["area"] for item in instances if categories[item["category_id"]] == category)
             if area / (image["height"] * image["width"]) >= 0.035:
                 candidates.append(image)
         candidates.sort(key=lambda item: item["id"])
-        random.Random(1800).shuffle(candidates)
+        random.Random(seed).shuffle(candidates)
         if len(candidates) < 16:
             raise ValueError(f"{category}: only {len(candidates)} candidates")
         for index, image in enumerate(candidates[:16]):
@@ -98,11 +98,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--native-tool", type=Path, help="Compiled agr-media encoder_thumbnails example")
+    parser.add_argument("--exclude-manifest", type=Path, help="Exclude every source family in a prior corpus")
+    parser.add_argument("--seed", type=int, default=1800)
+    parser.add_argument("--categories", nargs="+", default=CATEGORIES)
     args = parser.parse_args()
     root = args.root
     for directory in ("originals", "photos", "staged"):
         (root / directory).mkdir(parents=True, exist_ok=True)
-    selected = select_photos(json.loads((root / "instances_val2017.json").read_text()))
+    excluded = ({row["source"] for row in json.loads(args.exclude_manifest.read_text())}
+                if args.exclude_manifest else frozenset())
+    selected = select_photos(json.loads((root / "instances_val2017.json").read_text()), excluded, args.seed, args.categories)
     (root / "photo_sources.json").write_text(json.dumps(selected, indent=2))
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         batches = list(pool.map(lambda photo: prepare(photo, root, args.native_tool), selected))

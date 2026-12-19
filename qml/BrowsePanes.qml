@@ -8,6 +8,8 @@ QtObject {
     required property var controller
     required property var view
     required property bool upgradeRequired
+    property bool similarityAvailable: false
+    signal findSimilar(string id, string account)
     property bool graphAvailable: false
     signal showInGraph(string media, string account)
 
@@ -41,6 +43,8 @@ QtObject {
             controller: panes.controller
             upgradeRequired: panes.upgradeRequired
             graphAvailable: panes.graphAvailable
+            similarityAvailable: panes.similarityAvailable
+            onFindSimilar: (id, account) => panes.findSimilar(id, account)
             onShowInGraph: (id, account) => panes.showInGraph(id, account)
         }
     }

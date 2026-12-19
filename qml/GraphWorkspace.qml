@@ -19,6 +19,7 @@ ColumnLayout {
     signal browseRequested(string media, string account)
     signal goToBrowse
     signal goToAnalyze
+    signal goToIndex
     signal goToImport
 
     readonly property var selectedNode: (graphView.nodes ?? []).find(node => node.key === graphView.selected)
@@ -111,8 +112,8 @@ ColumnLayout {
 
     function toggle(group: string, key: string): void {
         const value = JSON.parse(filterSettings)
-        if (key === "next") {
-            value.next = !value.next
+        if (key === "next" || key === "similarity") {
+            value[key] = !value[key]
         } else {
             const keys = new Set(value[group] ?? [])
             if (keys.has(key))
@@ -277,6 +278,7 @@ ColumnLayout {
             controller: root.controller
             view: root.graphView
             onFiltersCleared: root.filtersRequested("{}")
+            onGoToIndex: root.goToIndex()
             onBrowseRequested: (media, account) => root.browseRequested(media, account)
             onRefocusRequested: root.run("graph_refocus")
             onRelationshipRequested: key => root.activateRelationship(key)

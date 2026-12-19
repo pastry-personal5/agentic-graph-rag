@@ -1,20 +1,21 @@
 //! Indexed, side-effect-free reads against a verified library.
 
 use super::{Connection, Failure, Writable, settings};
-use agr_domain::media::{Offset, THUMBNAIL_BYTES, THUMBNAIL_RECIPE};
+use agr_domain::media::Offset;
+use agr_domain::similarity::{Input, matches_verified_thumbnail};
 use agr_domain::{
     browse::{
         AccountOption, Cursor, CursorOrder, DateCount, DateNode, Details, Direction, Finding,
         Located, Page, Position, Row, Selection, SelectionBase, ThumbnailRef,
     },
-    import::{self, AccountValues, Digest, Observation, Origin, Place, Summary},
+    import::{self, AccountValues, Observation, Origin, Place, Summary},
     library::SCHEMA_VERSION,
 };
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, HashMap},
-    fs::File,
-    io::Read,
+    fs::{self, File},
+    io::{ErrorKind, Read},
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
@@ -54,6 +55,7 @@ pub(super) fn row_fields() -> String {
 pub struct Browse {
     pub(super) binding: Writable,
     pub(super) session: u64,
+    pub(super) vector_observation: std::sync::Mutex<(Option<crate::neo4j::VectorIndexState>, u64)>,
     /// Capture-order reads return only items in these date tree nodes.
     pub filter: Option<DateFilter>,
 }
@@ -117,6 +119,7 @@ impl Connection {
         Ok(Browse {
             binding,
             session,
+            vector_observation: std::sync::Mutex::default(),
             filter: None,
         })
     }
@@ -182,7 +185,7 @@ impl Browse {
         self.binding.store().select(&statement, params)
     }
 
-    fn guarded(&self, statement: &str, params: &mut Value) -> String {
+    pub(super) fn guarded(&self, statement: &str, params: &mut Value) -> String {
         params["library"] = json!(self.binding.library_id);
         params["schema"] = json!(SCHEMA_VERSION);
         params["database"] = json!(self.binding.database_id());
@@ -826,31 +829,55 @@ fn optional_string(value: &Value) -> Option<String> {
 /// Read only verified, size-bounded JPEG bytes from the private library root.
 /// Decode and dimension checks belong to the image loader.
 pub fn thumbnail_bytes(root: &Path, asset: &ThumbnailRef) -> Option<Vec<u8>> {
-    if asset.recipe != THUMBNAIL_RECIPE
-        || asset.bytes == 0
-        || asset.bytes > THUMBNAIL_BYTES as u64
-        || asset.digest.len() != 64
-        || !asset
-            .digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return None;
+    let input = Input::new(asset.clone())?;
+    verified_thumbnail(root, &input).ok()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThumbnailFailure {
+    Missing,
+    Damaged,
+    Unavailable,
+}
+
+/// Read a compatible thumbnail, distinguishing confirmed unusable assets
+/// from I/O and path verification failures.
+pub fn verified_thumbnail(root: &Path, input: &Input) -> Result<Vec<u8>, ThumbnailFailure> {
+    let relative = Writable::thumbnail_reference(&input.thumbnail().digest);
+    let file = root.join(&relative);
+    if settings::verify_path(&file, true).is_err() {
+        // A missing child is conclusive only under a verified parent.
+        settings::verify_path(root, true).map_err(|_| ThumbnailFailure::Unavailable)?;
+        let mut current = root.to_owned();
+        for component in Path::new(&relative).components() {
+            current.push(component);
+            match fs::symlink_metadata(&current) {
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    return Err(ThumbnailFailure::Missing);
+                }
+                Err(_) => return Err(ThumbnailFailure::Unavailable),
+                Ok(_) => settings::verify_path(&current, true)
+                    .map_err(|_| ThumbnailFailure::Unavailable)?,
+            }
+        }
+        return Err(ThumbnailFailure::Unavailable);
     }
-    let file = root.join(Writable::thumbnail_reference(&asset.digest));
-    settings::verify_path(&file, true).ok()?;
     if !settings::private_file(&file) {
-        return None;
+        return Err(ThumbnailFailure::Unavailable);
     }
     let file = File::options()
         .read(true)
         .custom_flags(0x0100)
         .open(file)
-        .ok()?;
-    let mut bytes = Vec::with_capacity(asset.bytes as usize);
-    file.take(asset.bytes + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 == asset.bytes && Digest::of(&bytes).to_string() == asset.digest)
+        .map_err(|_| ThumbnailFailure::Unavailable)?;
+    let expected = input.thumbnail().bytes;
+    let mut bytes = Vec::with_capacity(expected as usize);
+    file.take(expected + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ThumbnailFailure::Unavailable)?;
+    matches_verified_thumbnail(input, &bytes)
         .then_some(bytes)
+        .ok_or(ThumbnailFailure::Damaged)
 }
 
 fn number(value: &Value) -> Result<u64, Failure> {

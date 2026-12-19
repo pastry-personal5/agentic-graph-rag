@@ -27,6 +27,8 @@ fn claim(id: &str) -> RelationId {
 fn disposable_neo4j_projects_graph_neighborhoods() {
     let fixture = FixtureLibrary::new();
     fixture.initialize();
+    // Claims and observed Next remain fully usable without the optional vector index.
+    fixture.query("DROP INDEX agr_photo_vector_dinov2");
     let db = fixture.browse(5);
     assert_eq!(db.graph_coverage().unwrap().value.unwrap().total, 0);
     fixture.query(
@@ -81,6 +83,17 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
                 (c)-[:AGR_CITES {version:'video-text',field:'observation',start:0,end:5,quote:'waves'}]->(n),
                 (c)-[:AGR_SUPERSEDES]->(other)
          SET c.job_id = 'job', c.attempt = 'attempt'",
+    );
+    assert_eq!(
+        db.graph_page(
+            request(media("m"), RelationKind::Similarity, Direction::Outgoing, 1),
+            None
+        )
+        .unwrap()
+        .value
+        .unwrap()
+        .similarity,
+        Some(SimilarityStatus::Unavailable)
     );
     use agr_domain::graph::{EvidenceGroup, EvidenceItems};
     for id in ["retired", "rejected"] {
@@ -210,7 +223,8 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
         Coverage {
             total: 2,
             described: 1,
-            waiting: 1
+            waiting: 1,
+            photo_index_coverage: Some((0, 1)),
         }
     );
     let out = request(media("m"), RelationKind::Claim, Direction::Outgoing, 1);

@@ -6,8 +6,8 @@ use agr_domain::{
     browse::{Duplicates, Position},
     import::Interruption,
     jobs::{
-        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Reason, Request, Selection, State,
-        StoreError, View,
+        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Payload, Reason, Request, Selection,
+        State, StoreError, View,
     },
     update::ViewerPort,
 };
@@ -54,6 +54,14 @@ pub enum Command {
     /// A library check settled. `None` means the library cannot be used now.
     Library(Option<Ready>),
     Start(Request),
+    EstimateIndex {
+        request: u64,
+        account: Option<String>,
+    },
+    StartIndex {
+        id: String,
+        account: Option<String>,
+    },
     EstimateAnalysis {
         request: u64,
         account: Option<String>,
@@ -206,6 +214,11 @@ pub enum Update {
         result: Result<Selection, Interruption>,
     },
     Started(Job),
+    IndexEstimate {
+        epoch: u64,
+        request: u64,
+        value: Option<serde_json::Value>,
+    },
     AnalysisEstimate {
         epoch: u64,
         request: u64,
@@ -464,6 +477,7 @@ impl Service {
                 self.with_queue(Command::History(Kind::Import, None));
                 self.with_queue(Command::History(Kind::Update, None));
                 self.with_queue(Command::History(Kind::Analyze, None));
+                self.with_queue(Command::History(Kind::Index, None));
                 let _ = self.wake.try_send(());
             }
             Err(reason) => self.set_state(reason.code()),
@@ -473,12 +487,27 @@ impl Service {
     fn open_queue(&mut self, library_id: &str) -> Result<Arc<OpenQueue>, Failure> {
         let mut library = lock(&self.connection).open_writable()?;
         library.places = self.places.clone();
-        let services = Services::new(library, self.ai.clone(), self.media.clone());
+        let mut services = Services::new(library, self.ai.clone(), self.media.clone());
+        let package = std::env::var_os("AGR_DINOV2_MODEL")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::home_dir().map(|home| {
+                    home.join(
+                        "Library/Application Support/Agentic Graph RAG/Models/dinov2.mlpackage",
+                    )
+                })
+            });
+        if let Some(package) = package.filter(|path| path.is_absolute() && path.is_dir()) {
+            services.photo_encoder = Some(Arc::new(agr_media::photo_encoder::Dinov2::new(package)));
+        }
         let library = services.library.clone();
         if library.library_id != library_id {
             return Err(Failure::WrongLibrary);
         }
         let owner = library.lock_queue()?;
+        // The queue owns this library session. Recover the optional index from
+        // committed vectors without blocking ordinary library operations.
+        let _ = lock(&self.connection).rebuild_similarity_index();
         self.epoch += 1;
         let epoch = self.epoch;
         self.set_state("checking");
@@ -550,6 +579,7 @@ impl Service {
                 command,
                 Command::Start(_)
                     | Command::StartAnalysis { .. }
+                    | Command::StartIndex { .. }
                     | Command::Act { .. }
                     | Command::DeleteImportHistory(_)
             ) {
@@ -569,6 +599,45 @@ impl Service {
                     }
                     self.send(Update::Started(job));
                 })
+            }
+            Command::EstimateIndex { request, account } => {
+                let mut value = open.library.index_setup(account.as_deref()).ok();
+                if let Some(setup) = &mut value {
+                    setup["modelConfigured"] = serde_json::json!(
+                        open.services
+                            .photo_encoder
+                            .as_ref()
+                            .is_some_and(|encoder| encoder.prepare().is_ok())
+                    );
+                }
+                self.send(Update::IndexEstimate {
+                    epoch,
+                    request,
+                    value,
+                });
+                Ok(())
+            }
+            Command::StartIndex { id, account } => {
+                let request = (|| {
+                    let owner = match queue.store().job(&id)? {
+                        Some(job) => job.account,
+                        None => open.library.index_account(account.as_deref())?,
+                    };
+                    Ok(Request {
+                        id,
+                        account: owner,
+                        payload: Payload::Index {
+                            account_id: account,
+                        },
+                        limit: 0,
+                    })
+                })();
+                request
+                    .and_then(|request| queue.start(&request))
+                    .map(|job| {
+                        let _ = self.wake.try_send(());
+                        self.send(Update::Started(job));
+                    })
             }
             Command::EstimateAnalysis { request, account } => {
                 self.send(Update::AnalysisEstimate {

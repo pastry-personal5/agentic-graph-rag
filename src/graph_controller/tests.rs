@@ -99,6 +99,7 @@ fn node_limit_keeps_partial_page_and_accepts_an_edge_between_held_nodes() {
         library: "library".into(),
         session: 1,
         revision: 1,
+        similarity: None,
         after: agr_domain::graph::PagePosition {
             namespace: "entity".into(),
             neighbor: "node-003".into(),
@@ -110,6 +111,7 @@ fn node_limit_keeps_partial_page_and_accepts_an_edge_between_held_nodes() {
     branches.accept(vec![(
         GROUP,
         Page {
+            similarity: None,
             focus: Some(entity(0)),
             neighbors: vec![entity(3), entity(MAX_NODES)],
             relationships: vec![blocked.clone(), holds.clone()],
@@ -253,4 +255,89 @@ fn lay_out_the_full_bounded_scene() {
         );
         assert_eq!(scene.positions[layout].len(), MAX_NODES);
     }
+}
+
+#[test]
+fn similarity_pair_shares_expansion_ownership_with_distinct_parallel_edges() {
+    use agr_domain::{
+        browse::Position,
+        graph::{AnalysisState, MediaNode},
+        similarity::PROFILE,
+    };
+    let photo = |id: &str| {
+        Node::Media(MediaNode {
+            position: Position {
+                id: id.into(),
+                instant_ms: None,
+            },
+            kind: "photo".into(),
+            title: None,
+            local_time: None,
+            accounts: vec![],
+            thumbnail: None,
+            analysis: AnalysisState::AwaitingDescription,
+        })
+    };
+    let root = photo("a");
+    let other = photo("b");
+    let from = root.id();
+    let to = other.id();
+    let mut scene = Scene {
+        root: Some(from.clone()),
+        ..Scene::default()
+    };
+    scene.nodes.insert(from.clone(), root);
+    let similarity = Relationship {
+        id: RelationId::Similarity {
+            first: "a".into(),
+            second: "b".into(),
+            profile: PROFILE.into(),
+        },
+        from: from.clone(),
+        to: to.clone(),
+        details: RelationDetails::Similarity {
+            score_millionths: 800_000,
+            profile: PROFILE.into(),
+            first_thumbnail: "a".into(),
+            second_thumbnail: "b".into(),
+            recipe: 1,
+        },
+    };
+    let next = Relationship {
+        id: RelationId::ObservedNext {
+            account: "account".into(),
+            from_source: "first".into(),
+            to_source: "second".into(),
+        },
+        from: from.clone(),
+        to: to.clone(),
+        details: RelationDetails::ObservedNext {
+            job: None,
+            step: None,
+            seen_ms: None,
+        },
+    };
+    let claim = Relationship {
+        from: from.clone(),
+        to: to.clone(),
+        ..relation(1, 0, 1)
+    };
+    assert!(scene.insert(&from, &similarity, &[other]));
+    assert!(scene.insert(&to, &similarity, &[]));
+    assert!(scene.insert(&from, &next, &[]));
+    assert!(scene.insert(&from, &claim, &[]));
+    assert_eq!(scene.nodes.len(), 2);
+    assert_eq!(scene.edges.len(), 3);
+    let filters = Filters {
+        hide_similarity: true,
+        ..Filters::default()
+    };
+    let (_, visible) = scene.visible(&filters);
+    assert_eq!(visible, [next.id, claim.id].into());
+    scene.collapse(&from);
+    assert_eq!(scene.edges.len(), 1);
+    assert_eq!(scene.owners[&similarity.id], [to.clone()].into());
+    scene.collapse(&to);
+    assert!(scene.edges.is_empty());
+    assert_eq!(scene.nodes.len(), 1);
 }

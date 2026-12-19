@@ -122,6 +122,8 @@ impl Connection {
                 return Err(Failure::RequiredIndex);
             }
         }
+        // The vector index is optional. Its failure must leave the upgraded library usable.
+        let _ = store.ensure_photo_vector_index(false);
         match fs::remove_file(writable.root.join(UPGRADE)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Failure::Storage),
             _ => Ok(()),
@@ -353,7 +355,6 @@ impl Writable {
         Ok(())
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     pub fn root(&self) -> &Path {
         &self.root
     }

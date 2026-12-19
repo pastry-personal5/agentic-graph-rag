@@ -23,6 +23,8 @@ Item {
             function update(changes) {
                 state = Object.assign({}, state, changes)
             }
+            function findSimilar(media, account) { invocation = "similar " + media + " " + account }
+            function poll() {}
             function submitSearch(text) { invocation = "submit " + text }
             function loadMore(older) { invocation = "next " + older }
             function retrySearch(details) { invocation = details ? "retry details" : "retry" }
@@ -90,6 +92,68 @@ Item {
             shell.run("find_photos", null)
             tryCompare(findChild(shell.contentItem, "searchField"), "text", "tea")
             tryCompare(findChild(shell.contentItem, "liveSearchResults"), "count", 1)
+        }
+
+        function test_similarityRestoresPreviousTextResults() {
+            const search = createTemporaryObject(searchStub, host)
+            const similar = createTemporaryObject(searchStub, host)
+            const shell = createTemporaryObject(shellFixture, null, {
+                searchController: search, similarityController: similar, searchDraft: "Tea"
+            })
+            verify(shell)
+            shell.requestActivate()
+            const row = {id: "tea", title: "Tea", accounts: [], kind: "photo", image: ""}
+            search.rows = JSON.stringify([row])
+            search.update({search: {status: "ready"}})
+            similar.update({search: {status: "empty", similar: {reason: "anchorUnindexed",
+                source: row, coverage: {total: 1, indexed: 0}}}})
+            shell.showSimilar("tea", "a")
+            tryCompare(similar, "invocation", "similar tea a")
+            const back = findChild(shell.contentItem, "backToSearch")
+            tryVerify(() => back && back.visible && back.enabled)
+            back.click()
+            tryCompare(shell, "similarityActive", false)
+            tryCompare(findChild(shell.contentItem, "searchField"), "text", "Tea")
+            tryCompare(findChild(shell.contentItem, "liveSearchResults"), "count", 1)
+        }
+
+        function test_similarityScopeAndAvailability() {
+            const text = createTemporaryObject(searchStub, host)
+            const similar = createTemporaryObject(searchStub, host)
+            const shell = createTemporaryObject(shellFixture, null, {
+                searchController: text, similarityController: similar
+            })
+            verify(shell)
+            const source = {id: "anchor", title: "", instant: 1234567890000,
+                localTime: null, kind: "photo", image: "", accounts: []}
+            shell.showSimilar("anchor", "")
+            const states = [
+                ["anchorMissing", "The source photo is no longer available."],
+                ["anchorUnindexed", "The source photo needs indexing."],
+                ["indexPopulating", "The similarity index is being built."],
+                ["indexUnavailable", "The similarity index is unavailable."]
+            ]
+            for (const state of states) {
+                similar.update({search: {status: "empty", similar: {source: source,
+                    reason: state[0], coverage: {total: 3, indexed: 1}}}})
+                tryCompare(findChild(shell.contentItem, "liveSearchStatus"), "text", state[1])
+            }
+            const retry = findChild(shell.contentItem, "searchNextPage")
+            tryVerify(() => retry.visible && retry.enabled)
+            retry.click()
+            compare(similar.invocation, "retry")
+            const account = findChild(shell.contentItem, "searchAccount")
+            account.currentIndex = 2
+            account.activated(2)
+            compare(similar.invocation, "scope b")
+            similar.update({search: {status: "empty", similar: {source: source, approximate: true}}})
+            tryCompare(findChild(shell.contentItem, "liveSearchStatus"), "text", "No similar photos were retrieved.")
+            similar.update({search: {status: "empty", similar: {source: source, approximate: false}}})
+            tryCompare(findChild(shell.contentItem, "liveSearchStatus"), "text", "No similar photos in the indexed photos.")
+            similar.update({search: {status: "empty", similar: {source: source, coverage: {indexed: 0, total: 3}}}})
+            tryCompare(findChild(shell.contentItem, "liveSearchStatus"), "text", "No photos are indexed in this account scope.")
+            similar.update({search: {status: "failed", similar: {source: source}}})
+            tryCompare(retry, "text", "Retry")
         }
 
         function test_bulkRemovalOpensTheSharedConfirmation() {

@@ -19,6 +19,7 @@ pub(crate) fn services(library: &std::sync::Arc<Writable>) -> agr_workflows::Ser
     agr_workflows::Services {
         library: library.clone(),
         ai: None,
+        photo_encoder: None,
         media: std::sync::Arc::new(agr_media::NativeMedia),
     }
 }

@@ -8,10 +8,12 @@ use agr_domain::{
     },
     removal::{self, RemovalStore},
     search::live::{Cursor as SearchCursor, Page as SearchPage, Query},
+    similarity::{Cutoff, DISPLAY_CUTOFF, Ranking, Unavailable},
 };
 use agr_library::{
     Connection, Failure,
     browse::{Browse, DateFilter},
+    similarity::{Continuation, Coverage, SimilarResult},
 };
 use cxx_qt::CxxQtThread;
 use std::{
@@ -29,6 +31,10 @@ pub enum Action {
     Search {
         query: Query,
         cursor: Option<SearchCursor>,
+    },
+    Similar {
+        anchor: String,
+        cursor: Option<Continuation>,
     },
     Reload {
         viewport: Option<Position>,
@@ -108,6 +114,7 @@ impl Action {
             | Self::ViewerReload { .. }
             | Self::Reveal { .. }
             | Self::Search { .. }
+            | Self::Similar { .. }
             | Self::Extend(_) => Lane::Window,
             Self::Details(_) => Lane::Details,
             Self::ViewerPreview { .. } => Lane::Preview,
@@ -140,6 +147,7 @@ pub struct Reply {
 
 pub enum Data {
     Searched(Option<SearchPage>),
+    Similar(Box<SimilarityReply>),
     StaleSelection,
     Reloaded {
         page: Page,
@@ -166,6 +174,16 @@ pub enum Data {
     },
 }
 
+pub struct SimilarityReply {
+    pub result: Option<SearchPage>,
+    pub anchor: Option<Row>,
+    pub next: Option<Continuation>,
+    pub coverage: Option<Coverage>,
+    pub approximate: bool,
+    pub capped: bool,
+    pub unavailable: Option<Unavailable>,
+}
+
 impl Action {
     fn read(&self, db: &Browse, scope: Option<&str>) -> Result<Reply, Failure> {
         if let Self::Search { query, cursor } = self {
@@ -176,6 +194,68 @@ impl Action {
                 started: read.started,
                 observed: read.observed,
                 data: Data::Searched(read.value),
+            });
+        }
+        if let Self::Similar { anchor, cursor } = self {
+            let baseline = db.revision()?;
+            let cutoff = Cutoff::new(DISPLAY_CUTOFF).expect("raw cosine cutoff");
+            let result = db.similar_photos(
+                anchor,
+                scope,
+                cutoff,
+                agr_library::browse::PAGE_SIZE,
+                cursor.as_ref(),
+            )?;
+            let (source, coverage, accounts) = if cursor.is_none() {
+                let source = match db.details(None, anchor)? {
+                    Located::Found(details) => Some(details.row),
+                    _ => None,
+                };
+                (source, Some(db.similarity_coverage(scope)?), db.accounts()?)
+            } else {
+                (None, None, vec![])
+            };
+            let observed = db.revision()?;
+            let mut reply = SimilarityReply {
+                result: None,
+                anchor: source,
+                next: None,
+                coverage,
+                approximate: false,
+                capped: false,
+                unavailable: None,
+            };
+            if baseline == observed {
+                match result {
+                    SimilarResult::Page(page) if page.revision == observed => {
+                        reply.next = page.next;
+                        reply.approximate = page.ranking == Ranking::Approximate;
+                        reply.capped = page.has_more_matches;
+                        reply.result = Some(SearchPage {
+                            rows: page.rows.into_iter().map(|item| item.row).collect(),
+                            accounts,
+                            next: None,
+                            revision: observed,
+                        });
+                    }
+                    SimilarResult::Unavailable(reason) => {
+                        reply.unavailable = Some(reason);
+                        reply.result = Some(SearchPage {
+                            rows: vec![],
+                            accounts,
+                            next: None,
+                            revision: observed,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(Reply {
+                root: db.root().to_owned(),
+                baseline,
+                started: baseline,
+                observed,
+                data: Data::Similar(Box::new(reply)),
             });
         }
         if let Self::Poll(known) = self {
@@ -341,7 +421,7 @@ impl Action {
                     };
                     Data::Resolved { ids, elsewhere }
                 }
-                Self::Poll(_) | Self::Search { .. } => unreachable!(),
+                Self::Poll(_) | Self::Search { .. } | Self::Similar { .. } => unreachable!(),
                 Self::Removal(_) => unreachable!(),
             })
         })?;

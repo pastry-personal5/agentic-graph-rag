@@ -11,6 +11,12 @@ ColumnLayout {
     required property var controller
     required property var view
     readonly property var search: view.search ?? ({})
+    readonly property var similarity: search.similar ?? null
+    function scrollPosition(): real { return results.contentY }
+    function restoreScroll(position: real): void {
+        results.contentY = Math.max(results.originY, Math.min(position, results.originY
+            + Math.max(0, results.contentHeight - results.height)))
+    }
     readonly property var rows: JSON.parse(controller.rows)
     readonly property bool resultsHaveFocus: results.activeFocus
     readonly property string accountData: JSON.stringify(view.accounts ?? [])
@@ -42,7 +48,7 @@ ColumnLayout {
     Label {
         Layout.topMargin: 20
         Layout.leftMargin: 14
-        text: qsTr("Search results")
+        text: root.similarity ? qsTr("Similar photos") : qsTr("Search results")
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
     }
@@ -70,10 +76,21 @@ ColumnLayout {
         color: palette.placeholderText
         visible: text !== ""
         text: {
+            if (root.search.status !== "loading" && root.search.status !== "failed") {
+                switch (root.similarity?.reason) {
+                case "anchorMissing": return qsTr("The source photo is no longer available.")
+                case "anchorUnindexed": return qsTr("The source photo needs indexing.")
+                case "indexPopulating": return qsTr("The similarity index is being built.")
+                case "indexUnavailable": return qsTr("The similarity index is unavailable.")
+                }
+            }
             switch (root.search.status) {
             case "loading": return qsTr("Searching…")
             case "libraryEmpty": return qsTr("The library has no photos or videos yet.")
-            case "empty": return qsTr("No matching photos or videos.")
+            case "empty": return root.similarity
+                ? (root.similarity.coverage?.indexed === 0 ? qsTr("No photos are indexed in this account scope.")
+                    : root.similarity.approximate ? qsTr("No similar photos were retrieved.") : qsTr("No similar photos in the indexed photos."))
+                : qsTr("No matching photos or videos.")
             case "failed": return root.rows.length ? qsTr("More results could not be loaded.") : qsTr("Search could not load results.")
             case "refreshFailed": return qsTr("The library could not be checked for changes.")
             case "unavailable": return qsTr("Search is unavailable until the library is ready.")
@@ -82,6 +99,25 @@ ColumnLayout {
             default: return root.search.loadingMore ? qsTr("Loading more results…") : ""
             }
         }
+    }
+
+    Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 14
+        Layout.rightMargin: 14
+        visible: Boolean(root.similarity?.coverage)
+        wrapMode: Text.WordWrap
+        text: qsTr("%L1 of %L2 photos indexed")
+            .arg(root.similarity?.coverage?.indexed ?? 0).arg(root.similarity?.coverage?.total ?? 0)
+    }
+
+    Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 14
+        Layout.rightMargin: 14
+        visible: root.similarity?.approximate === true || root.similarity?.capped === true
+        wrapMode: Text.WordWrap
+        text: qsTr("This list may omit more matches.")
     }
 
     ListView {
@@ -143,11 +179,12 @@ ColumnLayout {
         Layout.alignment: Qt.AlignRight
         Layout.rightMargin: 14
         Layout.bottomMargin: 12
-        visible: root.search.more || root.search.status === "failed" || root.search.status === "refreshFailed"
+        visible: root.search.more || root.search.status === "failed" || root.search.status === "refreshFailed" || retryIndex
+        readonly property bool retryIndex: ["indexPopulating", "indexUnavailable"].includes(root.similarity?.reason)
         enabled: !root.search.loadingMore
-        text: root.search.status === "failed" || root.search.status === "refreshFailed" ? qsTr("Retry") : qsTr("Load more")
+        text: retryIndex || root.search.status === "failed" || root.search.status === "refreshFailed" ? qsTr("Retry") : qsTr("Load more")
         onClicked: {
-            if (root.search.status === "failed" || root.search.status === "refreshFailed")
+            if (retryIndex || root.search.status === "failed" || root.search.status === "refreshFailed")
                 root.controller.retrySearch(false)
             else
                 root.controller.loadMore(true)

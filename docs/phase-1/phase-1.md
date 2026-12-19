@@ -282,13 +282,13 @@ Notes: Traverse implementation, renderer qualification, automated and disposable
 
 ### P1-M18 — Visual Similarity
 
-Status: Planned
+Status: Done
 
 Goal: Let the owner index retained photo thumbnails in a recoverable Index job and find visually similar photos with Neo4j vector search in Search and Traverse.
 
-Plan: [Overview](milestone-18-visual-similarity-overview.md) · [Architecture](milestone-18-visual-similarity-architecture.md) · [Encoder research](milestone-18-image-encoder-research.md) · [Similarity and retrieval research](milestone-18-photo-similarity-research.md)
+Plan: [Overview](milestone-18-visual-similarity-overview.md) · [Architecture](milestone-18-visual-similarity-architecture.md) · [Execution plan](milestone-18-visual-similarity-execution-plan.md) · [Encoder research](milestone-18-image-encoder-research.md) · [Similarity and retrieval research](milestone-18-photo-similarity-research.md)
 
-Notes: Encoder and retrieval research began on 2026-12-19. The owner moved M19 ahead of M18. Resume remaining M18 qualification and implementation after M19 completes. Photo-only, manual indexing via Index in the navigation sidebar. Theme browsing moves to P1-M38.
+Notes: Manual photo-only indexing, recoverable schema 13 writes, similar-photo Search, and computed Traverse relationships are delivered. The owner approved DINOv2 and raw cosine cutoff 0.268864 after independent qualification. Full-size live indexing and timing are deferred to P1-M64. [Validation evidence](milestone-18-visual-similarity-overview.md#implementation-evidence--2026-12-19).
 
 ### P1-M20 — Owner Corrections
 

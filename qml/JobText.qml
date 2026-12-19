@@ -17,6 +17,8 @@ QtObject {
             return job.removeSummary ? qsTr("Remove from library · %1").arg(job.removeSummary)
                 : job.analysisProgress?.total ? qsTr("Remove from library · %L1 items").arg(job.analysisProgress.total)
                 : qsTr("Remove from library")
+        if (job.kind === "index")
+            return qsTr("Index · %1").arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
         if (job.kind === "analyze")
             return qsTr("Analyze · %1").arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
         return job.kind === "update" ? qsTr("Update library · %1").arg(GoogleAccounts.display(job.account))
@@ -50,6 +52,7 @@ QtObject {
         case "importing": return qsTr("Importing")
         case "describing": return qsTr("Writing titles and descriptions")
         case "verifying": return qsTr("Verifying export")
+        case "indexing": return qsTr("Indexing photos")
         case "analyzing": return qsTr("Analyzing items")
         case "removing": return qsTr("Removing from library")
         case "updating": return qsTr("Updating library")
@@ -158,6 +161,8 @@ QtObject {
             return qsTr("The app closed before this job finished. Resume it to continue from its checkpoint.")
         case "library_unavailable":
             return qsTr("The library was unavailable while this job ran. Resume it to continue from its checkpoint.")
+        case "index_model":
+            return qsTr("The verified DINOv2 model is unavailable. Check the local installation and resume.")
         case "storage":
             return qsTr("The app could not save files. Free some disk space and check folder access, then resume.")
         case "library_changed":
@@ -244,6 +249,7 @@ QtObject {
 
     function problem(row: var): string {
         switch (row.kind) {
+        case "index_failures": return qsTr("%L1 photos could not be indexed.").arg(row.count)
         case "entries": {
             if (row.job.kind === "analyze")
                 return qsTr("Could not analyze %L1 items.").arg(row.job.calls?.failed ?? 0)

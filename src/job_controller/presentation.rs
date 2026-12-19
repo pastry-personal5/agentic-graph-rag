@@ -43,7 +43,10 @@ pub(super) fn view_row(view: &View) -> Value {
             "start": start_item,
             "saved": job.checkpoint.as_ref().map(|checkpoint| checkpoint.anchor.as_str()),
         })),
-        Payload::Import { .. } | Payload::Analyze { .. } | Payload::Remove { .. } => None,
+        Payload::Import { .. }
+        | Payload::Analyze { .. }
+        | Payload::Index { .. }
+        | Payload::Remove { .. } => None,
     };
     json!({
         "id": job.id, "generation": job.generation, "account": job.account.address,
@@ -92,6 +95,13 @@ pub(super) fn trouble_row(trouble: &Trouble) -> Value {
         }
         Trouble::FailedEntries(job) => {
             json!({ "id": job.id, "kind": "entries", "job": job_row(job) })
+        }
+        Trouble::IndexFailures { job, count } => {
+            let id = job.as_ref().map_or_else(
+                || "index-failures".to_owned(),
+                |job| format!("index-failures:{}", job.id),
+            );
+            json!({ "id": id, "kind": "index_failures", "count": count, "job": job.as_ref().map(job_row) })
         }
         Trouble::MissingThumbnails(count) => {
             json!({ "id": "thumbnails", "kind": "thumbnails", "count": count })

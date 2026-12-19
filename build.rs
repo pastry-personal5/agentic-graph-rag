@@ -22,6 +22,8 @@ fn main() {
         "qml/MainWindow.qml",
         "qml/ImportPanes.qml",
         "qml/AnalyzePanes.qml",
+        "qml/IndexPanes.qml",
+        "qml/IndexSetup.qml",
         "qml/UpdatePanes.qml",
         "qml/BrowsePanes.qml",
         "qml/CallLimitField.qml",

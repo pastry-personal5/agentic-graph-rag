@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Completed P1-M18 in the `p1-m18` worktree. The owner approved raw cosine cutoff 0.268864 after the native encoder holdout met the quality targets. Delivered schema 13, recoverable local Index, similar-photo Search, and computed Traverse edges. Automated checks, disposable database and scale validation, and native walkthroughs passed. [Implementation evidence](milestone-18-visual-similarity-overview.md#implementation-evidence--2026-12-19)
+
+- 2026-12-19 — Started P1-M18. The owner approved DINOv2 ViT-S/14, Core ML linkage and local provisioning outside the checkout. [Execution plan](milestone-18-visual-similarity-execution-plan.md)
+
+- 2026-12-19 — Reviewed the M18 plan against the delivered Traverse and schema 12. Specified guarded thumbnail failure recovery, bounded exact fallback, stable snapshot invalidation and shared Traverse expansion limits. Defined retrieval acceptance targets and kept model provisioning and cutoff approval open. [M18 plan](milestone-18-visual-similarity-overview.md)
+
 - 2026-12-19 — Completed P1-M19 after verifying the final native Search, inspector tab and restart regressions. The full automated validation, applicable disposable suites and QML lint passed. [Completion evidence](milestone-19-graph-exploration-overview.md#implementation-and-validation-evidence)
 
 - 2026-12-19 — Resumed Traverse implementation in the main workspace. Recovered the native renderer measurements, verified the native graph and reciprocal Browse/Search routes with disposable libraries, corrected gesture and inspector state handling, and passed the applicable automated and disposable database suites. The final native regression check was blocked by the locked macOS session. [M19 evidence](milestone-19-graph-exploration-overview.md#implementation-and-validation-evidence)

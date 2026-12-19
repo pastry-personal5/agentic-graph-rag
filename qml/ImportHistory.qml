@@ -14,9 +14,10 @@ Pane {
     required property string openId
     property bool update: false
     property bool analysis: false
+    property bool indexing: false
     property bool deletionAvailable: false
     readonly property bool confirmationOpen: deleteDialog.visible
-    readonly property string historyTitle: analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import History")
+    readonly property string historyTitle: indexing ? qsTr("Index history") : analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import History")
     signal commandRequested(string command, var job)
     signal moreRequested()
     signal deleteRequested(string id)
@@ -33,7 +34,7 @@ Pane {
     onShownChanged: rows.sync(shown)
     Component.onCompleted: rows.sync(shown)
 
-    objectName: analysis ? "analysisHistory" : update ? "updateHistory" : "importHistory"
+    objectName: indexing ? "indexHistory" : analysis ? "analysisHistory" : update ? "updateHistory" : "importHistory"
     padding: 12
     background: Rectangle { color: root.palette.base }
 
@@ -53,17 +54,17 @@ Pane {
                 Accessible.role: Accessible.Heading
             }
             ShellButton {
-                objectName: root.analysis ? "newAnalysisButton" : root.update ? "newUpdateButton" : "newImportButton"
-                text: root.analysis ? qsTr("New analysis") : root.update ? qsTr("New update") : qsTr("New import")
+                objectName: root.indexing ? "newIndexButton" : root.analysis ? "newAnalysisButton" : root.update ? "newUpdateButton" : "newImportButton"
+                text: root.indexing ? qsTr("New index") : root.analysis ? qsTr("New analysis") : root.update ? qsTr("New update") : qsTr("New import")
                 highlighted: root.openId !== ""
-                onClicked: root.commandRequested(root.analysis ? "new_analysis" : root.update ? "new_update" : "new_import", null)
+                onClicked: root.commandRequested(root.indexing ? "new_index" : root.analysis ? "new_analysis" : root.update ? "new_update" : "new_import", null)
             }
         }
 
         ListView {
             id: list
 
-            objectName: root.analysis ? "analysisHistoryList" : root.update ? "updateHistoryList" : "importHistoryList"
+            objectName: root.indexing ? "indexHistoryList" : root.analysis ? "analysisHistoryList" : root.update ? "updateHistoryList" : "importHistoryList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -132,7 +133,7 @@ Pane {
                     ShellButton {
                         id: trashButton
                         objectName: "deleteImportHistoryButton"
-                        visible: !root.analysis && !root.update
+                        visible: !root.analysis && !root.update && !root.indexing
                         enabled: root.deletionAvailable
                         quiet: true
                         leftPadding: 8
@@ -177,7 +178,7 @@ Pane {
             Label {
                 anchors.fill: parent
                 visible: list.count === 0
-                text: root.analysis ? qsTr("No analyses yet.") : root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
+                text: root.indexing ? qsTr("No indexing jobs yet.") : root.analysis ? qsTr("No analyses yet.") : root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
                 color: root.palette.placeholderText
             }
         }

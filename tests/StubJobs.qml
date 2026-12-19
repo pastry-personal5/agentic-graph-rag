@@ -8,6 +8,8 @@ QtObject {
     property string active: JSON.stringify({jobs: [], problems: []})
     property string history: JSON.stringify({rows: [], more: false})
     property string opened: JSON.stringify({id: "", job: null, chooseError: null})
+    property string indexSetup: JSON.stringify({account: "", accounts: [], total: 3, indexed: 2, eligible: 1, unavailable: 0, modelConfigured: true})
+    property string indexHistory: JSON.stringify({rows: [], more: false})
     property string analysisSetup: JSON.stringify({account: "", estimate: {photos: 2, all: 2, waiting: 1, metered: false}})
     property string analysisHistory: JSON.stringify({rows: [], more: false})
     property string updateHistory: JSON.stringify({rows: [], more: false})
@@ -20,6 +22,7 @@ QtObject {
     signal started(string id)
     signal startedUpdate(string id)
     signal startedAnalysis(string id)
+    signal startedIndex(string id)
     signal importHistoryDeleted(string id)
     signal refused(string code)
 
@@ -58,6 +61,9 @@ QtObject {
     function cancel(id: string, generation: int): void { call("cancel", id, generation) }
     function moreHistory(): void { call("moreHistory") }
     function deleteImportHistory(id: string): void { call("deleteImportHistory", id) }
+    function estimateIndex(account: string): void { call("estimateIndex", account) }
+    function startIndex(account: string): void { call("startIndex", account) }
+    function moreIndexHistory(): void { call("moreIndexHistory") }
     function estimateAnalysis(account: string): void { call("estimateAnalysis", account) }
     function startAnalysis(account: string, all: bool, limit: string): void { call("startAnalysis", account, all, limit) }
     function moreAnalysisHistory(): void { call("moreAnalysisHistory") }
@@ -74,7 +80,7 @@ QtObject {
     function upgrade(paths: string): void { call("upgrade", paths) }
     function open(id: string): void {
         call("open", id)
-        const job = [...JSON.parse(active).jobs, ...JSON.parse(history).rows].find(job => job.id === id)
+        const job = [...JSON.parse(active).jobs, ...JSON.parse(history).rows, ...JSON.parse(indexHistory).rows].find(job => job.id === id)
         opened = JSON.stringify({id: id, job: job ?? null, chooseError: null})
     }
 

@@ -315,7 +315,9 @@ pub fn describe_slide(
         Some(Outcome::Interrupted(_)) => Err(Stop::NotRunning),
         Some(Outcome::UpdateInterrupted(reason)) => Err(Stop::Viewer(reason)),
         // Only a removal job reports a changing library.
-        Some(Outcome::Storage | Outcome::LibraryChanged) => Err(Stop::Storage),
+        Some(Outcome::Storage | Outcome::LibraryChanged | Outcome::IndexModelUnavailable) => {
+            Err(Stop::Storage)
+        }
         Some(Outcome::LibraryLost) => Err(Stop::LibraryLost),
         Some(Outcome::CallLimit) => Err(Stop::CallLimit),
         Some(Outcome::Waiting(reason)) => Err(Stop::Waiting(reason)),

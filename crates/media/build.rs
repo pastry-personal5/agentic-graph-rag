@@ -1,9 +1,14 @@
 fn main() {
     println!("cargo:rerun-if-changed=src/native.mm");
+    println!("cargo:rerun-if-changed=src/photo_encoder.mm");
     let qt = qt_build_utils::QtBuild::new(vec!["Core".into(), "Gui".into()])
         .expect("Qt Gui installation");
     let mut build = cc::Build::new();
-    build.cpp(true).std("c++20").file("src/native.mm");
+    build
+        .cpp(true)
+        .std("c++20")
+        .file("src/native.mm")
+        .file("src/photo_encoder.mm");
     for path in qt.include_paths() {
         build.include(path);
     }
@@ -17,6 +22,7 @@ fn main() {
         "CoreFoundation",
         "CoreGraphics",
         "CoreMedia",
+        "CoreML",
         "CoreVideo",
         "Foundation",
         "ImageIO",

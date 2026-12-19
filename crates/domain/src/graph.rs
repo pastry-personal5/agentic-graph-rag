@@ -59,6 +59,7 @@ impl Node {
 pub enum RelationKind {
     Claim,
     ObservedNext,
+    Similarity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,6 +71,11 @@ pub enum Direction {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RelationId {
     Claim(String),
+    Similarity {
+        first: String,
+        second: String,
+        profile: String,
+    },
     ObservedNext {
         account: String,
         from_source: String,
@@ -79,6 +85,13 @@ pub enum RelationId {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelationDetails {
+    Similarity {
+        score_millionths: i64,
+        profile: String,
+        first_thumbnail: String,
+        second_thumbnail: String,
+        recipe: u64,
+    },
     Claim {
         owner: String,
         predicate: String,
@@ -116,11 +129,15 @@ pub struct Filters {
     pub predicates: BTreeSet<String>,
     pub categories: BTreeSet<String>,
     pub hide_next: bool,
+    pub hide_similarity: bool,
 }
 
 impl Filters {
     pub fn is_empty(&self) -> bool {
-        self.predicates.is_empty() && self.categories.is_empty() && !self.hide_next
+        self.predicates.is_empty()
+            && self.categories.is_empty()
+            && !self.hide_next
+            && !self.hide_similarity
     }
 
     pub fn normalized(mut self) -> Self {
@@ -140,18 +157,31 @@ impl Filters {
 
 pub type Group = (RelationKind, Direction);
 
-pub const GROUPS: [Group; 4] = [
+pub const GROUPS: [Group; 5] = [
     (RelationKind::ObservedNext, Direction::Incoming),
     (RelationKind::ObservedNext, Direction::Outgoing),
     (RelationKind::Claim, Direction::Incoming),
     (RelationKind::Claim, Direction::Outgoing),
+    (RelationKind::Similarity, Direction::Outgoing),
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SimilarityStatus {
+    Ready,
+    ExactEmpty,
+    ApproximateEmpty,
+    Unindexed,
+    Populating,
+    Unavailable,
+    Failed,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Availability {
     pub node: Option<Node>,
     pub groups: Vec<(Group, usize)>,
     pub hidden_relationships: bool,
+    pub similarity: Option<SimilarityStatus>,
     pub unfiltered_claims: bool,
     pub rejected_decisions: Vec<ClaimRecord>,
     pub more_rejected_decisions: bool,
@@ -182,6 +212,7 @@ pub struct Cursor {
     pub session: u64,
     pub revision: u64,
     pub after: PagePosition,
+    pub similarity: Option<crate::similarity::Continuation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,6 +221,7 @@ pub struct Page {
     pub neighbors: Vec<Node>,
     pub relationships: Vec<Relationship>,
     pub next: Option<Cursor>,
+    pub similarity: Option<SimilarityStatus>,
     pub revision: u64,
 }
 
@@ -198,6 +230,8 @@ pub struct Coverage {
     pub total: u64,
     pub described: u64,
     pub waiting: u64,
+    /// Indexed photos and total canonical photos, independently of analysis.
+    pub photo_index_coverage: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

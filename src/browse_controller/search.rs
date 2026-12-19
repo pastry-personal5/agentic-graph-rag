@@ -1,7 +1,10 @@
 //! Search uses a separate controller instance and the Browse read/removal lanes.
 
-use super::{Action, Lane, Position, QString, Selection, SelectionBase, ffi};
+use super::{Action, Lane, Position, QString, Selection, SelectionBase, ffi, row_json};
+use crate::browse_worker::SimilarityReply;
 use agr_domain::search::live::{Cursor, Page, Query};
+use agr_domain::{browse::Row, similarity::Unavailable};
+use agr_library::similarity::{Continuation, Coverage};
 use cxx_qt::CxxQtType;
 use serde_json::{Value, json};
 use std::{collections::HashSet, pin::Pin};
@@ -16,6 +19,27 @@ pub(super) struct State {
     pub(super) cursor: Option<Cursor>,
     pub(super) restore: HashSet<String>,
     pub(super) restore_current: Option<String>,
+    pub(super) similar: Option<Similarity>,
+}
+
+pub(super) struct Similarity {
+    anchor: String,
+    pub(super) source: Option<Row>,
+    cursor: Option<Continuation>,
+    coverage: Option<Coverage>,
+    approximate: bool,
+    capped: bool,
+    unavailable: Option<Unavailable>,
+}
+
+impl State {
+    pub(super) fn has_more(&self) -> bool {
+        self.cursor.is_some()
+            || self
+                .similar
+                .as_ref()
+                .is_some_and(|mode| mode.cursor.is_some())
+    }
 }
 
 impl super::BrowseControllerRust {
@@ -33,7 +57,7 @@ impl super::BrowseControllerRust {
             "refreshFailed"
         } else if self.view_revision.is_some() && self.accounts.is_empty() {
             "libraryEmpty"
-        } else if state.query.is_none() {
+        } else if state.query.is_none() && state.similar.is_none() {
             "idle"
         } else if self.rows.is_empty() {
             "empty"
@@ -42,7 +66,18 @@ impl super::BrowseControllerRust {
         };
         Some(json!({
             "status": status,
-            "more": state.cursor.is_some(),
+            "more": state.has_more(),
+            "similar": state.similar.as_ref().map(|mode| json!({
+                "source":mode.source.as_ref().map(|row| row_json(row, self.image_epoch)),
+                "coverage":mode.coverage.map(|c| json!({"indexed":c.indexed,"total":c.total})),
+                "approximate":mode.approximate, "capped":mode.capped,
+                "reason":mode.unavailable.map(|reason| match reason {
+                    Unavailable::AnchorMissing => "anchorMissing",
+                    Unavailable::AnchorUnindexed => "anchorUnindexed",
+                    Unavailable::IndexPopulating => "indexPopulating",
+                    Unavailable::IndexUnavailable => "indexUnavailable",
+                })
+            })),
             "loadingMore": self.window_loading && !self.rows.is_empty(),
             "detailFailed": state.detail_failed,
         }))
@@ -58,12 +93,37 @@ impl ffi::BrowseController {
         self.bind(library);
     }
 
+    pub(super) fn find_similar(mut self: Pin<&mut Self>, anchor: &QString, account: &QString) {
+        let anchor = anchor.to_string();
+        if anchor.is_empty() {
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            let account = account.to_string();
+            state.scope = (!account.is_empty()).then_some(account);
+            let search = state.search.get_or_insert_with(State::default);
+            search.similar = Some(Similarity {
+                anchor,
+                source: None,
+                cursor: None,
+                coverage: None,
+                approximate: false,
+                capped: false,
+                unavailable: None,
+            });
+        }
+        self.as_mut().restart_search(false);
+        self.publish(true);
+    }
+
     pub(super) fn submit_search(mut self: Pin<&mut Self>, input: &QString) {
         {
             let mut state = self.as_mut().rust_mut();
             let Some(search) = &mut state.search else {
                 return;
             };
+            search.similar = None;
             let query = Query::parse(&input.to_string());
             search.invalid = query.is_err();
             search.query = query.ok().filter(|query| !query.is_empty());
@@ -86,7 +146,7 @@ impl ffi::BrowseController {
             if search.window_failed {
                 let cursor = search.cursor.clone();
                 self.as_mut().read_search(cursor);
-            } else if search.poll_failed {
+            } else if search.poll_failed || search.similar.is_some() {
                 self.as_mut().restart_search(true);
             }
         }
@@ -111,6 +171,10 @@ impl ffi::BrowseController {
             });
             let search = state.search.as_mut().expect("Search mode");
             search.cursor = None;
+            if let Some(mode) = &mut search.similar {
+                mode.cursor = None;
+                mode.unavailable = None;
+            }
             search.window_failed = false;
             search.detail_failed = false;
             search.poll_failed = false;
@@ -148,6 +212,16 @@ impl ffi::BrowseController {
         if self.library.is_empty() {
             return;
         }
+        if let Some(mode) = self
+            .search
+            .as_ref()
+            .and_then(|search| search.similar.as_ref())
+        {
+            let anchor = mode.anchor.clone();
+            let cursor = mode.cursor.clone();
+            self.enqueue(Action::Similar { anchor, cursor });
+            return;
+        }
         let query = self
             .search
             .as_ref()
@@ -156,25 +230,57 @@ impl ffi::BrowseController {
         self.enqueue(Action::Search { query, cursor });
     }
 
-    pub(super) fn accept_search(
-        mut self: Pin<&mut Self>,
-        page: Option<Page>,
-        action: Action,
-    ) -> bool {
+    pub(super) fn accept_search(self: Pin<&mut Self>, page: Option<Page>, action: Action) -> bool {
         let Action::Search { cursor, .. } = action else {
             unreachable!()
         };
+        self.accept_result_page(page, cursor.is_some())
+    }
+
+    pub(super) fn accept_similarity(
+        mut self: Pin<&mut Self>,
+        reply: SimilarityReply,
+        action: Action,
+    ) -> bool {
+        let Action::Similar { cursor, .. } = action else {
+            unreachable!()
+        };
+        if reply.result.is_some()
+            && let Some(mode) = self
+                .as_mut()
+                .rust_mut()
+                .search
+                .as_mut()
+                .and_then(|search| search.similar.as_mut())
+        {
+            if cursor.is_none() {
+                mode.source = reply.anchor;
+                mode.coverage = reply.coverage;
+            }
+            mode.cursor = reply.next;
+            mode.approximate = reply.approximate;
+            mode.capped = reply.capped;
+            mode.unavailable = reply.unavailable;
+        }
+        self.accept_result_page(reply.result, cursor.is_some())
+    }
+
+    fn accept_result_page(
+        mut self: Pin<&mut Self>,
+        page: Option<Page>,
+        continuation: bool,
+    ) -> bool {
         let Some(page) = page else {
             // Retry a raced continuation from the new revision. A repeatedly
             // changing first page leaves an explicit retry instead of spinning.
-            if cursor.is_some() {
+            if continuation {
                 self.restart_search(true);
             } else {
                 self.as_mut().rust_mut().read_failed(Lane::Window);
             }
             return true;
         };
-        if cursor.is_none()
+        if !continuation
             && self
                 .scope
                 .as_ref()
@@ -187,7 +293,7 @@ impl ffi::BrowseController {
         let current = {
             let mut state = self.as_mut().rust_mut();
             state.view_revision = Some(page.revision);
-            if cursor.is_none() {
+            if !continuation {
                 state.accounts_revision = Some(page.revision);
                 state.accounts = page.accounts;
             }
@@ -204,7 +310,7 @@ impl ffi::BrowseController {
                     search.restore_current = None;
                 }
             }
-            if search.cursor.is_none() {
+            if !search.has_more() {
                 search.restore.clear();
                 search.restore_current = None;
             }

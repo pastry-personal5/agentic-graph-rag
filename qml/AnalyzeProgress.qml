@@ -6,7 +6,8 @@ import QtQuick.Layouts
 
 ScrollView {
     id: root
-    objectName: "analyzeProgress"
+    objectName: indexing ? "indexProgress" : "analyzeProgress"
+    property bool indexing: false
 
     required property var job
     required property var issues
@@ -41,23 +42,25 @@ ScrollView {
             Accessible.role: Accessible.Heading
         }
         Label { text: words.status(root.job) }
-        Label { text: root.job.analysisAll ? qsTr("All items") : qsTr("Waiting items") }
+        Label { visible: !root.indexing; text: root.job.analysisAll ? qsTr("All items") : qsTr("Waiting items") }
 
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: root.progress ? qsTr("%L1 of %L2 items analyzed").arg(root.progress.succeeded).arg(root.progress.total)
-                : qsTr("Estimated items: %L1").arg(root.job.analysisEstimate ?? 0)
+            text: root.progress
+                ? (root.indexing ? qsTr("%L1 of %L2 photos indexed") : qsTr("%L1 of %L2 items analyzed"))
+                    .arg(root.progress.succeeded).arg(root.progress.total)
+                : root.indexing ? qsTr("Waiting to start…") : qsTr("Estimated items: %L1").arg(root.job.analysisEstimate ?? 0)
         }
         ProgressBar {
             Layout.fillWidth: true
             visible: Boolean(root.progress) && root.progress.total > 0 && root.job.state !== "done"
             to: Math.max(root.progress?.total ?? 0, 1)
             value: root.progress?.settled ?? 0
-            Accessible.name: qsTr("Analysis progress")
+            Accessible.name: root.indexing ? qsTr("Index progress") : qsTr("Analysis progress")
         }
         Label {
-            visible: Boolean(root.progress)
+            visible: !root.indexing && Boolean(root.progress)
             text: qsTr("%L1 triples published").arg(root.progress?.triples ?? 0)
         }
         Label {
@@ -65,6 +68,7 @@ ScrollView {
             text: qsTr("%L1 skipped · %L2 failed").arg(root.progress?.skipped ?? 0).arg(root.progress?.failed ?? 0)
         }
         JobCalls {
+            visible: !root.indexing
             Layout.fillWidth: true
             job: root.job
             defaultLimit: root.defaultLimit
@@ -85,6 +89,7 @@ ScrollView {
             onCommandRequested: (command, job) => root.commandRequested(command, job)
         }
         ViewerIssues {
+            visible: !root.indexing
             Layout.fillWidth: true
             failed: true
             analysis: true

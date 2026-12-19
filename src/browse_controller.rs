@@ -60,6 +60,9 @@ pub mod ffi {
         #[cxx_name = "submitSearch"]
         fn submit_search(self: Pin<&mut BrowseController>, query: &QString);
         #[qinvokable]
+        #[cxx_name = "findSimilar"]
+        fn find_similar(self: Pin<&mut BrowseController>, anchor: &QString, account: &QString);
+        #[qinvokable]
         #[cxx_name = "retrySearch"]
         fn retry_search(self: Pin<&mut BrowseController>, details: bool);
         #[qinvokable]
@@ -723,8 +726,9 @@ impl ffi::BrowseController {
             if search.window_failed || search.poll_failed {
                 return;
             }
-            if older && let Some(cursor) = search.cursor.clone() {
-                self.as_mut().read_search(Some(cursor));
+            if older && search.has_more() {
+                let cursor = search.cursor.clone();
+                self.as_mut().read_search(cursor);
                 self.view_changed();
             }
             return;
@@ -1153,6 +1157,9 @@ impl ffi::BrowseController {
             Data::Searched(page) => {
                 window_changed = self.as_mut().accept_search(page, action);
             }
+            Data::Similar(reply) => {
+                window_changed = self.as_mut().accept_similarity(*reply, action);
+            }
             Data::StaleSelection => {
                 self.as_mut().rust_mut().bulk_resolving = false;
                 self.as_mut().removal_error("stale");
@@ -1450,6 +1457,13 @@ impl ffi::BrowseController {
                 .iter()
                 .chain(state.details.iter().map(|details| &details.row))
                 .chain(state.viewer_preview.iter().map(|(_, _, row)| row))
+                .chain(
+                    state
+                        .search
+                        .iter()
+                        .filter_map(|search| search.similar.as_ref())
+                        .filter_map(|mode| mode.source.as_ref()),
+                )
                 .filter_map(|row| row.thumbnail.as_ref()),
         );
         self.as_mut().view_changed();

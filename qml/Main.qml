@@ -12,6 +12,7 @@ MainWindow {
     jobController: jobs
     browseController: browse
     searchController: search
+    similarityController: similarity
     graphController: graph
     openPanel: panel
     viewerController: viewer
@@ -22,6 +23,8 @@ MainWindow {
     onBrowseLibraryChanged: {
         browse.bind(browseLibrary)
         search.bindSearch(browseLibrary)
+        similarity.bindSearch(browseLibrary)
+        similarityActive = false
         graph.bind(browseLibrary)
         searchDraft = ""
         viewer.setLibrary(browseLibrary, browseAccounts)
@@ -46,6 +49,11 @@ MainWindow {
 
     BrowseController {
         id: search
+        onRecoveryRequested: controller.checkReady()
+    }
+
+    BrowseController {
+        id: similarity
         onRecoveryRequested: controller.checkReady()
     }
 
@@ -98,7 +106,7 @@ MainWindow {
         repeat: true
         triggeredOnStart: true
         running: root.searchActive && !root.browserOpen && root.browseLibrary !== "" && !root.shuttingDown
-        onTriggered: search.poll()
+        onTriggered: root.activeSearchController?.poll()
     }
 
     Component.onCompleted: {
@@ -109,6 +117,7 @@ MainWindow {
         if (shuttingDown) {
             browse.bind("")
             search.bindSearch("")
+            similarity.bindSearch("")
             graph.bind("")
             controller.close()
             jobs.close()

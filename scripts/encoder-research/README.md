@@ -42,3 +42,9 @@ python3 scripts/encoder-research/neo4j_retrieval_pilot.py
 ```
 
 The script creates synthetic vectors around the existing 96 original photo embeddings, evaluates exact and approximate cosine retrieval for 30 warmed query anchors across five account scopes, and deletes the disposable service afterwards. Its data directories and ports are independent of the owner's service. Results and server logs go under `target/m18-encoder-research/`. See the [retrieval pilot](../../docs/phase-1/milestone-18-photo-similarity-research.md#neo4j-retrieval-pilot--2026-12-19) for the measured results and limitations.
+
+## Native parity and independent cutoff qualification
+
+Build the production inference example with `cargo build -p agr-media --example encoder_vectors`. Feed it one absolute JPEG path per line, in manifest order, and pass the verified local `dinov2.mlpackage` path as its argument. Save stdout as JSONL under the ignored benchmark directory.
+
+Use `python3 scripts/encoder-research/qualify_native.py vectors.jsonl --reference reference.npz` for parity. For fresh quality qualification, prepare a separate benchmark directory with the same licensed annotation source and call `prepare_photos.py` with `--exclude-manifest` pointing to the original study manifest, `--seed 1812`, `--categories car bed horse toilet elephant laptop`, and the native thumbnail tool. The two experiments share no source-photo families. Score its native vectors with `qualify_native.py vectors.jsonl --manifest manifest.json`. This fits the cutoff on tuning families and reports quality on held-out families across increasing distractor counts.

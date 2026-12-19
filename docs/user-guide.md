@@ -124,6 +124,14 @@ Analyze uses saved photo and video text and supporting local evidence. For a vid
 
 In [P1-M25](phase-1/phase-1.md#p1-m25--review), open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to check the findings against the media and apply fixes. Open **Changes** to see the evidence and reasons. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes. Owner corrections take precedence over AI findings. [Review](product-behavior.md#review)
 
+## Index photos for visual similarity
+
+Provision the approved DINOv2 Core ML package outside the app checkout. Keep the model package intact at `~/Library/Application Support/Agentic Graph RAG/Models/dinov2.mlpackage` or launch the app with `AGR_DINOV2_MODEL` set to its absolute path. The app verifies the qualified artifact before loading it. The upstream DINOv2 weights and license notices are listed in the [encoder research](phase-1/milestone-18-image-encoder-research.md#conversion-and-artifact-provenance).
+
+Open **Index**, select **All accounts** or an individual account, and choose **Start indexing**. The job uses retained thumbnails, runs on this Mac and uses zero metered calls. **Stop** keeps progress and **Resume** continues the same work set. New imports and updated thumbnails become eligible for a later Index job. If indexing fails, select **View progress** in Problems to see the job. Import or update photos to repair missing thumbnails.
+
+Select a photo in Browse or Search and choose **Find similar photos**. The account filter applies to the results and the source photo stays fixed until you choose another anchor. **Back to search** restores the previous text search. Index coverage describes the available thumbnail vectors. Reopen the app to recover a missing or failed app-owned vector index from its saved vectors. Approximate similarity can miss eligible matches and does not establish photo identity.
+
 ## Find and explore photos
 
 Open **Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.

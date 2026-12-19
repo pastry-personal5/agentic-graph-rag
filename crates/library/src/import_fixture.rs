@@ -168,6 +168,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "9-populated" => (9, true),
         "10-populated" => (10, true),
         "11-populated" => (11, true),
+        "12-populated" => (12, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -268,6 +269,9 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                          description: 'prior-description'})-[:AGR_CLAIM_OF]->(m)",
             );
         }
+        if from >= 12 {
+            fixture.query("MATCH (m:AGRMedia {id:'m'}) SET m.place_input = m.photo_input");
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
@@ -292,7 +296,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             7 => 531,
             8 => 533,
             9 | 10 => 534,
-            11 => 535,
+            11 | 12 => 535,
             _ if populated => 5,
             _ => 0,
         }
@@ -339,6 +343,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_video_frame_key",
             "DROP CONSTRAINT agr_video_frame_key",
             "AGRVideoFrame",
+        ),
+        12 => (
+            "agr_photo_embedding_dinov2_media",
+            "DROP CONSTRAINT agr_photo_embedding_dinov2_media",
+            "AGRPhotoEmbeddingDinov2",
         ),
         _ => (
             "agr_media_unknown",
@@ -574,7 +583,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=11 => 521,
+            3 | 5..=12 => 521,
             _ => 1,
         };
         assert_eq!(
@@ -623,6 +632,14 @@ fn disposable_neo4j_upgrades_a_previous_library() {
 
     if from == 6 {
         verify_update_migration(&fixture);
+    }
+
+    if from == 12 {
+        // The upgraded store can persist the float-list representation and
+        // index it without a store-format conversion or native VECTOR property.
+        fixture.query("MATCH (m:AGRMedia {id:'m'}) CREATE (e:AGRPhotoEmbeddingDinov2 {media_id:m.id, current:true, values:[i IN range(1,384) | CASE WHEN i = 1 THEN 1.0 ELSE 0.0 END]})-[:AGR_EMBEDDING_OF]->(m)");
+        assert_eq!(fixture.query("MATCH (e:AGRPhotoEmbeddingDinov2) RETURN size(e.values), vector.similarity.cosine(e.values,e.values)"), [[json!(384),json!(1.0)]]);
+        fixture.query("MATCH (e:AGRPhotoEmbeddingDinov2) DETACH DELETE e");
     }
 
     // A missing definition blocks imports after the upgrade too.

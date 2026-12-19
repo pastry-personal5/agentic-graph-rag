@@ -75,7 +75,7 @@ impl Action {
                 root,
                 filters,
             } => {
-                let Some(availability) = db
+                let Some(mut availability) = db
                     .graph_availability(node.clone(), filters.clone(), Some(root.clone()))?
                     .value
                     .filter(|value| value.revision == revision)
@@ -92,6 +92,9 @@ impl Action {
                     else {
                         return Ok(None);
                     };
+                    if page.similarity.is_some() {
+                        availability.similarity = page.similarity;
+                    }
                     pages.push((group, page));
                 }
                 Ok(Some(Data::Pages {

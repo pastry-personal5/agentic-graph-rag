@@ -13,6 +13,8 @@ Item {
     readonly property var view: JSON.parse(controller.view)
     property bool searchMode: false
     property bool graphAvailable: false
+    property bool similarityAvailable: false
+    signal findSimilar(string media, string account)
     signal showInGraph(string media, string account)
     readonly property var detail: searchMode && (view.count ?? 0) > 1 ? null : view.details
     readonly property var photo: detail?.row
@@ -155,6 +157,14 @@ Item {
                 Layout.fillWidth: true
                 visible: !root.upgradeRequired && root.view.status !== "unavailable" && (!root.searchMode || Boolean(root.photo))
                 spacing: 12
+
+                ShellButton {
+                    objectName: "findSimilarPhotos"
+                    visible: root.similarityAvailable && root.photo?.kind === "photo"
+                        && !root.view.bulkSelection && (root.view.count ?? 0) <= 1
+                    text: qsTr("Find similar photos")
+                    onClicked: root.findSimilar(root.photo.id, root.view.account ?? "")
+                }
 
                 ShellButton {
                     objectName: "showInGraph"

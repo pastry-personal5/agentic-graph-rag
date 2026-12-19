@@ -2,6 +2,8 @@
 //! recorded output, and the scenarios need a disposable Neo4j instance.
 
 mod import;
+mod index;
+
 mod jobs;
 
 use crate::Services;
@@ -43,6 +45,7 @@ impl IntoServices for &Arc<Writable> {
             library: self.clone(),
             ai: None,
             media: media(),
+            photo_encoder: None,
         }
     }
 }

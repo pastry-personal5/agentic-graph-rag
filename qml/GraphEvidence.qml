@@ -47,7 +47,8 @@ ColumnLayout {
         Layout.fillWidth: true
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        text: root.relation ? qsTr("%1 → %2 → %3").arg(GraphLabels.title(root.header.from))
+        text: root.relation ? (root.relation.kind === "similarity"
+            ? qsTr("%1 ↔ %2 ↔ %3") : qsTr("%1 → %2 → %3")).arg(GraphLabels.title(root.header.from))
             .arg(GraphLabels.relation(root.relation.kind)).arg(GraphLabels.title(root.header.to)) : ""
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
@@ -59,6 +60,7 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: root.claim ? GraphLabels.status(root.claim.origin, root.claim.provisional)
+            : root.relation?.kind === "similarity" ? qsTr("Visual resemblance · cosine %1").arg(Number(root.relation.score).toFixed(3))
             : root.relation?.kind === "next" ? root.relation.accountAddress ?? qsTr("Observed in Google Photos") : ""
         color: palette.placeholderText
     }
@@ -185,6 +187,10 @@ ColumnLayout {
                 claim.prompt ? qsTr("Prompt %1").arg(claim.prompt) : "",
                 claim.created != null ? qsTr("Recorded %1").arg(new Date(claim.created).toLocaleString()) : ""
             ] : [
+                relation?.profile ? qsTr("Encoder %1").arg(relation.profile) : "",
+                relation?.recipe != null ? qsTr("Thumbnail recipe %L1").arg(relation.recipe) : "",
+                relation?.firstThumbnail ? qsTr("Source thumbnail %1").arg(relation.firstThumbnail) : "",
+                relation?.secondThumbnail ? qsTr("Related thumbnail %1").arg(relation.secondThumbnail) : "",
                 relation?.account ? qsTr("Account %1").arg(relation.account) : "",
                 relation?.job ? qsTr("Job %1").arg(relation.job) : "",
                 relation?.step != null ? qsTr("Step %L1").arg(relation.step) : "",

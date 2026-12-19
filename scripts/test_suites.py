@@ -72,6 +72,7 @@ SUITES = {
     "qml-search": Suite("qml", ("tst_LibrarySearch.qml",), ("qml/Search", "qml/BulkRemovalSheet", "tests/tst_LibrarySearch.qml"), "Qt Quick"),
     "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
     "qml-import": Suite("qml", ("tst_ImportJobs.qml",), ("qml/Import", "qml/Job", "qml/GoogleAccountField", "qml/CapturePlaceSheet", "tests/tst_ImportJobs.qml"), "Qt Quick"),
+    "qml-index": Suite("qml", ("tst_IndexSetup.qml",), ("qml/Index", "tests/tst_IndexSetup.qml"), "Qt Quick"),
     "qml-analysis": Suite("qml", ("tst_analyze.qml",), ("qml/Analyze", "tests/tst_analyze.qml"), "Qt Quick"),
     "qml-update": Suite("qml", ("tst_UpdateSetup.qml",), ("qml/Update", "tests/tst_UpdateSetup.qml"), "Qt Quick"),
     "qml-settings": Suite("qml", ("tst_Settings.qml",), ("qml/Settings", "qml/OllamaSettingsSheet", "qml/OmlxSettingsSheet", "tests/tst_Settings.qml"), "Qt Quick"),
@@ -93,6 +94,8 @@ database("db-jobs", "disposable_neo4j_runs_the_job_queue disposable_neo4j_accoun
 database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources disposable_neo4j_describes_takeout_videos disposable_neo4j_waits_for_a_video_assignment_without_holding_photos disposable_neo4j_meters_and_recovers_video_frames disposable_neo4j_fences_video_frames_on_removal_and_cancel disposable_neo4j_describes_videos_from_archives_once disposable_neo4j_stops_video_work_when_the_export_changes", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
 database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims disposable_neo4j_drops_video_evidence_from_a_superseded_rendition disposable_neo4j_reuses_verified_video_findings_after_repair", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
 database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resolves_sidecar_and_video_places disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
+database("db-index", "disposable_neo4j_indexes_and_retrieves_photos", "crates/library/src/similarity crates/workflows/src/index.rs crates/workflows/src/tests/index.rs crates/domain/src/similarity.rs")
+database("similarity-scale", "disposable_neo4j_scales_similarity_reader", "", "expensive-db")
 database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/library/src/graph crates/domain/src/graph.rs")
 database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
@@ -202,6 +205,8 @@ class Run:
             command.append(selector)
         if ignored:
             command += ["--", "--ignored", "--exact"]
+            if level == "expensive-db":
+                command.append("--nocapture")
         elif not selector:
             skip = [prefix for name in self.excluded if SUITES[name].level == level for prefix in SUITES[name].selectors if prefix]
             if skip:
@@ -318,7 +323,7 @@ class Run:
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "11-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "12-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

@@ -14,7 +14,8 @@ Item {
     signal chosen
 
     readonly property var line: route.edge
-    readonly property color edgeColor: selected ? "#d6baff" : line.kind === "next" ? "#7ac4d7" : "#858799"
+    readonly property bool similar: line.kind === "similarity"
+    readonly property color edgeColor: selected ? "#d6baff" : line.kind === "next" ? "#7ac4d7" : similar ? "#bca8dc" : "#858799"
     readonly property real arrowAngle: Math.atan2(route.by - route.cy, route.bx - route.cx)
     readonly property real arrowSize: 9 / zoom
 
@@ -25,6 +26,7 @@ Item {
             strokeWidth: (root.selected ? 2.2 : 1.3) / root.zoom
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
+            strokeStyle: root.similar ? ShapePath.DashLine : ShapePath.SolidLine
             startX: root.route.ax
             startY: root.route.ay
             PathQuad {
@@ -36,7 +38,7 @@ Item {
         }
         ShapePath {
             strokeWidth: -1
-            fillColor: root.edgeColor
+            fillColor: root.similar ? "transparent" : root.edgeColor
             startX: root.route.bx
             startY: root.route.by
             PathLine {

@@ -4,6 +4,7 @@
 pub mod analyze;
 pub mod describe;
 pub mod import;
+mod index;
 pub mod runner;
 pub mod services;
 

@@ -1,7 +1,7 @@
 //! The services that composition supplies to each workflow.
 
 use agr_ai::execution as ai_execution;
-use agr_domain::{ai::ProfileSnapshots, media::MediaDecoder};
+use agr_domain::{ai::ProfileSnapshots, media::MediaDecoder, similarity::PhotoEncoder};
 use agr_library::Writable;
 use std::sync::Arc;
 
@@ -11,6 +11,7 @@ pub struct Services {
     /// `None` when no AI backend is configured.
     pub ai: Option<Arc<ai_execution::Service>>,
     pub media: Arc<dyn MediaDecoder>,
+    pub photo_encoder: Option<Arc<dyn PhotoEncoder>>,
 }
 
 impl Services {
@@ -25,6 +26,7 @@ impl Services {
             library: Arc::new(library),
             ai,
             media,
+            photo_encoder: None,
         }
     }
 }

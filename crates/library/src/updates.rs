@@ -649,6 +649,7 @@ fn write_occurrence(
             "observed": observed, "now": now, "thumbnail": thumbnail,
             "utc": keys.utc.map(|key| key.to_string()), "local": keys.local.map(|key| key.to_string())}),
     )?;
+    super::similarity::invalidate(transaction, vec![json!(id)])?;
     Ok(())
 }
 

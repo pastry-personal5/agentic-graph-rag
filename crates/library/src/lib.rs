@@ -19,6 +19,7 @@ mod removal;
 pub mod search;
 mod sessions;
 mod settings;
+pub mod similarity;
 mod tasks;
 mod updates;
 mod viewer_browse;
@@ -314,6 +315,7 @@ impl Connection {
             });
         }
         store.initialize(&bound.library_id)?;
+        let _ = store.ensure_photo_vector_index(false);
         let Decision::Open(library) = store.inspect()?.decide(None, Some(&bound.library_id))?
         else {
             return Err(Failure::RequiredIndex);

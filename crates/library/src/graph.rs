@@ -8,7 +8,7 @@ use crate::{
 use agr_domain::graph::{
     AnalysisState, Availability, Coverage, Cursor, Direction, EntityNode, Filters, GROUPS,
     MediaNode, Node, NodeId, Page, PagePosition, RelationDetails, RelationId, RelationKind,
-    Relationship, Request,
+    Relationship, Request, SimilarityStatus,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +21,9 @@ impl Browse {
         cursor: Option<&Cursor>,
     ) -> Result<Observed<Option<Page>>, Failure> {
         let request = request.bounded();
+        if request.kind == RelationKind::Similarity {
+            return self.graph_similarity_page(request, cursor);
+        }
         let read = self.consistent(|db| {
             let revision = db.revision()?;
             if cursor.is_some_and(|cursor| {
@@ -40,6 +43,7 @@ impl Browse {
                     session: db.session,
                     revision,
                     after: rows.last().ok_or(Failure::Protocol)?.1.clone(),
+                    similarity: None,
                 })
             } else {
                 None
@@ -57,6 +61,7 @@ impl Browse {
                 neighbors: nodes.into_values().collect(),
                 relationships,
                 next,
+                similarity: None,
                 revision,
             }))
         })?;
@@ -87,7 +92,7 @@ impl Browse {
             let node = db
                 .graph_nodes(&BTreeSet::from([focus.clone()]))?
                 .remove(&focus);
-            let groups = if node.is_some() {
+            let mut groups = if node.is_some() {
                 db.available_groups(
                     &focus,
                     &filters,
@@ -106,8 +111,28 @@ impl Browse {
                 Some(Node::Media(media)) => db.rejected_graph_decisions(&media.position.id)?,
                 _ => (vec![], false),
             };
+            let similarity = match &node {
+                Some(Node::Media(media)) if media.kind == "photo" && !filters.hide_similarity => {
+                    use agr_domain::similarity::Unavailable::*;
+                    Some(match db.similarity_anchor_status(&media.position.id) {
+                        Ok(None) => SimilarityStatus::Ready,
+                        Ok(Some(AnchorMissing | AnchorUnindexed)) => SimilarityStatus::Unindexed,
+                        Ok(Some(IndexPopulating)) => SimilarityStatus::Populating,
+                        Ok(Some(IndexUnavailable)) => SimilarityStatus::Unavailable,
+                        Err(_) => SimilarityStatus::Failed,
+                    })
+                }
+                _ => None,
+            };
+            if similarity == Some(SimilarityStatus::Ready) {
+                groups.push((
+                    (RelationKind::Similarity, Direction::Outgoing),
+                    agr_domain::graph::PAGE_SIZE,
+                ));
+            }
             Ok(Availability {
                 node,
+                similarity,
                 hidden_relationships: groups.is_empty() && !unfiltered.is_empty(),
                 unfiltered_claims: unfiltered
                     .iter()
@@ -186,6 +211,7 @@ impl Browse {
                 total: number(&value["total"])?,
                 described: number(&value["described"])?,
                 waiting: number(&value["waiting"])?,
+                photo_index_coverage: db.similarity_coverage(None).ok().map(|coverage| (coverage.indexed, coverage.total)),
             })
         })?;
         Ok(Observed {
@@ -194,6 +220,140 @@ impl Browse {
             observed: read.observed,
             value: (read.started == read.observed).then_some(read.value),
         })
+    }
+
+    fn graph_similarity_page(
+        &self,
+        request: Request,
+        cursor: Option<&Cursor>,
+    ) -> Result<Observed<Option<Page>>, Failure> {
+        use crate::similarity::SimilarResult;
+        use agr_domain::similarity::{Cutoff, DISPLAY_CUTOFF, PROFILE};
+        let revision = self.revision()?;
+        let empty = |similarity| Page {
+            focus: None,
+            neighbors: vec![],
+            relationships: vec![],
+            next: None,
+            similarity,
+            revision,
+        };
+        let reply = |value| Observed {
+            baseline: revision,
+            started: revision,
+            observed: revision,
+            value,
+        };
+        let NodeId::Media(anchor) = &request.focus else {
+            return Ok(reply(Some(empty(None))));
+        };
+        if request.filters.hide_similarity || request.direction != Direction::Outgoing {
+            return Ok(reply(Some(empty(None))));
+        }
+        if cursor.is_some_and(|c| {
+            c.request != request
+                || c.session != self.session
+                || c.library != self.binding.library_id
+                || c.revision != revision
+                || c.similarity.is_none()
+        }) {
+            return Ok(reply(None));
+        }
+        let cutoff = Cutoff::new(DISPLAY_CUTOFF).expect("raw cosine cutoff");
+        let page = match self.similar_photos(
+            anchor,
+            None,
+            cutoff,
+            request.size,
+            cursor.and_then(|c| c.similarity.as_ref()),
+        ) {
+            Ok(SimilarResult::Page(page)) if page.revision == revision => page,
+            Ok(SimilarResult::Page(_) | SimilarResult::Restart) => return Ok(reply(None)),
+            Ok(SimilarResult::Unavailable(reason)) => {
+                use agr_domain::similarity::Unavailable::*;
+                let status = match reason {
+                    AnchorMissing | AnchorUnindexed => SimilarityStatus::Unindexed,
+                    IndexPopulating => SimilarityStatus::Populating,
+                    IndexUnavailable => SimilarityStatus::Unavailable,
+                };
+                return Ok(reply(Some(empty(Some(status)))));
+            }
+            Err(_) => return Ok(reply(Some(empty(Some(SimilarityStatus::Failed))))),
+        };
+        let mut ids = BTreeSet::from([request.focus.clone()]);
+        ids.extend(
+            page.rows
+                .iter()
+                .map(|item| NodeId::Media(item.row.position.id.clone())),
+        );
+        let mut nodes = self.graph_nodes(&ids)?;
+        let focus = nodes.remove(&request.focus);
+        let Some(Node::Media(source)) = &focus else {
+            return Ok(reply(None));
+        };
+        let Some(source_thumbnail) = &source.thumbnail else {
+            return Ok(reply(None));
+        };
+        let mut relationships = Vec::new();
+        for item in &page.rows {
+            let Some(thumbnail) = &item.row.thumbnail else {
+                continue;
+            };
+            let id = &item.row.position.id;
+            let (first, second, a, b) = if anchor < id {
+                (anchor, id, source_thumbnail, thumbnail)
+            } else {
+                (id, anchor, thumbnail, source_thumbnail)
+            };
+            relationships.push(Relationship {
+                id: RelationId::Similarity {
+                    first: first.clone(),
+                    second: second.clone(),
+                    profile: PROFILE.into(),
+                },
+                from: NodeId::Media(first.clone()),
+                to: NodeId::Media(second.clone()),
+                details: RelationDetails::Similarity {
+                    score_millionths: (item.score * 1_000_000.0).round() as i64,
+                    profile: PROFILE.into(),
+                    first_thumbnail: a.digest.clone(),
+                    second_thumbnail: b.digest.clone(),
+                    recipe: a.recipe,
+                },
+            });
+        }
+        if self.revision()? != revision {
+            return Ok(reply(None));
+        }
+        let similarity = if relationships.is_empty() {
+            if page.ranking == agr_domain::similarity::Ranking::Exact {
+                SimilarityStatus::ExactEmpty
+            } else {
+                SimilarityStatus::ApproximateEmpty
+            }
+        } else {
+            SimilarityStatus::Ready
+        };
+        Ok(reply(Some(Page {
+            focus,
+            similarity: Some(similarity),
+            neighbors: nodes.into_values().collect(),
+            relationships,
+            next: page.next.map(|token| Cursor {
+                request,
+                library: self.binding.library_id.clone(),
+                session: self.session,
+                revision,
+                after: PagePosition {
+                    namespace: String::new(),
+                    neighbor: String::new(),
+                    key: String::new(),
+                    other_key: String::new(),
+                },
+                similarity: Some(token),
+            }),
+            revision,
+        })))
     }
 
     fn graph_relationships(
@@ -314,6 +474,7 @@ fn page_parameters(request: &Request, cursor: Option<&Cursor>) -> Value {
 
 fn statement(request: &Request, existence: bool) -> Option<String> {
     match request.kind {
+        RelationKind::Similarity => None,
         RelationKind::Claim => {
             let (pattern, direction_filter, namespace, neighbor, category) = match (&request.focus, request.direction) {
                 (NodeId::Media(_), Direction::Outgoing) => (
@@ -386,6 +547,7 @@ fn read_relationship(
         other_key: string(&value["other_key"])?,
     };
     let (id, details) = match kind {
+        RelationKind::Similarity => return Err(Failure::Protocol),
         RelationKind::Claim => (
             RelationId::Claim(position.key.clone()),
             RelationDetails::Claim {

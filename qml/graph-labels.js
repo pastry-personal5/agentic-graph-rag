@@ -1,7 +1,7 @@
 .pragma library
 
 function relationKeys() {
-    return ["next", "depicts", "shows_activity", "taken_during", "taken_at", "took_place_at", "captured_on", "has_theme"]
+    return ["next", "similarity", "depicts", "shows_activity", "taken_during", "taken_at", "took_place_at", "captured_on", "has_theme"]
 }
 
 function categoryKeys() {
@@ -11,6 +11,7 @@ function categoryKeys() {
 function relation(kind) {
     switch (kind) {
     case "next": return qsTr("Observed Next")
+    case "similarity": return qsTr("Similarity")
     case "depicts": return qsTr("Depicts")
     case "shows_activity": return qsTr("Shows activity")
     case "taken_during": return qsTr("Taken during")

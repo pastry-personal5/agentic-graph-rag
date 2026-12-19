@@ -61,7 +61,11 @@ Dialog {
     }
 
     contentItem: Label {
-        text: qsTr("The import for %1 will end and cannot be resumed. Everything it has already saved stays in the library.").arg(GoogleAccounts.display(root.account))
+        text: root.job?.kind === "index"
+            ? qsTr("The index job for %1 will end and cannot be resumed. Indexed photos stay indexed.")
+                .arg(GoogleAccounts.display(root.account) || qsTr("All accounts"))
+            : qsTr("The import for %1 will end and cannot be resumed. Everything it has already saved stays in the library.")
+                .arg(GoogleAccounts.display(root.account))
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
     }

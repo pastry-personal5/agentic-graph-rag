@@ -21,6 +21,7 @@ fn read(db: &Browse, input: &str, account: Option<&str>, cursor: Option<&Cursor>
 fn disposable_neo4j_searches_current_library() {
     let fixture = FixtureLibrary::new();
     fixture.initialize();
+    fixture.query("DROP INDEX agr_photo_vector_dinov2");
     let db = fixture.browse(5);
     assert!(read(&db, "", None, None).unwrap().accounts.is_empty());
     fixture.query(

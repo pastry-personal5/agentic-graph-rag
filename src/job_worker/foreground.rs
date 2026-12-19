@@ -163,6 +163,7 @@ impl Service {
                 Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
                 Outcome::CallLimit => Some(Reason::CallLimit),
                 Outcome::Waiting(reason) => Some(Reason::Wait(reason)),
+                Outcome::IndexModelUnavailable => Some(Reason::IndexModel),
                 Outcome::Place(reason) => Some(Reason::Place(reason)),
             };
             let unsettled = reason.and_then(|reason| {

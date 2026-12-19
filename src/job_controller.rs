@@ -49,7 +49,30 @@ mod ffi {
         #[qproperty(QString, setup, READ = setup, NOTIFY = setup_changed)]
         #[qproperty(QString, analysisHistory, READ = analysis_history, NOTIFY = analysis_history_changed)]
         #[qproperty(QString, analysisSetup, READ = analysis_setup, NOTIFY = analysis_setup_changed)]
+        #[qproperty(QString, indexHistory, READ = index_history, NOTIFY = index_history_changed)]
+        #[qproperty(QString, indexSetup, READ = index_setup, NOTIFY = index_setup_changed)]
         type JobController = super::JobControllerRust;
+
+        fn index_history(self: &JobController) -> QString;
+        fn index_setup(self: &JobController) -> QString;
+        #[qinvokable]
+        #[cxx_name = "estimateIndex"]
+        fn estimate_index(self: Pin<&mut JobController>, account: &QString);
+        #[qinvokable]
+        #[cxx_name = "startIndex"]
+        fn start_index(self: Pin<&mut JobController>, account: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreIndexHistory"]
+        fn more_index_history(self: &JobController);
+        #[qsignal]
+        #[cxx_name = "indexHistoryChanged"]
+        fn index_history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "indexSetupChanged"]
+        fn index_setup_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "startedIndex"]
+        fn started_index(self: Pin<&mut JobController>, id: QString);
 
         fn analysis_history(self: &JobController) -> QString;
         fn analysis_setup(self: &JobController) -> QString;
@@ -383,6 +406,11 @@ pub struct JobControllerRust {
     slideshow: (&'static str, u32),
     update_history: Vec<Job>,
     more_update_history: bool,
+    index_history: Vec<Job>,
+    more_index_history: bool,
+    index_estimate: Value,
+    index_request: u64,
+    index_pending: Option<(String, Option<String>)>,
     analysis_history: Vec<Job>,
     more_analysis_history: bool,
     analysis_estimate: Value,
@@ -555,6 +583,58 @@ impl ffi::JobController {
             &json!({"rows": self.rust().update_history.iter().map(job_row).collect::<Vec<_>>(),
             "more": self.more_update_history}),
         )
+    }
+
+    fn index_history(&self) -> QString {
+        text(
+            &json!({"rows":self.rust().index_history.iter().map(job_row).collect::<Vec<_>>(),
+            "more":self.more_index_history}),
+        )
+    }
+
+    fn index_setup(&self) -> QString {
+        text(&self.index_estimate)
+    }
+
+    fn estimate_index(mut self: Pin<&mut Self>, account: &QString) {
+        let account = account.to_string();
+        let request = self.index_request + 1;
+        self.as_mut().rust_mut().index_request = request;
+        self.send(Command::EstimateIndex {
+            request,
+            account: (!account.is_empty()).then_some(account),
+        });
+    }
+
+    fn start_index(mut self: Pin<&mut Self>, account: &QString) {
+        if self.index_pending.is_none() {
+            let Ok(id) = agr_library::new_id() else {
+                return self.refused(QString::from("unavailable"));
+            };
+            let account = account.to_string();
+            self.as_mut().rust_mut().index_pending =
+                Some((id, (!account.is_empty()).then_some(account)));
+        }
+        if let Some((id, account)) = &self.index_pending {
+            self.send(Command::StartIndex {
+                id: id.clone(),
+                account: account.clone(),
+            });
+        }
+    }
+
+    fn more_index_history(&self) {
+        if let Some(last) = self
+            .rust()
+            .index_history
+            .last()
+            .filter(|_| self.more_index_history)
+        {
+            self.send(Command::History(
+                Kind::Index,
+                Some((last.created_ms, last.id.clone())),
+            ));
+        }
     }
 
     fn analysis_history(&self) -> QString {
@@ -1076,6 +1156,10 @@ impl ffi::JobController {
                             state.more_update_history = rows.len() == HISTORY_PAGE;
                             &mut state.update_history
                         }
+                        Kind::Index => {
+                            state.more_index_history = rows.len() == HISTORY_PAGE;
+                            &mut state.index_history
+                        }
                         Kind::Analyze | Kind::Remove => {
                             state.more_analysis_history = rows.len() == HISTORY_PAGE;
                             &mut state.analysis_history
@@ -1095,6 +1179,7 @@ impl ffi::JobController {
                 match kind {
                     Kind::Import => self.history_changed(),
                     Kind::Update => self.update_history_changed(),
+                    Kind::Index => self.index_history_changed(),
                     Kind::Analyze | Kind::Remove => self.analysis_history_changed(),
                 }
             }
@@ -1211,7 +1296,27 @@ impl ffi::JobController {
                 }
                 self.analysis_setup_changed();
             }
+            Update::IndexEstimate {
+                epoch,
+                request,
+                value,
+            } if epoch == current && request == self.index_request => {
+                self.as_mut().rust_mut().index_estimate =
+                    value.unwrap_or_else(|| json!({"failed":true}));
+                self.index_setup_changed();
+            }
             Update::Started(job) => {
+                if job.payload.kind() == Kind::Index {
+                    if self
+                        .index_pending
+                        .as_ref()
+                        .is_some_and(|(id, _)| id == &job.id)
+                    {
+                        self.as_mut().rust_mut().index_pending = None;
+                        self.started_index(QString::from(job.id.as_str()));
+                    }
+                    return;
+                }
                 // Browse queued it. The Jobs tab shows it from the queue.
                 if job.payload.kind() == Kind::Remove {
                     return;
@@ -1277,6 +1382,11 @@ impl ffi::JobController {
                 current.import_accounts.clear();
                 current.update_history.clear();
                 current.more_update_history = false;
+                current.index_history.clear();
+                current.more_index_history = false;
+                current.index_estimate = Value::Null;
+                current.index_pending = None;
+                current.index_request += 1;
                 current.analysis_history.clear();
                 current.more_analysis_history = false;
                 current.analysis_estimate = Value::Null;
@@ -1301,6 +1411,8 @@ impl ffi::JobController {
             self.as_mut().history_changed();
             self.as_mut().setup_changed();
             self.as_mut().update_history_changed();
+            self.as_mut().index_history_changed();
+            self.as_mut().index_setup_changed();
             self.as_mut().analysis_history_changed();
             self.as_mut().analysis_setup_changed();
             self.as_mut().opened_update_changed();
@@ -1325,6 +1437,7 @@ impl ffi::JobController {
                     let rows = match kind {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
+                        Kind::Index => &mut state.index_history,
                         Kind::Analyze | Kind::Remove => &mut state.analysis_history,
                     };
                     // Older jobs that are not loaded stay on their page.
@@ -1339,6 +1452,7 @@ impl ffi::JobController {
                     match kind {
                         Kind::Import => self.as_mut().history_changed(),
                         Kind::Update => self.as_mut().update_history_changed(),
+                        Kind::Index => self.as_mut().index_history_changed(),
                         Kind::Analyze | Kind::Remove => self.as_mut().analysis_history_changed(),
                     }
                 }

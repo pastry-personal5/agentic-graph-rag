@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod schema;
+pub(crate) use schema::VectorIndexState;
 
 /// A lock waiter can follow a transaction abandoned for the server's 60-second
 /// idle limit.
@@ -126,6 +127,15 @@ impl<'a> Store<'a> {
         )
     }
 
+    pub(super) fn select_with_timeout(
+        &self,
+        statement: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Vec<Vec<Value>>, Failure> {
+        self.query(&self.target.database, statement, params, timeout)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture_query(&self, statement: &str) -> Result<Vec<Vec<Value>>, Failure> {
         self.read(statement)
@@ -165,6 +175,13 @@ impl<'a> Store<'a> {
         let (status, response) =
             self.transport
                 .request(c"POST", &path, &body, Some(self.password), timeout)?;
+        #[cfg(feature = "test-support")]
+        if std::env::var_os("AGR_FIXTURE_SETTINGS").is_some()
+            && let Ok(value) = serde_json::from_slice::<Value>(&response)
+            && let Some(error) = value.pointer("/errors/0/message")
+        {
+            eprintln!("fixture query error: {error}\n{statement}");
+        }
         parse_response(status, &response)
     }
 }
@@ -196,6 +213,13 @@ impl Transaction<'_> {
             Some(self.store.password),
             timeout,
         )?;
+        #[cfg(feature = "test-support")]
+        if std::env::var_os("AGR_FIXTURE_SETTINGS").is_some()
+            && let Ok(value) = serde_json::from_slice::<Value>(&response)
+            && let Some(error) = value.pointer("/errors/0/message")
+        {
+            eprintln!("fixture query error: {error}\n{statement}");
+        }
         parse_response(status, &response)
     }
 

@@ -1,6 +1,8 @@
 //! Native media recognition with Image I/O and AVFoundation, and photo
 //! encoding with Qt Gui. Implements the domain `MediaDecoder` port.
 
+pub mod photo_encoder;
+
 use agr_domain::ai::Kind;
 use agr_domain::import::{
     Issue, Observation, Origin, Place, exif_time, iso6709, quicktime_capture,

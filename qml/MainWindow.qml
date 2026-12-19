@@ -14,6 +14,10 @@ ScaffoldWindow {
     required property var openPanel
     property var browseController: null
     property var searchController: null
+    property var similarityController: null
+    property bool similarityActive: false
+    property real textSearchScroll: 0
+    readonly property var activeSearchController: similarityActive ? similarityController : searchController
     property var graphController: null
     property bool graphForceLayout: false
     property string graphFilters: "{}"
@@ -24,7 +28,7 @@ ScaffoldWindow {
     onGraphForceLayoutChanged: graphController?.setLayout(graphForceLayout)
     onGraphFiltersChanged: graphController?.setFilters(graphFilters)
     property string searchDraft: ""
-    readonly property var searchView: searchController ? JSON.parse(searchController.view) : ({})
+    readonly property var searchView: activeSearchController ? JSON.parse(activeSearchController.view) : ({})
     readonly property bool searchActive: destinations[selectedDestination].id === "open_search"
     readonly property bool findAvailable: mainCommandsAvailable && libraryState === "ready"
         && searchController !== null && !importUpgrade
@@ -63,6 +67,10 @@ ScaffoldWindow {
     }
 
     readonly property var openedUpdate: JSON.parse(jobController.openedUpdate ?? '{"id":"","job":null}')
+    readonly property var indexHistory: JSON.parse(jobController.indexHistory ?? '{"rows":[],"more":false}')
+    readonly property var indexSetup: JSON.parse(jobController.indexSetup ?? "{}")
+    property string indexJobId: ""
+    readonly property bool indexActive: destinations[selectedDestination].id === "open_index"
     readonly property var analysisHistory: JSON.parse(jobController.analysisHistory ?? '{"rows":[],"more":false}')
     readonly property var analysisSetup: JSON.parse(jobController.analysisSetup ?? "{}")
     property string importJobId: ""
@@ -87,7 +95,7 @@ ScaffoldWindow {
         && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
     readonly property var selectedJob: !browserOpen && jobsAvailable
-        ? (analysisActive || (importActive && importView === "history") ? openedImport.job
+        ? (indexActive || analysisActive || (importActive && importView === "history") ? openedImport.job
             : updateActive ? openedUpdate.job : null) : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
@@ -129,6 +137,7 @@ ScaffoldWindow {
         {id: "open_graph", label: qsTr("Traverse"), menu: qsTr("Open Traverse"), icon: "graph", description: ""},
         {id: "open_import", label: qsTr("Import"), menu: qsTr("Open Import"), icon: "import", description: ""},
         {id: "open_update_library", label: qsTr("Update"), menu: qsTr("Open Update"), icon: "update", description: qsTr("Library updates will be available here.")},
+        {id: "open_index", label: qsTr("Index"), menu: qsTr("Open Index"), icon: "browse", description: ""},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
         {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")}
     ]
@@ -183,6 +192,28 @@ ScaffoldWindow {
             (workspace.listItem as BrowseTimeline)?.focusTimeline()
     }
 
+    function showSimilar(media: string, account: string): void {
+        if (!similarityController || media === "")
+            return
+        if (searchActive && !similarityActive)
+            textSearchScroll = (workspace.listItem as SearchResults)?.scrollPosition() ?? 0
+        browserOpen = false
+        similarityActive = true
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
+        similarityController.findSimilar(media, account)
+    }
+
+    function returnToTextSearch(focusQuery: bool): void {
+        const wasSimilar = similarityActive
+        similarityActive = false
+        Qt.callLater(() => {
+            if (wasSimilar)
+                (workspace.listItem as SearchResults)?.restoreScroll(textSearchScroll)
+            if (focusQuery)
+                focusSearch()
+        })
+    }
+
     function focusSearch(): void {
         if (searchActive && findAvailable && !browserOpen)
             (workspace.contentItem as SearchContent)?.focusQuery()
@@ -199,7 +230,7 @@ ScaffoldWindow {
             if (command === "find_photos" && findAvailable) {
                 browserOpen = false
                 selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
-                Qt.callLater(focusSearch)
+                returnToTextSearch(true)
             } else if (command === "open_google_photos") {
                 openBrowser()
             } else if (command === "close_google_photos") {
@@ -207,7 +238,9 @@ ScaffoldWindow {
             } else if (destination >= 0 && (command !== "open_graph" || graphAvailable)) {
                 browserOpen = false
                 selectedDestination = destination
-                if (analysisActive)
+                if (indexActive)
+                    showIndex(indexJobId)
+                else if (analysisActive)
                     showAnalysis(analysisJobId)
                 else if (importActive && showingAnalysisJob)
                     restoreImportSelection()
@@ -252,6 +285,9 @@ ScaffoldWindow {
             // A removal has no progress page: show the library it changes.
             browserOpen = false
             run("open_browse", null)
+        } else if (command === "new_index" || command === "view_progress" && job?.kind === "index") {
+            browserOpen = false
+            showIndex(command === "new_index" ? "" : job.id)
         } else if (command === "new_analysis" || command === "view_progress" && job?.kind === "analyze") {
             browserOpen = false
             showAnalysis(command === "new_analysis" ? "" : job.id)
@@ -362,6 +398,25 @@ ScaffoldWindow {
             jobController.open(importJobId)
     }
 
+    function showIndex(jobId: string): void {
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_index")
+        indexJobId = jobId
+        showingAnalysisJob = true
+        jobController.open(jobId)
+        if (jobId === "" && jobsAvailable)
+            jobController.estimateIndex(indexSetup?.account ?? "")
+        Qt.callLater(focusIndex)
+    }
+
+    function focusIndex(): void {
+        if (!indexActive || browserOpen || !mainWindowActive || consentOpen)
+            return
+        if (indexJobId !== "")
+            (workspace.listItem as ImportHistory)?.focusSelection()
+        else
+            (workspace.contentItem as IndexSetup)?.focusFirst()
+    }
+
     function showAnalysis(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_analyze")
         analysisJobId = jobId
@@ -412,6 +467,8 @@ ScaffoldWindow {
     }
 
     onJobsAvailableChanged: {
+        if (indexActive && jobsAvailable && indexJobId === "")
+            jobController.estimateIndex(indexSetup?.account ?? "")
         if (analysisActive && jobsAvailable && analysisJobId === "")
             jobController.estimateAnalysis("")
     }
@@ -428,6 +485,7 @@ ScaffoldWindow {
                     && (saved.analysisProgress?.succeeded ?? 0) > 0) {
                 root.browseController?.refresh()
                 root.searchController?.poll()
+                root.similarityController?.poll()
                 root.jobController.refreshReports()
                 if (root.browseActive)
                     (workspace.contentItem as BrowseDetails)?.refreshRemovedItems()
@@ -445,6 +503,10 @@ ScaffoldWindow {
         function onImportHistoryDeleted(id: string): void {
             if (root.importJobId === id)
                 root.importJobId = ""
+        }
+        function onStartedIndex(id: string): void {
+            if (root.indexActive)
+                root.showIndex(id)
         }
         function onStartedAnalysis(id: string): void {
             if (root.analysisActive)
@@ -496,7 +558,7 @@ ScaffoldWindow {
     Component {
         id: searchResultsPane
         SearchResults {
-            controller: root.searchController
+            controller: root.activeSearchController
             view: root.searchView
         }
     }
@@ -504,12 +566,16 @@ ScaffoldWindow {
     Component {
         id: searchContentPane
         SearchContent {
-            controller: root.searchController
+            controller: root.activeSearchController
             view: root.searchView
             draft: root.searchDraft
             upgradeRequired: root.importUpgrade
             canRemove: root.jobsAvailable && !root.importUpgrade
             onDraftEdited: value => root.searchDraft = value
+            similarityAvailable: root.similarityController !== null
+            onFindSimilar: (media, account) => root.showSimilar(media, account)
+            onBackToSearch: root.returnToTextSearch(true)
+            onGoToIndex: root.run("open_index", null)
             graphAvailable: root.graphAvailable
             onShowInGraph: (id, account) => root.showInGraph(id, account)
         }
@@ -528,6 +594,7 @@ ScaffoldWindow {
             onBrowseRequested: (media, account) => root.revealInBrowse(media, account)
             onGoToBrowse: root.run("open_browse", null)
             onGoToAnalyze: root.run("open_analyze", null)
+            onGoToIndex: root.run("open_index", null)
             onGoToImport: root.run("open_import", null)
         }
     }
@@ -536,6 +603,8 @@ ScaffoldWindow {
         id: browsePanes
         controller: root.browseController
         view: root.browseView
+        similarityAvailable: root.similarityController !== null
+        onFindSimilar: (media, account) => root.showSimilar(media, account)
         upgradeRequired: root.importUpgrade
         graphAvailable: root.graphAvailable
         onShowInGraph: (id, account) => root.showInGraph(id, account)
@@ -566,6 +635,19 @@ ScaffoldWindow {
         onDraftLimitEdited: value => root.importLimitDraft = value
         onDraftReimportEdited: value => root.importReimportDraft = value
         onAccountEdited: account => root.importAccount = account
+    }
+
+    IndexPanes {
+        id: indexPanes
+        controller: root.jobController
+        history: root.indexHistory
+        activeJobs: root.activeJobs
+        jobId: root.indexJobId
+        setup: root.indexSetup
+        job: root.openedImport.job
+        available: root.jobsAvailable
+        onCommandRequested: (command, job) => root.runJob(command, job)
+        onFocusRequested: root.focusIndex()
     }
 
     AnalyzePanes {
@@ -838,6 +920,7 @@ ScaffoldWindow {
                             : root.searchActive && root.searchController ? searchResultsPane
                             : root.browseActive && root.browseController ? browsePanes.browseListPane
                             : root.updateActive && root.jobsAvailable ? updatePanes.updateListPane
+                            : root.indexActive && root.jobsAvailable ? indexPanes.listPane
                             : root.analysisActive && root.jobsAvailable ? analyzePanes.analysisListPane
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
                             : root.graphActive ? null : root.destinationList
@@ -845,6 +928,9 @@ ScaffoldWindow {
                             : root.browseActive && root.browseController ? browsePanes.browseDetailsPane
                             : root.graphActive && root.graphAvailable ? graphPane
                             : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateSetupPane)
+                            : root.indexActive && root.jobsAvailable
+                                ? (root.indexJobId === "" ? indexPanes.setupPane
+                                    : root.openedImport.job?.kind === "index" ? indexPanes.progressPane : placeholderPane)
                             : root.analysisActive && root.jobsAvailable
                                 ? (root.analysisJobId === "" ? analyzePanes.analysisSetupPane
                                     : root.openedImport.job?.kind === "analyze" ? analyzePanes.analysisProgressPane : placeholderPane)

@@ -1,6 +1,6 @@
 //! Production dispatch for queued jobs. Foreground Update library has its own session lifecycle.
 
-use crate::{analyze, import, services::Services};
+use crate::{analyze, import, index, services::Services};
 use agr_domain::{
     import::Interruption,
     jobs::{Cancel, Job, JobRunner, Kind, Outcome, Report},
@@ -13,6 +13,7 @@ impl JobRunner for Runner {
         match job.payload.kind() {
             Kind::Import => import::runner::run(&self.0, job, cancel, report),
             Kind::Analyze => analyze::runner::run(&self.0, job, cancel, report),
+            Kind::Index => index::run(&self.0, job, cancel, report),
             Kind::Remove => self.0.library.run_removal(job, cancel, report),
             Kind::Update => Outcome::Interrupted(Interruption::NotRunning),
         }
@@ -26,7 +27,7 @@ impl JobRunner for Runner {
         match job.payload.kind() {
             Kind::Import => import::runner::source_ready(job),
             Kind::Remove => true,
-            Kind::Analyze | Kind::Update => false,
+            Kind::Analyze | Kind::Index | Kind::Update => false,
         }
     }
 }

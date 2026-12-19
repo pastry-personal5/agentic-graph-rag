@@ -44,7 +44,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 57] = [
+const DEFINITIONS: [Definition; 60] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -168,6 +168,21 @@ const DEFINITIONS: [Definition; 57] = [
     // rendition, sampling version, exact offset and window.
     unique("agr_video_frame_key", "AGRVideoFrame", &["key"]),
     index("agr_video_frame_media", "AGRVideoFrame", &["media_id"]),
+    unique(
+        "agr_photo_embedding_dinov2_media",
+        "AGRPhotoEmbeddingDinov2",
+        &["media_id"],
+    ),
+    unique(
+        "agr_index_work_entry",
+        "AGRIndexWork",
+        &["job_id", "media_id"],
+    ),
+    index(
+        "agr_index_work_state",
+        "AGRIndexWork",
+        &["job_id", "state", "media_id"],
+    ),
 ];
 
 // Installed on library open so development libraries already at schema 7 can
@@ -252,6 +267,17 @@ impl Definition {
     }
 }
 
+const VECTOR_INDEX: &str = "agr_photo_vector_dinov2";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VectorIndexState {
+    Missing,
+    Populating,
+    Online { id: u64, tracked_since: Option<i64> },
+    Failed,
+    Mismatched,
+}
+
 impl Store<'_> {
     pub fn inspect(&self) -> Result<Inspection, Failure> {
         let constraints = self.read(
@@ -321,9 +347,9 @@ impl Store<'_> {
             _ => Graph::Foreign,
         };
         let foreign_schema = constraints.iter().any(|row| !planned(row))
-            || indexes
-                .iter()
-                .any(|row| !planned(row) && !default_lookup(row))
+            || indexes.iter().any(|row| {
+                !planned(row) && !default_lookup(row) && row.first() != Some(&json!(VECTOR_INDEX))
+            })
             || UPDATE_DEFINITIONS
                 .iter()
                 .any(|definition| definition.state(&constraints, &indexes) == Constraint::Invalid);
@@ -341,8 +367,103 @@ impl Store<'_> {
             foreign_schema,
             other_graph_data,
             upgrade_graph_data,
-            vector_ready: false,
+            vector_ready: indexes
+                .iter()
+                .any(|row| row.first() == Some(&json!(VECTOR_INDEX)))
+                && matches!(
+                    self.photo_vector_state(),
+                    Ok(VectorIndexState::Online { .. })
+                ),
         })
+    }
+
+    pub(crate) fn photo_vector_state(&self) -> Result<VectorIndexState, Failure> {
+        let rows = self.select(
+            "SHOW INDEXES YIELD name, id, type, state, entityType, labelsOrTypes,
+                 properties, indexProvider, options, trackedSince
+             WHERE name = $name RETURN id, type, state, entityType, labelsOrTypes,
+                 properties, indexProvider, options.indexConfig, trackedSince.epochMillis",
+            json!({"name": VECTOR_INDEX}),
+        )?;
+        let [row] = rows.as_slice() else {
+            return if rows.is_empty() {
+                Ok(VectorIndexState::Missing)
+            } else {
+                Err(Failure::Protocol)
+            };
+        };
+        let [
+            id,
+            kind,
+            state,
+            entity,
+            labels,
+            properties,
+            provider,
+            options,
+            tracked_since,
+        ] = row.as_slice()
+        else {
+            return Err(Failure::Protocol);
+        };
+        // Ownership is established by the exact name, schema and index configuration.
+        if kind != "VECTOR"
+            || entity != "NODE"
+            || labels != &json!(["AGRPhotoEmbeddingDinov2"])
+            || properties != &json!(["values", "current"])
+            || provider != "vector-2026.08"
+            || options["vector.dimensions"] != json!(agr_domain::similarity::DIMENSIONS)
+            || !options["vector.similarity_function"]
+                .as_str()
+                .is_some_and(|metric| metric.eq_ignore_ascii_case("cosine"))
+            || !options["vector.quantization.type"]
+                .as_str()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("binary"))
+            || options["vector.default_search_expansion_factor"].as_f64() != Some(3.0)
+            || options["vector.hnsw.m"] != 16
+            || options["vector.hnsw.ef_construction"] != 100
+        {
+            return Ok(VectorIndexState::Mismatched);
+        }
+        match state.as_str() {
+            Some("ONLINE") => Ok(VectorIndexState::Online {
+                id: id.as_u64().ok_or(Failure::Protocol)?,
+                tracked_since: tracked_since.as_i64(),
+            }),
+            Some("POPULATING") => Ok(VectorIndexState::Populating),
+            Some("FAILED") => Ok(VectorIndexState::Failed),
+            _ => Err(Failure::Protocol),
+        }
+    }
+
+    pub(crate) fn ensure_photo_vector_index(&self, rebuild: bool) -> Result<(), Failure> {
+        self.ensure_photo_vector_index_from(self.photo_vector_state()?, rebuild)
+    }
+
+    pub(crate) fn ensure_photo_vector_index_from(
+        &self,
+        state: VectorIndexState,
+        rebuild: bool,
+    ) -> Result<(), Failure> {
+        match state {
+            VectorIndexState::Missing => {}
+            VectorIndexState::Failed if rebuild => {
+                self.read("DROP INDEX agr_photo_vector_dinov2 IF EXISTS")?;
+            }
+            VectorIndexState::Failed | VectorIndexState::Mismatched => {
+                return Err(Failure::RequiredIndex);
+            }
+            VectorIndexState::Populating | VectorIndexState::Online { .. } => return Ok(()),
+        }
+        self.read(
+            "CYPHER 25 CREATE VECTOR INDEX agr_photo_vector_dinov2 IF NOT EXISTS
+             FOR (e:AGRPhotoEmbeddingDinov2) ON e.values WITH [e.current]
+             OPTIONS {indexConfig:{
+                `vector.dimensions`:384, `vector.similarity_function`:'cosine',
+                `vector.quantization.type`:'binary', `vector.default_search_expansion_factor`:3.0,
+                `vector.hnsw.m`:16, `vector.hnsw.ef_construction`:100}}",
+        )?;
+        Ok(())
     }
 
     pub fn prepare_update_sessions(&self) -> Result<(), Failure> {

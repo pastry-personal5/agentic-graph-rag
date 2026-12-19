@@ -12,6 +12,11 @@ ColumnLayout {
     required property string draft
     required property bool upgradeRequired
     property bool graphAvailable: false
+    property bool similarityAvailable: false
+    readonly property var similarity: view.search?.similar ?? null
+    signal findSimilar(string media, string account)
+    signal backToSearch()
+    signal goToIndex()
     signal showInGraph(string media, string account)
     required property bool canRemove
     readonly property string graphMedia: details.graphMedia
@@ -28,7 +33,52 @@ ColumnLayout {
         controller.submitSearch(searchField.text)
     }
 
+    BrowseCapture {
+        id: sourceCapture
+        photo: root.similarity?.source ?? null
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 20
+        Layout.leftMargin: 24
+        Layout.rightMargin: 24
+        visible: Boolean(root.similarity)
+        spacing: 12
+
+        ShellButton {
+            objectName: "backToSearch"
+            text: qsTr("Back to search")
+            onClicked: root.backToSearch()
+        }
+        Image {
+            visible: source.toString() !== ""
+            source: root.similarity?.source?.image ?? ""
+            Layout.preferredWidth: 56
+            Layout.preferredHeight: 56
+            fillMode: Image.PreserveAspectFit
+            sourceSize: Qt.size(112, 112)
+            cache: false
+            asynchronous: true
+        }
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Similar to %1").arg(root.similarity?.source
+                ? sourceCapture.title : qsTr("selected photo"))
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
+        }
+        ShellButton {
+            visible: root.similarity?.reason === "anchorUnindexed"
+            text: qsTr("Go to Index")
+            onClicked: root.goToIndex()
+        }
+    }
+
     Label {
+        visible: !root.similarity
         Layout.topMargin: 20
         Layout.leftMargin: 24
         text: qsTr("Search photos")
@@ -36,6 +86,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        visible: !root.similarity
         Layout.fillWidth: true
         Layout.leftMargin: 24
         Layout.rightMargin: 24
@@ -113,6 +164,8 @@ ColumnLayout {
         upgradeRequired: root.upgradeRequired
         searchMode: true
         graphAvailable: root.graphAvailable
+        similarityAvailable: root.similarityAvailable
+        onFindSimilar: (id, account) => root.findSimilar(id, account)
         onShowInGraph: (id, account) => root.showInGraph(id, account)
     }
 }

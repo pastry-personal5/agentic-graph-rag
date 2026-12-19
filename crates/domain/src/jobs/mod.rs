@@ -55,6 +55,7 @@ impl State {
 pub enum Reason {
     AppClosed,
     Internal,
+    IndexModel,
     LibraryUnavailable,
     Owner,
     Storage,
@@ -74,6 +75,7 @@ impl Reason {
         match self {
             Self::AppClosed => "app_closed",
             Self::Internal => "internal",
+            Self::IndexModel => "index_model",
             Self::LibraryUnavailable => "library_unavailable",
             Self::Owner => "owner",
             Self::Storage => "storage",
@@ -95,6 +97,7 @@ impl Reason {
         [
             Self::AppClosed,
             Self::Internal,
+            Self::IndexModel,
             Self::LibraryUnavailable,
             Self::Owner,
             Self::Storage,
@@ -197,6 +200,7 @@ pub enum Kind {
     Import,
     Update,
     Analyze,
+    Index,
     Remove,
 }
 
@@ -206,6 +210,7 @@ impl Kind {
             Self::Import => "import",
             Self::Update => "update",
             Self::Analyze => "analyze",
+            Self::Index => "index",
             Self::Remove => "remove",
         }
     }
@@ -213,6 +218,9 @@ impl Kind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Payload {
+    Index {
+        account_id: Option<String>,
+    },
     Analyze {
         account_id: Option<String>,
         all: bool,
@@ -265,6 +273,7 @@ impl Payload {
             Self::Import { .. } => Kind::Import,
             Self::Update { .. } => Kind::Update,
             Self::Analyze { .. } => Kind::Analyze,
+            Self::Index { .. } => Kind::Index,
             Self::Remove { .. } => Kind::Remove,
         }
     }
@@ -272,7 +281,10 @@ impl Payload {
     pub fn export(&self) -> Option<&Selection> {
         match self {
             Self::Import { selection, .. } => Some(selection),
-            Self::Update { .. } | Self::Analyze { .. } | Self::Remove { .. } => None,
+            Self::Update { .. }
+            | Self::Analyze { .. }
+            | Self::Index { .. }
+            | Self::Remove { .. } => None,
         }
     }
 }
@@ -546,6 +558,7 @@ pub enum Phase {
     Describing,
     Updating,
     Analyzing,
+    Indexing,
     Removing,
 }
 
@@ -558,6 +571,7 @@ impl Phase {
             Self::Describing => "describing",
             Self::Updating => "updating",
             Self::Analyzing => "analyzing",
+            Self::Indexing => "indexing",
             Self::Removing => "removing",
         }
     }
@@ -588,6 +602,7 @@ pub enum Trouble {
     Failed(Job),
     FailedEntries(Job),
     MissingThumbnails(u64),
+    IndexFailures { job: Option<Job>, count: u64 },
 }
 
 /// The running job, queued jobs in order and stopped jobs, with every problem.

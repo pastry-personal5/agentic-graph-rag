@@ -43,6 +43,9 @@ pub trait JobStore {
         limit: usize,
     ) -> Result<Vec<Job>, StoreError>;
     fn missing_thumbnails(&self) -> Result<u64, StoreError>;
+    fn index_failures(&self) -> Result<Vec<(Option<Job>, u64)>, StoreError> {
+        Ok(vec![])
+    }
 }
 
 /// How a run ended.
@@ -54,6 +57,7 @@ pub enum Outcome {
     UpdateInterrupted(UpdateReason),
     Storage,
     LibraryLost,
+    IndexModelUnavailable,
     /// Metered tasks wait for a higher call limit.
     CallLimit,
     /// Only tasks that cannot run yet remain.
@@ -236,7 +240,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 drop(current);
                 if matches!(
                     phase,
-                    Phase::Describing | Phase::Analyzing | Phase::Removing
+                    Phase::Describing | Phase::Analyzing | Phase::Indexing | Phase::Removing
                 ) && let Ok(Some(saved)) = self.store.job(&job.id)
                 {
                     let counts = (saved.calls.described, saved.calls.failed, saved.analysis);
@@ -270,6 +274,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         let event = match outcome {
             Outcome::LibraryLost => return Err(StoreError::Unavailable),
             Outcome::Finished => return self.store.job(&job.id),
+            Outcome::IndexModelUnavailable => Event::Interrupt(Reason::IndexModel),
             Outcome::Storage => Event::Interrupt(Reason::Storage),
             Outcome::LibraryChanged => Event::Interrupt(Reason::LibraryChanged),
             Outcome::CallLimit => Event::Interrupt(Reason::CallLimit),
@@ -329,6 +334,9 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         match self.store.missing_thumbnails()? {
             0 => {}
             count => troubles.push(Trouble::MissingThumbnails(count)),
+        }
+        for (job, count) in self.store.index_failures()? {
+            troubles.push(Trouble::IndexFailures { job, count });
         }
         let jobs = active
             .into_iter()

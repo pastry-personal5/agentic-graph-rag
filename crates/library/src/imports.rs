@@ -570,19 +570,37 @@ impl Writable {
         drop(store.lock(&self.library_id)?);
         let mut referenced = HashSet::new();
         let mut broken = vec![];
+        let mut verified_assets = HashMap::new();
         let mut after = String::new();
         loop {
             let rows = store.select(
-                "MATCH (m:AGRMedia) WHERE m.id > $after RETURN m.id, m.thumbnail ORDER BY m.id LIMIT 5000",
+                "MATCH (m:AGRMedia) WHERE m.id > $after RETURN m.id, m.thumbnail, m.thumbnail_recipe, m.thumbnail_bytes ORDER BY m.id LIMIT 5000",
                 json!({ "after": after }),
             )?;
             let Some(last) = rows.last() else { break };
             after = last[0].as_str().ok_or(Failure::Protocol)?.to_owned();
             for row in &rows {
                 if let Some(digest) = row[1].as_str() {
-                    if referenced.contains(digest) || self.thumbnail_intact(digest) {
-                        referenced.insert(digest.to_owned());
-                    } else {
+                    referenced.insert(digest.to_owned());
+                    let recipe = row[2].as_u64().unwrap_or_default();
+                    let bytes = row[3].as_u64().unwrap_or_default();
+                    let damaged = verified_assets
+                        .entry((digest.to_owned(), recipe, bytes))
+                        .or_insert_with(|| {
+                            use crate::browse::{ThumbnailFailure, verified_thumbnail};
+                            let thumbnail = agr_domain::browse::ThumbnailRef {
+                                digest: digest.to_owned(),
+                                recipe,
+                                bytes,
+                            };
+                            agr_domain::similarity::Input::new(thumbnail).is_some_and(|input| {
+                                matches!(
+                                    verified_thumbnail(self.root(), &input),
+                                    Err(ThumbnailFailure::Missing | ThumbnailFailure::Damaged)
+                                )
+                            })
+                        });
+                    if *damaged {
                         broken.push(row[0].clone());
                     }
                 }
@@ -598,6 +616,7 @@ impl Writable {
                  SET i.media_id = id, i.code = $code, i.resolved = false",
                 json!({ "ids": ids, "code": Issue::ThumbnailMissing.code() }),
             )?;
+            super::similarity::invalidate(&transaction, ids.to_vec())?;
             writes::advance_visible(&transaction)?;
             transaction.commit()?;
         }
@@ -1179,6 +1198,7 @@ fn merge_viewer_media(
         json!({"changes": changes}),
     )?;
     for (media, (_, keep)) in merges {
+        super::similarity::merge(transaction, &json!(media), &json!(keep))?;
         super::analysis::transfer(transaction, media, keep)?;
         super::analysis::purge(transaction, media)?;
     }

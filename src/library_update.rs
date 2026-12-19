@@ -24,7 +24,9 @@ impl Runner {
 impl JobRunner for Runner {
     fn run(&self, job: &Job, cancel: &Cancel, report: Report<'_>) -> Outcome {
         match job.payload.kind() {
-            Kind::Import | Kind::Analyze | Kind::Remove => self.import.run(job, cancel, report),
+            Kind::Import | Kind::Analyze | Kind::Index | Kind::Remove => {
+                self.import.run(job, cancel, report)
+            }
             Kind::Update => {
                 report(Phase::Updating, None);
                 let describe = |request: &update::Request<'_>,
@@ -64,7 +66,9 @@ impl JobRunner for Runner {
 
     fn source_ready(&self, job: &Job) -> bool {
         match job.payload.kind() {
-            Kind::Import | Kind::Analyze | Kind::Remove => self.import.source_ready(job),
+            Kind::Import | Kind::Analyze | Kind::Index | Kind::Remove => {
+                self.import.source_ready(job)
+            }
             Kind::Update => self.viewer.attached(),
         }
     }

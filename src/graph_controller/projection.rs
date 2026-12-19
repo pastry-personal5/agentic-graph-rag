@@ -1,5 +1,7 @@
 use super::*;
-use agr_domain::graph::{AnalysisState, ClaimRecord, EvidenceItems, RelationDetails};
+use agr_domain::graph::{
+    AnalysisState, ClaimRecord, EvidenceItems, RelationDetails, SimilarityStatus,
+};
 use serde_json::{Value, json};
 
 pub(super) fn node_key(id: &NodeId) -> String {
@@ -11,6 +13,11 @@ pub(super) fn node_key(id: &NodeId) -> String {
 
 pub(super) fn edge_key(id: &RelationId) -> String {
     match id {
+        RelationId::Similarity {
+            first,
+            second,
+            profile,
+        } => json!(["similarity", profile, first, second]).to_string(),
         RelationId::Claim(id) => format!("claim:{id}"),
         RelationId::ObservedNext {
             account,
@@ -56,6 +63,16 @@ fn relationship_value(relation: &Relationship) -> Value {
     let from = node_key(&relation.from);
     let to = node_key(&relation.to);
     match &relation.details {
+        RelationDetails::Similarity {
+            score_millionths,
+            profile,
+            first_thumbnail,
+            second_thumbnail,
+            recipe,
+        } => json!({
+            "key":key, "from":from, "to":to, "kind":"similarity", "score":*score_millionths as f64 / 1_000_000.0,
+            "profile":profile, "firstThumbnail":first_thumbnail, "secondThumbnail":second_thumbnail, "recipe":recipe,
+        }),
         RelationDetails::Claim {
             owner,
             predicate,
@@ -201,6 +218,29 @@ impl GraphControllerRust {
         {
             groups.insert(0, json!({"key": "selected", "rows": [project_edge(edge)]}));
         }
+        let similarity = self
+            .rows
+            .availability
+            .as_ref()
+            .and_then(|available| available.similarity)
+            .map(|status| match status {
+                SimilarityStatus::Ready
+                    if groups.iter().any(|group| {
+                        group["key"] == "similarity"
+                            && group["rows"]
+                                .as_array()
+                                .is_some_and(|rows| !rows.is_empty())
+                    }) =>
+                {
+                    "ready"
+                }
+                SimilarityStatus::Ready | SimilarityStatus::ApproximateEmpty => "empty",
+                SimilarityStatus::ExactEmpty => "exactEmpty",
+                SimilarityStatus::Unindexed => "unindexed",
+                SimilarityStatus::Populating => "populating",
+                SimilarityStatus::Unavailable => "unavailable",
+                SimilarityStatus::Failed => "failed",
+            });
         let mut evidence = serde_json::Map::new();
         for (&group, item) in &self.evidence {
             let mut rows = Vec::new();
@@ -252,9 +292,11 @@ impl GraphControllerRust {
             "noFindings": self.rows.availability.as_ref().is_some_and(|known| !known.unfiltered_claims),
             "decisions": self.rows.availability.as_ref().map(|known| known.rejected_decisions.iter().map(claim_value).collect::<Vec<_>>()),
             "moreDecisions": self.rows.availability.as_ref().is_some_and(|known| known.more_rejected_decisions),
-            "groups": groups, "relationshipNodes": relationship_nodes, "evidence": evidence, "states": states,
+            "groups": groups, "similarity": similarity, "relationshipNodes": relationship_nodes, "evidence": evidence, "states": states,
             "back": self.can_cancel_focus_change() || !self.history.is_empty(), "total": self.coverage.map(|coverage| coverage.total),
             "waiting": self.coverage.map(|coverage| coverage.waiting),
+            "photoIndexCoverage": self.coverage.and_then(|coverage| coverage.photo_index_coverage)
+                .map(|(indexed,total)| json!({"indexed":indexed,"total":total})),
             "presentation": self.focus.presentation, "presentationEpoch": self.presentation_epoch,
             "filtered": !self.filters.is_empty(),
             "capacity": self.focus.expansions.values().any(|expansion| expansion.paused),

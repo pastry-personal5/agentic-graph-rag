@@ -10,6 +10,7 @@ pub mod photo_text;
 pub mod prompts;
 pub mod removal;
 pub mod search;
+pub mod similarity;
 pub mod update;
 pub mod video_text;
 pub mod viewer;

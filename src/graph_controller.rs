@@ -340,6 +340,7 @@ impl ffi::GraphController {
             predicates: keys("predicates"),
             categories: keys("categories"),
             hide_next: value["next"].as_bool().unwrap_or(false),
+            hide_similarity: value["similarity"].as_bool().unwrap_or(false),
         }
         .normalized();
         if filters == self.filters {
@@ -646,6 +647,10 @@ impl ffi::GraphController {
 
     fn retry(self: Pin<&mut Self>, lane: &QString) {
         let name = lane.to_string();
+        if name == "similarity" {
+            self.read_list();
+            return;
+        }
         let request = self
             .pending
             .iter()
