@@ -301,6 +301,8 @@ impl ffi::BrowseController {
             "scrollEpoch": state.scroll_epoch,
             "revealEpoch": state.reveal_epoch,
             "selected": selected,
+            "allSelected": matches!(state.selection.base, SelectionBase::All)
+                && state.selection.overrides.is_empty(),
             "count": state.count,
             "countRevision": state.count_revision,
             "bulkSelection": matches!(state.selection.base, SelectionBase::All | SelectionBase::Range { .. })

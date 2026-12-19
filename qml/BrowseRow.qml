@@ -56,6 +56,18 @@ Column {
         }
 
         Rectangle {
+            anchors.fill: parent
+            anchors.topMargin: 2
+            anchors.bottomMargin: 2
+            anchors.leftMargin: 4
+            anchors.rightMargin: 4
+            radius: 8
+            visible: root.selected
+            color: palette.highlight
+            Accessible.ignored: true
+        }
+
+        Rectangle {
             id: frame
             x: 10
             y: 6
@@ -84,15 +96,36 @@ Column {
                 color: palette.placeholderText
             }
 
-            // The accent outline marks selection; the thicker focus ring stays distinct.
+            Rectangle {
+                objectName: "browseSelectionMark"
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 8
+                width: 22
+                height: 22
+                radius: 11
+                visible: root.selected
+                color: palette.accent
+                Accessible.ignored: true
+
+                Label {
+                    anchors.centerIn: parent
+                    text: "✓"
+                    color: palette.base
+                    font.weight: Font.Bold
+                    Accessible.ignored: true
+                }
+            }
+
+            // Keyboard focus has its own ring, independent of selection.
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: root.focused ? -4 : -2
                 radius: frame.radius + (root.focused ? 4 : 2)
                 color: "transparent"
-                visible: root.selected || root.focused || hover.hovered
+                visible: root.focused || hover.hovered
                 border.width: root.focused ? 3 : 2
-                border.color: root.focused ? palette.accent : root.selected ? palette.highlight : palette.mid
+                border.color: root.focused ? palette.accent : palette.mid
             }
         }
 
@@ -105,6 +138,7 @@ Column {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.weight: root.selected ? Font.DemiBold : Font.Normal
+            color: root.selected ? palette.highlightedText : palette.text
         }
     }
 }

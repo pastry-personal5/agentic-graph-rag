@@ -92,6 +92,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M18 execution plan](phase-1/milestone-18-visual-similarity-execution-plan.md) | Ordered implementation stages, approval gates and evidence. |
 | [P1-M18 encoder research](phase-1/milestone-18-image-encoder-research.md) | Model comparison, recommendation and qualification procedure. |
 | [P1-M18 similarity and retrieval research](phase-1/milestone-18-photo-similarity-research.md) | Combined-encoder ranking and cutoff audit, measured 100,000-vector Neo4j pilot, retrieval strategy. |
+| [P1-M39 overview](phase-1/milestone-39-gui-polish-overview.md) | Browse, Traverse, Analyze and Update GUI polish and acceptance checks. |
+| [P1-M39 architecture](phase-1/milestone-39-gui-polish-architecture.md) | View routing, selection feedback and details cards. |
 | [P1-M20 overview](phase-1/milestone-20-owner-corrections-overview.md) | Correct details, owner precedence, competing findings and acceptance checks. |
 | [P1-M20 architecture](phase-1/milestone-20-owner-corrections-architecture.md) | Correction command, slot control, invalidation and publication changes. |
 | [P1-M38 overview](phase-1/milestone-38-theme-browser-overview.md) | Shared theme browsing and owner decisions to resolve. |

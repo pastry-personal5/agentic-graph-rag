@@ -75,9 +75,11 @@ ScaffoldWindow {
     readonly property var analysisSetup: JSON.parse(jobController.analysisSetup ?? "{}")
     property string importJobId: ""
     property string importView: "photos"
+    property string updateView: "new"
     property var importLimitDraft: null
     property bool importReimportDraft: true
     property string analysisJobId: ""
+    property string analysisView: "new"
     property bool showingAnalysisJob: false
     readonly property var importIssues: JSON.parse(jobController.issues)
     readonly property var importDuplicates: JSON.parse(jobController.duplicates)
@@ -95,8 +97,11 @@ ScaffoldWindow {
         && (workspace.listItem as BrowseTimeline)?.timelineHasFocus === true
     readonly property bool importUpgrade: ["upgrade_required", "upgrading"].includes(queue.state)
     readonly property var selectedJob: !browserOpen && jobsAvailable
-        ? (indexActive || analysisActive || (importActive && importView === "history") ? openedImport.job
-            : updateActive ? openedUpdate.job : null) : null
+        ? (indexActive && openedImport.job?.kind === "index" ? openedImport.job
+            : analysisActive && analysisView === "history" && openedImport.job?.kind === "analyze" ? openedImport.job
+            : importActive && importView === "history" && openedImport.job?.kind === "import" ? openedImport.job
+            : updateActive && updateView === "history" ? openedUpdate.job : null)
+        : null
     property string importAccount: ""
     property string upgradeBackup: "[]"
     property alias bottomExpanded: bottom.expanded
@@ -182,13 +187,18 @@ ScaffoldWindow {
         if (libraryState === "ready" && browseController) {
             browserOpen = false
             selectedDestination = destinations.findIndex(entry => entry.id === "open_browse")
+            browsePanes.showingRemoved = false
             browseController.reveal(id, account)
             Qt.callLater(focusBrowse)
         }
     }
 
     function focusBrowse(): void {
-        if (browseActive && !browserOpen && mainWindowActive && !consentOpen)
+        if (!browseActive || browserOpen || !mainWindowActive || consentOpen)
+            return
+        if (browsePanes.showingRemoved)
+            (workspace.contentItem as RemovedItems)?.focusBack()
+        else
             (workspace.listItem as BrowseTimeline)?.focusTimeline()
     }
 
@@ -241,11 +251,15 @@ ScaffoldWindow {
                 if (indexActive)
                     showIndex(indexJobId)
                 else if (analysisActive)
-                    showAnalysis(analysisJobId)
+                    chooseAnalysisView(analysisView)
+                else if (updateActive)
+                    Qt.callLater(focusUpdate)
                 else if (importActive && showingAnalysisJob)
                     restoreImportSelection()
-                if (browseActive)
+                if (browseActive) {
+                    browsePanes.refreshRemovedItems()
                     Qt.callLater(focusBrowse)
+                }
             } else if (tab >= 0) {
                 bottom.expand(tab)
                 if (!source)
@@ -291,9 +305,9 @@ ScaffoldWindow {
         } else if (command === "new_analysis" || command === "view_progress" && job?.kind === "analyze") {
             browserOpen = false
             showAnalysis(command === "new_analysis" ? "" : job.id)
-        } else if (command === "new_update" || command === "view_progress" && job?.kind === "update") {
+        } else if (command === "view_progress" && job?.kind === "update") {
             browserOpen = false
-            showUpdate(command === "new_update" ? "" : job.id)
+            showUpdate(job.id)
         } else if (command === "view_progress" && job || command === "new_import") {
             browserOpen = false
             showImport(command === "new_import" ? "" : job.id)
@@ -419,10 +433,16 @@ ScaffoldWindow {
 
     function showAnalysis(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_analyze")
-        analysisJobId = jobId
+        if (jobId !== "")
+            analysisJobId = jobId
+        chooseAnalysisView(jobId === "" ? "new" : "history")
+    }
+
+    function chooseAnalysisView(view: string): void {
+        analysisView = view
         showingAnalysisJob = true
-        jobController.open(jobId)
-        if (jobId === "" && jobsAvailable)
+        jobController.open(view === "history" ? analysisJobId : "")
+        if (view === "new" && jobsAvailable)
             jobController.estimateAnalysis("")
         Qt.callLater(focusAnalysis)
     }
@@ -430,7 +450,7 @@ ScaffoldWindow {
     function focusAnalysis(): void {
         if (!analysisActive || browserOpen || !mainWindowActive || consentOpen)
             return
-        if (analysisJobId !== "")
+        if (analysisView === "history")
             (workspace.listItem as ImportHistory)?.focusSelection()
         else
             (workspace.contentItem as AnalyzeSetup)?.focusFirst()
@@ -439,7 +459,21 @@ ScaffoldWindow {
     function showUpdate(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_update_library")
         jobController.openUpdate(jobId)
-        Qt.callLater(() => (workspace.listItem as ImportHistory)?.focusSelection())
+        chooseUpdateView("history")
+    }
+
+    function chooseUpdateView(view: string): void {
+        updateView = view
+        Qt.callLater(focusUpdate)
+    }
+
+    function focusUpdate(): void {
+        if (!updateActive || browserOpen || !mainWindowActive || consentOpen)
+            return
+        if (updateView === "history")
+            (workspace.listItem as ImportHistory)?.focusSelection()
+        else if (openBrowserAvailable)
+            (workspace.contentItem as UpdateSetup)?.focusFirst()
     }
 
     function focusImport(): void {
@@ -461,15 +495,18 @@ ScaffoldWindow {
 
         function onRemovalCommitted(restoreFocus: bool): void {
             root.jobController.refreshReports()
-            if (restoreFocus && root.browseActive)
-                Qt.callLater(root.focusBrowse)
+            if (root.browseActive) {
+                browsePanes.refreshRemovedItems()
+                if (restoreFocus && !browsePanes.showingRemoved)
+                    Qt.callLater(root.focusBrowse)
+            }
         }
     }
 
     onJobsAvailableChanged: {
         if (indexActive && jobsAvailable && indexJobId === "")
             jobController.estimateIndex(indexSetup?.account ?? "")
-        if (analysisActive && jobsAvailable && analysisJobId === "")
+        if (analysisActive && jobsAvailable && analysisView === "new")
             jobController.estimateAnalysis("")
     }
 
@@ -479,16 +516,16 @@ ScaffoldWindow {
         function onJobChanged(job: string): void {
             const saved = JSON.parse(job)
             bottom.recordJob(saved)
-            if (root.analysisActive && root.analysisJobId === "" && saved.state === "done")
+            if (root.analysisActive && root.analysisView === "new" && saved.state === "done")
                 root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
-            if (saved.kind === "remove" && saved.state === "done"
+            if (saved.kind === "remove" && ["done", "stopped", "canceled", "failed"].includes(saved.state)
                     && (saved.analysisProgress?.succeeded ?? 0) > 0) {
                 root.browseController?.refresh()
                 root.searchController?.poll()
                 root.similarityController?.poll()
                 root.jobController.refreshReports()
                 if (root.browseActive)
-                    (workspace.contentItem as BrowseDetails)?.refreshRemovedItems()
+                    browsePanes.refreshRemovedItems()
             } else if (root.browseActive && (saved.calls?.described ?? 0) > 0) {
                 root.browseController?.refresh()
             }
@@ -513,8 +550,10 @@ ScaffoldWindow {
                 root.showAnalysis(id)
         }
         function onStartedUpdate(id: string): void {
-            if (root.browserOpen || root.updateActive)
+            if (root.browserOpen || root.updateActive) {
                 root.jobController.openUpdate(id)
+                root.chooseUpdateView("history")
+            }
             if (root.browserOpen && root.browser)
                 root.browser.resumeSession = id
         }
@@ -593,7 +632,7 @@ ScaffoldWindow {
             onInspectorResized: width => root.graphInspectorWidth = width
             onBrowseRequested: (media, account) => root.revealInBrowse(media, account)
             onGoToBrowse: root.run("open_browse", null)
-            onGoToAnalyze: root.run("open_analyze", null)
+            onGoToAnalyze: root.runJob("new_analysis", null)
             onGoToIndex: root.run("open_index", null)
             onGoToImport: root.run("open_import", null)
         }
@@ -605,6 +644,7 @@ ScaffoldWindow {
         view: root.browseView
         similarityAvailable: root.similarityController !== null
         onFindSimilar: (media, account) => root.showSimilar(media, account)
+        onTimelineRequested: Qt.callLater(root.focusBrowse)
         upgradeRequired: root.importUpgrade
         graphAvailable: root.graphAvailable
         onShowInGraph: (id, account) => root.showInGraph(id, account)
@@ -653,6 +693,8 @@ ScaffoldWindow {
     AnalyzePanes {
         id: analyzePanes
         controller: root.jobController
+        view: root.analysisView
+        onViewChosen: view => root.chooseAnalysisView(view)
         history: root.analysisHistory
         activeJobs: root.activeJobs
         jobId: root.analysisJobId
@@ -669,6 +711,8 @@ ScaffoldWindow {
     UpdatePanes {
         id: updatePanes
         controller: root.jobController
+        view: root.updateView
+        onViewChosen: view => root.chooseUpdateView(view)
         browseController: root.browseController
         viewerController: root.viewerController
         history: root.updateHistory
@@ -750,7 +794,7 @@ ScaffoldWindow {
         chooseFolder: () => root.chooseFolder()
         onClosing: {
             Qt.callLater(root.restoreMainFocus)
-            if (root.analysisActive && root.analysisJobId === "" && root.jobsAvailable)
+            if (root.analysisActive && root.analysisView === "new" && root.jobsAvailable)
                 root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
         }
     }
@@ -913,27 +957,32 @@ ScaffoldWindow {
                         destination: root.destinations[root.selectedDestination].id
                         sideBar: !visible ? null
                             : root.browseActive && root.browseController ? browsePanes.browseViewBarPane
-                            : root.importActive ? importPanes.importViewBarPane : null
+                            : root.importActive ? importPanes.importViewBarPane
+                            : root.analysisActive ? analyzePanes.analysisViewBarPane
+                            : root.updateActive ? updatePanes.updateViewBarPane : null
                         sidePanel: visible && root.browseActive && root.browseController
-                            && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
+                            && !browsePanes.showingRemoved && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
                         listContent: !visible ? null
                             : root.searchActive && root.searchController ? searchResultsPane
-                            : root.browseActive && root.browseController ? browsePanes.browseListPane
-                            : root.updateActive && root.jobsAvailable ? updatePanes.updateListPane
+                            : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? null : browsePanes.browseListPane)
+                            : root.updateActive ? (root.jobsAvailable && root.updateView === "history" ? updatePanes.updateListPane : null)
                             : root.indexActive && root.jobsAvailable ? indexPanes.listPane
-                            : root.analysisActive && root.jobsAvailable ? analyzePanes.analysisListPane
+                            : root.analysisActive ? (root.jobsAvailable && root.analysisView === "history" ? analyzePanes.analysisListPane : null)
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
                             : root.graphActive ? null : root.destinationList
                         destinationContent: root.searchActive && root.searchController ? searchContentPane
-                            : root.browseActive && root.browseController ? browsePanes.browseDetailsPane
+                            : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane : browsePanes.browseDetailsPane)
                             : root.graphActive && root.graphAvailable ? graphPane
-                            : root.updateActive && root.jobsAvailable ? (root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateSetupPane)
+                            : root.updateActive && root.jobsAvailable
+                                ? (root.updateView === "new" ? updatePanes.updateSetupPane
+                                    : root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateHistoryEmptyPane)
                             : root.indexActive && root.jobsAvailable
                                 ? (root.indexJobId === "" ? indexPanes.setupPane
                                     : root.openedImport.job?.kind === "index" ? indexPanes.progressPane : placeholderPane)
                             : root.analysisActive && root.jobsAvailable
-                                ? (root.analysisJobId === "" ? analyzePanes.analysisSetupPane
-                                    : root.openedImport.job?.kind === "analyze" ? analyzePanes.analysisProgressPane : placeholderPane)
+                                ? (root.analysisView === "new" ? analyzePanes.analysisSetupPane
+                                    : root.openedImport.job?.kind === "analyze" ? analyzePanes.analysisProgressPane
+                                    : analyzePanes.analysisHistoryEmptyPane)
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
                             : !root.jobsAvailable ? placeholderPane

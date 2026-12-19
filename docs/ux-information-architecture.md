@@ -47,17 +47,20 @@ Find photos, Browse, Import, Update and Analyze are implemented. Index, visual s
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
+| Browse · Removed items | Side bar: Browse view bar. List pane: hidden. | Removed items with **Allow reimport**. |
 | Traverse | Hidden | A photo-centered Graph view with a local toolbar and viewport controls, beside one resizable Graph details inspector with Relationships and Evidence tabs. [Traverse workspace](#traverse-workspace) |
 | Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account**, **Takeout export**, **Import options**, and **AI call budget** cards, followed by **Start Import**. |
 | Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
-| Update | Update history | Update setup or progress for the selected update. |
+| Update · New update | Side bar: Update view bar. List pane: hidden. | Update setup and access to Google Photos. |
+| Update · Update history | Side bar: Update view bar. List pane: update history. | Progress for the selected update. |
 | Index | Index history | Index setup, coverage or progress for a selected Index job. |
-| Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
+| Analyze · New analysis | Side bar: Analyze view bar. List pane: hidden. | Analysis setup. |
+| Analyze · Analysis history | Side bar: Analyze view bar. List pane: analysis history. | Progress for the selected analysis. |
 | Review | Review history | Review setup, or progress and changes for the selected review. |
 
-Filters near the photo search results, question field and timeline let the owner select an account and include historical records. The Browse view bar chooses the timeline's order. Browse also opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
+Filters near the photo search results, question field and timeline let the owner select an account and include historical records. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 
-Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
+Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details use a toolbar with bitmap icons and text, followed by cards for the media preview, findings, capture information, what the item shows, and other metadata. **Show in Graph** opens the same item in Traverse. Graph details group the selected node, relationships and evidence into cards with **Show in Browse** for media nodes and supporting items.
 
 ## Traverse workspace
 

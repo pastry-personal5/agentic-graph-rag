@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — Closed P1-M39 at the owner's request after automated validation passed. Native Peekaboo verification remains pending. [P1-M39 validation evidence](milestone-39-gui-polish-overview.md#validation-evidence)
+
+- 2026-12-20 — Added the Update view bar to P1-M39 with New update and Update history. [P1-M39](milestone-39-gui-polish-overview.md)
+
+- 2026-12-20 — Opened P1-M39 for the owner’s Browse, Traverse and Analyze polish requests. Closure requires an explicit owner request. [P1-M39](milestone-39-gui-polish-overview.md)
+
 - 2026-12-19 — Completed P1-M18 in the `p1-m18` worktree. The owner approved raw cosine cutoff 0.268864 after the native encoder holdout met the quality targets. Delivered schema 13, recoverable local Index, similar-photo Search, and computed Traverse edges. Automated checks, disposable database and scale validation, and native walkthroughs passed. [Implementation evidence](milestone-18-visual-similarity-overview.md#implementation-evidence--2026-12-19)
 
 - 2026-12-19 — Started P1-M18. The owner approved DINOv2 ViT-S/14, Core ML linkage and local provisioning outside the checkout. [Execution plan](milestone-18-visual-similarity-execution-plan.md)

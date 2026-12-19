@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls.Fusion
 
 QtObject {
     id: panes
@@ -8,6 +9,7 @@ QtObject {
     required property var controller
     required property var browseController
     required property var viewerController
+    required property string view
     required property var history
     required property var activeJobs
     required property var opened
@@ -16,6 +18,34 @@ QtObject {
     required property bool available
     signal commandRequested(string command, var job)
     signal openBrowserRequested()
+    signal viewChosen(string view)
+
+    readonly property Component updateViewBarPane: Component {
+
+        WorkspaceViewBar {
+            objectName: "updateViewBar"
+            Accessible.name: qsTr("Update views")
+            selectedView: panes.view
+            enabledViews: panes.available
+            views: [
+                {id: "new", name: "newUpdateView", label: qsTr("New update"), icon: "icons/add.png"},
+                {id: "history", name: "updateHistoryView", label: qsTr("Update history"), icon: "icons/import_history.png"},
+            ]
+            onChosen: view => panes.viewChosen(view)
+        }
+    }
+
+    readonly property Component updateHistoryEmptyPane: Component {
+
+        Label {
+            objectName: "updateHistoryEmpty"
+            padding: 24
+            wrapMode: Text.WordWrap
+            color: palette.placeholderText
+            text: panes.history.rows.length > 0 ? qsTr("Select an update to see its details.")
+                : qsTr("No updates yet.")
+        }
+    }
 
     readonly property Component updateListPane: Component {
 

@@ -54,10 +54,11 @@ Pane {
                 Accessible.role: Accessible.Heading
             }
             ShellButton {
-                objectName: root.indexing ? "newIndexButton" : root.analysis ? "newAnalysisButton" : root.update ? "newUpdateButton" : "newImportButton"
-                text: root.indexing ? qsTr("New index") : root.analysis ? qsTr("New analysis") : root.update ? qsTr("New update") : qsTr("New import")
+                visible: !root.analysis && !root.update
+                objectName: root.indexing ? "newIndexButton" : "newImportButton"
+                text: root.indexing ? qsTr("New index") : qsTr("New import")
                 highlighted: root.openId !== ""
-                onClicked: root.commandRequested(root.indexing ? "new_index" : root.analysis ? "new_analysis" : root.update ? "new_update" : "new_import", null)
+                onClicked: root.commandRequested(root.indexing ? "new_index" : "new_import", null)
             }
         }
 

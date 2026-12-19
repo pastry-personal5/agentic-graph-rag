@@ -96,7 +96,7 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Search results | Search results | `searchResults` | `search_results` | Photos that match the query. |
 | Answer | Answer | `answer` | `answer` | Written response with citations to supporting evidence. |
 | Supporting photos | Supporting photos | `supportingPhotos` | `supporting_photos` | Evidence for a question, available even when the app cannot provide a written answer. |
-| Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Icon-only strip of the two Browse views, between the navigation sidebar and the list pane. |
+| Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Bitmap buttons for capture time order, Google Photos order, and **Removed items**. |
 | Capture time view button | Browse by capture time | `browseByCaptureTime` | `browse_by_capture_time` | Shows the capture date tree and lists the selected nodes by capture time across accounts. |
 | Google Photos order view button | Browse by Google Photos order | `browseByGooglePhotosOrder` | `browse_by_google_photos_order` | Lists one account's items in the sequence observed in Google Photos. |
 | Capture date tree | Date groups | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
@@ -151,6 +151,7 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Pause slideshow button | Pause slideshow | `pauseUpdateButton` | `pause_update_button` | Pauses playback and ingestion. |
 | Resume slideshow button | Resume slideshow | `resumeUpdateButton` | `resume_update_button` | Continues ingestion from the verified browser state. |
 | Stop slideshow button | Stop slideshow | `stopUpdateButton` | `stop_update_button` | Ends playback and keeps saved photos. |
+| Update view bar | Update views | `updateViewBar` | `update_view_bar` | Bitmap buttons for **New update** and **Update history**. |
 | Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |
 | Update progress | Update progress | `updateProgress` | `update_progress` | Status, checkpoint, call usage and controls for the selected update. |
 | Index setup | New index | `indexSetup` | `index_setup` | Account scope and photo coverage for the next Index job. |
@@ -163,6 +164,7 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | All items option | All items | `allItemsOption` | `all_items_option` | Also analyzes completed items again. |
 | Start analysis button | Start analysis | `startAnalysisButton` | `start_analysis_button` | Adds an analyze job for the selected items to the queue. |
 | Go to Analyze button | Go to Analyze | `goToAnalyzeButton` | `go_to_analyze_button` | Opens Analyze from a message about items waiting for analysis. |
+| Analyze view bar | Analyze views | `analysisViewBar` | `analysis_view_bar` | Bitmap buttons for **New analysis** and **Analysis history**. |
 | Analysis history | Analysis history | `analysisHistory` | `analysis_history` | Current and previous analyze jobs. |
 | Analysis progress | Analysis progress | `analysisProgress` | `analysis_progress` | Status, item counts, call usage and controls for the selected analyze job. |
 | Review command | Review… | `reviewItemsAction` | `review_items_action` | Opens Review setup with the items selected in Browse or Search. |

@@ -60,7 +60,13 @@ Item {
                 function step(older, range, focusOnly) {
                     keyboardCommand = [older, range, focusOnly].join(" ")
                 }
-                function selectAll() { keyboardCommand = "all" }
+                function selectAll() {
+                    keyboardCommand = "all"
+                    const selected = {}
+                    for (const row of JSON.parse(rows))
+                        selected[row.id] = true
+                    update({allSelected: true, bulkSelection: true, count: null, selected})
+                }
                 function clearSelection() { keyboardCommand = "clear" }
                 function requestRemoval(id, revision, epoch) {
                     removalCommand = [id, revision, epoch].join(" ")
@@ -103,8 +109,32 @@ Item {
                 }
             }
 
+            App.BrowsePanes {
+                id: panes
+                controller: controller
+                view: controller.state
+                upgradeRequired: false
+            }
+
+            Loader {
+                id: viewBarLoader
+                width: 44
+                height: parent.height
+                sourceComponent: panes.browseViewBarPane
+            }
+
+            Loader {
+                active: panes.showingRemoved
+                x: viewBarLoader.width
+                width: parent.width - x
+                height: parent.height
+                sourceComponent: panes.removedItemsPane
+            }
+
             Loader {
                 id: timelineLoader
+                x: viewBarLoader.width
+                visible: !panes.showingRemoved
                 width: 340
                 height: parent.height
                 sourceComponent: App.BrowseTimeline {
@@ -114,7 +144,8 @@ Item {
 
             App.BrowseDetails {
                 id: detailsPane
-                x: timelineLoader.width
+                x: timelineLoader.x + timelineLoader.width
+                visible: !panes.showingRemoved
                 width: 1160
                 height: parent.height
                 controller: controller
@@ -159,12 +190,12 @@ Item {
             tryVerify(() => findChild(app.details, "browseFinding0") !== null)
             const visual = findChild(app.details, "browseFinding0")
             const metadata = findChild(app.details, "browseFinding1")
-            compare(findChild(visual, "browseFindingText").text, "Shows: white box")
+            compare(findChild(visual, "browseFindingText").text, "white box")
             const stamps = findChild(visual, "browseFindingTimestamps")
             verify(stamps.visible)
             compare(stamps.text, "Seen at 0:01, 0:02.340")
             compare(stamps.textFormat, Text.PlainText)
-            compare(findChild(metadata, "browseFindingText").text, "Captured on: 2026-05-04")
+            compare(findChild(metadata, "browseFindingText").text, "Analysis finding: 2026-05-04")
             verify(!findChild(metadata, "browseFindingTimestamps").visible)
 
             app.details.width = 360
@@ -186,7 +217,15 @@ Item {
             }})
             const provider = findChild(app.details, "capturePlaceProviderCredit")
             tryCompare(provider, "visible", true)
-            compare(provider.text, "Powered by Geoapify")
+            compare(provider.text, "Open website for Powered by Geoapify")
+            verify(waitForPolish(app))
+            mouseClick(provider)
+            const dialog = findChild(app.details, "capturePlaceCreditConfirmation")
+            tryCompare(dialog, "opened", true)
+            compare(dialog.destination, "https://www.geoapify.com/")
+            mouseClick(findChild(dialog.footer, "cancelCapturePlaceCredit"))
+            tryCompare(app.details, "confirmationOpen", false)
+            tryCompare(provider, "activeFocus", true)
             verify(findChild(app.details, "capturePlaceSourceCredit").visible)
             app.stub.update({details: {
                 row: {id: "missing-place", kind: "photo", accounts: ["fixture@example.invalid"], instant: null},
@@ -265,6 +304,24 @@ Item {
             tryCompare(app.stub, "removalCommand", "allow second-group")
             tryCompare(list, "count", 1)
             tryVerify(() => list.model[0]?.id === "first-group")
+        }
+
+        function test_newSelectionResetsDetailsScroll() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            const row = {id: "first", kind: "photo", instant: null}
+            const details = {row, description: "Fixture description. ".repeat(300)}
+            app.stub.update({current: row.id, count: 1, details})
+            const scroll = findChild(app.details, "browseDetailsScroll")
+            tryVerify(() => scroll.contentHeight > scroll.height + 200)
+            const viewport = scroll.contentItem
+            viewport.contentY = 200
+
+            app.stub.update({details: Object.assign({}, details, {caption: "Updated caption"})})
+            compare(viewport.contentY, 200)
+            const next = Object.assign({}, row, {id: "second"})
+            app.stub.update({current: next.id, details: Object.assign({}, details, {row: next})})
+            tryCompare(viewport, "contentY", viewport.originY)
         }
 
         function test_removedItemsStayReachableWhenTheTimelineIsEmpty() {
@@ -352,7 +409,7 @@ Item {
             compare(findChild(list.itemAtIndex(0), "browseRowTitle").text, "1970-01-01 00:00:00 UTC")
             compare(findChild(list.itemAtIndex(1), "browseRowTitle").text, "Video")
             const rows = app.details.detailRows({row: photo, origin: "sidecar", source: "Photos/IMG_1.jpg.json",
-                duration: null, poster: null}, "")
+                duration: null, poster: null})
             verify(!JSON.stringify(rows).includes("IMG_1"))
             compare(rows.find(row => row.name === "Capture source").value, "Google Takeout sidecar")
         }
@@ -370,7 +427,7 @@ Item {
             const details = {row: photo, duration: null, poster: null, accountValues: [
                 {account: "a@gmail.com", instant: 0, localTime: null, caption: "First"},
                 {account: "b@example.invalid", instant: null, localTime: "2026-12-12", caption: null}]}
-            const rows = app.details.detailRows(details, "")
+            const rows = app.details.detailRows(details)
             const value = name => rows.find(row => row.name === name)?.value
             compare(value("Source accounts"), "a, b@example.invalid")
             compare(value("Recorded in a"), "1970-01-01 00:00:00 UTC · First")
@@ -484,7 +541,13 @@ Item {
             tryCompare(all, "enabled", true)
             all.triggered()
             compare(app.stub.keyboardCommand, "all")
-            app.stub.update({count: 2})
+            tryCompare(findChild(app, "browseSelectedCount"), "text", "All items selected · counting…")
+            tryCompare(findChild(app, "browseBulkDetails"), "text", "All items selected")
+            const list = findChild(app, "browseTimeline")
+            tryVerify(() => list.itemAtIndex(1)?.selected)
+            verify(findChild(list.itemAtIndex(1), "browseSelectionMark").visible)
+            app.stub.update({count: 48})
+            tryCompare(findChild(app, "browseSelectedCount"), "text", "All 48 selected")
             tryCompare(remove, "enabled", true)
             remove.triggered()
             compare(app.stub.bulkCommand, "prepare false ")

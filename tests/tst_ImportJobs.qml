@@ -117,7 +117,10 @@ Item {
             return [
                 {tag: "running", state: "running", removed: 1, refreshes: 0},
                 {tag: "nothing removed", state: "done", removed: 0, refreshes: 0},
-                {tag: "finished", state: "done", removed: 2, refreshes: 1}
+                {tag: "finished", state: "done", removed: 2, refreshes: 1},
+                {tag: "stopped", state: "stopped", removed: 1, refreshes: 1},
+                {tag: "canceled", state: "canceled", removed: 1, refreshes: 1},
+                {tag: "failed", state: "failed", removed: 1, refreshes: 1}
             ]
         }
 
@@ -135,17 +138,29 @@ Item {
             compare(shell.importActive, true)
         }
 
-        function test_bulkRemovalRefreshesOpenRemovedItemsAfterBusyOperation() {
+        function test_removalRefreshesOpenRemovedItemsAfterBusyOperation_data() {
+            return [
+                {tag: "single item", bulk: false},
+                {tag: "bulk removal", bulk: true}
+            ]
+        }
+
+        function test_removalRefreshesOpenRemovedItemsAfterBusyOperation(data) {
             const browse = createTemporaryObject(browseStub, host)
             shell.browseController = browse
             shell.run("open_browse", null)
             click(control("removedItemsAction"))
             tryCompare(browse, "removedLoads", 1)
             browse.removalBusy = true
-            jobs.jobChanged(JSON.stringify(jobs.row("bulk", "done", {
-                kind: "remove", analysisProgress: {total: 2, succeeded: 2}
-            })))
-            tryCompare(browse, "refreshes", 1)
+            if (data.bulk) {
+                jobs.jobChanged(JSON.stringify(jobs.row("bulk", "done", {
+                    kind: "remove", analysisProgress: {total: 2, succeeded: 2}
+                })))
+                compare(browse.refreshes, 1)
+            } else {
+                browse.removalCommitted(true)
+                compare(lastCall(), "refreshReports")
+            }
             compare(browse.removedLoads, 1)
             browse.removalBusy = false
             tryCompare(browse, "removedLoads", 2)
@@ -166,6 +181,29 @@ Item {
             verify(control("analyzeSetup").visible)
             tryCompare(control("analysisAccount"), "activeFocus", true)
             verify(!jobs.calls.some(call => call.startsWith("startAnalysis ")))
+        }
+
+        function test_analyzeViewBarSwitchesSetupAndHistory() {
+            const saved = jobs.row("saved-analysis", "done", {kind: "analyze"})
+            jobs.analysisHistory = JSON.stringify({rows: [saved], more: false})
+            jobs.publish([saved])
+            shell.run("open_analyze", null)
+            tryCompare(control("newAnalysisView"), "checked", true)
+            verify(control("analyzeSetup").visible)
+            compare(control("listPane").active, false)
+
+            click(control("analysisHistoryView"))
+            tryCompare(control("analysisHistoryView"), "checked", true)
+            verify(control("analysisHistoryEmpty").visible)
+            click(control("history-saved-analysis"))
+            verify(control("analyzeProgress").visible)
+
+            click(control("newAnalysisView"))
+            tryCompare(control("newAnalysisView"), "checked", true)
+            verify(control("analyzeSetup").visible)
+            verify(!jobs.calls.some(call => call.startsWith("startAnalysis ")))
+            click(control("analysisHistoryView"))
+            verify(control("analyzeProgress").visible)
         }
 
         function test_setupExplainsWhatIsMissing() {
@@ -409,15 +447,38 @@ Item {
             compare(lastCall(), "setLimit limited 0 3");
         }
 
-        function test_updateSetupAndProgressKeepTheOpenImport() {
+        function test_updateViewBarSwitchesSetupAndHistoryAndKeepsTheOpenImport() {
             const imported = jobs.row("import-one", "done");
             const updated = jobs.row("update-one", "stopped", {kind: "update", reason: "viewer_account"});
             jobs.publish([imported, updated]);
+            jobs.updateHistory = JSON.stringify({rows: [updated], more: false});
             shell.runJob("view_progress", imported);
             shell.run("open_update_library", null);
-            verify(findChild(shell, "updatePrerequisite"));
-            shell.runJob("view_progress", updated);
+            tryCompare(control("newUpdateView"), "checked", true);
+            verify(control("updatePrerequisite").visible);
+            compare(control("listPane").active, false);
+
+            click(control("updateHistoryView"));
+            tryCompare(control("updateHistoryView"), "checked", true);
+            verify(control("updateHistoryEmpty").visible);
+            click(control("history-update-one"));
             compare(lastCall(), "openUpdate update-one");
+            tryVerify(() => shell.selectedJob?.id === "update-one");
+
+            click(control("newUpdateView"));
+            tryCompare(control("newUpdateView"), "checked", true);
+            compare(shell.selectedJob, null);
+            click(control("updateHistoryView"));
+            tryVerify(() => shell.selectedJob?.id === "update-one");
+
+            click(control("newUpdateView"));
+            shell.runJob("view_progress", updated);
+            tryCompare(control("updateHistoryView"), "checked", true);
+            tryVerify(() => shell.selectedJob?.id === "update-one");
+
+            click(control("newUpdateView"));
+            jobs.startedUpdate(updated.id);
+            tryCompare(control("updateHistoryView"), "checked", true);
             tryVerify(() => shell.selectedJob?.id === "update-one");
             compare(JSON.parse(jobs.opened).id, "import-one");
             shell.run("open_import", null);

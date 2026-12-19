@@ -22,6 +22,10 @@ Pane {
     signal openBrowserRequested()
     signal confirmRequested(string account, string document)
 
+    function focusFirst(): void {
+        openGooglePhotosButton.forceActiveFocus()
+    }
+
     function updatePreview(): void {
         root.browseController?.previewViewerItem?.(previewAccount, previewItem)
     }
@@ -118,6 +122,7 @@ Pane {
         }
 
         ShellButton {
+            id: openGooglePhotosButton
             text: qsTr("Open Google Photos")
             onClicked: root.openBrowserRequested()
         }

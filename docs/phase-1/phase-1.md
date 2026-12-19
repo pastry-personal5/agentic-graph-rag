@@ -290,6 +290,16 @@ Plan: [Overview](milestone-18-visual-similarity-overview.md) · [Architecture](m
 
 Notes: Manual photo-only indexing, recoverable schema 13 writes, similar-photo Search, and computed Traverse relationships are delivered. The owner approved DINOv2 and raw cosine cutoff 0.268864 after independent qualification. Full-size live indexing and timing are deferred to P1-M64. [Validation evidence](milestone-18-visual-similarity-overview.md#implementation-evidence--2026-12-19).
 
+### P1-M39 — GUI Polish
+
+Status: Done
+
+Goal: Polish Browse selection and item details, Traverse Graph details, and navigation in Analyze and Update.
+
+Plan: [Overview](milestone-39-gui-polish-overview.md) · [Architecture](milestone-39-gui-polish-architecture.md)
+
+Notes: Closed at the owner's request. Automated validation passed, and native Peekaboo verification remains pending. [Validation evidence](milestone-39-gui-polish-overview.md#validation-evidence)
+
 ### P1-M20 — Owner Corrections
 
 Status: Planned

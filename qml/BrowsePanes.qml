@@ -8,10 +8,42 @@ QtObject {
     required property var controller
     required property var view
     required property bool upgradeRequired
+    property bool showingRemoved: false
+    property bool removedRefreshPending: false
+    readonly property bool removalBusy: view.removal?.busy ?? false
     property bool similarityAvailable: false
+    signal timelineRequested()
     signal findSimilar(string id, string account)
     property bool graphAvailable: false
     signal showInGraph(string media, string account)
+
+    function refreshRemovedItems(): void {
+        if (!showingRemoved)
+            return
+        removedRefreshPending = removalBusy
+        if (!removalBusy)
+            controller.loadRemoved(false)
+    }
+
+    function chooseView(viewId: string): void {
+        showingRemoved = viewId === "removed"
+        if (showingRemoved)
+            refreshRemovedItems()
+        else {
+            controller.setOrder(viewId)
+            timelineRequested()
+        }
+    }
+
+    onShowingRemovedChanged: {
+        if (!showingRemoved)
+            removedRefreshPending = false
+    }
+
+    onRemovalBusyChanged: {
+        if (!removalBusy && removedRefreshPending)
+            Qt.callLater(refreshRemovedItems)
+    }
 
     readonly property Component browseListPane: Component {
 
@@ -25,7 +57,8 @@ QtObject {
         BrowseViewBar {
             order: panes.view.order ?? "capture"
             enabledViews: panes.view.status !== "unavailable"
-            onChosen: order => panes.controller.setOrder(order)
+            showingRemoved: panes.showingRemoved
+            onChosen: viewId => panes.chooseView(viewId)
         }
     }
 
@@ -34,6 +67,20 @@ QtObject {
         CaptureDateTree {
             controller: panes.controller
             view: panes.view
+        }
+    }
+
+    readonly property Component removedItemsPane: Component {
+
+        RemovedItems {
+            removal: panes.view.removal ?? ({})
+            Component.onCompleted: focusBack()
+            onBackRequested: {
+                panes.showingRemoved = false
+                panes.timelineRequested()
+            }
+            onMoreRequested: panes.controller.loadRemoved(true)
+            onAllowRequested: id => panes.controller.allowReimport(id)
         }
     }
 

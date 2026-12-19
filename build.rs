@@ -16,6 +16,7 @@ fn main() {
         "qml/GraphCard.qml",
         "qml/GraphEdge.qml",
         "qml/GraphInspector.qml",
+        "qml/DetailCard.qml",
         "qml/GraphEvidence.qml",
         "qml/BulkRemovalSheet.qml",
         "qml/PhotoResult.qml",
@@ -112,6 +113,7 @@ fn main() {
             "sidebar_expand",
             "more",
             "info",
+            "external_link",
         ]
         .into_iter()
         .flat_map(|icon| {

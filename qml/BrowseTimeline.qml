@@ -175,7 +175,7 @@ Item {
                         MenuItem {
                             objectName: "browseMenuClearSelection"
                             text: qsTr("Clear selection")
-                            enabled: root.hasSelection
+                            enabled: root.hasSelection || (root.view.bulkSelection && root.view.count === null)
                             onTriggered: {
                                 root.focusTimeline()
                                 root.controller.clearSelection()
@@ -201,7 +201,10 @@ Item {
                 elide: Text.ElideRight
                 font.pixelSize: 12
                 color: palette.placeholderText
-                text: root.view.count === null ? qsTr("Counting selection…")
+                font.weight: root.view.allSelected ? Font.DemiBold : Font.Normal
+                text: root.view.allSelected && root.view.count === null ? qsTr("All items selected · counting…")
+                    : root.view.allSelected && root.view.count > 0 ? qsTr("All %L1 selected").arg(root.view.count)
+                    : root.view.count === null ? qsTr("Counting selection…")
                     : root.view.count > 0 ? qsTr("%L1 selected").arg(root.view.count) : ""
             }
 

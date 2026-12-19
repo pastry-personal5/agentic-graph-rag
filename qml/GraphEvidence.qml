@@ -42,91 +42,98 @@ ColumnLayout {
         onClicked: root.controller.retry("citations")
     }
 
-    Label {
+    DetailCard {
         visible: Boolean(root.relation)
-        Layout.fillWidth: true
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        text: root.relation ? (root.relation.kind === "similarity"
-            ? qsTr("%1 ↔ %2 ↔ %3") : qsTr("%1 → %2 → %3")).arg(GraphLabels.title(root.header.from))
-            .arg(GraphLabels.relation(root.relation.kind)).arg(GraphLabels.title(root.header.to)) : ""
-        font.weight: Font.DemiBold
-        Accessible.role: Accessible.Heading
-    }
+        contentItem: ColumnLayout {
+            spacing: 5
 
-    Label {
-        visible: Boolean(root.relation)
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: root.claim ? GraphLabels.status(root.claim.origin, root.claim.provisional)
-            : root.relation?.kind === "similarity" ? qsTr("Visual resemblance · cosine %1").arg(Number(root.relation.score).toFixed(3))
-            : root.relation?.kind === "next" ? root.relation.accountAddress ?? qsTr("Observed in Google Photos") : ""
-        color: palette.placeholderText
+            Label {
+                visible: Boolean(root.relation)
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: root.relation ? (root.relation.kind === "similarity"
+                    ? qsTr("%1 ↔ %2 ↔ %3") : qsTr("%1 → %2 → %3")).arg(GraphLabels.title(root.header.from))
+                    .arg(GraphLabels.relation(root.relation.kind)).arg(GraphLabels.title(root.header.to)) : ""
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
+
+            Label {
+                visible: Boolean(root.relation)
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: root.claim ? GraphLabels.status(root.claim.origin, root.claim.provisional)
+                    : root.relation?.kind === "similarity" ? qsTr("Visual resemblance · cosine %1").arg(Number(root.relation.score).toFixed(3))
+                    : root.relation?.kind === "next" ? root.relation.accountAddress ?? qsTr("Observed in Google Photos") : ""
+                color: palette.placeholderText
+            }
+        }
     }
 
     Repeater {
         model: root.evidence?.rows ?? []
-        delegate: ColumnLayout {
+        delegate: DetailCard {
             id: citation
 
             required property var modelData
-            Layout.fillWidth: true
-            spacing: 4
+            contentItem: ColumnLayout {
+                spacing: 6
 
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                textFormat: Text.PlainText
-                text: GraphLabels.title(citation.modelData.media)
-                    + (typeof citation.modelData.seconds === "number" ? qsTr(" · %L1 s").arg(citation.modelData.seconds) : "")
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: citation.modelData.context ? qsTr("“%1”").arg(citation.modelData.quote)
-                    : qsTr("Saved quote · “%1”").arg(citation.modelData.quote)
-                font.weight: citation.modelData.context ? Font.DemiBold : Font.Normal
-            }
-            ShellButton {
-                id: sourceContext
-                visible: Boolean(citation.modelData.context)
-                checkable: true
-                compact: true
-                text: qsTr("Source context")
-                highlighted: checked
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: !citation.modelData.context || sourceContext.checked
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                color: palette.placeholderText
-                text: citation.modelData.context ? citation.modelData.context[0] + citation.modelData.quote + citation.modelData.context[1]
-                    : qsTr("The cited source could not be verified.")
-            }
-            RowLayout {
-                Image {
-                    visible: source.toString() !== ""
-                    source: citation.modelData.media.image ?? ""
-                    sourceSize: Qt.size(80, 80)
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 36
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    text: GraphLabels.title(citation.modelData.media)
+                        + (typeof citation.modelData.seconds === "number" ? qsTr(" · %L1 s").arg(citation.modelData.seconds) : "")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: citation.modelData.context ? qsTr("“%1”").arg(citation.modelData.quote)
+                        : qsTr("Saved quote · “%1”").arg(citation.modelData.quote)
+                    font.weight: citation.modelData.context ? Font.DemiBold : Font.Normal
                 }
                 ShellButton {
+                    id: sourceContext
+                    visible: Boolean(citation.modelData.context)
+                    checkable: true
                     compact: true
-                    display: AbstractButton.IconOnly
-                    icon.source: "icons/browse.png"
-                    text: qsTr("Show in Browse")
-                    Accessible.name: qsTr("Show %1 in Browse").arg(GraphLabels.title(citation.modelData.media))
-                    ToolTip.text: Accessible.name
-                    ToolTip.visible: hovered
-                    onClicked: root.browseRequested(citation.modelData.media.media, citation.modelData.media.account ?? "")
+                    text: qsTr("Source context")
+                    highlighted: checked
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !citation.modelData.context || sourceContext.checked
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    color: palette.placeholderText
+                    text: citation.modelData.context ? citation.modelData.context[0] + citation.modelData.quote + citation.modelData.context[1]
+                        : qsTr("The cited source could not be verified.")
+                }
+                RowLayout {
+                    Image {
+                        visible: source.toString() !== ""
+                        source: citation.modelData.media.image ?? ""
+                        sourceSize: Qt.size(80, 80)
+                        Layout.preferredWidth: 48
+                        Layout.preferredHeight: 36
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                    }
+                    ShellButton {
+                        compact: true
+                        icon.source: "icons/browse.png"
+                        text: qsTr("Show in Browse")
+                        Accessible.name: qsTr("Show %1 in Browse").arg(GraphLabels.title(citation.modelData.media))
+                        ToolTip.text: Accessible.name
+                        ToolTip.visible: hovered
+                        onClicked: root.browseRequested(citation.modelData.media.media, citation.modelData.media.account ?? "")
+                    }
                 }
             }
         }
