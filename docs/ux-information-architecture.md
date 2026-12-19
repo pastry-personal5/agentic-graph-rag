@@ -47,7 +47,7 @@ Find photos, Browse, Import, Update and Analyze are implemented. Index, visual s
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
-| Traverse | Hidden | A photo-centered Graph view with a local toolbar and viewport controls, beside one resizable Graph details inspector. [Traverse workspace](#traverse-workspace) |
+| Traverse | Hidden | A photo-centered Graph view with a local toolbar and viewport controls, beside one resizable Graph details inspector with Relationships and Evidence tabs. [Traverse workspace](#traverse-workspace) |
 | Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account**, **Takeout export**, **Import options**, and **AI call budget** cards, followed by **Start Import**. |
 | Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
 | Update | Update history | Update setup or progress for the selected update. |
@@ -72,15 +72,15 @@ Traverse lets the owner follow a photo or video through meaningful connections a
 │ Traverse   │                                                                │ Photo · Dec 18               │
 │ Import     │                     [Jeju trip]                                │ Expand   Collapse            │
 │ Update     │                          ↑                                     │                              │
-│ Index      │                     Taken during                               │ Relationships                │
-│ Analyze    │                                                                │ Outgoing claims              │
-│ Review     │  [Previous] ─────▶ [ROOT PHOTO] ──Next────▶ [Photo]            │ Taken during · Jeju trip     │
-│            │                          │  +  −                               │ Depicts · kayak  ▾           │
-│            │                        Depicts                                 │   Evidence                   │
+│ Index      │                     Taken during                               │ Relationships │ [Evidence]   │
+│ Analyze    │                                                                │ Depicts · kayak              │
+│ Review     │  [Previous] ─────▶ [ROOT PHOTO] ──Next────▶ [Photo]            │ AI finding                   │
+│            │                          │  +  −                               │ Supporting excerpt           │
+│            │                        Depicts                                 │                              │
 │            │                          ↓                                     │   “...a kayak...”            │
 │            │                       [Kayak]                                  │   [preview] Source photo  ↗  │
 │            │                                                                │   Source context  ›          │
-│            │ 5 nodes · 4 relationships             −  100%  +  Fit          │ Observed Next                │
+│            │ 5 nodes · 4 relationships             −  100%  +  Fit          │   Provenance  ›              │
 ├────────────┴────────────────────────────────────────────────────────────────┴──────────────────────────────┤
 │ Activity   Jobs   Problems                                                                                 │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -92,9 +92,9 @@ With the bottom pane at its maximum height, the same controls remain in place:
 ┌─────────────────────────────────────────────────┬─────────────────────────────┐
 │ ‹ Root title…   Radial / Force   Filters        │ Graph details               │
 │ Waiting analysis · Go to Analyze                │ Selected node / actions     │
-│           [entity]    [photo]                   │ Relationships               │
-│                        /                        │ Selected edge               │
-│                  [ROOT]                         │   Evidence …                │
+│           [entity]    [photo]                   │ Relationships │ [Evidence] │
+│                        /                        │ Selected relationship       │
+│                  [ROOT]                         │ Supporting excerpt …        │
 │ Scene status             − 100% + Fit           │                      scroll │
 └─────────────────────────────────────────────────┴─────────────────────────────┘
                           Expanded global bottom pane
@@ -102,8 +102,8 @@ With the bottom pane at its maximum height, the same controls remain in place:
 
 - At the 1500 × 900 minimum window width with the 112-point navigation sidebar, use a 400-point Graph details inspector by default, a 10-point shared-style resize divider and approximately 978 points of canvas width. Allow inspector width from 340 to 480 points and preserve at least 640 points of canvas where the shell permits. Restore the divider width using the existing layout settings. These are initial design dimensions to verify in the native app.
 - Place the local graph toolbar above the canvas, with Back and the current root on the leading side and Layout and Filters on the trailing side. Place Rearrange beside the layout selector when Force-directed is selected. Keep zoom and fit in a small viewport control group at the lower trailing edge of the canvas. Reserve space around these controls and the lower leading scene status.
-- Give Graph details one header and one independently scrolling body. Place the selected node summary and actions first, followed by direction-based relationship groups. Show the selected relationship's evidence inline under its row. Include progressive disclosure of source context, provenance, competing findings and history. This keeps the supporting material next to the assertion and leaves neighboring relationships within the same inspector.
-- When the bottom pane grows, keep the toolbar and inspector header visible. The canvas height shrinks and the inspector body scrolls independently. At the minimum window size with the bottom pane at its maximum allowed height, maintain the same two regions and the viewport controls. Elide the root title in the toolbar if needed and expose its full value on hover and through accessibility. Let inspector text wrap and rows grow.
+- Pin the compact selected-node summary and actions at the top of Graph details. Below this shared header, place a two-tab control: **Relationships** (direction-based groups) and **Evidence** (selected relationship, supporting excerpt and media, with source context, provenance, competing findings and history disclosures). The selected tab scrolls independently and restores its scroll position when revisited. Selecting a relationship opens Evidence automatically. Selecting a different node returns to Relationships. Preserve the selected relationship when the owner manually switches to Relationships.
+- When the bottom pane grows, keep the toolbar, compact inspector header and the two tab labels visible. The canvas height shrinks and the inspector body scrolls independently. At the minimum window size with the bottom pane at its maximum allowed height, maintain the same two regions and the viewport controls. Elide the root title in the toolbar if needed and expose its full value on hover and through accessibility. Let inspector text wrap and rows grow.
 - With an empty or unfocused library, use a centered guidance state in the content pane. The relevant route is Go to Import when empty or Go to Browse when a media focus is needed. Mount the canvas and inspector once a root is supplied. Surface waiting-for-analysis coverage here as well as in the focused workspace.
 
 [Traverse GUI specification](ux-gui.md#exploring-the-graph) · [P1-M19 architecture](phase-1/milestone-19-graph-exploration-architecture.md)

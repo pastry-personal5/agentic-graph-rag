@@ -114,14 +114,15 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Removed items | Removed items | `removedItems` | `removed_items` | Items excluded from the local library after removal. |
 | Allow reimport button | Allow reimport | `allowReimportButton` | `allow_reimport_button` | Makes a removed item eligible for a future import or update. |
 | Graph view | Graph view | `graphView` | `graph_view` | Interactive view of graph nodes and relationships. |
-| Graph details | Graph details | `graphDetails` | `graph_details` | Resizable inspector for the selected node, relationships and inline evidence. |
+| Graph details | Graph details | `graphDetails` | `graph_details` | Resizable inspector with a pinned node header and Relationships and Evidence tabs. |
+| Graph details tabs | — | `graphDetailsTabs` | `graph_details_tabs` | Switch between Relationships and Evidence while retaining the selected node context. |
 | Relationship list | Relationships | `relationshipList` | `relationship_list` | Keyboard-operable list of relationships for the selected node. |
 | Graph toolbar | — | `graphToolbar` | `graph_toolbar` | Local Back, root title, layout, filters and rearrangement controls. |
 | Graph back | Back | `graphBack` | `graph_back` | Restore the previous root and its scene. |
 | Focus graph node | Focus here | `graphRefocus` | `graph_refocus` | Make the selected node the new root. |
 | Graph viewport controls | — | `graphViewportControls` | `graph_viewport_controls` | Zoom percentage, zoom and Fit graph controls. |
 | Fit graph | Fit graph | `graphFit` | `graph_fit` | Frame the visible scene in the canvas. |
-| Relationship evidence | Evidence | `relationshipEvidence` | `relationship_evidence` | Inline evidence underneath the selected relationship row. |
+| Relationship evidence | Evidence | `relationshipEvidence` | `relationship_evidence` | Evidence tab supplying the selected relationship, supporting media and provenance. |
 | Graph layout selector | Layout | `graphLayoutSelector` | `graph_layout_selector` | Switch between Radial and Force-directed layouts. |
 | Graph filters | Filters | `graphFilters` | `graph_filters` | Shared relationship-type and entity-category toggles. |
 | Graph expansion | Expand | `graphExpand` | `graph_expand` | Expand a node from Graph view or Graph details. |
