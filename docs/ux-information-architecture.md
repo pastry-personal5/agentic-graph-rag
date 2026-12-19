@@ -17,6 +17,7 @@ Main window
 │   │   ├── Traverse
 │   │   ├── Import
 │   │   ├── Update
+│   │   ├── Index
 │   │   ├── Analyze
 │   │   ├── Review
 │   │   └── Settings button (opens the Settings window)
@@ -37,11 +38,12 @@ The **Settings** button opens a separate window described in the [Settings infor
 
 ## Destination layouts
 
-Find photos, Browse, Import, Update and Analyze are implemented. Ask, Traverse, Review and historical-record controls are planned.
+Find photos, Browse, Import, Update and Analyze are implemented. Index, visual similarity, Ask, Traverse, Review and historical-record controls are planned.
 
 | Destination or mode | List pane | Content pane |
 |---------------------|-----------|--------------|
 | Search · Find photos | Search results and filters | Search mode control, search field and photo actions above a two-column view. The photo is on the left. The title, Findings, Metadata and any confirmed move history form a vertical column on the right. |
+| Search · Similar photos | Ranked photo results, account filter and coverage | Source photo and return action above the shared photo detail layout. |
 | Search · Ask | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
@@ -49,6 +51,7 @@ Find photos, Browse, Import, Update and Analyze are implemented. Ask, Traverse, 
 | Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account**, **Takeout export**, **Import options**, and **AI call budget** cards, followed by **Start Import**. |
 | Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
 | Update | Update history | Update setup or progress for the selected update. |
+| Index | Index history | Index setup, coverage or progress for a selected Index job. |
 | Analyze | Analysis history | Analysis setup or progress for the selected analysis. |
 | Review | Review history | Review setup, or progress and changes for the selected review. |
 
@@ -57,6 +60,8 @@ Filters near the photo search results, question field and timeline let the owner
 Item details show the preview, title, source account, metadata, description, findings and any confirmed move history. Actions let the owner find similar photos, correct supported fields and remove the item. Graph details show the selected node or relationship, supporting evidence and available corrections. Both views identify owner corrections and conflicting AI findings. Browse item details carry a **Show in Graph** bitmap link, and Graph details carry **Show in Browse** bitmap links for media nodes and supporting items.
 
 Import setup places the account and export fields in separate cards, each with an information button. **Choose Export…** sits beside the read-only export field. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. **Confirm moves and copies** opens from the job that found possible transfers. Import setup places **Call limit** and its estimate in the **AI call budget** card above **Start Import**.
+
+Index setup places the account choice and photo coverage above **Start indexing**. Index history and progress reuse the shared job controls.
 
 Analysis setup places the **Account** choice above the **Items** options and shows the matching item count beside **Start analysis**. Analysis progress shows items analyzed, triples published, failed items, call usage and available controls.
 

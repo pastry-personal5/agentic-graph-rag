@@ -16,7 +16,7 @@ This specification describes the planned dark-only macOS interface in Qt Quick. 
 
 - Use a standard macOS title bar, window controls and menu bar. Set the minimum main and settings window size to **1500 × 900 logical pixels**. Let the main window resize above that minimum and enter full screen. Let the owner resize the list pane where present, keep the content pane usable, and remember the divider position when returning to a destination. Restore the window size and position and each destination's list pane width in the next session, and keep the position only while its screen is connected.
 - Keep the full-width toolbar for shared actions. Give **Open Google Photos** a visible text label and a bitmap icon that stays legible on dark surfaces. Keep destination-specific controls close to their content.
-- In the expanded 112-point navigation sidebar, pair each icon with a visible label in this order: **Search**, **Browse**, **Traverse**, **Import**, **Update**, **Analyze**, **Review**. Mark the selected destination and distinguish it from the control that has keyboard focus. Keep the **Settings** gear at the bottom as a shortcut to the same settings window available from the app menu. Put a bitmap collapse/expand button at the top right. Collapse to a 52-point icon rail with destination tooltips, retaining selection and availability. Animate the transition briefly unless Reduce Motion is on, and restore the expanded or collapsed state between sessions.
+- In the expanded 112-point navigation sidebar, pair each icon with a visible label in this order: **Search**, **Browse**, **Traverse**, **Import**, **Update**, **Index**, **Analyze**, **Review**. Mark the selected destination and distinguish it from the control that has keyboard focus. Keep the **Settings** gear at the bottom as a shortcut to the same settings window available from the app menu. Put a bitmap collapse/expand button at the top right. Collapse to a 52-point icon rail with destination tooltips, retaining selection and availability. Animate the transition briefly unless Reduce Motion is on, and restore the expanded or collapsed state between sessions.
 - Anchor the [bottom pane](#bottom-pane) to the bottom edge of the main window. It spans from the window's left interior edge to its right interior edge, beneath the navigation sidebar, optional list pane and content pane. The expanded pane and collapsed tab strip both span that width.
 
 [Main window layout](ux-information-architecture.md#main-window-layout) · [Apple HIG: Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) · [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) · [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
@@ -81,6 +81,14 @@ VoiceOver support and verification are out of scope under the [project accessibi
 - In **Confirm moves and copies**, show the source and destination accounts and the evidence for each possible move or copy before confirmation. Let the owner confirm clear matches in batches and ambiguous matches individually. Returning to the job restores its selection. [Moves and copies between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 [Apple HIG: Progress indicators](https://developer.apple.com/design/human-interface-guidelines/progress-indicators)
+
+## Indexing photos
+
+- In **Index**, show **New index** with an account choice, defaulting to All accounts. Show indexed photos, photos waiting for indexing, and photos with unavailable thumbnails. Place **Start indexing** beside the eligible count. Disable it if there is no work or the qualified encoder is unavailable and show the reason.
+- Show Index history in the list pane. Progress shows account scope, indexed, skipped and failed counts, total and remaining time estimate when known, with the shared job controls. Indexing has zero metered call usage. **View progress** opens the referenced job.
+- From a single photo in Browse or Search, **Find similar photos** opens Search with its ranked similarity list and the source thumbnail and title or capture time. Reuse account filtering, paging, selection and photo actions. Show **Back to search** and restore the previous text query, selection and scroll position subject to the current library revision. For an unindexed source, show the reason and **Go to Index**. Display coverage as indexed photos out of all photos in scope and distinguish no qualifying matches, partial coverage, work in progress, an unavailable vector index, and read failures. Indicate when the bounded result list may omit further matches.
+
+[P1-M18 architecture](phase-1/milestone-18-visual-similarity-architecture.md)
 
 ## Analyzing the library
 

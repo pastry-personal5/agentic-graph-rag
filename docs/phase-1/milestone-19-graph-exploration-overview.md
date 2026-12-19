@@ -15,7 +15,7 @@ Plan: [Architecture](milestone-19-graph-exploration-architecture.md)
 
 ## Scope
 
-Read-only exploration of effective claims, entities, observed order, similarity edges from P1-M18, and the supporting fields, frames, owner edits and competing findings. Editing arrives in P1-M20. Historical-record filtering arrives in P1-M23.
+Read-only exploration of effective claims, entities, observed order, computed photo similarity from P1-M18, and the supporting fields, frames, owner edits and competing findings. Editing arrives in P1-M20. Historical-record filtering arrives in P1-M23.
 
 ## Completion checklist
 

@@ -78,7 +78,7 @@ Every step can repeat after an interruption. The upgrade check must accept `AGRC
 | [P1-M10](milestone-10-update-library-architecture.md) | Its schema becomes version 6. Google Photos order belongs to an account's viewer item, not to the shared photo, so links and position markers move off `AGRMedia`. Matching within an account goes through `AGRCopy`. If an import finds both a digest match and a viewer-only record for the same item, it joins them. Add likely copies in other accounts to the update's progress view. |
 | [P1-M11](milestone-11-removal-and-reimport-architecture.md) | Removing an item removes it for every account that holds it, with removal markers for each account's source keys. |
 | [P1-M14](milestone-14-photo-titles-and-descriptions-overview.md) | Titles and descriptions are made once per photo. The report shows the title. |
-| P1-M18 and other searches by account | An embedding belongs to several accounts, so its account filter needs a new design. |
+| P1-M18 and other searches by account | An embedding belongs to the canonical photo. P1-M18 filters using the current account copies of that photo. |
 | [P1-M23](phase-1.md#p1-m23--confirm-moves-and-copies) | An identical file has no second record to link. Record a move or copy between accounts on its `AGRCopy` records, and keep the planned review for files that are not identical. |
 
 Update each plan when its milestone is next worked on, before its code is written.

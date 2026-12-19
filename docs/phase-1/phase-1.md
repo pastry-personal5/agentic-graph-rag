@@ -268,13 +268,15 @@ Plan: [Overview](milestone-17-photo-search-overview.md) · [Architecture](milest
 
 Notes: The owner deferred the **Wuliangye**, **Woman**, and **Tea** Google Photos comparison to P1-M64. The expected photo can appear anywhere in the app's results. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions)
 
-### P1-M18 — Visual Similarity and Themes
+### P1-M18 — Visual Similarity
 
-Status: Planned
+Status: In progress
 
-Goal: Use local indexing and Neo4j vector search to find visually similar items, and use current text and effective graph claims to find shared themes.
+Goal: Let the owner index retained photo thumbnails in a recoverable Index job and find visually similar photos with Neo4j vector search.
 
-Plan: [Overview](milestone-18-visual-similarity-and-themes-overview.md) · [Architecture](milestone-18-visual-similarity-and-themes-architecture.md)
+Plan: [Overview](milestone-18-visual-similarity-overview.md) · [Architecture](milestone-18-visual-similarity-architecture.md) · [Encoder research](milestone-18-image-encoder-research.md) · [Similarity and retrieval research](milestone-18-photo-similarity-research.md)
+
+Notes: Photo-only, manual indexing via Index in the navigation sidebar. Theme browsing moves to P1-M38.
 
 ### P1-M19 — Graph Exploration
 
@@ -291,6 +293,14 @@ Status: Planned
 Goal: Correct metadata and claims, with owner edits taking precedence over AI findings.
 
 Plan: [Overview](milestone-20-owner-corrections-overview.md) · [Architecture](milestone-20-owner-corrections-architecture.md)
+
+### P1-M38 — Theme Browser
+
+Status: Planned
+
+Goal: Browse shared subjects using current descriptions, effective findings, owner corrections, and tentative visual candidates.
+
+Plan: [Overview](milestone-38-theme-browser-overview.md) · [Architecture](milestone-38-theme-browser-architecture.md)
 
 ### P1-M21 — Web Research
 
@@ -359,4 +369,5 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - Live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings for every screen.
 - Automated and live checks of keyboard navigation for every screen.
 - Long-running live tests deferred by earlier milestones, as recorded in their evidence.
+- Full-size live photo indexing and visual similarity timing deferred from P1-M18.
 - The owner’s [three-query Google Photos comparison](milestone-17-photo-search-overview.md#google-photos-comparison) deferred from P1-M17.

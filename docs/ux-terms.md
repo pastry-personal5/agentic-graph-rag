@@ -25,6 +25,7 @@ Use component names as ordinary nouns in prose. Use sentence case for UI labels 
 | Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data, inspect evidence and make corrections. |
 | Import destination | Import | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
 | Library update destination | Update | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
+| Index destination | Index | `indexDestination` | `index_destination` | Index retained photo thumbnails for local visual similarity. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
 | Review destination | Review | `reviewDestination` | `review_destination` | Check and automatically fix the triples for a set of photos and videos. |
 | Side bar | — | `sideBar` | `side_bar` | Optional fixed-width strip between the navigation sidebar and the list pane, such as the Browse view bar. |
@@ -39,7 +40,7 @@ A dash indicates that the component has no prescribed UI label.
 
 | Term | Meaning |
 |------|---------|
-| Job | An import, analysis or review that the owner starts and controls. |
+| Job | An import, Index, analysis, review or bulk removal that the owner starts and controls. |
 | Update session | A foreground Google Photos slideshow run controlled through the browser bar. |
 | Job queue | The order in which jobs run, one at a time. [Queue rules](product-behavior.md#jobs-and-the-job-queue) |
 | Task | One unit of work inside a job, such as describing one photo. Use this term in code and architecture docs, not in the UI. |
@@ -140,6 +141,11 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Stop slideshow button | Stop slideshow | `stopUpdateButton` | `stop_update_button` | Ends playback and keeps saved photos. |
 | Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |
 | Update progress | Update progress | `updateProgress` | `update_progress` | Status, checkpoint, call usage and controls for the selected update. |
+| Index setup | New index | `indexSetup` | `index_setup` | Account scope and photo coverage for the next Index job. |
+| Start indexing button | Start indexing | `startIndexingButton` | `start_indexing_button` | Adds an Index job for eligible photos to the queue. |
+| Index history | Index history | `indexHistory` | `index_history` | Current and previous Index jobs. |
+| Index progress | Index progress | `indexProgress` | `index_progress` | Photo counts, status and controls for the selected Index job. |
+| Go to Index button | Go to Index | `goToIndexButton` | `go_to_index_button` | Opens Index from similarity coverage guidance. |
 | Analysis setup | New analysis | `analysisSetup` | `analysis_setup` | Account and item choices for the next analyze job. |
 | Waiting items option | Waiting items | `waitingItemsOption` | `waiting_items_option` | Analyzes items that are new or whose description changed. |
 | All items option | All items | `allItemsOption` | `all_items_option` | Also analyzes completed items again. |

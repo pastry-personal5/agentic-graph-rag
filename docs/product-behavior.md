@@ -14,6 +14,7 @@ The goal for v1.0.0 is to let the owner build and manage a graph of their Google
 - **Preferences storage.** Store Settings preferences in SQLite through `rusqlite` 0.44 with its `bundled` feature (MIT; SQLite is public domain). The owner approved this dependency on 2026-12-17. `PRAGMA user_version` versions the schema. On 2026-12-17 the owner dropped compatibility with `preferences.json`: the app starts a new database and deletes the old file. [P1-M31 plan](phase-1/milestone-31-sqlite-preferences-architecture.md)
 - **Live updates.** The owner opens the starting photo in the embedded Google Photos browser and starts the app-controlled slideshow. **Update library** downloads the stored file for each verified photo at the quality available in Google Photos, processes one slide at a time, and records verified neighbors in main-timeline order. [Live viewer qualification](phase-1/milestone-10-update-library-architecture.md#live-viewer-qualification)
 - **No duplicates across sources.** If an import contains an item that **Update library** already added, skip adding it again and attach the export's details to the existing record. The owner decided this on 2026-12-13. [Item matching](phase-1/milestone-10-update-library-architecture.md#match-viewer-items)
+- **Visual similarity.** The owner chose on 2026-12-19 to index retained photo thumbnails locally using a manually started Index job accessible from the navigation sidebar. Import and Update library make photos eligible for a later job. Similarity ranks near-duplicates and broadly similar photos together. Indexing is independent of Describe and consumes zero metered units. Videos are deferred, and theme browsing moves to P1-M38. [P1-M18 decisions](phase-1/milestone-18-visual-similarity-overview.md#owner-decisions) · [Theme Browser](phase-1/milestone-38-theme-browser-overview.md)
 - **Database.** Use a separately installed local Neo4j service with integrated vector search. Use exact scoring as a reference for recall. [Local library](software-architecture.md#local-library) · [Search](software-architecture.md#search-exploration-and-answers)
 - **Local configuration.** Read the Neo4j settings and password from `config/global_config.yaml` in the folder where the app starts. The file is plain text, ignored by Git, and must be private to the owner. The owner approved this in place of Keychain and `connection.json` on 2026-12-13, with the `serde-saphyr` YAML reader. [Connection settings](user-guide.md#customize-the-connection)
 - **Interface.** Use a dark-only appearance for app-owned surfaces and a minimum main and Settings window size of 1500 × 900 logical pixels. Use a navigation sidebar, an optional list pane, and a full-width bottom pane for Activity, Jobs, and Problems. **Ask** is part of **Search**. Use American English in UI text, docs, and identifiers. [GUI specification](ux-gui.md)
@@ -50,7 +51,7 @@ Resolve these with the owner before building on them.
 - Write a title and description for each photo or video, identify visual similarities and themes, and capture available dates, times and locations.
 - Use **Analyze** to build a connected graph from those descriptions when the owner chooses. [AI processing](#ai-processing)
 - Use **Review** to check and automatically fix the triples for a chosen set of photos and videos. [Review](#review)
-- Start, stop, resume and cancel import, analyze and review jobs from one queue. Control the foreground update slideshow from the browser. [Jobs and the job queue](#jobs-and-the-job-queue)
+- Start, stop, resume and cancel import, Index, analyze and review jobs from one queue. Control the foreground update slideshow from the browser. [Jobs and the job queue](#jobs-and-the-job-queue)
 - Analyze videos using their opening frames. Keep each video as one timeline item and identify which frames support a finding.
 - Manage metadata, descriptions and subject–predicate–object triples in a graph database. [AI processing](#ai-processing)
 - Inspect and correct the graph, search for photos, find similar photos and explore nodes and edges interactively.
@@ -129,7 +130,7 @@ Only analyzed items can be reviewed. Show how many selected items are left out b
 
 ## Jobs and the job queue
 
-Each import, analysis, review and bulk removal is a **job**. Jobs run one at a time and enter the queue at the end when started or at the front when resumed. **Update library** uses a separate foreground session.
+Each import, Index, analysis, review and bulk removal is a **job**. Jobs run one at a time and enter the queue at the end when started or at the front when resumed. **Update library** uses a separate foreground session.
 
 ```text
 Start ──▶ Queued ──▶ Running ──▶ Done or Failed
@@ -151,7 +152,7 @@ Cancel: Queued, Running or Stopped ──▶ Canceled
 - Quitting the app stops the running job and every queued job. Nothing runs at the next launch until the owner resumes or starts a job.
 - A problem with one item leaves the job running. List the item in **Problems** and show the number of failed items when the job is **Done**. An item whose analysis failed keeps waiting for analysis, and one whose review failed stays not reviewed. A later import or update that includes an item without a description tries it again.
 - **Failed** means the job cannot continue, for example because its export is damaged. Saved results stay, and the owner can start a new job.
-- An analyze or review job fixes its list of items when it first starts running. Items that arrive later wait for another job.
+- An Index, analyze or review job fixes its list of items when it first starts running. Items that arrive later wait for another job.
 
 ### Starting the next step automatically
 

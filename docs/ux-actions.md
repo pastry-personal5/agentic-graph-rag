@@ -15,7 +15,7 @@ This document is the source of truth for app commands that can be assigned short
 
 **App** actions are available while the app is active, subject to modal and editing rules. **Main window** actions require the main window to be active. A context that names a destination, pane, or setup requires that part of the main window to be visible and available for interaction. For example, **Collapse bottom pane** requires the pane to be expanded, and **Close Google Photos** requires the browser to be open.
 
-Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. Job shortcuts use the job selected in Import, Analyze or Review and follow that job's current state. **Review…** uses every item selected in the list, or the item shown in Item details. **Start import**, **Start slideshow**, **Start analysis** and **Start review** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, and the list selection from the list header or the **More** menu. It opens the same sheet with a count from every entry point.
+Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. Job shortcuts use the job selected in Import, Index, Analyze or Review and follow that job's current state. **Review…** uses every item selected in the list, or the item shown in Item details. **Start import**, **Start slideshow**, **Start indexing**, **Start analysis** and **Start review** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, and the list selection from the list header or the **More** menu. It opens the same sheet with a count from every entry point.
 
 Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Stop** and **Resume** share a context even though each requires a different job state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
 
@@ -33,6 +33,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Traverse | `open_graph` | Main window | None | Open the graph destination. |
 | Open Import | `open_import` | Main window | None | Open the Takeout import destination. |
 | Open Update | `open_update_library` | Main window | None | Open the library update destination. |
+| Open Index | `open_index` | Main window | None | Open the photo indexing destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
 | Open Review | `open_review` | Main window | None | Open the graph review destination. |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
@@ -43,7 +44,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Show Problems | `show_problems` | Main window | None | Expand the bottom pane and show unresolved problems. |
 | Collapse bottom pane | `collapse_bottom_pane` | Expanded bottom pane | None | Collapse the bottom pane to its tab strip. |
 | View progress | `view_progress` | Activity, Jobs or Problems entry | None | Open the referenced job or update session in its destination. |
-| Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the selected item. |
+| Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the single selected photo, with indexing guidance when its vector is unavailable. |
 | Review… | `review_items` | Item details or multiple selection | None | Open the review setup with the selected items. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
 | Remove selected from library… | `remove_selected_from_library` | Browse | None | Open the confirmation sheet for removing the selected date tree nodes or list items from the local library in one job. |
@@ -56,6 +57,8 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Start slideshow | `start_update` | Google Photos browser | None | Start app-controlled playback and save the open starting photo first. |
 | Pause slideshow | `pause_update` | Running foreground update | None | Pause playback and settle any operation already dispatched. |
 | Resume slideshow | `resume_update` | Paused or stopped update in the Google Photos browser | None | Recheck the account and visible slide before continuing ingestion. |
+| New index | `new_index` | Index | None | Open the setup for a photo indexing job. |
+| Start indexing | `start_indexing` | Index setup | None | Start indexing eligible photos in the chosen account scope. |
 | New analysis | `new_analysis` | Analyze | None | Open the setup for an analysis. |
 | Start analysis | `start_analysis` | Analysis setup | None | Start analyzing the selected items. |
 | New review | `new_review` | Review | None | Open the setup for a review. |

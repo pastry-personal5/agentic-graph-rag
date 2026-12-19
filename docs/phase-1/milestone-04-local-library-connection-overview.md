@@ -11,7 +11,7 @@ Open the owner's separately installed Neo4j library from the desktop app. Verify
 - Show actionable failures when the service is unavailable or unsafe, credentials are rejected, or the database is incompatible. Suspend imports, writes, and paid dispatch until the library passes its checks. Treat vector index availability as a separate capability.
 - Run integration tests against a disposable Neo4j Community Edition instance with synthetic data. Document the owner-managed service setup and recovery steps.
 
-The [main window shell](phase-1.md#p1-m5--main-window-shell), [Takeout ingestion](phase-1.md#p1-m6--takeout-ingestion), [photo search](phase-1.md#p1-m17--photo-search), and [vector retrieval](phase-1.md#p1-m18--visual-similarity-and-themes) have their own milestones. This milestone checks schema compatibility. Schema upgrades and backup and restore follow the [recovery policy](../software-architecture.md#writes-and-recovery).
+The [main window shell](phase-1.md#p1-m5--main-window-shell), [Takeout ingestion](phase-1.md#p1-m6--takeout-ingestion), [photo search](phase-1.md#p1-m17--photo-search), and [vector retrieval](phase-1.md#p1-m18--visual-similarity) have their own milestones. This milestone checks schema compatibility. Schema upgrades and backup and restore follow the [recovery policy](../software-architecture.md#writes-and-recovery).
 
 ## Implementation prerequisites
 

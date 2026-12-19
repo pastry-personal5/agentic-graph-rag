@@ -6,6 +6,14 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Reviewed M18 benchmark artifacts and ranking quality, including combined encoders and cutoff rejection. A disposable 100,000-vector Neo4j pilot measured 99.7% global top-48 recall with 960 candidates and showed that exact account-scoped scoring is effective for small and sparse scopes. Updated the plan with provisional retrieval bounds, score conversion, vector-index readiness separate from the required schema, and remaining native and production-reader qualification. [M18 review](milestone-18-visual-similarity-overview.md#benchmark-findings-and-recommendation) · [Retrieval research](milestone-18-photo-similarity-research.md#neo4j-retrieval-pilot--2026-12-19)
+
+- 2026-12-19 — Measured local DINOv2, Apple Vision, and SigLIP 2 inference, conversion parity and held-out retrieval on 216 production-generated thumbnails. DINOv2 Core ML is the recommended deployment candidate. [Measurements](milestone-18-image-encoder-research.md#initial-qualification-results--2026-12-19)
+
+- 2026-12-19 — Started P1-M18 at the owner’s request, beginning with encoder performance and retrieval qualification. [Research](milestone-18-image-encoder-research.md)
+
+- 2026-12-19 — Reviewed P1-M18 with the owner. Index is a manually started job and a navigation destination; it uses retained photo thumbnails for existing and new photos. Similarity combines near-duplicates and broader visual matches. The encoder research recommends qualifying DINOv2 ViT-S/14. Theme browsing moves to P1-M38 after owner corrections. [P1-M18 decisions](milestone-18-visual-similarity-overview.md#owner-decisions) · [P1-M38](milestone-38-theme-browser-overview.md)
+
 - 2026-12-19 — Reviewed P1-M17 and corrected independent Search read retries, selection restoration after revision changes, account clearing when the library binding changes, and common English inflections. [Review evidence](milestone-17-photo-search-overview.md#implementation-evidence)
 
 - 2026-12-19 — Completed P1-M17 after the native synthetic Search walkthrough, including Command–F, ranked paging, account filtering, private previews, video findings, and single and queued bulk removal. [Acceptance evidence](milestone-17-photo-search-overview.md#implementation-evidence)
@@ -34,7 +42,7 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 - 2026-12-18 — Planned P1-M37 before P1-M16. The owner requested clear module boundaries, useful abstractions, modular test suites with quick and selective validation for coding agents, reduced test-related token usage, and accurate documentation. Backward compatibility may be broken. [Overview](milestone-37-refactoring-overview.md) · [Architecture](milestone-37-refactoring-architecture.md)
 
-- 2026-12-18 — Planned P1-M18 to P1-M23 with overview and architecture docs. The owner asked for careful provider research, written up as a research doc, before P1-M21 implementation, and left the visual search provider open. [P1-M18](milestone-18-visual-similarity-and-themes-overview.md) · [P1-M21](milestone-21-web-research-overview.md#open-owner-decisions)
+- 2026-12-18 — Planned P1-M18 to P1-M23 with overview and architecture docs. The owner asked for careful provider research, written up as a research doc, before P1-M21 implementation, and left the visual search provider open. [P1-M18](milestone-18-visual-similarity-overview.md) · [P1-M21](milestone-21-web-research-overview.md#open-owner-decisions)
 
 - 2026-12-18 — Refined the P1-M36 navigation sidebar with a remembered collapse toggle, moved date-group removal into the header menu, and organized Import Photos into four cards with information popups and a blue primary action. [P1-M36](milestone-36-gui-and-import-pipeline-polish-overview.md#navigation-and-setup-polish)
 

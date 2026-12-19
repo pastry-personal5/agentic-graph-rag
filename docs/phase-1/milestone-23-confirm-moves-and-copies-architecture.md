@@ -7,7 +7,7 @@ Build cross-account candidates as a separate step after account-local identity r
 ## Candidates
 
 - After an Import or Update library commit, build candidates from newly observed destination records against other accounts. Index rendition digests for exact lookup and treat a digest match as identical bytes only when renditions are comparable.
-- For recompressed or edited media, use capture time, dimensions and P1-M18 visual similarity as hints. Limit candidates per item. Keep missing inputs, multiple plausible matches and weak matches unresolved. Candidate generation makes no AI calls.
+- For recompressed or edited media, use capture time, dimensions and, for indexed photos, P1-M18 visual similarity as hints. Limit candidates per item. Keep missing inputs, multiple plausible matches and weak matches unresolved. Candidate generation makes no AI calls.
 - Store candidate pairs with match evidence and the originating import.
 
 ## Confirmation
