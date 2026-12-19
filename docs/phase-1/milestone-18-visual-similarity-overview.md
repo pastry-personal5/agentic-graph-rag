@@ -1,14 +1,14 @@
 # P1-M18 — Visual Similarity
 
-Status: In progress
+Status: Planned
 
-Enable **Find similar photos** from a selected photo. Add an **Index** destination where the owner starts and manages the local image-indexing job. Rank near-duplicates and broader visual matches together using vectors stored in Neo4j.
+Enable **Find similar photos** from a selected photo. Add an **Index** destination where the owner starts and manages the local image-indexing job. Rank near-duplicates and broader visual matches together using vectors stored in Neo4j. Add computed similarity relationships to the Traverse destination delivered by P1-M19.
 
 Plan: [Architecture](milestone-18-visual-similarity-architecture.md) · [Encoder research](milestone-18-image-encoder-research.md) · [Similarity and retrieval research](milestone-18-photo-similarity-research.md)
 
 ## Owner decisions
 
-The owner reviewed the plan on 2026-12-19.
+The owner reviewed the plan on 2026-12-19 and subsequently chose to deliver P1-M19 first. Encoder and retrieval research is retained. Resume remaining M18 qualification and implementation after M19 completes.
 
 - Include both near-duplicates (including edited or recompressed photos) and photos with broadly similar visual content in one ranked result list. Resemblance cannot establish identity.
 - Encode the retained thumbnails of photos for both existing library records and future imports or updates. Keep encoding and embeddings on the owner's Mac, independently of Describe, Analyze, and their backends. Local encoding consumes zero metered units.
@@ -21,7 +21,7 @@ The owner reviewed the plan on 2026-12-19.
 
 The manual Index job indexes eligible retained photo thumbnails for All accounts or one account. It can stop, resume, cancel and recover after app restart. The similarity view reuses Search and Browse details, previews, account filtering and selection. One canonical photo appears once across shared account copies. New or changed thumbnails become eligible for a subsequent Index job. Partial coverage, missing thumbnails, unavailable indexes and read failures have explicit states.
 
-Graph exploration, owner corrections, theme browsing, web research, Ask, historical records and Review arrive in their [scheduled milestones](phase-1.md#milestones).
+Extend the existing [M19 Traverse destination](milestone-19-graph-exploration-overview.md) with bounded computed photo similarity relationships, score and provenance inspection, and availability guidance. Owner corrections, theme browsing, web research, Ask, historical records and Review arrive in their [scheduled milestones](phase-1.md#milestones).
 
 ## Benchmark findings and recommendation
 
@@ -48,10 +48,11 @@ Use the existing Neo4j Community 2026.11.0 vector index with exact reranking and
 ## Completion checklist
 
 - [ ] Complete the encoder qualification in the [research note](milestone-18-image-encoder-research.md). Verify artifact provisioning, native preprocessing and output parity, malformed input handling, cancellation, accuracy on fresh photo families, threshold calibration including no-match queries, throughput, memory and size. Obtain owner approval for the selected model and new dependencies or tooling.
-- [ ] Verify the populated schema 12 upgrade with backup, interruption and retry. Verify the store format and vector property type, vector writes and rejection of invalid vectors, optional vector-index readiness, failed index recovery from stored vectors, and that ordinary library operations remain usable during index failure. Verify current compatible thumbnail and encoder identity rules.
+- [ ] Verify the populated pre-M18 schema upgrade (currently schema 12) with backup, interruption and retry. Verify the store format and vector property type, vector writes and rejection of invalid vectors, optional vector-index readiness, failed index recovery from stored vectors, and that ordinary library operations, including existing Traverse claims and Next, remain usable during index failure. Verify current compatible thumbnail and encoder identity rules.
 - [ ] Verify manual Index setup, scoped frozen work, Stop, Resume, Cancel, app restart, duplicate start and lost commit receipts. Cover per-photo and model-wide errors, missing/corrupt thumbnails, repair, late results, merge, removal, reimport and a concurrent Update library session. Confirm incremental indexing, retention of committed progress, zero metered units and independence from Describe and Analyze.
 - [ ] Verify account-scoped eligibility for shared photos, self-exclusion, stale vectors, raw/remapped cosine equivalence, ranking of near-duplicates and broad similarities, threshold, stable ties, bounded candidate widening, exact-scoring fallback, exhaustion and stable paging. Test revision changes during indexing, stale request delivery and anchors that become unavailable.
 - [ ] Extend the retrieval pilot to the production graph and reader on 100,000 synthetic vectors. Record ANN recall@48 and recall@240 against exact scoring, small and sparse scopes, first and continuation latency, storage, and write and index population costs. Confirm the chosen bounds and fallback strategy. Defer full-size live indexing and timing to P1-M64.
+- [ ] Extend the M19 graph fixtures and native Traverse walkthrough for computed photo similarity. Verify indexed and unindexed photo anchors, no qualifying matches, partial coverage, missing or unavailable index, incompatible or stale vectors, and independent retry states. Check ranked bounded expansion, canonical node deduplication and distinct parallel claim, Next and similarity edges. Verify undirected dashed styling, score/profile/input provenance, media links from similarity results, and revision-based refresh during indexing, merge or removal. Confirm existing claims and Next remain available and exploration creates no persisted similarity edges or metered calls.
 - [ ] In Qt Quick and the native macOS app using synthetic data, verify Index navigation, setup, history, progress, job controls and View progress. Verify Find similar photos from Browse and Search, source identification, account filters, return to text search, new anchors, selection, removal, paging and all coverage and failure states. Run applicable [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo).
 
 ## Earlier plan review validation

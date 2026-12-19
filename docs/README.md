@@ -84,12 +84,13 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M16 architecture](phase-1/milestone-16-video-descriptions-and-evidence-architecture.md) | Opening frame sampling, recoverable Describe, and timestamped Analyze evidence. |
 | [P1-M17 overview](phase-1/milestone-17-photo-search-overview.md) | Searchable text, owner decisions, and Google Photos comparison. |
 | [P1-M17 architecture](phase-1/milestone-17-photo-search-architecture.md) | Local text matching, result ranking, paging, and main window integration. |
-| [P1-M18 overview](phase-1/milestone-18-visual-similarity-overview.md) | Manual photo indexing, visual similarity and acceptance checks. |
+| [P1-M19 overview](phase-1/milestone-19-graph-exploration-overview.md) | Graph destination, Relationships list, cross-links and acceptance checks. |
+| [P1-M19 architecture](phase-1/milestone-19-graph-exploration-architecture.md) | Neighborhood and evidence queries, bounded rendering and navigation. |
+| [P1-M19 graph presentation research](phase-1/milestone-19-graph-presentation-research.md) | Prior art, native and web renderer candidates, layout options, local QML probe and qualification plan. |
+| [P1-M18 overview](phase-1/milestone-18-visual-similarity-overview.md) | Manual photo indexing, similarity in Search and Traverse, and acceptance checks. |
 | [P1-M18 architecture](phase-1/milestone-18-visual-similarity-architecture.md) | Encoder port, recoverable Index jobs, embedding lifecycle and similarity ranking. |
 | [P1-M18 encoder research](phase-1/milestone-18-image-encoder-research.md) | Model comparison, recommendation and qualification procedure. |
 | [P1-M18 similarity and retrieval research](phase-1/milestone-18-photo-similarity-research.md) | Combined-encoder ranking and cutoff audit, measured 100,000-vector Neo4j pilot, retrieval strategy. |
-| [P1-M19 overview](phase-1/milestone-19-graph-exploration-overview.md) | Graph destination, Relationships list, cross-links and acceptance checks. |
-| [P1-M19 architecture](phase-1/milestone-19-graph-exploration-architecture.md) | Neighbourhood and evidence queries, bounded rendering and navigation. |
 | [P1-M20 overview](phase-1/milestone-20-owner-corrections-overview.md) | Correct details, owner precedence, competing findings and acceptance checks. |
 | [P1-M20 architecture](phase-1/milestone-20-owner-corrections-architecture.md) | Correction command, slot control, invalidation and publication changes. |
 | [P1-M38 overview](phase-1/milestone-38-theme-browser-overview.md) | Shared theme browsing and owner decisions to resolve. |

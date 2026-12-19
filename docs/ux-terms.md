@@ -116,8 +116,8 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Graph view | Graph view | `graphView` | `graph_view` | Interactive view of graph nodes and relationships. |
 | Graph details | Graph details | `graphDetails` | `graph_details` | Evidence and correction options for the selected node or relationship. |
 | Relationship list | Relationships | `relationshipList` | `relationship_list` | Keyboard-operable list of relationships for the selected node. |
-| Graph item link | Show in Graph | `showInGraphLink` | `show_in_graph_link` | Bitmap link in Browse that focuses the current photo or video in Graph. |
-| Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph that focuses the selected or supporting photo or video in Browse. |
+| Graph item link | Show in Graph | `showInGraphLink` | `show_in_graph_link` | Bitmap link in Browse and Search that focuses the current photo or video in Traverse. |
+| Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph details that focuses the selected or supporting photo or video in Browse. |
 | Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |
 | Import setup | Import Photos | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Reimport checkbox | Reimport previously removed photos | `reimportRemovedPhotos` | — | Lets the selected Takeout job import eligible photos removed before the job was accepted. |

@@ -88,6 +88,8 @@ VoiceOver support and verification are out of scope under the [project accessibi
 - Show Index history in the list pane. Progress shows account scope, indexed, skipped and failed counts, total and remaining time estimate when known, with the shared job controls. Indexing has zero metered call usage. **View progress** opens the referenced job.
 - From a single photo in Browse or Search, **Find similar photos** opens Search with its ranked similarity list and the source thumbnail and title or capture time. Reuse account filtering, paging, selection and photo actions. Show **Back to search** and restore the previous text query, selection and scroll position subject to the current library revision. For an unindexed source, show the reason and **Go to Index**. Display coverage as indexed photos out of all photos in scope and distinguish no qualifying matches, partial coverage, work in progress, an unavailable vector index, and read failures. Indicate when the bounded result list may omit further matches.
 
+- Extend the existing **Traverse** Graph view and Relationships list with computed photo similarity. Distinguish undirected resemblance from observed Next and directed claims. Show score, coverage and indexing guidance in Graph details. Claims and Next remain available when the similarity index is unavailable.
+
 [P1-M18 architecture](phase-1/milestone-18-visual-similarity-architecture.md)
 
 ## Analyzing the library

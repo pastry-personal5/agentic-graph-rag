@@ -268,23 +268,25 @@ Plan: [Overview](milestone-17-photo-search-overview.md) · [Architecture](milest
 
 Notes: The owner deferred the **Wuliangye**, **Woman**, and **Tea** Google Photos comparison to P1-M64. The expected photo can appear anywhere in the app's results. [Owner decisions](milestone-17-photo-search-overview.md#owner-decisions)
 
-### P1-M18 — Visual Similarity
-
-Status: In progress
-
-Goal: Let the owner index retained photo thumbnails in a recoverable Index job and find visually similar photos with Neo4j vector search.
-
-Plan: [Overview](milestone-18-visual-similarity-overview.md) · [Architecture](milestone-18-visual-similarity-architecture.md) · [Encoder research](milestone-18-image-encoder-research.md) · [Similarity and retrieval research](milestone-18-photo-similarity-research.md)
-
-Notes: Photo-only, manual indexing via Index in the navigation sidebar. Theme browsing moves to P1-M38.
-
 ### P1-M19 — Graph Exploration
 
 Status: Planned
 
-Goal: Explore media, entities, relationships and evidence interactively.
+Goal: Explore media, entities, relationships and evidence interactively in Traverse, with links to Browse and Search.
 
-Plan: [Overview](milestone-19-graph-exploration-overview.md) · [Architecture](milestone-19-graph-exploration-architecture.md)
+Plan: [Overview](milestone-19-graph-exploration-overview.md) · [Architecture](milestone-19-graph-exploration-architecture.md) · [Presentation research](milestone-19-graph-presentation-research.md)
+
+Notes: The owner chose on 2026-12-19 to deliver M19 before M18. Traverse initially explores effective claims, entities, and observed Next. M18 adds computed photo similarity to the delivered destination.
+
+### P1-M18 — Visual Similarity
+
+Status: Planned
+
+Goal: Let the owner index retained photo thumbnails in a recoverable Index job and find visually similar photos with Neo4j vector search in Search and Traverse.
+
+Plan: [Overview](milestone-18-visual-similarity-overview.md) · [Architecture](milestone-18-visual-similarity-architecture.md) · [Encoder research](milestone-18-image-encoder-research.md) · [Similarity and retrieval research](milestone-18-photo-similarity-research.md)
+
+Notes: Encoder and retrieval research began on 2026-12-19. The owner moved M19 ahead of M18. Resume remaining M18 qualification and implementation after M19 completes. Photo-only, manual indexing via Index in the navigation sidebar. Theme browsing moves to P1-M38.
 
 ### P1-M20 — Owner Corrections
 
@@ -370,4 +372,5 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - Automated and live checks of keyboard navigation for every screen.
 - Long-running live tests deferred by earlier milestones, as recorded in their evidence.
 - Full-size live photo indexing and visual similarity timing deferred from P1-M18.
+- Full-size live graph exploration deferred from P1-M19.
 - The owner’s [three-query Google Photos comparison](milestone-17-photo-search-overview.md#google-photos-comparison) deferred from P1-M17.

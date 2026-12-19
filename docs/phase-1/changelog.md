@@ -6,7 +6,17 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — The owner moved P1-M19 before P1-M18. Deliver Traverse with claims, entities, observed Next, evidence and cross-links first. Pause remaining M18 work while retaining its encoder and retrieval research. P1-M18 adds computed photo similarity to the completed Traverse destination and validates it. [Phase 1 milestone order](phase-1.md#milestones) · [M19](milestone-19-graph-exploration-overview.md) · [M18](milestone-18-visual-similarity-overview.md)
+
+- 2026-12-19 — The owner dropped Neo4j NVL evaluation from P1-M19. Evaluate QuickQanava against the native Qt Quick Shapes baseline. [Qualification plan](milestone-19-graph-presentation-research.md#qualification-plan)
+
+- 2026-12-19 — The owner requested explicit evaluations of QuickQanava and Neo4j NVL before selecting the P1-M19 graph renderer. Compare both with the native Qt Quick baseline using shared synthetic fixtures, interaction tasks, integration effort, licensing and measured performance. [Qualification plan](milestone-19-graph-presentation-research.md#qualification-plan)
+
+- 2026-12-19 — Researched graph presentation prior art, native Qt Quick and QuickQanava options, browser-based alternatives and layout engines for P1-M19. Ran a synthetic offscreen Qt Quick component and selection probe and added a presentation qualification plan. [Research](milestone-19-graph-presentation-research.md)
+
 - 2026-12-19 — Reviewed M18 benchmark artifacts and ranking quality, including combined encoders and cutoff rejection. A disposable 100,000-vector Neo4j pilot measured 99.7% global top-48 recall with 960 candidates and showed that exact account-scoped scoring is effective for small and sparse scopes. Updated the plan with provisional retrieval bounds, score conversion, vector-index readiness separate from the required schema, and remaining native and production-reader qualification. [M18 review](milestone-18-visual-similarity-overview.md#benchmark-findings-and-recommendation) · [Retrieval research](milestone-18-photo-similarity-research.md#neo4j-retrieval-pilot--2026-12-19)
+
+- 2026-12-19 — Refined the P1-M19 plan around the existing Traverse destination, claim and account-specific Next projection, bounded neighborhood paging, exact evidence provenance, revision-safe navigation, and the M18 similarity query. Recorded synthetic scale and native acceptance checks and the P1-M64 test deferrals. [P1-M19 plan](milestone-19-graph-exploration-overview.md)
 
 - 2026-12-19 — Measured local DINOv2, Apple Vision, and SigLIP 2 inference, conversion parity and held-out retrieval on 216 production-generated thumbnails. DINOv2 Core ML is the recommended deployment candidate. [Measurements](milestone-18-image-encoder-research.md#initial-qualification-results--2026-12-19)
 
