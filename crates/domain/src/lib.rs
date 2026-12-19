@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod browse;
 pub mod evidence;
+pub mod graph;
 pub mod import;
 pub mod jobs;
 pub mod library;

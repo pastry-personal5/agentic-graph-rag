@@ -17,6 +17,8 @@ This document is the source of truth for app commands that can be assigned short
 
 Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. Job shortcuts use the job selected in Import, Index, Analyze or Review and follow that job's current state. **Review…** uses every item selected in the list, or the item shown in Item details. **Start import**, **Start slideshow**, **Start indexing**, **Start analysis** and **Start review** require the setup prerequisites in the [GUI specification](ux-gui.md#importing-and-updating-the-library). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, and the list selection from the list header or the **More** menu. It opens the same sheet with a count from every entry point.
 
+Traverse graph commands are enabled only while Traverse and a valid graph context are active. On-node controls and supporting media links supply an explicit target to the same command used by the menu or inspector. Add the graph controls to a Traverse group in the existing View menu, with Back, Focus here and the Browse/Graph links in Navigate. Layout choices and filter popover controls retain their usual keyboard behavior.
+
 Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Stop** and **Resume** share a context even though each requires a different job state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
 
 ## Action catalog
@@ -31,6 +33,19 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Ask a question | `ask_a_question` | Main window | None | Open the Ask mode in Search. |
 | Open Browse | `open_browse` | Main window | None | Open the library timeline. |
 | Open Traverse | `open_graph` | Main window | None | Open the graph destination. |
+| Show in Graph | `show_in_graph` | Item details | None | Focus the selected photo or video in Traverse. |
+| Show in Browse | `show_in_browse` | Graph details | None | Reveal the selected or explicitly invoked supporting media in Browse. |
+| Back to previous root | `graph_back` | Traverse | None | Restore the previous graph scene. |
+| Focus here | `graph_refocus` | Traverse | None | Make the selected node the root. |
+| Expand | `graph_expand` | Traverse | None | Expand the selected or explicitly invoked node across enabled relationship groups. |
+| Collapse | `graph_collapse` | Traverse | None | Collapse that node's expansions while retaining shared branches. |
+| Rearrange | `graph_rearrange` | Traverse | None | Recalculate the current force-directed layout. |
+| Zoom in | `graph_zoom_in` | Traverse | None | Enlarge the graph view. |
+| Zoom out | `graph_zoom_out` | Traverse | None | Reduce the graph view scale. |
+| Fit graph | `graph_fit` | Traverse | None | Frame the visible graph in the canvas. |
+| Graph filters | `graph_filters` | Traverse | None | Open the shared relationship and entity-category filters. |
+| Radial layout | `graph_layout_radial` | Traverse | None | Switch to the Radial layout. |
+| Force-directed layout | `graph_layout_force_directed` | Traverse | None | Switch to the Force-directed layout. |
 | Open Import | `open_import` | Main window | None | Open the Takeout import destination. |
 | Open Update | `open_update_library` | Main window | None | Open the library update destination. |
 | Open Index | `open_index` | Main window | None | Open the photo indexing destination. |

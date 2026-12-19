@@ -6,6 +6,14 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-19 — Reviewed the Traverse information architecture and GUI plan using the project Qt UI Design and Apple design guidance. Specified a photo-centered canvas with one local toolbar, resizable single Graph details inspector, inline evidence below the selected edge, shared filter popover, persistent layout and viewport controls, palette contrast roles and responsive min-window behavior. [Workspace](../ux-information-architecture.md#traverse-workspace) · [GUI specification](../ux-gui.md#exploring-the-graph)
+
+- 2026-12-19 — The owner resolved further Traverse behavior. Expansion loads bounded pages across enabled relationship groups, supports partial application at capacity and uses separate plus and minus controls. Filters retain the root, hide disconnected branches, and restore previously loaded branches, which continue to count toward capacity. Back restores the previous scene; each layout remembers its positions. Relation labels appear where space permits. Force-directed nodes can be dragged, and Rearrange resets manual positions. App restarts restore preferences and begin with Browse guidance. [Owner decisions](milestone-19-graph-exploration-overview.md#owner-decisions)
+
+- 2026-12-19 — The owner confirmed the Traverse entry prompt, double-click opening the existing Graph details pane, expansion via an on-node plus and Graph details action, shared relationship-type and entity-category filters persisted across restarts, and Radial and Force-directed layouts with the last choice restored. Existing nodes stay fixed during force-directed expansion, with an explicit Rearrange action. Both layouts are required in M19 qualification. [Owner decisions](milestone-19-graph-exploration-overview.md#owner-decisions)
+
+- 2026-12-19 — Reviewed the M19 plan against schema 12 and the Analyze publisher. Clarified bidirectional competition and history reads, candidate and video title citations, independent list pagination, bounded expansion ownership, missing merged IDs and renderer-independent implementation sequencing. [M19 architecture](milestone-19-graph-exploration-architecture.md)
+
 - 2026-12-19 — The owner moved P1-M19 before P1-M18. Deliver Traverse with claims, entities, observed Next, evidence and cross-links first. Pause remaining M18 work while retaining its encoder and retrieval research. P1-M18 adds computed photo similarity to the completed Traverse destination and validates it. [Phase 1 milestone order](phase-1.md#milestones) · [M19](milestone-19-graph-exploration-overview.md) · [M18](milestone-18-visual-similarity-overview.md)
 
 - 2026-12-19 — The owner dropped Neo4j NVL evaluation from P1-M19. Evaluate QuickQanava against the native Qt Quick Shapes baseline. [Qualification plan](milestone-19-graph-presentation-research.md#qualification-plan)

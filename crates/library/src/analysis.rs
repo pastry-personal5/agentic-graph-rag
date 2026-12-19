@@ -19,7 +19,7 @@ pub(super) const WAITING: &str = "m.current_description_id IS NOT NULL
     AND coalesce(m.analyzed_description_id, '') <> m.current_description_id";
 /// The one eligibility rule: a video's current pair must describe its current
 /// verified rendition and carry frame-linked observations.
-const DESCRIBED: &str = "m.current_description_id IS NOT NULL AND (m.kind = 'photo'
+pub(super) const DESCRIBED: &str = "m.current_description_id IS NOT NULL AND (m.kind = 'photo'
     OR (m.described_input = m.photo_input AND EXISTS {
         MATCH (title:AGRGeneratedText {id: m.current_title_id, source_digest: m.photo_input})-[:AGR_TEXT_OF]->(m),
               (d:AGRGeneratedText {id: m.current_description_id, source_digest: m.photo_input})-[:AGR_TEXT_OF]->(m)

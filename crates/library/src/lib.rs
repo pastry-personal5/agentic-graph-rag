@@ -8,6 +8,7 @@ pub use analysis::Input as AnalysisInput;
 pub mod browse;
 mod describe;
 mod duplicates;
+pub mod graph;
 mod imports;
 mod jobs;
 mod merge;

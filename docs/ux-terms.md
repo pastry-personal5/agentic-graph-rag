@@ -114,8 +114,19 @@ Use these names and labels in the [destination layouts](ux-information-architect
 | Removed items | Removed items | `removedItems` | `removed_items` | Items excluded from the local library after removal. |
 | Allow reimport button | Allow reimport | `allowReimportButton` | `allow_reimport_button` | Makes a removed item eligible for a future import or update. |
 | Graph view | Graph view | `graphView` | `graph_view` | Interactive view of graph nodes and relationships. |
-| Graph details | Graph details | `graphDetails` | `graph_details` | Evidence and correction options for the selected node or relationship. |
+| Graph details | Graph details | `graphDetails` | `graph_details` | Resizable inspector for the selected node, relationships and inline evidence. |
 | Relationship list | Relationships | `relationshipList` | `relationship_list` | Keyboard-operable list of relationships for the selected node. |
+| Graph toolbar | — | `graphToolbar` | `graph_toolbar` | Local Back, root title, layout, filters and rearrangement controls. |
+| Graph back | Back | `graphBack` | `graph_back` | Restore the previous root and its scene. |
+| Focus graph node | Focus here | `graphRefocus` | `graph_refocus` | Make the selected node the new root. |
+| Graph viewport controls | — | `graphViewportControls` | `graph_viewport_controls` | Zoom percentage, zoom and Fit graph controls. |
+| Fit graph | Fit graph | `graphFit` | `graph_fit` | Frame the visible scene in the canvas. |
+| Relationship evidence | Evidence | `relationshipEvidence` | `relationship_evidence` | Inline evidence underneath the selected relationship row. |
+| Graph layout selector | Layout | `graphLayoutSelector` | `graph_layout_selector` | Switch between Radial and Force-directed layouts. |
+| Graph filters | Filters | `graphFilters` | `graph_filters` | Shared relationship-type and entity-category toggles. |
+| Graph expansion | Expand | `graphExpand` | `graph_expand` | Expand a node from Graph view or Graph details. |
+| Graph collapse | Collapse | `graphCollapse` | `graph_collapse` | Collapse expansions from a node while preserving shared relationships. |
+| Graph rearrangement | Rearrange | `graphRearrange` | `graph_rearrange` | Recalculate the loaded scene in Force-directed mode. |
 | Graph item link | Show in Graph | `showInGraphLink` | `show_in_graph_link` | Bitmap link in Browse and Search that focuses the current photo or video in Traverse. |
 | Browse item link | Show in Browse | `showInBrowseLink` | `show_in_browse_link` | Bitmap link in Graph details that focuses the selected or supporting photo or video in Browse. |
 | Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |

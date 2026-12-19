@@ -270,7 +270,7 @@ Notes: The owner deferred the **Wuliangye**, **Woman**, and **Tea** Google Photo
 
 ### P1-M19 — Graph Exploration
 
-Status: Planned
+Status: Active
 
 Goal: Explore media, entities, relationships and evidence interactively in Traverse, with links to Browse and Search.
 
