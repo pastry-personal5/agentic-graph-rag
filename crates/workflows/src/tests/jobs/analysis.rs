@@ -328,6 +328,9 @@ fn disposable_neo4j_repairs_mismatched_claims() {
         if repair {
             assert!(prompt.contains("the value is not in quote"));
             assert!(prompt.contains("kayaks"));
+            assert!(prompt.contains("cite at least one primary-item input"));
+            assert!(prompt.contains("captured_on must cite the primary capture_date"));
+            assert!(prompt.contains("choose an allowed predicate and type pair"));
         }
         let primary = prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"");
         if primary && repair && mode == 4 {
@@ -344,7 +347,16 @@ fn disposable_neo4j_repairs_mismatched_claims() {
         } else if (repair && mode == 0) || mode == 3 {
             json!({"claims": [kayak("red kayak"), date]}).to_string()
         } else {
-            json!({"claims": [kayak("kayaks"), date]}).to_string()
+            json!({"claims": [
+                kayak("kayaks"), date,
+                {"predicate": "depicts", "type": "thing", "value": "photo",
+                    "evidence": [{"input": 2, "quote": "Another photo"}]},
+                {"predicate": "captured_on", "type": "date", "value": "2026-05-04",
+                    "evidence": [{"input": 0, "quote": "2026-05-04"}]},
+                {"predicate": "depicts", "type": "place", "value": "private fixture place",
+                    "evidence": [{"input": 0, "quote": "a red kayak"}]},
+            ]})
+            .to_string()
         };
         Reply::Answer(
             json!({"signature": signature, "reply": reply, "model": "fixture-model"}).to_string(),
@@ -560,6 +572,11 @@ fn disposable_neo4j_repairs_mismatched_claims() {
             .contains("event=response_rejected stage=response reason=invalid_json action=fallback")
     );
     assert!(trace.contains("event=response_validated stage=response reason=checked action=repair"));
+    assert!(trace.contains("repair_rule=missing_primary_citation repair_claim=2"));
+    assert!(
+        trace.contains("repair_rule=capture_date_input_mismatch repair_claim=3 repair_citation=0")
+    );
+    assert!(trace.contains("repair_rule=unsupported_predicate_type repair_claim=4"));
     assert!(trace.contains("json_category=Eof"));
     assert!(trace.contains("stage=evidence reason=evidence_rejected"));
     assert_eq!(
@@ -581,6 +598,7 @@ fn disposable_neo4j_repairs_mismatched_claims() {
         1
     );
     assert!(!trace.contains("private-fixture-malformed-reply"));
+    assert!(!trace.contains("private fixture place"));
     assert!(!trace.contains("unsupported fixture value"));
     assert!(!trace.contains("Private fixture title"));
 }

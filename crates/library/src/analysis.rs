@@ -449,6 +449,15 @@ impl ResponseTrace {
                     checked.findings.len(),
                     checked.mismatches.len()
                 ));
+                for rejection in &checked.repair_rejections {
+                    details.push_str(&format!(" repair_rule={}", rejection.rule));
+                    if let Some(claim) = rejection.claim {
+                        details.push_str(&format!(" repair_claim={claim}"));
+                    }
+                    if let Some(citation) = rejection.citation {
+                        details.push_str(&format!(" repair_citation={citation}"));
+                    }
+                }
                 ("response_validated", "checked")
             }
             Err(rejection) => {

@@ -1,6 +1,6 @@
 # Text-only graph extraction for Analyze (src/analysis.rs).
 # Raise version when the rendered prompt changes: it is part of each claim's signature.
-version: 12
+version: 13
 variables: [max_claims, max_evidence, pairs, data]
 template: >-
   Extract up to {max_claims} media item claims as one JSON object with only a claims key.
@@ -27,7 +27,9 @@ template: >-
   Ignore incidental names on signs or objects unless the text identifies the person depicted.
   When identity is uncertain, use generic people. Include supported descriptions
   of clothing, apparent age range, posture, actions, or interactions in the evidence.
-  Cite capture_date exactly for captured_on. Ignore dates in other fields.
+  For captured_on, use only the primary capture_date input, copying its entire text
+  as both value and quote. Omit captured_on if no capture_date input exists.
+  Do not cite capture_date for any other predicate.
   Use up to {max_evidence} supporting passages per claim. Prefer a short quote that
   occurs exactly once in its numbered input. If it repeats, extend the quote with
   surrounding text or add its zero-based UTF-8 byte start.
@@ -37,6 +39,7 @@ template: >-
   value_prefix "เห็น". Include only complete terms. For example, use "starfish",
   since the "fish" inside it is not a separate word. Omit value_prefix for generic
   people and captured_on.
+  Every claim must cite at least one supporting input marked primary:true.
   Cite other photos only if independently relevant. If a nearby photo uses a
   different word or language, keep the claim supported by the primary photo alone.
   Use candidate concepts as hints only. Never cite a candidate as evidence.
@@ -67,7 +70,9 @@ sections:
       primary-item citation and drop any other citation missing the corrected value.
       For a complete term touching other letters, copy the quote and provide its
       exact value_prefix. Keep attached particles in source quotes. For captured_on
-      use the entire capture_date field.
+      use the entire primary capture_date field; omit the claim if it is absent.
+      Use only the allowed predicate and type pairs. Each corrected claim must have
+      at least one supporting primary:true citation.
       If a person's identity lacks corroboration, use generic people.
       Drop a video people claim if no cited frame explicitly describes a person present.
       If you rename an event, update its place claim's subject to the same value.

@@ -30,15 +30,16 @@ pub struct Evidence {
     pub offset: usize,
 }
 
-/// A reply that passed the checks. A claim whose value or quote does not match
-/// the cited text is left out and described in `mismatches`, so the model can repair it.
+/// A reply that passed the envelope checks. Repairable claims are left out and
+/// described in `mismatches`, so the model can repair them.
 #[derive(Debug, PartialEq)]
 pub struct Checked {
     pub findings: Vec<Value>,
     pub mismatches: Vec<String>,
+    pub repair_rejections: Vec<Rejection>,
 }
 
-/// A whole-reply rejection containing only application-authored diagnostic metadata.
+/// A validation rejection containing only application-authored diagnostic metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rejection {
     pub rule: &'static str,
@@ -102,6 +103,7 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
     let mut findings = Vec::new();
     let mut finding_indices = Vec::new();
     let mut mismatches = Vec::new();
+    let mut repair_rejections = Vec::new();
     for (number, claim) in claims.iter().enumerate() {
         let label = |problem: String| {
             format!(
@@ -110,7 +112,7 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
                 claim["value"].as_str().unwrap_or_default()
             )
         };
-        match finding(claim, inputs, primary).map_err(|mut rejection| {
+        let result = finding(claim, inputs, primary).map_err(|mut rejection| {
             rejection.claim = Some(number);
             rejection
                 .details
@@ -119,7 +121,28 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
                 .details
                 .push_str(&claim_diagnostics(claim, inputs, rejection.citation));
             rejection
-        })? {
+        });
+        let result = match result {
+            Ok(result) => result,
+            Err(rejection) => {
+                let problem = match rejection.rule {
+                    "unsupported_predicate_type" => {
+                        "choose an allowed predicate and type pair or drop the claim"
+                    }
+                    "capture_date_input_mismatch" => {
+                        "captured_on must cite the primary capture_date field; all other claims must cite non-date evidence. Drop the date claim if no capture_date is supplied"
+                    }
+                    "missing_primary_citation" => {
+                        "cite at least one primary-item input that supports the value, or drop the claim"
+                    }
+                    _ => return Err(rejection),
+                };
+                mismatches.push(label(problem.into()));
+                repair_rejections.push(rejection);
+                continue;
+            }
+        };
+        match result {
             Ok((identity, finding)) => {
                 if distinct.insert(identity) {
                     findings.push(finding);
@@ -176,10 +199,11 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
     Ok(Checked {
         findings: kept,
         mismatches,
+        repair_rejections,
     })
 }
 
-/// An outer error rejects the reply. An inner error describes a repairable mismatch.
+/// An outer error identifies a validation rule. An inner error describes a text mismatch.
 fn finding(
     claim: &Value,
     inputs: &[Evidence],
@@ -895,7 +919,8 @@ mod tests {
             validated("{\"claims\":[]}", &input),
             Some(Checked {
                 findings: vec![],
-                mismatches: vec![]
+                mismatches: vec![],
+                repair_rejections: vec![],
             })
         );
     }
@@ -948,6 +973,62 @@ mod tests {
         assert!(checked.mismatches[0].contains("not in quote"));
         assert!(checked.mismatches[1].contains("not copied word for word"));
         assert!(checked.mismatches[3].starts_with("took_place_at \"Lake Blue\""));
+    }
+
+    #[test]
+    fn repairs_claim_contract_violations_without_losing_verified_claims() {
+        let fields = [
+            field("A kayak at Lake Blue on 2026-12-18."),
+            Evidence {
+                field: "capture_date",
+                ..field("2026-12-18")
+            },
+            Evidence {
+                media: "nearby-photo".into(),
+                field: "nearby_description",
+                ..field("A bicycle")
+            },
+        ];
+        let reply = json!({"claims": [
+            {"predicate": "depicts", "type": "thing", "value": "bicycle",
+                "evidence": [{"input": 2, "quote": "A bicycle"}]},
+            {"predicate": "captured_on", "type": "date", "value": "2026-12-18",
+                "evidence": [{"input": 0, "quote": "2026-12-18"}]},
+            {"predicate": "depicts", "type": "place", "value": "Lake Blue",
+                "evidence": [{"input": 0, "quote": "Lake Blue"}]},
+            {"predicate": "depicts", "type": "theme", "value": "kayak",
+                "evidence": [{"input": 0, "quote": "kayak"}]},
+            {"predicate": "depicts", "type": "thing", "value": "kayak",
+                "evidence": [{"input": 0, "quote": "A kayak"}]},
+            {"predicate": "captured_on", "type": "date", "value": "2026-12-18",
+                "evidence": [{"input": 1, "quote": "2026-12-18"}]},
+        ]});
+        let checked = validate(&reply.to_string(), &fields).unwrap();
+        assert_eq!(checked.findings.len(), 2);
+        assert_eq!(checked.findings[0]["value"], "kayak");
+        assert_eq!(checked.findings[1]["evidence"][0]["field"], "capture_date");
+        assert_eq!(checked.mismatches.len(), 4);
+        assert!(checked.mismatches[0].contains("primary-item input"));
+        assert!(checked.mismatches[1].contains("primary capture_date"));
+        assert!(checked.mismatches[2].contains("allowed predicate and type"));
+        let rules: Vec<_> = checked
+            .repair_rejections
+            .iter()
+            .map(|r| (r.rule, r.claim, r.citation))
+            .collect();
+        assert_eq!(
+            rules,
+            [
+                ("missing_primary_citation", Some(0), None),
+                ("capture_date_input_mismatch", Some(1), Some(0)),
+                ("unsupported_predicate_type", Some(2), None),
+                ("unsupported_predicate_type", Some(3), None),
+            ]
+        );
+        let only_invalid = json!({"claims": &reply["claims"].as_array().unwrap()[..4]});
+        let checked = validate(&only_invalid.to_string(), &fields).unwrap();
+        assert!(checked.findings.is_empty());
+        assert_eq!(checked.mismatches.len(), 4);
     }
 
     #[test]
