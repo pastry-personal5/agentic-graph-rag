@@ -101,6 +101,38 @@ impl AppLog {
         self.enqueue(Level::Trace, "ai_backend", code, details)
     }
 
+    /// Records an Analyze outcome using application-authored diagnostic codes.
+    pub fn record_analysis_trace(
+        &self,
+        event: &'static str,
+        stage: &'static str,
+        reason: &str,
+        call_id: Option<u64>,
+    ) {
+        let mut details = format!("stage={stage} reason={reason}");
+        if let Some(call_id) = call_id {
+            details.push_str(&format!(" call_id={call_id}"));
+        }
+        self.enqueue(Level::Trace, "analyze", event, details);
+    }
+
+    /// Records response validation using application-authored diagnostic fields.
+    pub fn record_analysis_response(
+        &self,
+        event: &'static str,
+        reason: &'static str,
+        call_id: Option<u64>,
+        metadata: &str,
+    ) {
+        let mut details = format!("stage=response reason={reason}");
+        if let Some(call_id) = call_id {
+            details.push_str(&format!(" call_id={call_id}"));
+        }
+        details.push(' ');
+        details.push_str(metadata);
+        self.enqueue(Level::Trace, "analyze", event, details);
+    }
+
     fn enqueue(
         &self,
         level: Level,

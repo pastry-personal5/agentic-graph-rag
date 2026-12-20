@@ -454,6 +454,25 @@ impl Jobs {
             .select(&format!("{query} {}", *FIELDS), parameters)?;
         Ok(jobs(&rows)?)
     }
+
+    fn trace_analysis_transition(&self, job: &Job) {
+        if job.payload.kind() != Kind::Analyze {
+            return;
+        }
+        let event = match (job.state, job.reason) {
+            (State::Failed, _) => "job_failed",
+            (State::Stopped, Some(reason))
+                if !matches!(reason, Reason::Owner | Reason::AppClosed) =>
+            {
+                "job_blocked"
+            }
+            _ => return,
+        };
+        if let Some(log) = self.0.log.upgrade() {
+            let reason = job.reason.map(Reason::code);
+            log.record_analysis_trace(event, "queue", reason.as_deref().unwrap_or("unknown"), None);
+        }
+    }
 }
 
 impl From<Failure> for StoreError {
@@ -500,6 +519,9 @@ impl JobStore for Jobs {
             }
         }
         transaction.commit()?;
+        for job in &changed {
+            self.trace_analysis_transition(job);
+        }
         Ok(changed)
     }
 
@@ -635,7 +657,14 @@ impl JobStore for Jobs {
                 json!({"id": id}),
             )?;
         }
-        Ok(self.commit(transaction, Some(&before), job)?)
+        let transition = (job.state, job.reason, job.generation);
+        let saved = self.commit(transaction, Some(&before), job)?;
+        if saved.state != before.state
+            && (saved.state, saved.reason, saved.generation) == transition
+        {
+            self.trace_analysis_transition(&saved);
+        }
+        Ok(saved)
     }
 
     fn claim(&self) -> Result<Option<Job>, StoreError> {

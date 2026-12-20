@@ -106,10 +106,11 @@ See [visual similarity in Traverse](ux-graph-gui.md#visual-similarity) for graph
 
 ## Analyzing the library
 
-- In **Analyze**, use the view bar to switch between **New analysis** and **Analysis history**. Show **New analysis** with an **Account** choice and two **Items** options, **Waiting items** and **All items**. Default to waiting items across all accounts. Show the item count for the current choices beside **Start analysis**.
+- In **Analyze**, use the view bar to switch between **New analysis** and **Analysis history**. Group **New analysis** into **Scope**, **AI calls**, and **Ready to start** cards. Scope has an **Account** choice and two **Items** options, **Waiting items** and **All items**. Default to waiting items across all accounts. Show the item count for the current choices beside **Start analysis**.
 - For **All items**, explain beside the option that completed items are analyzed again and use more AI calls, and that owner corrections are kept. Say that review fixes are kept while the photo or video and its description are unchanged.
 - Disable **Start analysis** when no items match. Say whether the library is empty, descriptions are missing or everything is already analyzed, and offer the relevant next step.
-- Show analysis history in the list pane. The progress view shows the account scope, item choice, items analyzed out of the total, triples published, failed items and call usage. Label the count as an estimate until a queued job starts and fixes its list.
+- Show analyses in the history list pane. The selected job uses **Overview**, **Progress** or **Results**, and **AI calls** cards. Show the account scope, item choice, items analyzed out of the total, triples published, failed items and call usage. Label the count as an estimate until a queued job starts and fixes its list.
+- Show item failures in a bounded, scrollable **Problems** card. Each row shows the item, a short reason, and **View details**. Open a read-only dialog for that item with the recorded cause or an explanation that the older run did not record one. Return focus to the row when the dialog closes.
 
 [AI processing](product-behavior.md#ai-processing)
 

@@ -104,6 +104,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M20 architecture](phase-1/milestone-20-owner-corrections-architecture.md) | Correction command, slot control, invalidation and publication changes. |
 | [P1-M40 overview](phase-1/milestone-40-status-overview.md) | Overall and Per-account coverage, owner decisions and acceptance checks. |
 | [P1-M40 architecture](phase-1/milestone-40-status-architecture.md) | Canonical item counts, revision-bound refresh, table, cards and task setup routing. |
+| [P1-M41 overview](phase-1/milestone-41-gui-polish-for-analyze-overview.md) | Cards for analysis setup and job details, scrollable Problems and acceptance checks. |
+| [P1-M41 architecture](phase-1/milestone-41-gui-polish-for-analyze-architecture.md) | Card layout, per-item failure diagnostics, TRACE logging and delivery sequence. |
 | [P1-M38 overview](phase-1/milestone-38-theme-browser-overview.md) | Shared theme browsing and owner decisions to resolve. |
 | [P1-M38 architecture](phase-1/milestone-38-theme-browser-architecture.md) | Proposed theme retrieval and evidence boundaries. |
 | [P1-M21 overview](phase-1/milestone-21-web-research-overview.md) | Web search ownership rules, provider research task and acceptance checks. |

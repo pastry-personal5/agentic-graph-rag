@@ -109,6 +109,7 @@ pub struct IssueRow {
     pub code: String,
     /// Private. Show it to the owner and keep it out of logs.
     pub path: Option<String>,
+    pub analysis_cause: Option<String>,
 }
 
 const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id})
@@ -593,7 +594,9 @@ impl Writable {
              WITH i ORDER BY i.position, i.key LIMIT $limit
              OPTIONAL MATCH (m:AGRMedia {id: i.media_id})
              OPTIONAL MATCH (t:AGRGeneratedText {id: m.current_title_id})
-             RETURN i.key, i.position, i.code, CASE i.code WHEN 'analysis_failed' THEN t.text ELSE i.path END
+             RETURN i.key, i.position, i.code,
+                 CASE i.code WHEN 'analysis_failed' THEN coalesce(i.analysis_title, t.text) ELSE i.path END,
+                 i.analysis_cause
              ORDER BY i.position, i.key",
             json!({
                 "id": job_id, "position": position, "key": key, "limit": limit.clamp(1, 100),
@@ -1407,6 +1410,7 @@ fn issue_rows(rows: &[Vec<Value>]) -> Result<Vec<IssueRow>, Failure> {
                 position: row[1].as_i64()?,
                 code: row[2].as_str()?.to_owned(),
                 path: row[3].as_str().map(str::to_owned),
+                analysis_cause: row[4].as_str().map(str::to_owned),
             })
         })
         .collect::<Option<_>>()

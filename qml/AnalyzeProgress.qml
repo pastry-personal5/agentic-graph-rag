@@ -15,6 +15,8 @@ ScrollView {
     required property bool available
     readonly property var progress: job?.analysisProgress ?? null
 
+    readonly property bool finished: ["done", "failed", "canceled"].includes(job?.state)
+
     signal commandRequested(string command, var job)
     signal moreIssuesRequested()
     signal focusLeft()
@@ -41,59 +43,97 @@ ScrollView {
             font.weight: Font.DemiBold
             Accessible.role: Accessible.Heading
         }
-        Label { text: words.status(root.job) }
-        Label { visible: !root.indexing; text: root.job.analysisAll ? qsTr("All items") : qsTr("Waiting items") }
+        DetailCard {
+            framed: !root.indexing
+            contentItem: ColumnLayout {
+                Label { visible: !root.indexing; text: qsTr("Overview"); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                Label {
+                    Layout.fillWidth: true
+                    text: words.status(root.job)
+                    wrapMode: Text.Wrap
+                }
+                Label { visible: !root.indexing; text: root.job.analysisAll ? qsTr("All items") : qsTr("Waiting items") }
 
-        Label {
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: words.outcome(root.job)
+                    wrapMode: Text.WordWrap
+                }
+                JobControls {
+                    job: root.job
+                    available: root.available
+                    room: width
+                    Layout.fillWidth: true
+                    onFocusLeft: root.focusLeft()
+                    onCommandRequested: (command, job) => root.commandRequested(command, job)
+                }
+            }
+        }
+        GridLayout {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: root.progress
-                ? (root.indexing ? qsTr("%L1 of %L2 photos indexed") : qsTr("%L1 of %L2 items analyzed"))
-                    .arg(root.progress.succeeded).arg(root.progress.total)
-                : root.indexing ? qsTr("Waiting to start…") : qsTr("Estimated items: %L1").arg(root.job.analysisEstimate ?? 0)
+            columns: !root.indexing && width >= 900 ? 2 : 1
+            columnSpacing: 14
+            rowSpacing: 14
+            DetailCard {
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: 1
+                framed: !root.indexing
+                contentItem: ColumnLayout {
+                    Label { visible: !root.indexing; text: root.finished ? qsTr("Results") : qsTr("Progress"); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: root.progress
+                            ? (root.indexing ? qsTr("%L1 of %L2 photos indexed") : qsTr("%L1 of %L2 items analyzed"))
+                                .arg(root.progress.succeeded).arg(root.progress.total)
+                            : !root.indexing && root.finished ? qsTr("Analysis did not start.")
+                            : root.indexing ? qsTr("Waiting to start…")
+                            : qsTr("Estimated items: %L1").arg(root.job.analysisEstimate ?? 0)
+                    }
+                    ProgressBar {
+                        Layout.fillWidth: true
+                        visible: Boolean(root.progress) && root.progress.total > 0 && !root.finished
+                        to: Math.max(root.progress?.total ?? 0, 1)
+                        value: root.progress?.settled ?? 0
+                        Accessible.name: root.indexing ? qsTr("Index progress") : qsTr("Analysis progress")
+                    }
+                    Label {
+                        visible: !root.indexing && Boolean(root.progress)
+                        text: qsTr("%L1 triples published").arg(root.progress?.triples ?? 0)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: (root.progress?.skipped ?? 0) > 0 || (root.progress?.failed ?? 0) > 0
+                        text: qsTr("%L1 skipped · %L2 failed").arg(root.progress?.skipped ?? 0).arg(root.progress?.failed ?? 0)
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+            DetailCard {
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: 1
+                visible: !root.indexing
+                contentItem: ColumnLayout {
+                    Label { visible: !root.indexing; text: qsTr("AI calls"); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                    JobCalls {
+                        visible: !root.indexing
+                        Layout.fillWidth: true
+                        job: root.job
+                        defaultLimit: root.defaultLimit
+                        available: root.available
+                        onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
+                    }
+                }
+            }
         }
-        ProgressBar {
-            Layout.fillWidth: true
-            visible: Boolean(root.progress) && root.progress.total > 0 && root.job.state !== "done"
-            to: Math.max(root.progress?.total ?? 0, 1)
-            value: root.progress?.settled ?? 0
-            Accessible.name: root.indexing ? qsTr("Index progress") : qsTr("Analysis progress")
-        }
-        Label {
-            visible: !root.indexing && Boolean(root.progress)
-            text: qsTr("%L1 triples published").arg(root.progress?.triples ?? 0)
-        }
-        Label {
-            visible: (root.progress?.skipped ?? 0) > 0 || (root.progress?.failed ?? 0) > 0
-            text: qsTr("%L1 skipped · %L2 failed").arg(root.progress?.skipped ?? 0).arg(root.progress?.failed ?? 0)
-        }
-        JobCalls {
-            visible: !root.indexing
-            Layout.fillWidth: true
-            job: root.job
-            defaultLimit: root.defaultLimit
-            available: root.available
-            onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: text !== ""
-            text: words.outcome(root.job)
-            wrapMode: Text.WordWrap
-        }
-        JobControls {
-            job: root.job
-            available: root.available
-            room: root.availableWidth - 52
-            onFocusLeft: root.focusLeft()
-            onCommandRequested: (command, job) => root.commandRequested(command, job)
-        }
-        ViewerIssues {
-            visible: !root.indexing
-            Layout.fillWidth: true
-            failed: true
-            analysis: true
+
+        AnalyzeProblems {
+            id: problems
+            visible: !root.indexing && problems.hasProblems
+            jobId: root.job?.id ?? ""
             page: root.issues
+            count: root.progress?.failed ?? root.job?.calls?.failed ?? 0
             onMoreRequested: root.moreIssuesRequested()
         }
     }

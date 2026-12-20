@@ -9,9 +9,11 @@ Pane {
 
     Layout.fillWidth: true
     Layout.minimumWidth: 0
-    padding: 12
+    property bool framed: true
+    padding: framed ? 12 : 0
 
     background: Rectangle {
+        visible: root.framed
         radius: 9
         color: root.palette.alternateBase
         border.color: root.palette.mid

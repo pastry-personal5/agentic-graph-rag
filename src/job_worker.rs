@@ -178,7 +178,7 @@ pub enum Update {
         id: String,
         request: u64,
         failed: bool,
-        rows: Vec<IssueRow>,
+        rows: Option<Vec<IssueRow>>,
         first: bool,
     },
     ViewerIssues {
@@ -487,6 +487,7 @@ impl Service {
     fn open_queue(&mut self, library_id: &str) -> Result<Arc<OpenQueue>, Failure> {
         let mut library = lock(&self.connection).open_writable()?;
         library.places = self.places.clone();
+        library.log = self.log.as_ref().map_or_else(Weak::new, Arc::downgrade);
         let mut services = Services::new(library, self.ai.clone(), self.media.clone());
         let package = std::env::var_os("AGR_DINOV2_MODEL")
             .map(PathBuf::from)
@@ -732,19 +733,22 @@ impl Service {
                 after,
             } => {
                 let first = after.is_none();
-                open.library
-                    .import_issues(&id, failed, after.as_ref(), ISSUE_PAGE)
-                    .map(|rows| {
-                        self.send(Update::Issues {
-                            epoch,
-                            id,
-                            request,
-                            failed,
-                            rows,
-                            first,
-                        });
-                    })
-                    .map_err(StoreError::from)
+                let rows = open
+                    .library
+                    .import_issues(&id, failed, after.as_ref(), ISSUE_PAGE);
+                let status = rows
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|_| StoreError::Unavailable);
+                self.send(Update::Issues {
+                    epoch,
+                    id,
+                    request,
+                    failed,
+                    rows: rows.ok(),
+                    first,
+                });
+                status
             }
             Command::ViewerIssues {
                 id,

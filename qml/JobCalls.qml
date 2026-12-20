@@ -12,13 +12,18 @@ ColumnLayout {
     required property int defaultLimit
     property bool available: true
     readonly property var calls: job?.calls ?? ({})
+    readonly property string jobId: job?.id ?? ""
+    readonly property string savedLimit: String(calls.limit ?? defaultLimit)
     readonly property bool analysis: job?.kind === "analyze"
     readonly property bool editable: job?.state === "stopped"
         || (analysis || job?.kind === "import") && job?.state === "queued"
+    property var limitDraft: null
     signal limitRequested(string limit)
     signal analyzeRequested()
 
     spacing: 8
+    onJobIdChanged: limitDraft = null
+    onSavedLimitChanged: limitDraft = null
 
     JobText { id: words }
 
@@ -63,17 +68,23 @@ ColumnLayout {
         onClicked: root.analyzeRequested()
     }
 
-    RowLayout {
+    GridLayout {
         visible: root.editable
-        spacing: 10
+        Layout.fillWidth: root.analysis
+        columns: root.analysis && root.width < 435 ? 1 : 2
+        columnSpacing: 10
+        rowSpacing: 8
 
         CallLimitField {
             id: field
+            Layout.fillWidth: root.analysis
+            adaptive: root.analysis
             defaultLimit: root.defaultLimit
             showEstimate: false
             spent: (root.calls.used ?? 0) + (root.calls.reserved ?? 0)
             owner: root.job ? words.title(root.job) : ""
-            text: String(root.calls.limit ?? root.defaultLimit)
+            draft: root.limitDraft ?? root.savedLimit
+            onEdited: value => root.limitDraft = value ?? String(root.defaultLimit)
             onAccepted: save.clicked()
         }
         ShellButton {

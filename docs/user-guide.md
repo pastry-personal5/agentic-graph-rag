@@ -118,7 +118,7 @@ Select **Browse by Google Photos order**, the list icon, and choose an account t
 
 1. In **Settings → AI Task → Task assignments**, assign a backend to **Build graph triples from descriptions**.
 2. Open **Analyze** in the sidebar or select **Go to Analyze** when a completed import or update shows items waiting for analysis. Choose **New analysis** in the narrow Analyze sidebar, then choose an account or **All accounts**, then choose **Waiting items** for unanalyzed or changed descriptions, or **All items** to include items already analyzed.
-3. Check the estimates and select **Start analysis**. The job fixes its item list when it first runs. Choose **Analysis history** in the Analyze sidebar to open a run, follow its progress, or check **Problems** for item failures.
+3. Check the estimates and select **Start analysis**. The job fixes its item list when it first runs. Choose **Analysis history** in the Analyze sidebar to open a run, follow its progress, or check the scrollable **Problems** card for item failures. Select **View details** beside an item to read the explanation.
 
 Analyze uses saved photo and video text and supporting local evidence. For a video it cites the frame observations, so each finding links to the frames that show it. A successful rerun replaces the earlier AI findings. If the backend cannot repair some citations, Analyze may publish the claims it can verify. [AI processing](product-behavior.md#ai-processing)
 
@@ -195,3 +195,9 @@ The planned automatic follow-up options will queue a separate Analyze job after 
 App diagnostics are stored in `~/Library/Logs/Agentic Graph RAG/` with seven-day retention. Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` before launch to change the minimum log level. From the repository root, `make run-trace` enables TRACE. [Application diagnostics](phase-1/milestone-03-scaffolding-architecture.md#application-diagnostics)
 
 Find `component=ai_backend` and match `call_id` to follow a request through its response. Inference traces show input sizes, elapsed time, outcome, and diagnostic codes. Model listing and capability checks report result counts and readiness stages. Logs exclude prompts, model output, image data, profile paths, and credentials.
+
+With TRACE enabled, find `component=analyze` for item failures, job failures, and blocked jobs. Each entry includes the stage and reason code. For item failures, the Problems card explains that same cause. If the failure includes a `call_id`, use it to find the matching `ai_backend` request and response from the same app run.
+
+Find `event=response_rejected` for the specific validation rule, such as `invalid_json`, `unknown_input`, or `missing_primary_citation`. The trace includes the response source, original and retained byte counts, reply limit, and whether this was a repair. For malformed JSON, it reports the error category and location. For invalid claims, it includes the zero-based claim and citation positions, required-key failures, field types, lengths, controlled predicate/type values, and the referenced input's relative index and field when available.
+
+Find `event=response_validated` for the verified-finding and mismatch counts. Each response event identifies the resulting action (`published`, `repair`, `fallback`, `failed`, or `skipped`). These events contain diagnostic codes and counters only.

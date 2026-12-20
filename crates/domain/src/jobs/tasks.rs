@@ -195,6 +195,20 @@ pub trait TaskStore: Sync {
     fn park(&self, lease: &Lease, wait: Wait) -> Result<(), StoreError>;
     /// The task ran out of attempts. The job counts it as a problem.
     fn fail(&self, lease: &Lease) -> Result<(), StoreError>;
+    fn fail_preparation(&self, lease: &Lease) -> Result<(), StoreError> {
+        self.fail(lease)
+    }
+    fn publish_traced(
+        &self,
+        lease: &Lease,
+        attempt_id: &str,
+        _call_id: Option<u64>,
+    ) -> Result<bool, StoreError> {
+        self.publish(lease, attempt_id)
+    }
+    fn fail_traced(&self, lease: &Lease, _call_id: Option<u64>) -> Result<(), StoreError> {
+        self.fail(lease)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -266,6 +280,10 @@ pub enum Reply {
 
 pub trait Provider: Sync {
     fn send(&self, attempt: &Attempt, call: &Call) -> Reply;
+    /// The optional correlation ID is process-local and never persisted.
+    fn send_traced(&self, attempt: &Attempt, call: &Call) -> (Reply, Option<u64>) {
+        (self.send(attempt, call), None)
+    }
 }
 
 pub trait Clock: Sync {
@@ -318,18 +336,18 @@ pub struct Dispatcher<'a, S> {
 
 impl<S: TaskStore> Dispatcher<'_, S> {
     /// Reserve, send, then release or settle. Every metered call goes here.
-    pub fn attempt(&self, lease: &Lease, call: &Call) -> Result<Sent, StoreError> {
+    pub fn attempt(&self, lease: &Lease, call: &Call) -> Result<(Sent, Option<u64>), StoreError> {
         let attempt = match self
             .store
             .reserve(lease, call.metered(), self.default_limit)
         {
             Ok(Some(attempt)) => attempt,
-            Ok(None) => return Ok(Sent::AtCapacity),
-            Err(StoreError::Rejected) => return Ok(Sent::Stale),
+            Ok(None) => return Ok((Sent::AtCapacity, None)),
+            Err(StoreError::Rejected) => return Ok((Sent::Stale, None)),
             Err(error) => return Err(error),
         };
         let started = Instant::now();
-        let reply = self.provider.send(&attempt, call);
+        let (reply, call_id) = self.provider.send_traced(&attempt, call);
         let pause = match reply {
             Reply::Unsent | Reply::UnsentPermanent => Duration::ZERO,
             _ => self.throttle.pause(started.elapsed()),
@@ -364,7 +382,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         };
         // After the settle, so a stop during the pause keeps the answer.
         self.pause(pause);
-        Ok(sent)
+        Ok((sent, call_id))
     }
 
     /// Sleeps in steps of at most a second, so a stop ends the pause.
@@ -402,23 +420,26 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         let call = match prepare(lease, profile)? {
             Preparation::Send(call) => *call,
             Preparation::Fail => {
-                self.store.fail(lease)?;
+                self.store.fail_preparation(lease)?;
                 return Ok(None);
             }
             Preparation::Stop(outcome) => return Ok(Some(outcome)),
         };
+        let mut last_call_id = None;
         for number in lease.task.attempts.. {
             if self.cancel.is_set() {
                 return Ok(None);
             }
             if number >= ATTEMPTS {
-                self.store.fail(lease)?;
+                self.store.fail_traced(lease, last_call_id)?;
                 return Ok(None);
             }
-            match self.attempt(lease, &call)? {
+            let (sent, call_id) = self.attempt(lease, &call)?;
+            last_call_id = call_id;
+            match sent {
                 Sent::Answer(attempt) => {
                     // A fenced result stays with its attempt for reuse.
-                    self.store.publish(lease, &attempt.id)?;
+                    self.store.publish_traced(lease, &attempt.id, call_id)?;
                     return Ok(None);
                 }
                 Sent::AtCapacity => {
@@ -426,7 +447,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                     return Ok(Some(Outcome::CallLimit));
                 }
                 Sent::Refused => {
-                    self.store.fail(lease)?;
+                    self.store.fail_traced(lease, call_id)?;
                     return Ok(None);
                 }
                 Sent::Stale => return Ok(None),

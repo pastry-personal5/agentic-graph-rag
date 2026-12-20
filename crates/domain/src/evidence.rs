@@ -38,20 +38,69 @@ pub struct Checked {
     pub mismatches: Vec<String>,
 }
 
+/// A whole-reply rejection containing only application-authored diagnostic metadata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rejection {
+    pub rule: &'static str,
+    pub claim: Option<usize>,
+    pub citation: Option<usize>,
+    /// Application-authored codes and counters only.
+    pub details: String,
+}
+
+impl From<&'static str> for Rejection {
+    fn from(rule: &'static str) -> Self {
+        Self {
+            rule,
+            claim: None,
+            citation: None,
+            details: String::new(),
+        }
+    }
+}
+
 /// `None` rejects the whole reply.
 pub fn validated(reply: &str, inputs: &[Evidence]) -> Option<Checked> {
+    validate(reply, inputs).ok()
+}
+
+pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> {
+    let rejected = Rejection::from;
+    if reply.is_empty() {
+        return Err(rejected("empty_reply"));
+    }
     if reply.len() > MAX_REPLY_BYTES {
-        return None;
+        return Err(Rejection {
+            details: format!("reply_bytes={} limit={MAX_REPLY_BYTES}", reply.len()),
+            ..rejected("reply_too_large")
+        });
     }
-    let value: Value = serde_json::from_str(reply).ok()?;
-    keys(&value, &["claims"], &[])?;
-    let claims = value["claims"].as_array()?;
+    let value: Value = serde_json::from_str(reply).map_err(|error| Rejection {
+        details: format!(
+            "json_category={:?} json_line={} json_column={}",
+            error.classify(),
+            error.line(),
+            error.column()
+        ),
+        ..rejected("invalid_json")
+    })?;
+    keys(&value, &["claims"], &[], "reply_keys")?;
+    let claims = value["claims"]
+        .as_array()
+        .ok_or_else(|| wrong_type("claims_type", "claims", &value["claims"]))?;
     if claims.len() > MAX_CLAIMS {
-        return None;
+        return Err(Rejection {
+            details: format!("claims={} limit={MAX_CLAIMS}", claims.len()),
+            ..rejected("too_many_claims")
+        });
     }
-    let primary = &inputs.first()?.media;
+    let primary = &inputs
+        .first()
+        .ok_or_else(|| rejected("missing_inputs"))?
+        .media;
     let mut distinct = HashSet::new();
     let mut findings = Vec::new();
+    let mut finding_indices = Vec::new();
     let mut mismatches = Vec::new();
     for (number, claim) in claims.iter().enumerate() {
         let label = |problem: String| {
@@ -61,10 +110,20 @@ pub fn validated(reply: &str, inputs: &[Evidence]) -> Option<Checked> {
                 claim["value"].as_str().unwrap_or_default()
             )
         };
-        match finding(claim, inputs, primary)? {
+        match finding(claim, inputs, primary).map_err(|mut rejection| {
+            rejection.claim = Some(number);
+            rejection
+                .details
+                .push_str(&format!(" claims={}", claims.len()));
+            rejection
+                .details
+                .push_str(&claim_diagnostics(claim, inputs, rejection.citation));
+            rejection
+        })? {
             Ok((identity, finding)) => {
                 if distinct.insert(identity) {
                     findings.push(finding);
+                    finding_indices.push(number);
                 }
             }
             Err(problem) => mismatches.push(label(problem)),
@@ -76,49 +135,81 @@ pub fn validated(reply: &str, inputs: &[Evidence]) -> Option<Checked> {
             .count()
     };
     let mut kept = Vec::with_capacity(findings.len());
-    for finding in &findings {
+    for (finding, &number) in findings.iter().zip(&finding_indices) {
         if let Some(subject) = finding["subject"].as_str()
             && events(subject, &findings) != 1
         {
             // Only a place whose event was left out above can be repaired.
-            if events(subject, claims) == 0 || events(subject, &findings) > 1 {
-                return None;
+            if events(subject, claims) == 0 {
+                return Err(Rejection {
+                    claim: Some(number),
+                    details: format!(
+                        "matching_events_in_reply=0 verified_events={}{}",
+                        events(subject, &findings),
+                        claim_diagnostics(&claims[number], inputs, None)
+                    ),
+                    ..rejected("missing_event_claim")
+                });
+            }
+            if events(subject, &findings) > 1 {
+                return Err(Rejection {
+                    claim: Some(number),
+                    details: format!(
+                        "matching_events_in_reply={} verified_events={}{}",
+                        events(subject, claims),
+                        events(subject, &findings),
+                        claim_diagnostics(&claims[number], inputs, None)
+                    ),
+                    ..rejected("ambiguous_event_claim")
+                });
             }
             mismatches.push(format!(
                 "took_place_at \"{}\": its taken_during claim \"{subject}\" was rejected",
-                finding["value"].as_str()?
+                finding["value"]
+                    .as_str()
+                    .ok_or_else(|| rejected("claim_value_type"))?
             ));
             continue;
         }
         kept.push(finding.clone());
     }
-    Some(Checked {
+    Ok(Checked {
         findings: kept,
         mismatches,
     })
 }
 
-/// One claim: `None` rejects the reply, `Err` describes a value or quote mismatch.
+/// An outer error rejects the reply. An inner error describes a repairable mismatch.
 fn finding(
     claim: &Value,
     inputs: &[Evidence],
     primary: &str,
-) -> Option<Result<(String, Value), String>> {
+) -> Result<Result<(String, Value), String>, Rejection> {
     keys(
         claim,
         &["predicate", "type", "value", "evidence"],
         &["subject", "identity_context"],
+        "claim_keys",
     )?;
-    let predicate = claim["predicate"].as_str()?;
-    let kind = claim["type"].as_str()?;
-    let value = claim["value"].as_str()?;
-    if !PREDICATES.contains(&(predicate, kind))
-        || value.is_empty()
-        || value.trim() != value
-        || value.len() > 120
-        || value.chars().any(char::is_control)
-    {
-        return None;
+    let predicate = claim["predicate"].as_str().ok_or("predicate_type")?;
+    let kind = claim["type"].as_str().ok_or("claim_type")?;
+    let value = claim["value"].as_str().ok_or("claim_value_type")?;
+    if !PREDICATES.contains(&(predicate, kind)) {
+        return Err("unsupported_predicate_type".into());
+    }
+    if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
+        return Err(Rejection {
+            details: format!(
+                "value_empty={} value_trimmed={} value_has_control={}",
+                value.is_empty(),
+                value.trim() != value,
+                value.chars().any(char::is_control)
+            ),
+            .."invalid_claim_value".into()
+        });
+    }
+    if value.len() > 120 {
+        return Err("claim_value_too_long".into());
     }
     let generic_people = kind == "people" && value == "people";
     let identity_context = if kind == "people" && !generic_people {
@@ -133,13 +224,14 @@ fn finding(
         None
     };
     let subject = match (predicate, claim.get("subject")) {
-        ("took_place_at", Some(subject)) => Some(subject.as_str()?),
-        ("took_place_at", None) | (_, Some(_)) => return None,
+        ("took_place_at", Some(subject)) => Some(subject.as_str().ok_or("subject_type")?),
+        ("took_place_at", None) => return Err("missing_event_subject".into()),
+        (_, Some(_)) => return Err("unexpected_subject".into()),
         (_, None) => None,
     };
-    let cites = claim["evidence"].as_array()?;
+    let cites = claim["evidence"].as_array().ok_or("evidence_type")?;
     if cites.is_empty() || cites.len() > MAX_EVIDENCE {
-        return None;
+        return Err("evidence_count".into());
     }
     let mut evidence = Vec::new();
     let mut primary_support = Vec::new();
@@ -147,32 +239,64 @@ fn finding(
     let mut corroborated = false;
     let mut identity_media = Vec::new();
     let mut mismatch = None;
-    for cite in cites {
-        keys(cite, &["input", "quote"], &["start", "value_prefix"])?;
-        let number = cite["input"].as_u64()?;
-        let input = inputs.get(usize::try_from(number).ok()?)?;
-        let quote = cite["quote"].as_str()?;
-        if quote.trim().is_empty() || quote.len() > 400 {
-            return None;
+    for (index, cite) in cites.iter().enumerate() {
+        let rejected = |rule| Rejection {
+            citation: Some(index),
+            ..Rejection::from(rule)
+        };
+        keys(
+            cite,
+            &["input", "quote"],
+            &["start", "value_prefix"],
+            "citation_keys",
+        )
+        .map_err(|mut rejection| {
+            rejection.citation = Some(index);
+            rejection
+        })?;
+        let number = cite["input"]
+            .as_u64()
+            .ok_or_else(|| rejected("citation_input_type"))?;
+        let input = inputs
+            .get(usize::try_from(number).map_err(|_| rejected("unknown_input"))?)
+            .ok_or_else(|| rejected("unknown_input"))?;
+        let quote = cite["quote"]
+            .as_str()
+            .ok_or_else(|| rejected("quote_type"))?;
+        if quote.trim().is_empty() {
+            return Err(rejected("empty_quote"));
+        }
+        if quote.len() > 400 {
+            return Err(rejected("quote_too_long"));
         }
         // Candidates and a video's title are context only.
-        if matches!(input.field, "candidate" | "video_title")
-            || (kind == "date") != (input.field == "capture_date")
-        {
-            return None;
+        if matches!(input.field, "candidate" | "video_title") {
+            return Err(rejected("context_only_input"));
+        }
+        if (kind == "date") != (input.field == "capture_date") {
+            return Err(rejected("capture_date_input_mismatch"));
         }
         // Dates and generic people use the entire quote as their value span.
         let value_prefix = if kind == "date" || generic_people {
             None
         } else {
             match cite.get("value_prefix") {
-                Some(prefix) => Some(prefix.as_str()?),
+                Some(prefix) => Some(
+                    prefix
+                        .as_str()
+                        .ok_or_else(|| rejected("value_prefix_type"))?,
+                ),
                 None => None,
             }
         };
         cites_primary |= input.media == primary;
         let start = if let Some(start) = cite.get("start") {
-            usize::try_from(start.as_u64()?).ok()?
+            usize::try_from(
+                start
+                    .as_u64()
+                    .ok_or_else(|| rejected("citation_start_type"))?,
+            )
+            .map_err(|_| rejected("citation_start_range"))?
         } else {
             let Some(start) = input.text.find(quote) else {
                 mismatch.get_or_insert_with(|| {
@@ -181,7 +305,14 @@ fn finding(
                 continue;
             };
             // Advance a single code point so overlapping quotes are ambiguous too.
-            if input.text[start + quote.chars().next()?.len_utf8()..].contains(quote) {
+            if input.text[start
+                + quote
+                    .chars()
+                    .next()
+                    .ok_or_else(|| rejected("empty_quote"))?
+                    .len_utf8()..]
+                .contains(quote)
+            {
                 mismatch.get_or_insert_with(|| {
                     format!(
                         "quote \"{quote}\" occurs more than once in input {number}; copy more context or specify its UTF-8 byte start"
@@ -191,7 +322,9 @@ fn finding(
             }
             start
         };
-        let end = start.checked_add(quote.len())?;
+        let end = start
+            .checked_add(quote.len())
+            .ok_or_else(|| rejected("citation_end_overflow"))?;
         if input.text.get(start..end) != Some(quote) {
             mismatch.get_or_insert_with(|| {
                 format!("quote \"{quote}\" is not at byte {start} of input {number}")
@@ -315,17 +448,17 @@ fn finding(
     }
     if !cites_primary {
         if kind == "people" && !generic_people {
-            return Some(Err(
+            return Ok(Err(
                 "a person identity needs a primary photo citation".into()
             ));
         }
-        return None;
+        return Err("missing_primary_citation".into());
     }
     if let Some(problem) = mismatch {
-        return Some(Err(problem));
+        return Ok(Err(problem));
     }
     if kind == "people" && !generic_people && (identity_context.is_none() || !corroborated) {
-        return Some(Err(
+        return Ok(Err(
             "use generic people or cite the identifying value and a distinguishing identity_context in the primary photo and a nearby photo".into(),
         ));
     }
@@ -343,7 +476,7 @@ fn finding(
     };
     let identity =
         json!([slot, value.to_lowercase(), identity_context, identity_media]).to_string();
-    Some(Ok((
+    Ok(Ok((
         identity,
         json!({"predicate": predicate, "kind": kind, "value": value,
         "subject": subject, "slot": Digest::of(slot.to_string().as_bytes()).to_string(),
@@ -461,13 +594,135 @@ fn same_word(left: Option<char>, right: Option<char>) -> bool {
     left.is_some_and(word_char) && right.is_some_and(word_char)
 }
 
-fn keys(value: &Value, required: &[&str], optional: &[&str]) -> Option<()> {
-    let map = value.as_object()?;
-    (required.iter().all(|key| map.contains_key(*key))
-        && map
-            .keys()
-            .all(|key| required.contains(&key.as_str()) || optional.contains(&key.as_str())))
-    .then_some(())
+fn json_type(value: Option<&Value>) -> &'static str {
+    match value {
+        None => "missing",
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Number(_)) => "number",
+        Some(Value::String(_)) => "string",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Object(_)) => "object",
+    }
+}
+
+fn wrong_type(rule: &'static str, field: &str, value: &Value) -> Rejection {
+    Rejection {
+        details: format!("field={field} actual_type={}", json_type(Some(value))),
+        ..rule.into()
+    }
+}
+
+fn keys(
+    value: &Value,
+    required: &[&'static str],
+    optional: &[&str],
+    rule: &'static str,
+) -> Result<(), Rejection> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| wrong_type(rule, "object", value))?;
+    let missing: Vec<_> = required
+        .iter()
+        .copied()
+        .filter(|key| !map.contains_key(*key))
+        .collect();
+    let unexpected = map
+        .keys()
+        .filter(|key| !required.contains(&key.as_str()) && !optional.contains(&key.as_str()))
+        .count();
+    if !missing.is_empty() || unexpected > 0 {
+        return Err(Rejection {
+            details: format!(
+                "missing_keys={} unexpected_keys={unexpected}",
+                if missing.is_empty() {
+                    "none".into()
+                } else {
+                    missing.join(",")
+                }
+            ),
+            ..rule.into()
+        });
+    }
+    Ok(())
+}
+
+/// Only controlled vocabulary, JSON types, lengths and relative input indices
+/// are included. Unknown keys and model-generated strings are never formatted.
+fn claim_diagnostics(claim: &Value, inputs: &[Evidence], citation: Option<usize>) -> String {
+    let predicate = PREDICATES
+        .iter()
+        .map(|(predicate, _)| *predicate)
+        .find(|predicate| claim["predicate"].as_str() == Some(*predicate))
+        .unwrap_or("unrecognized");
+    let kind = PREDICATES
+        .iter()
+        .map(|(_, kind)| *kind)
+        .find(|kind| claim["type"].as_str() == Some(*kind))
+        .unwrap_or("unrecognized");
+    let mut details = format!(
+        " predicate={predicate} predicate_type={} kind={kind} kind_type={} value_type={} value_bytes={} value_limit=120 evidence_type={} evidence_count={} evidence_limit={MAX_EVIDENCE} subject_type={} subject_bytes={} identity_context_type={} identity_context_bytes={}",
+        json_type(claim.get("predicate")),
+        json_type(claim.get("type")),
+        json_type(claim.get("value")),
+        claim["value"].as_str().map_or(0, str::len),
+        json_type(claim.get("evidence")),
+        claim["evidence"].as_array().map_or(0, Vec::len),
+        json_type(claim.get("subject")),
+        claim["subject"].as_str().map_or(0, str::len),
+        json_type(claim.get("identity_context")),
+        claim["identity_context"].as_str().map_or(0, str::len)
+    );
+    if citation.is_none()
+        && let Some(cites) = claim["evidence"].as_array()
+    {
+        let primary_count = cites
+            .iter()
+            .filter(|cite| {
+                cite["input"]
+                    .as_u64()
+                    .and_then(|index| usize::try_from(index).ok())
+                    .and_then(|index| inputs.get(index))
+                    .is_some_and(|input| {
+                        inputs
+                            .first()
+                            .is_some_and(|primary| primary.media == input.media)
+                    })
+            })
+            .count();
+        details.push_str(&format!(" primary_citations={primary_count}"));
+    }
+    if let Some(cite) = citation.and_then(|index| claim["evidence"].get(index)) {
+        details.push_str(&format!(
+            " input_type={} quote_type={} quote_bytes={} quote_limit=400 start_type={} value_prefix_type={} value_prefix_bytes={}",
+            json_type(cite.get("input")),
+            json_type(cite.get("quote")),
+            cite["quote"].as_str().map_or(0, str::len),
+            json_type(cite.get("start")),
+            json_type(cite.get("value_prefix")),
+            cite["value_prefix"].as_str().map_or(0, str::len),
+        ));
+        if let Some(number) = cite["input"].as_u64() {
+            details.push_str(&format!(" input={number}"));
+            if let Some(input) = usize::try_from(number)
+                .ok()
+                .and_then(|index| inputs.get(index))
+            {
+                details.push_str(&format!(
+                    " input_field={} input_bytes={} input_primary={}",
+                    input.field,
+                    input.text.len(),
+                    inputs
+                        .first()
+                        .is_some_and(|primary| primary.media == input.media)
+                ));
+            }
+        }
+        if let Some(start) = cite["start"].as_u64() {
+            details.push_str(&format!(" start={start}"));
+        }
+    }
+    details
 }
 
 #[cfg(test)]
@@ -598,7 +853,10 @@ mod tests {
         let reply = json!({"claims": claims}).to_string();
         assert_eq!(validated(&reply, &input).unwrap().findings.len(), 24);
         claims.push(claim(24));
-        assert!(validated(&json!({"claims": claims}).to_string(), &input).is_none());
+        let rejection = validate(&json!({"claims": claims}).to_string(), &input).unwrap_err();
+        assert_eq!(rejection.rule, "too_many_claims");
+        assert_eq!(rejection.claim, None);
+        assert_eq!(rejection.details, "claims=25 limit=24");
     }
 
     #[test]
@@ -798,7 +1056,39 @@ mod tests {
         candidate.field = "candidate";
         let reply = json!({"claims": [{"predicate": "depicts", "type": "thing", "value": "kayak",
             "evidence": [{"input": 0, "quote": "red kayak"}, {"input": 1, "quote": "kayak"}]}]});
-        assert!(validated(&reply.to_string(), &[field("kayak"), candidate]).is_none());
+        let rejection = validate(&reply.to_string(), &[field("kayak"), candidate]).unwrap_err();
+        assert_eq!(rejection.rule, "context_only_input");
+        assert_eq!(rejection.claim, Some(0));
+        assert_eq!(rejection.citation, Some(1));
+        assert!(rejection.details.contains("input_field=candidate"));
+        assert!(rejection.details.contains("input=1"));
+        assert!(!rejection.details.contains("kayak"));
+    }
+
+    #[test]
+    fn rejection_diagnostics_report_types_and_unknown_keys_without_payloads() {
+        let claim = json!({"predicate": "depicts", "type": "thing", "value": "private-model-value",
+            "evidence": [{"input": 0, "quote": "private-quote", "private-key": "private-extra"}]});
+        let rejection = validate(
+            &json!({"claims": [claim]}).to_string(),
+            &[field("private-source")],
+        )
+        .unwrap_err();
+        assert_eq!(rejection.rule, "citation_keys");
+        assert_eq!(rejection.claim, Some(0));
+        assert_eq!(rejection.citation, Some(0));
+        assert!(
+            rejection
+                .details
+                .contains("missing_keys=none unexpected_keys=1")
+        );
+        assert!(
+            rejection
+                .details
+                .contains("quote_type=string quote_bytes=13")
+        );
+        assert!(rejection.details.contains("input_field=description"));
+        assert!(!rejection.details.contains("private"));
     }
 
     #[test]

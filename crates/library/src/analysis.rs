@@ -386,22 +386,144 @@ fn retire_task(tx: &Transaction<'_>, lease: &Lease, state: &str) -> Result<(), F
     Ok(())
 }
 
-fn fail(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
+#[derive(Clone, Copy)]
+pub(super) enum FailureCause {
+    InputUnavailable,
+    InvalidResponse,
+    EvidenceRejected,
+    RequestFailed,
+}
+
+impl FailureCause {
+    fn codes(self) -> (&'static str, &'static str) {
+        match self {
+            Self::InputUnavailable => ("input", "input_unavailable"),
+            Self::InvalidResponse => ("response", "invalid_response"),
+            Self::EvidenceRejected => ("evidence", "evidence_rejected"),
+            Self::RequestFailed => ("request", "request_failed"),
+        }
+    }
+
+    pub(super) fn trace(self, jobs: &Jobs, call_id: Option<u64>) {
+        if let Some(log) = jobs.0.log.upgrade() {
+            let (stage, reason) = self.codes();
+            log.record_analysis_trace("item_failed", stage, reason, call_id);
+        }
+    }
+}
+
+/// Diagnostics from one evaluated reply, delivered only after settlement commits.
+pub(super) struct ResponseTrace {
+    event: &'static str,
+    reason: &'static str,
+    action: &'static str,
+    details: String,
+}
+
+impl ResponseTrace {
+    fn new(
+        answer: &Value,
+        reply: &str,
+        input: &Input,
+        checked: &Result<analysis::Checked, analysis::Rejection>,
+    ) -> Self {
+        let source = match answer["reply_source"].as_str() {
+            Some("structured") => "structured",
+            Some("structured_missing") => "structured_missing",
+            Some("text") => "text",
+            _ => "unknown",
+        };
+        let received_bytes = answer["reply_bytes"].as_u64().unwrap_or(reply.len() as u64);
+        let oversized = received_bytes > analysis::MAX_REPLY_BYTES as u64;
+        let mut details = format!(
+            "source={source} received_bytes={received_bytes} retained_bytes={} reply_limit={} oversized={oversized} inputs={} repair={}",
+            reply.len(),
+            analysis::MAX_REPLY_BYTES,
+            input.fields.len(),
+            input.feedback.is_some()
+        );
+        let (event, reason) = match checked {
+            Ok(checked) => {
+                details.push_str(&format!(
+                    " verified={} mismatches={}",
+                    checked.findings.len(),
+                    checked.mismatches.len()
+                ));
+                ("response_validated", "checked")
+            }
+            Err(rejection) => {
+                if let Some(claim) = rejection.claim {
+                    details.push_str(&format!(" claim={claim}"));
+                }
+                if let Some(citation) = rejection.citation {
+                    details.push_str(&format!(" citation={citation}"));
+                }
+                if !rejection.details.trim().is_empty() {
+                    details.push(' ');
+                    details.push_str(rejection.details.trim());
+                }
+                let rule = if oversized && reply.is_empty() {
+                    "reply_too_large"
+                } else {
+                    rejection.rule
+                };
+                ("response_rejected", rule)
+            }
+        };
+        Self {
+            event,
+            reason,
+            action: "published",
+            details,
+        }
+    }
+
+    pub(super) fn trace(self, jobs: &Jobs, call_id: Option<u64>) {
+        if let Some(log) = jobs.0.log.upgrade() {
+            log.record_analysis_response(
+                self.event,
+                self.reason,
+                call_id,
+                &format!("action={} {}", self.action, self.details),
+            );
+        }
+    }
+}
+
+fn fail(
+    tx: &Transaction<'_>,
+    lease: &Lease,
+    cause: FailureCause,
+    failure: &mut Option<FailureCause>,
+) -> Result<(), Failure> {
     if !current(tx, lease)? {
         return skip(tx, lease);
     }
-    tx.run(
+    let mut args = params(lease);
+    args["cause"] = json!(cause.codes().1);
+    let rows = tx.run(
         "MATCH (j:AGRJob {id: $job}), (w:AGRAnalysisWork {job_id: $job, item: $item, state: 'pending'})
+         OPTIONAL MATCH (:AGRMedia {id: w.item})<-[:AGR_TEXT_OF]-(title:AGRGeneratedText {id: w.title})
          SET w.state = 'failed', j.calls_failed = coalesce(j.calls_failed, 0) + 1
          MERGE (i:AGRIssue {key: $key})
-         SET i.code = 'analysis_failed', i.import_id = $job, i.media_id = $item, i.position = 0",
-        params(lease),
+         SET i.code = 'analysis_failed', i.import_id = $job, i.media_id = $item,
+             i.position = j.calls_failed, i.analysis_cause = $cause, i.analysis_title = title.text
+         RETURN i.key",
+        args,
     )?;
+    if !rows.is_empty() {
+        *failure = Some(cause);
+    }
     retire_task(tx, lease, "failed")
 }
 
 /// A repair can finish at the provider without returning a reply to validate.
-pub(super) fn dispatch_failed(tx: &Transaction<'_>, lease: &Lease) -> Result<(), Failure> {
+pub(super) fn dispatch_failed(
+    tx: &Transaction<'_>,
+    lease: &Lease,
+    cause: FailureCause,
+    failure: &mut Option<FailureCause>,
+) -> Result<(), Failure> {
     if let Some(input) = input(tx, lease)?
         && let Some((producing_attempt, answer, checked)) = verified_fallback(&input)
     {
@@ -417,7 +539,7 @@ pub(super) fn dispatch_failed(tx: &Transaction<'_>, lease: &Lease) -> Result<(),
             .ok_or(Failure::Protocol)?;
         return publish_findings(tx, lease, &input, producing_attempt, answer, checked, args);
     }
-    fail(tx, lease)
+    fail(tx, lease, cause, failure)
 }
 
 fn verified_fallback(input: &Input) -> Option<(&str, &Value, analysis::Checked)> {
@@ -483,6 +605,8 @@ pub(super) fn publish(
     job: &Job,
     lease: &Lease,
     attempt: &Attempt,
+    failure: &mut Option<FailureCause>,
+    response: &mut Option<ResponseTrace>,
 ) -> Result<bool, Failure> {
     if attempt.task != lease.task.key()
         || attempt.job_id != job.id
@@ -503,7 +627,7 @@ pub(super) fn publish(
     }
     let Some(input) = input(tx, lease)? else {
         if current(tx, lease)? {
-            fail(tx, lease)?;
+            fail(tx, lease, FailureCause::InputUnavailable, failure)?;
         } else {
             skip(tx, lease)?;
         }
@@ -518,7 +642,10 @@ pub(super) fn publish(
         return Ok(true);
     }
     let reply = answer["reply"].as_str().unwrap_or_default();
-    let checked = analysis::validated(reply, &input.fields);
+    let checked = analysis::validate(reply, &input.fields);
+    let mut trace = ResponseTrace::new(&answer, reply, &input, &checked);
+    let invalid = checked.is_err();
+    let checked = checked.ok();
     let fallback = verified_fallback(&input);
     let needs_repair = checked
         .as_ref()
@@ -557,6 +684,8 @@ pub(super) fn publish(
             .to_string();
             request_repair(tx, lease, &feedback)?;
             record_receipt(tx, &args)?;
+            trace.action = "repair";
+            *response = Some(trace);
             return Ok(true);
         }
     }
@@ -568,12 +697,27 @@ pub(super) fn publish(
         Some((attempt.id.as_str(), &answer, checked))
     });
     let Some((producing_attempt, answer, checked)) = published else {
-        fail(tx, lease)?;
+        let cause = if invalid {
+            FailureCause::InvalidResponse
+        } else {
+            FailureCause::EvidenceRejected
+        };
+        fail(tx, lease, cause, failure)?;
         record_receipt(tx, &args)?;
+        trace.action = if failure.is_some() {
+            "failed"
+        } else {
+            "skipped"
+        };
+        *response = Some(trace);
         return Ok(true);
     };
     args["receipt"] = json!(attempt.id);
     publish_findings(tx, lease, &input, producing_attempt, answer, checked, args)?;
+    if producing_attempt != attempt.id {
+        trace.action = "fallback";
+    }
+    *response = Some(trace);
     Ok(true)
 }
 

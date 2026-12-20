@@ -359,7 +359,7 @@ fn remote_calls_and_searches_consume_units_and_local_calls_do_not() {
         cancel: &cancel,
     };
     let sent = dispatcher.attempt(&lease, &Call::Search("kayak".into()));
-    assert!(matches!(sent, Ok(Sent::Answer(_))));
+    assert!(matches!(sent, Ok((Sent::Answer(_), None))));
     assert_eq!(store.calls().used, 1);
 }
 
@@ -382,14 +382,14 @@ fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
     let call = Call::Model(profile(Kind::Codex));
     assert!(matches!(
         dispatcher.attempt(&leases[0], &call),
-        Ok(Sent::Answer(_))
+        Ok((Sent::Answer(_), None))
     ));
     assert_eq!(*steps.0.lock().unwrap(), [Duration::from_secs(1); 2]);
 
     cancel.set();
     assert!(matches!(
         dispatcher.attempt(&leases[1], &call),
-        Ok(Sent::Answer(_))
+        Ok((Sent::Answer(_), None))
     ));
     assert_eq!(steps.0.lock().unwrap().len(), 2, "a stop skips the pause");
 }

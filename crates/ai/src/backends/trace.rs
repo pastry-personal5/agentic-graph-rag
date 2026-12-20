@@ -43,6 +43,10 @@ impl<'a> CallTrace<'a> {
         Self { host, call }
     }
 
+    pub fn id(&self) -> Option<u64> {
+        self.call.map(|(id, _)| id)
+    }
+
     pub fn inference(
         host: &'a Host,
         backend: &Backend,

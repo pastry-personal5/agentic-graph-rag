@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import QtQuick.Controls.Fusion
 import "../qml"
 
 Item {
@@ -20,12 +21,111 @@ Item {
         }
     }
 
+    Component {
+        id: progressPane
+        AnalyzeProgress {
+            width: stage.width
+            height: stage.height
+            defaultLimit: 10000
+            available: true
+            job: ({id: "one", kind: "analyze", state: "done", analysisProgress: {
+                total: 150, succeeded: 49, skipped: 0, failed: 101, triples: 72
+            }})
+            issues: ({
+                more: true,
+                rows: Array.from({length: 100}, (_, index) => ({
+                    id: String(index), path: "Item " + index,
+                    cause: index === 0 ? "invalid_response" : index === 17 ? "evidence_rejected" : null
+                }))
+            })
+        }
+    }
+
     Component { id: starts; SignalSpy { signalName: "startRequested" } }
     Component { id: estimates; SignalSpy { signalName: "estimateRequested" } }
+    Component { id: pages; SignalSpy { signalName: "moreIssuesRequested" } }
 
     TestCase {
         name: "Analyze"
         when: windowShown
+
+        function test_problemDetailsFollowTheClickedRow() {
+            const pane = createTemporaryObject(progressPane, stage)
+            verify(pane)
+            const list = findChild(pane, "analysisProblemsList")
+            verify(list)
+            tryVerify(() => list.contentHeight > list.height && list.height > 0)
+            pane.contentItem.contentY = pane.contentItem.contentHeight - pane.height
+
+            const first = findChild(pane, "analysisFailure-0")
+            verify(first)
+            mouseClick(first)
+            const dialog = findChild(pane, "analysisFailureDetails")
+            verify(dialog)
+            tryCompare(dialog, "opened", true)
+            const explanation = findChild(dialog.contentItem, "analysisFailureExplanation")
+            verify(explanation)
+            compare(findChild(dialog.contentItem, "analysisFailureItem").text, "Item 0")
+            compare(explanation.text, "The AI returned a response the app could not read as an analysis result. No new findings were saved for this item.")
+            mouseClick(dialog.standardButton(Dialog.Close))
+            tryCompare(first, "activeFocus", true)
+
+            list.positionViewAtIndex(17, ListView.Beginning)
+            tryVerify(() => list.itemAtIndex(17) !== null)
+            const second = findChild(list.itemAtIndex(17), "analysisFailure-17")
+            verify(second)
+            mouseClick(second)
+            const secondDialog = findChild(pane, "analysisFailureDetails")
+            tryCompare(secondDialog, "opened", true)
+            compare(findChild(secondDialog.contentItem, "analysisFailureItem").text, "Item 17")
+            compare(findChild(secondDialog.contentItem, "analysisFailureExplanation").text,
+                "The app could not verify the proposed findings against the saved evidence. No new findings were saved for this item.")
+            pane.job = {id: "two", kind: "analyze", state: "done"}
+            tryVerify(() => !findChild(pane, "analysisFailureDetails"))
+        }
+
+        function test_problemPagingKeepsPositionAndHandlesMissingInvoker() {
+            const pane = createTemporaryObject(progressPane, stage, {width: 480})
+            verify(pane)
+            const list = findChild(pane, "analysisProblemsList")
+            const more = findChild(pane, "moreAnalysisProblems")
+            const requests = createTemporaryObject(pages, stage, {target: pane})
+            tryCompare(list, "count", 100)
+            pane.contentItem.contentY = pane.contentItem.contentHeight - pane.height
+            list.positionViewAtIndex(17, ListView.Beginning)
+            const savedPosition = list.contentY
+            tryVerify(() => more.visible && more.enabled)
+            mouseClick(more)
+            compare(requests.count, 1)
+
+            const firstPage = pane.issues.rows
+            pane.issues = {rows: firstPage, more: true, loading: true}
+            compare(more.enabled, false)
+            pane.issues = {rows: firstPage, more: true, error: true}
+            compare(more.text, "Retry problems")
+            mouseClick(more)
+            compare(requests.count, 2)
+            const lastRow = {id: "100", path: "LongUnbrokenTitle".repeat(150), cause: "future_code"}
+            pane.issues = {rows: firstPage.concat([lastRow]), more: false}
+            tryCompare(list, "count", 101)
+            compare(list.contentY, savedPosition)
+            verify(!more.visible)
+
+            list.positionViewAtIndex(100, ListView.End)
+            tryVerify(() => list.itemAtIndex(100) !== null)
+            const button = findChild(list.itemAtIndex(100), "analysisFailure-100")
+            verify(button)
+            mouseClick(button)
+            const dialog = findChild(pane, "analysisFailureDetails")
+            tryCompare(dialog, "opened", true)
+            compare(findChild(dialog.contentItem, "analysisFailureItem").text, lastRow.path)
+            compare(findChild(dialog.contentItem, "analysisFailureExplanation").text,
+                "This item could not be analyzed. This run did not record a specific cause.")
+            verify(dialog.contentItem.contentHeight > dialog.contentItem.height)
+            pane.issues = {rows: firstPage, more: false}
+            mouseClick(dialog.standardButton(Dialog.Close))
+            tryCompare(list, "activeFocus", true)
+        }
 
         function test_startsTheSelectedScope() {
             const pane = createTemporaryObject(setupPane, stage)
@@ -47,6 +147,24 @@ Item {
             compare(spy.signalArguments[0][0], "")
             compare(spy.signalArguments[0][1], true)
             compare(spy.signalArguments[0][2], "10000")
+        }
+
+        function test_defaultLimitDraftBelongsToTheSelectedJob() {
+            const pane = createTemporaryObject(progressPane, stage, {
+                job: {id: "one", kind: "analyze", state: "stopped", calls: {limit: 35}},
+                issues: {rows: []}
+            })
+            verify(pane)
+            const field = findChild(pane, "callLimitField")
+            const useDefault = findChild(pane, "useDefaultLimitButton")
+            compare(field.text, "35")
+            tryVerify(() => useDefault.visible && useDefault.width > 0)
+            mouseClick(useDefault)
+            compare(field.text, "10000")
+            pane.job = {id: "one", kind: "analyze", state: "stopped", calls: {limit: 35, used: 1}}
+            compare(field.text, "10000")
+            pane.job = {id: "two", kind: "analyze", state: "stopped", calls: {limit: 50}}
+            compare(field.text, "50")
         }
 
         function test_emptyScopeShowsItsReason_data() {

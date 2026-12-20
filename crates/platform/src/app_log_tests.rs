@@ -178,3 +178,34 @@ fn rejects_a_non_private_or_symlinked_directory() {
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
     }
 }
+
+#[test]
+fn analyze_trace_respects_log_level() {
+    let directory = TestDirectory::new();
+    let logger = AppLog::start_with_level(directory.0.clone(), Level::Info).unwrap();
+    logger.record_analysis_trace("job_blocked", "queue", "call_limit", None);
+    logger.record_analysis_response(
+        "response_rejected",
+        "unknown_input",
+        Some(42),
+        "action=failed claim=2 citation=1 input=9 inputs=3",
+    );
+    drop(logger);
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
+
+    let logger = AppLog::start_with_level(directory.0.clone(), Level::Trace).unwrap();
+    logger.record_analysis_response(
+        "response_rejected",
+        "unknown_input",
+        Some(42),
+        "action=failed claim=2 citation=1 input=9 inputs=3",
+    );
+    drop(logger);
+    let trace: String = fs::read_dir(&directory.0)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    assert!(trace.contains(
+        "component=analyze event=response_rejected stage=response reason=unknown_input call_id=42 action=failed claim=2 citation=1 input=9 inputs=3"
+    ));
+}

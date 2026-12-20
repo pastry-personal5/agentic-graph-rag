@@ -2,7 +2,8 @@
 //! lock and goes through the core's settlement and fence rules.
 
 use super::{
-    Failure, analysis,
+    Failure,
+    analysis::{self, FailureCause},
     describe::{describe_problem, photo_superseded, retire_photo, stage_frame, stage_photo},
     jobs::{self, Jobs},
     neo4j::Transaction,
@@ -388,6 +389,17 @@ impl TaskStore for Jobs {
     }
 
     fn publish(&self, lease: &Lease, attempt_id: &str) -> Result<bool, StoreError> {
+        self.publish_traced(lease, attempt_id, None)
+    }
+
+    fn publish_traced(
+        &self,
+        lease: &Lease,
+        attempt_id: &str,
+        call_id: Option<u64>,
+    ) -> Result<bool, StoreError> {
+        let mut failure = None;
+        let mut response = None;
         let published = self.write(|transaction| {
             let job = load_job(transaction, &lease.task.job_id)?;
             if job.analysis.is_some() && lease.task.category == Task::BuildTriples {
@@ -400,7 +412,7 @@ impl TaskStore for Jobs {
                     return Ok(false);
                 }
                 let attempt = load_attempt(transaction, attempt_id)?;
-                return Ok(analysis::publish(transaction, &job, lease, &attempt)?);
+                return Ok(analysis::publish(transaction, &job, lease, &attempt, &mut failure, &mut response)?);
             }
             let attempt = load_attempt(transaction, attempt_id)?;
             let rows = transaction.run(
@@ -457,14 +469,24 @@ impl TaskStore for Jobs {
             super::interrupt(super::Fault::CommitReplyLost)?;
             Ok(published)
         });
-        if published.is_err() && lease.task.category == Task::BuildTriples {
+        let published = if published.is_err() && lease.task.category == Task::BuildTriples {
             let store = self.0.store();
             let transaction = store.lock(&self.0.library_id)?;
             if analysis::receipt(&transaction, lease, attempt_id)? {
-                return Ok(true);
+                Ok(true)
+            } else {
+                published
             }
+        } else {
+            published
+        }?;
+        if let Some(cause) = failure {
+            cause.trace(self, call_id);
         }
-        published
+        if let Some(response) = response {
+            response.trace(self, call_id);
+        }
+        Ok(published)
     }
 
     fn park(&self, lease: &Lease, wait: Wait) -> Result<(), StoreError> {
@@ -484,11 +506,31 @@ impl TaskStore for Jobs {
     }
 
     fn fail(&self, lease: &Lease) -> Result<(), StoreError> {
+        self.fail_traced(lease, None)
+    }
+
+    fn fail_traced(&self, lease: &Lease, call_id: Option<u64>) -> Result<(), StoreError> {
+        self.fail_task(lease, FailureCause::RequestFailed, call_id)
+    }
+
+    fn fail_preparation(&self, lease: &Lease) -> Result<(), StoreError> {
+        self.fail_task(lease, FailureCause::InputUnavailable, None)
+    }
+}
+
+impl Jobs {
+    fn fail_task(
+        &self,
+        lease: &Lease,
+        cause: FailureCause,
+        call_id: Option<u64>,
+    ) -> Result<(), StoreError> {
+        let mut failure = None;
         self.write(|transaction| {
             let mut job = running(transaction, &lease.task.job_id, lease.generation)?;
             if lease.task.category == Task::BuildTriples && job.analysis.is_some() {
                 if holds(transaction, lease)? {
-                    analysis::dispatch_failed(transaction, lease)?;
+                    analysis::dispatch_failed(transaction, lease, cause, &mut failure)?;
                 }
                 return Ok(());
             }
@@ -517,6 +559,10 @@ impl TaskStore for Jobs {
                 save_job(transaction, &job)?;
             }
             Ok(())
-        })
+        })?;
+        if let Some(cause) = failure {
+            cause.trace(self, call_id);
+        }
+        Ok(())
     }
 }

@@ -16,6 +16,8 @@ ColumnLayout {
     property real spent: 0
     property bool showEstimate: true
     property bool prominentEstimate: false
+    property bool adaptive: false
+    readonly property bool compact: adaptive && width < 320
     /// The limit can't change, as while an unconfirmed start keeps it.
     property bool locked: false
     /// Names the job in accessible names, when this belongs to one.
@@ -35,8 +37,11 @@ ColumnLayout {
 
     spacing: 6
 
-    RowLayout {
-        spacing: 10
+    GridLayout {
+        Layout.fillWidth: root.adaptive
+        columns: root.compact ? 2 : 3
+        columnSpacing: 10
+        rowSpacing: 6
 
         Label {
             id: title
@@ -47,6 +52,8 @@ ColumnLayout {
             id: field
             objectName: "callLimitField"
             Layout.preferredWidth: 140
+            Layout.fillWidth: root.adaptive
+            Layout.maximumWidth: 140
             text: root.draft ?? String(root.defaultLimit)
             inputMethodHints: Qt.ImhDigitsOnly
             readOnly: root.locked
@@ -56,6 +63,7 @@ ColumnLayout {
         }
         ShellButton {
             objectName: "useDefaultLimitButton"
+            Layout.columnSpan: root.compact ? 2 : 1
             visible: !root.locked && field.text !== String(root.defaultLimit)
             text: qsTr("Use default")
             Accessible.name: root.label(text)

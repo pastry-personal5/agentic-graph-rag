@@ -320,6 +320,16 @@ Plan: [Overview](milestone-40-status-overview.md) · [Architecture](milestone-40
 
 Notes: Status, Takeout inventory counts, and Analyze triple totals are implemented on the completed M20 baseline. See [implementation evidence](milestone-40-status-overview.md#implementation-evidence) for validation and remaining acceptance checks.
 
+### P1-M41 — GUI Polish for Analyze
+
+Status: Done
+
+Goal: Group Analyze setup and job details into cards and make item failures easy to scan and explain in ongoing and past analyses.
+
+Plan: [Overview](milestone-41-gui-polish-for-analyze-overview.md) · [Architecture](milestone-41-gui-polish-for-analyze-architecture.md)
+
+Notes: Analyze cards, failure details, and TRACE reasons are implemented and verified in native Peekaboo harnesses at wide and compact widths. [Verification evidence](milestone-41-gui-polish-for-analyze-overview.md#verification-evidence)
+
 ### P1-M38 — Theme Browser
 
 Status: Planned

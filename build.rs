@@ -67,6 +67,7 @@ fn main() {
         "qml/ImportHistory.qml",
         "qml/ImportHistoryDeleteDialog.qml",
         "qml/AnalyzeProgress.qml",
+        "qml/AnalyzeProblems.qml",
         "qml/AnalyzeSetup.qml",
         "qml/ImportProgress.qml",
         "qml/ImportSetup.qml",

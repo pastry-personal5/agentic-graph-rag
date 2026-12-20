@@ -32,6 +32,7 @@ pub struct Writable {
     database_id: String,
     pub library_id: String,
     root: PathBuf,
+    pub log: std::sync::Weak<agr_platform::app_log::AppLog>,
     pub places: Option<std::sync::Arc<agr_places::Service>>,
     /// Profile snapshots frozen into new work; `None` when AI is off.
     pub ai: Option<std::sync::Arc<dyn agr_domain::ai::ProfileSnapshots>>,
@@ -165,6 +166,7 @@ impl Connection {
                 root,
                 ai: None,
                 places: None,
+                log: std::sync::Weak::new(),
             },
             library,
         ))

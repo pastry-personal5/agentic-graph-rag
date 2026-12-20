@@ -206,6 +206,8 @@ QtObject {
         default:
             if (job.reason.startsWith("wait:"))
                 return qsTr("An AI task can't run yet. %1 Then resume.").arg(waitReason(job.reason.slice(5)))
+            if (job.kind === "analyze")
+                return qsTr("The app could not continue this analysis. Saved findings are available in the library.")
             return exportProblem(job.reason)
         }
     }
@@ -221,6 +223,26 @@ QtObject {
         if (progress.added + progress.reused === 0)
             return qsTr("Nothing in this export could be imported.")
         return progress.failed > 0 ? qsTr("Some files could not be imported.") : ""
+    }
+
+    function analysisFailure(cause: var, detailed: bool): string {
+        switch (cause) {
+        case "input_unavailable":
+            return detailed ? qsTr("The saved input needed to analyze this item was unavailable. Check that the item has a current title and description before starting another analysis.")
+                : qsTr("Analysis input unavailable")
+        case "invalid_response":
+            return detailed ? qsTr("The AI returned a response the app could not read as an analysis result. No new findings were saved for this item.")
+                : qsTr("Invalid AI response")
+        case "evidence_rejected":
+            return detailed ? qsTr("The app could not verify the proposed findings against the saved evidence. No new findings were saved for this item.")
+                : qsTr("Evidence could not be verified")
+        case "request_failed":
+            return detailed ? qsTr("The AI request did not complete successfully. Check Graph extraction in Settings before starting another analysis.")
+                : qsTr("AI request failed")
+        default:
+            return detailed ? qsTr("This item could not be analyzed. This run did not record a specific cause.")
+                : qsTr("Specific cause unavailable")
+        }
     }
 
     function issue(code: string): string {

@@ -316,12 +316,20 @@ fn disposable_neo4j_repairs_mismatched_claims() {
                 "evidence": [{"input": 0, "quote": "a red kayak"}]})
         };
         let repair = prompt.contains("Your previous reply was rejected");
+        let mode = REPAIR_MODE.load(Ordering::SeqCst);
+        if mode == 5 {
+            let reply = if prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"") {
+                "private-fixture-malformed-reply".to_string()
+            } else {
+                json!({"claims": [kayak("unsupported fixture value")]}).to_string()
+            };
+            return Reply::Answer(json!({"signature": signature, "reply": reply}).to_string());
+        }
         if repair {
             assert!(prompt.contains("the value is not in quote"));
             assert!(prompt.contains("kayaks"));
         }
         let primary = prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"");
-        let mode = REPAIR_MODE.load(Ordering::SeqCst);
         if primary && repair && mode == 4 {
             return Reply::Unknown;
         }
@@ -342,7 +350,16 @@ fn disposable_neo4j_repairs_mismatched_claims() {
             json!({"signature": signature, "reply": reply, "model": "fixture-model"}).to_string(),
         )
     };
-    let library = configured_analysis(&fixture, Some(mock));
+    let mut library = configured_analysis(&fixture, Some(mock));
+    let logs = fixture.root.join("analysis-logs");
+    let logger = Arc::new(
+        agr_platform::app_log::AppLog::start_with_level(
+            logs.clone(),
+            agr_platform::app_log::Level::Trace,
+        )
+        .unwrap(),
+    );
+    Arc::get_mut(&mut library.library).unwrap().log = Arc::downgrade(&logger);
     let queue = open(&library, true);
     let values = |job: &str| {
         fixture.query(&format!(
@@ -440,6 +457,132 @@ fn disposable_neo4j_repairs_mismatched_claims() {
         fixture.query("MATCH (i:AGRIssue {code: 'analysis_failed'}) RETURN count(i)"),
         [[json!(0)]]
     );
+
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'first'})
+         CREATE (:AGRGeneratedText {id: 'first-title', text: 'Private fixture title'})-[:AGR_TEXT_OF]->(m)
+         SET m.current_title_id = 'first-title'",
+    );
+    REPAIR_MODE.store(5, Ordering::SeqCst);
+    assert_eq!(run("classified-failures", true), (State::Done, 4, 0));
+
+    let store = queue.store();
+    let request = store
+        .analysis_request(Some("b".into()), true, "failed-receipt".into(), 10)
+        .unwrap();
+    queue.start(&request).unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    let lease = store.lease(&claim, 1).unwrap().remove(0);
+    let input = store.analysis_input(&lease).unwrap().unwrap();
+    let attempt = store.reserve(&lease, true, 10).unwrap().unwrap();
+    store
+        .settle(
+            &attempt.id,
+            Some(&json!({"signature": input.signature, "reply": "invalid"}).to_string()),
+        )
+        .unwrap();
+    FAULT.set(Some(Fault::CommitReplyLost));
+    assert!(store.publish_traced(&lease, &attempt.id, Some(42)).unwrap());
+    assert!(store.publish_traced(&lease, &attempt.id, Some(42)).unwrap());
+    store.finish_analysis(&claim).unwrap();
+
+    let request = store
+        .analysis_request(Some("b".into()), true, "job-level-failure".into(), 10)
+        .unwrap();
+    queue.start(&request).unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    store
+        .apply(
+            &claim.job_id,
+            claim.generation,
+            &Event::Fail(Reason::Internal),
+        )
+        .unwrap();
+
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'first'})
+         CREATE (:AGRGeneratedText {id: 'new-title', text: 'Later fixture title'})-[:AGR_TEXT_OF]->(m)
+         SET m.current_title_id = 'new-title'",
+    );
+    let reopened = fixture.open("app").unwrap();
+    let first = reopened
+        .import_issues("classified-failures", true, None, 1)
+        .unwrap();
+    let next = reopened
+        .import_issues("classified-failures", true, first.first(), 1)
+        .unwrap();
+    let mut causes = [&first[0], &next[0]].map(|issue| issue.analysis_cause.as_deref().unwrap());
+    causes.sort_unstable();
+    assert_eq!(causes, ["evidence_rejected", "invalid_response"]);
+    assert_eq!(
+        [&first[0], &next[0]]
+            .into_iter()
+            .find(|issue| issue.analysis_cause.as_deref() == Some("invalid_response"))
+            .unwrap()
+            .path
+            .as_deref(),
+        Some("Private fixture title")
+    );
+
+    fixture.query("MATCH (i:AGRIssue {import_id: 'classified-failures'}) REMOVE i.analysis_cause, i.analysis_title");
+    let legacy = reopened
+        .import_issues("classified-failures", true, None, 10)
+        .unwrap();
+    assert_eq!(legacy.len(), 2);
+    assert!(legacy.iter().all(|issue| issue.analysis_cause.is_none()));
+    assert!(
+        legacy
+            .iter()
+            .any(|issue| issue.path.as_deref() == Some("Later fixture title"))
+    );
+
+    drop(logger);
+    let trace = std::fs::read_dir(logs)
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect::<String>();
+    assert_eq!(
+        trace.matches("component=analyze event=item_failed").count(),
+        3
+    );
+    assert!(trace.contains("stage=response reason=invalid_response"));
+    assert_eq!(
+        trace
+            .matches("component=analyze event=response_rejected stage=response reason=invalid_json")
+            .count(),
+        3
+    );
+    assert!(trace.contains(
+        "event=response_rejected stage=response reason=invalid_json call_id=42 action=failed"
+    ));
+    assert!(
+        trace
+            .contains("event=response_rejected stage=response reason=invalid_json action=fallback")
+    );
+    assert!(trace.contains("event=response_validated stage=response reason=checked action=repair"));
+    assert!(trace.contains("json_category=Eof"));
+    assert!(trace.contains("stage=evidence reason=evidence_rejected"));
+    assert_eq!(
+        trace
+            .matches("stage=response reason=invalid_response call_id=42")
+            .count(),
+        1
+    );
+    assert_eq!(
+        trace
+            .matches("component=analyze event=job_blocked stage=queue reason=call_limit")
+            .count(),
+        1
+    );
+    assert_eq!(
+        trace
+            .matches("component=analyze event=job_failed stage=queue reason=internal")
+            .count(),
+        1
+    );
+    assert!(!trace.contains("private-fixture-malformed-reply"));
+    assert!(!trace.contains("unsupported fixture value"));
+    assert!(!trace.contains("Private fixture title"));
 }
 
 fn check_analysis_reanalysis(

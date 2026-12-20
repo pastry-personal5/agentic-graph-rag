@@ -308,6 +308,10 @@ fn open_panel(one_file: bool, one_folder: bool, message: &QString, prompt: &QStr
 struct Issues {
     rows: Vec<IssueRow>,
     more: bool,
+    loading: bool,
+    error: bool,
+    analysis_total: Option<u64>,
+    requested_total: Option<u64>,
 }
 
 #[derive(Default)]
@@ -869,9 +873,11 @@ impl ffi::JobController {
         let list = |issues: &Issues| {
             json!({
                 "rows": issues.rows.iter()
-                    .map(|row| json!({ "id": row.key, "code": row.code, "path": row.path }))
+                    .map(|row| json!({ "id": row.key, "code": row.code, "path": row.path, "cause": row.analysis_cause }))
                     .collect::<Vec<_>>(),
                 "more": issues.more,
+                "loading": issues.loading,
+                "error": issues.error,
             })
         };
         text(&json!({ "failed": list(&self.failed), "notices": list(&self.notices) }))
@@ -1066,12 +1072,7 @@ impl ffi::JobController {
             self.as_mut().load_duplicates();
             self.as_mut().rust_mut().issues_request += 1;
             for failed in [true, false] {
-                self.send(Command::Issues {
-                    id: self.open_id.clone(),
-                    request: self.issues_request,
-                    failed,
-                    after: None,
-                });
+                self.as_mut().request_issues(failed, None);
             }
         }
     }
@@ -1089,15 +1090,56 @@ impl ffi::JobController {
         self.send(Command::DeleteImportHistory(id.to_string()));
     }
 
+    fn request_issues(mut self: Pin<&mut Self>, failed: bool, after: Option<IssueRow>) {
+        let sent = self.send(Command::Issues {
+            id: self.open_id.clone(),
+            request: self.issues_request,
+            failed,
+            after,
+        });
+        let mut state = self.as_mut().rust_mut();
+        let state = &mut *state;
+        let issues = if failed {
+            &mut state.failed
+        } else {
+            &mut state.notices
+        };
+        issues.loading = sent;
+        issues.error = !sent;
+        issues.requested_total = issues.analysis_total;
+        self.issues_changed();
+    }
+
+    fn update_analysis_issue_total(mut self: Pin<&mut Self>, failed: u64) {
+        if self
+            .failed
+            .analysis_total
+            .is_some_and(|total| total >= failed)
+        {
+            return;
+        }
+        let has_new_rows = failed > self.failed.rows.len() as u64;
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.failed.analysis_total = Some(failed);
+            state.failed.more = has_new_rows;
+        }
+        if has_new_rows
+            && self.failed.rows.len() < ISSUE_PAGE
+            && !self.failed.loading
+            && !self.failed.error
+        {
+            self.more_issues(true);
+        } else {
+            self.issues_changed();
+        }
+    }
+
     fn more_issues(self: Pin<&mut Self>, failed: bool) {
         let issues = if failed { &self.failed } else { &self.notices };
-        if let Some(last) = issues.rows.last() {
-            self.send(Command::Issues {
-                id: self.open_id.clone(),
-                request: self.issues_request,
-                failed,
-                after: Some(last.clone()),
-            });
+        if !issues.loading && (issues.more || issues.error) {
+            let after = issues.rows.last().cloned();
+            self.request_issues(failed, after);
         }
     }
 
@@ -1208,8 +1250,15 @@ impl ffi::JobController {
                 }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
+                let analysis_total = view
+                    .as_ref()
+                    .filter(|view| view.job.payload.kind() == Kind::Analyze)
+                    .map(|view| view.job.calls.failed);
                 self.as_mut().rust_mut().open = view;
-                self.opened_changed();
+                self.as_mut().opened_changed();
+                if let Some(total) = analysis_total {
+                    self.update_analysis_issue_total(total);
+                }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.update_open_id => {
                 self.as_mut().rust_mut().update_open = view;
@@ -1223,7 +1272,7 @@ impl ffi::JobController {
                 rows,
                 first,
             } if epoch == current && id == self.open_id && request == self.issues_request => {
-                {
+                let refresh = {
                     let mut state = self.as_mut().rust_mut();
                     let state = &mut *state;
                     let issues = if failed {
@@ -1231,18 +1280,37 @@ impl ffi::JobController {
                     } else {
                         &mut state.notices
                     };
-                    issues.more = rows.len() == ISSUE_PAGE;
-                    if first {
-                        issues.rows = rows;
-                    } else {
-                        for row in rows {
-                            if issues.rows.iter().all(|shown| shown.key != row.key) {
-                                issues.rows.push(row);
+                    issues.loading = false;
+                    issues.error = rows.is_none();
+                    let mut refresh = false;
+                    if let Some(rows) = rows {
+                        issues.more = rows.len() == ISSUE_PAGE;
+                        if first {
+                            issues.rows = rows;
+                        } else {
+                            for row in rows {
+                                if issues.rows.iter().all(|shown| shown.key != row.key) {
+                                    issues.rows.push(row);
+                                }
                             }
                         }
+                        if let Some(total) = issues.analysis_total {
+                            let missing = total > issues.rows.len() as u64;
+                            let arrived_during_request =
+                                total > issues.requested_total.unwrap_or(0);
+                            issues.more = missing && (issues.more || arrived_during_request);
+                            refresh = issues.more
+                                && arrived_during_request
+                                && issues.rows.len() < ISSUE_PAGE;
+                        }
                     }
+                    refresh
+                };
+                if refresh {
+                    self.more_issues(failed);
+                } else {
+                    self.issues_changed();
                 }
-                self.issues_changed();
             }
             Update::Duplicates {
                 epoch,
@@ -1497,7 +1565,12 @@ impl ffi::JobController {
                     self.as_mut().load_viewer_issues();
                 }
                 if job.id == self.open_id {
-                    self.as_mut().load_open();
+                    if kind == Kind::Analyze {
+                        self.send(Command::View(job.id.clone()));
+                        self.as_mut().update_analysis_issue_total(job.calls.failed);
+                    } else {
+                        self.as_mut().load_open();
+                    }
                 } else if job.state == State::Done && !self.open_id.is_empty() {
                     // Another import can add copies of these items.
                     self.as_mut().load_duplicates();
@@ -1532,15 +1605,15 @@ impl ffi::JobController {
                 if job_id == self.open_id {
                     self.as_mut().opened_changed();
                     // Later pages load when the owner asks for them.
-                    if failed_before != progress.map(|progress| progress.failed)
+                    if progress.is_some()
+                        && failed_before != progress.map(|progress| progress.failed)
                         && self.failed.rows.len() < ISSUE_PAGE
+                        && self
+                            .open
+                            .as_ref()
+                            .is_some_and(|view| view.job.payload.kind() != Kind::Analyze)
                     {
-                        self.send(Command::Issues {
-                            id: job_id,
-                            request: self.issues_request,
-                            failed: true,
-                            after: None,
-                        });
+                        self.as_mut().request_issues(true, None);
                     }
                 }
             }
@@ -1892,12 +1965,13 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         request,
         failed: true,
         first: true,
-        rows: vec![IssueRow {
+        rows: Some(vec![IssueRow {
             key: "private".into(),
             position: 1,
             code: "unreadable".into(),
             path: Some("removed.jpg".into()),
-        }],
+            analysis_cause: None,
+        }]),
     };
     let mut old = 0;
     with_controller(&mut |controller| old = controller.issues_request);
@@ -1913,6 +1987,79 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     with_controller(&mut |controller| {
         assert!(controller.failed.rows.is_empty());
         assert_eq!(shown(&controller), (false, String::new()));
+    });
+
+    // An analysis can record another failure while a page is in flight.
+    let mut analysis = job("analysis", 10);
+    analysis.payload = Payload::Analyze {
+        account_id: None,
+        all: false,
+        estimated_items: 150,
+    };
+    analysis.calls.failed = ISSUE_PAGE as u64;
+    with_controller(&mut |controller| controller.open(&QString::from("analysis")));
+    let page_request = |position| loop {
+        if let Command::Issues {
+            id,
+            request,
+            failed: true,
+            after,
+        } = receive()
+            && id == "analysis"
+        {
+            assert_eq!(after.map(|row| row.position), position);
+            break request;
+        }
+    };
+    let initial = page_request(None);
+    deliver(changed(1, analysis.clone()));
+    let analysis_issue = |position| IssueRow {
+        key: format!("issue-{position}"),
+        position,
+        code: "analysis_failed".into(),
+        path: None,
+        analysis_cause: Some("request_failed".into()),
+    };
+    let analysis_page = |request, first, rows| Update::Issues {
+        epoch: 1,
+        id: "analysis".into(),
+        request,
+        failed: true,
+        first,
+        rows,
+    };
+    let end = ISSUE_PAGE as i64;
+    deliver(analysis_page(
+        initial,
+        true,
+        Some((1..=end).map(analysis_issue).collect()),
+    ));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.failed.rows.len(), ISSUE_PAGE);
+        assert!(!controller.failed.more);
+    });
+    analysis.calls.failed += 1;
+    deliver(changed(1, analysis.clone()));
+    with_controller(&mut |controller| controller.more_issues(true));
+    let next = page_request(Some(end));
+    analysis.calls.failed += 1;
+    deliver(changed(1, analysis));
+    deliver(analysis_page(next, false, None));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.failed.rows.len(), ISSUE_PAGE);
+        assert!(controller.failed.error);
+        controller.more_issues(true);
+    });
+    let retry = page_request(Some(end));
+    deliver(analysis_page(
+        retry,
+        false,
+        Some(vec![analysis_issue(end + 1), analysis_issue(end + 2)]),
+    ));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.failed.rows.len(), ISSUE_PAGE + 2);
+        assert!(!controller.failed.more);
+        assert!(!controller.failed.error);
     });
 
     // Another library drops every row.

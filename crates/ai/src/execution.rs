@@ -203,22 +203,26 @@ struct RunProvider<'a> {
 }
 
 impl Provider for RunProvider<'_> {
-    fn send(&self, _attempt: &Attempt, call: &Call) -> Reply {
+    fn send(&self, attempt: &Attempt, call: &Call) -> Reply {
+        self.send_traced(attempt, call).0
+    }
+
+    fn send_traced(&self, _attempt: &Attempt, call: &Call) -> (Reply, Option<u64>) {
         if self.cancel.is_set() {
-            return Reply::Unsent;
+            return (Reply::Unsent, None);
         }
         self.service.send(call, self.cancel)
     }
 }
 
 impl Service {
-    fn send(&self, call: &Call, cancel: &Cancel) -> Reply {
+    fn send(&self, call: &Call, cancel: &Cancel) -> (Reply, Option<u64>) {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(fixture) = self.fixture {
-            return fixture(call);
+            return (fixture(call), None);
         }
         let Some(host) = &self.host else {
-            return Reply::UnsentPermanent;
+            return (Reply::UnsentPermanent, None);
         };
         if let Call::Analysis {
             profile,
@@ -228,7 +232,7 @@ impl Service {
         } = call
         {
             let Some(Shape::Text { schema }) = profile.task.shape(profile.kind) else {
-                return Reply::UnsentPermanent;
+                return (Reply::UnsentPermanent, None);
             };
             let backend = backend(profile);
             let mut request = Request::text(prompt);
@@ -237,12 +241,18 @@ impl Service {
                 request.output = OutputMode::JsonSchema(evidence::schema());
             }
             return self.request(host, profile, request, cancel, 120, |answer| {
+                let reply_source = if schema {
+                    if answer.structured.is_some() { "structured" } else { "structured_missing" }
+                } else {
+                    "text"
+                };
                 let reply = if schema {
                     answer.structured.map(|value| value.to_string()).unwrap_or_default()
                 } else {
                     answer.text
                 };
                 Reply::Answer(json!({"signature": signature, "reply": if reply.len() <= evidence::MAX_REPLY_BYTES { &reply } else { "" },
+                    "reply_source": reply_source, "reply_bytes": reply.len(),
                     "backend": profile.kind.code(), "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
                     "provider_version": provider_version}).to_string())
             });
@@ -276,10 +286,10 @@ impl Service {
             provider_version,
         } = call
         else {
-            return Reply::UnsentPermanent;
+            return (Reply::UnsentPermanent, None);
         };
         let Some(Shape::Image { schema, .. }) = profile.task.shape(profile.kind) else {
-            return Reply::UnsentPermanent;
+            return (Reply::UnsentPermanent, None);
         };
         let sent_digest = Digest::of(bytes).to_string();
         // Preparation already validated the container against the connector.
@@ -336,13 +346,13 @@ impl Service {
         offset: agr_domain::media::Offset,
         provider_version: &Option<String>,
         cancel: &Cancel,
-    ) -> Reply {
+    ) -> (Reply, Option<u64>) {
         let Some(Shape::Image {
             media_type,
             schema: false,
         }) = profile.task.shape(profile.kind)
         else {
-            return Reply::UnsentPermanent;
+            return (Reply::UnsentPermanent, None);
         };
         let backend = backend(profile);
         let mut request = Request::text(video_text::prompt(offset));
@@ -384,11 +394,13 @@ impl Service {
         cancel: &Cancel,
         seconds: u64,
         response: impl FnOnce(alt_ai::Outcome) -> Reply,
-    ) -> Reply {
-        self.runtime.block_on(async {
+    ) -> (Reply, Option<u64>) {
+        let mut call_id = None;
+        let reply = self.runtime.block_on(async {
             let backend = backend(profile);
             let connector_profile = host.task_profile(&backend, &profile.model, profile.task);
             let trace = CallTrace::inference(host, &backend, profile.task.id(), &request);
+            call_id = trace.id();
             let operation = match self.client.run(connector_profile, request).await {
                 Ok(operation) => operation,
                 Err(error) => {
@@ -429,7 +441,8 @@ impl Service {
                 _ => return Reply::Unknown,
             }
             response(answer)
-        })
+        });
+        (reply, call_id)
     }
 }
 

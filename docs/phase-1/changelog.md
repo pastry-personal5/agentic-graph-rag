@@ -6,6 +6,16 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — Completed P1-M41 after automated, disposable Neo4j, build, QML lint, and native Peekaboo harness verification at wide and compact widths. [Verification evidence](milestone-41-gui-polish-for-analyze-overview.md#verification-evidence)
+
+- 2026-12-20 — Reviewed P1-M41 and preserved the Problems scroll position during paging and live updates. Failure details keep the generated title from the failed run. TRACE entries follow committed outcomes and can correlate with the AI request. [P1-M41 architecture](milestone-41-gui-polish-for-analyze-architecture.md)
+
+- 2026-12-20 — Implemented P1-M41 Analyze cards, scrollable item failures, per-item failure details, and TRACE reason codes. Offscreen wide and compact layouts were verified. Native Peekaboo verification is pending. [Verification evidence](milestone-41-gui-polish-for-analyze-overview.md#verification-evidence)
+
+- 2026-12-20 — Added Analyze TRACE diagnostics to P1-M41 for item failures, job failures, and blocked stops. [Trace logging plan](milestone-41-gui-polish-for-analyze-architecture.md#trace-logging)
+
+- 2026-12-20 — Planned P1-M41 GUI Polish for Analyze after P1-M40. Grouped setup and job details into cards in the plan and specified a scrollable Problems list with a short reason and a detail dialog for each failed item. [P1-M41 plan](milestone-41-gui-polish-for-analyze-overview.md)
+
 - 2026-12-20 — The owner chose a second vertical sidebar in Search with Search and Ask icon buttons, and a chat layout with a bottom composer for Ask. Planned live reasoning and progressive delivery where the backend qualifies. [Ask GUI plan](../ux-ask-gui.md)
 
 - 2026-12-20 — Expanded the P1-M22 plan with bounded multi-turn retrieval over existing Analyze triples, path-level evidence validation, and a fixed versus adaptive retrieval comparison. [Ask architecture](milestone-22-ask-architecture.md#multi-turn-backend-protocol) · [GraphRAG research](milestone-22-ask-research.md#agentic-graphrag-findings)
