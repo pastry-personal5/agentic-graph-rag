@@ -318,7 +318,7 @@ Goal: Show overall and per-account local library coverage, unfinished processing
 
 Plan: [Overview](milestone-40-status-overview.md) · [Architecture](milestone-40-status-architecture.md)
 
-Notes: Implementation in the dedicated M40 worktree uses the active M20 snapshot. Automated, disposable database and target-size coverage-read checks have passed. See [implementation evidence](milestone-40-status-overview.md#implementation-evidence) for the remaining acceptance checks.
+Notes: Status, Takeout inventory counts, and Analyze triple totals are implemented on the completed M20 baseline. See [implementation evidence](milestone-40-status-overview.md#implementation-evidence) for validation and remaining acceptance checks.
 
 ### P1-M38 — Theme Browser
 
