@@ -25,6 +25,12 @@ Plan: [Architecture](milestone-20-owner-corrections-architecture.md)
 - The owner approved shared rename and occurrence-specific separation on 2026-12-20. The sheet shows how many items use an entity before renaming it.
 - The owner requested a dedicated picker on 2026-12-20. A conflicting import keeps both records and stops at the last committed batch. Open **Resolve corrections…** in **Problems**, choose the surviving value for each conflict, save, and resume the import. The merge retains the correction history.
 
+## Review follow-up
+
+- Keep unresolved evidence available after a finding is edited again or corresponding decisions merge.
+- Save merge choices across rollback even when the surviving record will be created by the retried batch.
+- Check a new event-place finding against the event that remains effective after the save. Reloading a stale correction sheet clears the entire draft, including the new finding editor.
+
 ## Completion checklist
 
 - [x] Verify typed validation, all-or-nothing saves, stale edit rejection, concurrent saves to the same target, and idempotent replay after a lost commit response. Verify that a replay creates one decision history and advances the visible revision once.
@@ -44,3 +50,5 @@ Plan: [Architecture](milestone-20-owner-corrections-architecture.md)
 - The macOS walkthrough used a synthetic library. Search saved a title correction and kept the selected item. Traverse opened the selected claim's sheet, canceled without a write, and showed an authoritative finding with its competing AI value. Browse reported an invalid date beside its field, then saved a valid offset-bearing date and refreshed the capture timeline.
 - The native Problems picker displayed both records' choices, rejected a stale selection, and closed after saving a current selection. The disposable merge scenario also verified that the next merge used the saved choice, carried compatible fields and claim history, and retired the source.
 - The populated schema 13 fixture passed the offline backup, interrupted upgrade, and retry to schema 14. Report log: `target/test-runs/run-1x0h5bv0/db-upgrade.log`.
+- The review follow-up passed `make check` with 391 automated tests and built QML lint. All 18 affected disposable cases passed across corrections, Import, Analyze, removal, Browse, Search, Traverse, and queue suites. Reports `target/test-runs/run-mupuq07m/report.json` and `target/test-runs/run-zw6ppi7x/report.json`.
+- The follow-up macOS walkthrough used Peekaboo and a disposable video to verify that a stale save retains the draft and that **Reload details** restores the current title. The Qt Quick regression verified that the same reload clears the new finding editor.

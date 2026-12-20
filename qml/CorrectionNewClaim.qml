@@ -12,6 +12,11 @@ ColumnLayout {
     property bool editable: true
     signal edited(var claim)
 
+    function clearDraft(): void {
+        predicate.currentIndex = 0
+        value.clear()
+    }
+
     function updateDraft(): void {
         const kind = predicate.currentValue
         edited(kind ? {Add: {predicate: kind.predicate, kind: kind.kind, value: value.text.trim(),

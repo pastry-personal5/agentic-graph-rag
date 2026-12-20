@@ -75,6 +75,26 @@ Item {
             tryCompare(saves, "count", 0)
         }
 
+        function test_reload_clears_the_new_finding_editor() {
+            const dialog = editor()
+            const predicate = findChild(dialog, "correctionNewPredicate")
+            const value = findChild(dialog, "correctionNewValue")
+            verify(!!predicate, "Object exists")
+            verify(!!value, "Object exists")
+            predicate.currentIndex = 1
+            value.text = qsTr("Draft finding")
+            value.textEdited()
+            compare(dialog.allChanges.length, 1)
+
+            dialog.response = {status: "stale"}
+            dialog.response = {status: "loading"}
+            dialog.response = {status: "ready", snapshot: {media: "photo", revision: 2,
+                title: "Current harbor", description: "", capture: null, place: "Town", claims: []}}
+            compare(dialog.allChanges.length, 0)
+            compare(predicate.currentValue, null)
+            compare(value.text, "")
+        }
+
         function test_merge_requires_choice() {
             const dialog = createTemporaryObject(picker, host)
             verify(!!dialog, "Component exists")

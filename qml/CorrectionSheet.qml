@@ -58,6 +58,7 @@ Dialog {
             descriptionInput.text = snapshot.description ?? ""
             captureInput.text = snapshot.capture ?? ""
             placeInput.text = snapshot.place ?? ""
+            newClaim.clearDraft()
             claimChanges = ({})
         } else if (response.status === "saved") {
             accept()
@@ -156,6 +157,7 @@ Dialog {
             }
 
             CorrectionNewClaim {
+                id: newClaim
                 Layout.fillWidth: true
                 claims: root.snapshot?.claims ?? []
                 editable: root.editable
