@@ -6,6 +6,12 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — The owner chose a second vertical sidebar in Search with Search and Ask icon buttons, and a chat layout with a bottom composer for Ask. Planned live reasoning and progressive delivery where the backend qualifies. [Ask GUI plan](milestone-22-ask-gui.md)
+
+- 2026-12-20 — Expanded the P1-M22 plan with bounded multi-turn retrieval over existing Analyze triples, path-level evidence validation, and a fixed versus adaptive retrieval comparison. [Ask architecture](milestone-22-ask-architecture.md#multi-turn-backend-protocol) · [GraphRAG research](milestone-22-ask-research.md#agentic-graphrag-findings)
+
+- 2026-12-20 — Revised the P1-M22 Ask plan after reviewing citation research, Neo4j behavior, and existing retrieval and dispatch paths. Added exact aggregate rules, verified fact rendering, session result retention, and a qualification corpus. [Ask research](milestone-22-ask-research.md)
+
 - 2026-12-20 — Extended M40 Status with current Analyze triple totals and the planned web-search triple subset for M21. [Count contract](milestone-40-status-architecture.md#analyze-and-web-supported-triples)
 
 - 2026-12-20 — Extended P1-M40 at the owner's request to record each verified Takeout inventory's photo and video file counts before ingestion and display the latest scan per account in Status. [Inventory observations](milestone-40-status-architecture.md#takeout-inventory-observations)

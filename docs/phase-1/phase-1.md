@@ -342,9 +342,9 @@ Notes: Research and document the text and visual search providers before impleme
 
 Status: Planned
 
-Goal: Answer natural-language questions with citations to supporting photos.
+Goal: Answer natural-language questions over saved graph triples and media evidence, with citations to the supporting items.
 
-Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md)
+Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md) · [Information architecture and GUI](milestone-22-ask-gui.md) · [Research](milestone-22-ask-research.md)
 
 ### P1-M23 — Confirm Moves and Copies
 

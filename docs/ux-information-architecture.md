@@ -43,9 +43,9 @@ The table describes the current workspace. Planned layouts are marked and link t
 
 | Destination or mode | List pane | Content pane |
 |---------------------|-----------|--------------|
-| Search · Find photos | Search results and filters | **Search photos** and **Search** above the item toolbar. The preview and the title and detail cards sit side by side when there is room and stack at narrower widths. |
-| Search · Similar photos | Ranked photo results, account filter and coverage | Source photo and return action above the shared photo detail layout. |
-| Search · Ask ([planned](phase-1/phase-1.md#p1-m22--ask)) | Hidden | Search mode control, question field and filters above the answer and supporting photos. Citations open the relevant photo and evidence. |
+| Search · Search | Search results and filters | **Search photos** and **Search** above the item toolbar. The preview and the title and detail cards sit side by side when there is room and stack at narrower widths. |
+| Search · Similar photos | Ranked photo results, account filter and coverage | Source photo and return action above the shared photo detail layout, within the Search view. |
+| Search · Ask ([planned](phase-1/phase-1.md#p1-m22--ask)) | Side bar: Search view bar. List pane: hidden. | Account selector, scrollable chat with reasoning and evidence, and a fixed composer at the bottom. [Ask workspace](phase-1/milestone-22-ask-gui.md#information-architecture) |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Browse · Removed items | Side bar: Browse view bar. List pane: hidden. | Removed items with **Allow reimport**. |
@@ -61,7 +61,7 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Status · Overall ([P1-M40](phase-1/phase-1.md#p1-m40--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
 | Status · Per-account ([P1-M40](phase-1/phase-1.md#p1-m40--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
 
-Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time. [P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) adds historical-record filtering. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
+Search and Google Photos order have account selectors. P1-M22 adds the Search view bar to both **Search** and **Ask**, immediately after the main navigation sidebar. **Date groups** provides account and date selection in Browse by capture time. [P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) adds historical-record filtering. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 
 Item details show the preview, title, source accounts, metadata, description, and findings as available. The toolbar offers **Find similar photos** for photos, **Show in Graph**, and **Remove from library…**. Browse item details use a toolbar with bitmap icons and text, followed by cards for the media preview, findings, capture information, what the item shows, and other metadata. **Show in Graph** opens the same item in Traverse.
 

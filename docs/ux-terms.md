@@ -95,10 +95,13 @@ This section covers current and planned components. Use these names and labels i
 
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|
-| Photo search mode | Find photos | `photoSearchMode` | `photo_search_mode` | Mode in Search for finding photos. |
-| Question mode | Ask | `askMode` | `ask_mode` | Mode in Search for asking questions about the library. |
+| Search view bar | Search views | `searchViewBar` | `search_view_bar` | Secondary vertical sidebar with the Search and Ask icon buttons. |
+| Photo search mode | Search | `photoSearchMode` | `photo_search_mode` | Opens the saved-text and similarity results interface. The Find photos command also selects this view. |
+| Question mode | Ask | `askMode` | `ask_mode` | Opens the chat for asking questions about the library. |
 | Search field | Search photos | `searchField` | `search_field` | Input for a photo search query. |
-| Question field | Ask a question | `questionField` | `question_field` | Input for a question about the library. |
+| Question field | Ask a question | `questionField` | `question_field` | Multiline composer fixed below the chat transcript. |
+| Ask transcript | — | `askTranscript` | `ask_transcript` | Scrollable messages, answers, and their evidence. |
+| Reasoning disclosure | Reasoning | `askReasoning` | `ask_reasoning` | The current activity and a summary of the verified investigation for one reply. |
 | Search results | Search results | `liveSearchResults` | `live_search_results` | Photos and videos that match the saved-text query. The synthetic preview uses `searchResults`. |
 | Similar photos | Similar photos | `liveSearchResults` | `live_search_results` | The same list in similarity mode, with ranked photo results and index coverage. |
 | Answer | Answer | `answer` | `answer` | Written response with citations to supporting evidence. |
