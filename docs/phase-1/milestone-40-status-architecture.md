@@ -64,6 +64,14 @@ Per-account count details follow these identities:
 
 For the source breakdown, derive flags from account-scoped `AGRSource` records linked to each canonical item. Classify each account/item pair into Import only, Update only, both, or unknown. Reuse `coalesce(s.kind, 'takeout')` for legacy Takeout sources. Show unknown when neither recognized source kind is present. Count each item once per category, so the four source counts sum to that account's Total. These counts describe retained provenance and can differ from historical job totals after retries, merges, removal or reimport.
 
+## Analyze and web-supported triples
+
+For each retained item's current effective AI-origin claims, count distinct subject key, predicate, and value key, using the same tuple identity as Analyze's publication statistics. An absent entity subject denotes the owning media item. Sum the item counts once per account membership and once per unique library item. Exclude rejected, superseded, and owner-origin findings. Retiring or removing claims changes the current totals. Keep the existing zero-triple analyzed-item count independent of this metric. Derive counts in the guarded aggregate before expanding account memberships.
+
+Expose the web-search triple count as an optional numeric value until P1-M21 implements web research. M21 will count the subset of those Analyze tuples with at least one current effective published claim citing verified WebFinding evidence, deduplicating multiple web citations and claims for the same item and tuple. The web count then becomes numeric, including zero when no eligible web evidence exists. No provider, evidence schema or guessed web provenance is introduced in M40.
+
+Add numeric Analyze triples and Web triples columns after Analyzed, with missing web counts displayed as an em dash. The Analysis card shows the same counts and the planned M21 state. Retain horizontal scrolling and the pinned unique library summary.
+
 ## Takeout inventory observations
 
 Use the existing bounded verified Takeout inventory in `agr-takeout` and the import start path in `agr-workflows`. Count each eligible-scope file entry once, including album copies and media that later fail to decode. Exclude JSON sidecars, directory markers, unsafe entries, Trash and Locked Folder according to the existing Import policy. Classify recognized photo and video filename extensions case-insensitively, with all other candidate files reported separately. This requires no additional source pass or decoder invocation.

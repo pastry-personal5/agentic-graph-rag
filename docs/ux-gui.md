@@ -21,7 +21,7 @@ This specification describes the dark-only macOS interface in Qt Quick. Mileston
 
 [Main window layout](ux-information-architecture.md#main-window-layout) · [Apple HIG: Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) · [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) · [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 
-The Status destination sits immediately above Settings. Its side bar has bitmap buttons for **Overall** and **Per-account**. Overall shows a sortable table of account coverage, the latest recorded Takeout photo and video file counts, and a unique library summary. Per-account shows an account selector with Library, Descriptions and places, Analysis, and Indexing cards. The Library card includes the Takeout scan time and counts. Missing scan records display an em dash. Both views offer account-scoped bitmap task setup shortcuts with accessible names and tooltips. [P1-M40](phase-1/milestone-40-status-overview.md)
+The Status destination sits immediately above Settings. Its side bar has bitmap buttons for **Overall** and **Per-account**. Overall shows a sortable table of account coverage, current Analyze and planned web-search triple counts, the latest recorded Takeout photo and video file counts, and a unique library summary. Per-account shows an account selector with Library, Descriptions and places, Analysis, and Indexing cards. The Library card includes the Takeout scan time and counts. Missing scan records display an em dash. Both views offer account-scoped bitmap task setup shortcuts with accessible names and tooltips. [P1-M40](phase-1/milestone-40-status-overview.md)
 
 ## Bottom pane
 

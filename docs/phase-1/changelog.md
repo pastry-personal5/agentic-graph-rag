@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — Extended M40 Status with current Analyze triple totals and the planned web-search triple subset for M21. [Count contract](milestone-40-status-architecture.md#analyze-and-web-supported-triples)
+
 - 2026-12-20 — Extended P1-M40 at the owner's request to record each verified Takeout inventory's photo and video file counts before ingestion and display the latest scan per account in Status. [Inventory observations](milestone-40-status-architecture.md#takeout-inventory-observations)
 
 - 2026-12-20 — Implemented P1-M40 Status in its dedicated worktree on the current P1-M20 working snapshot. Added guarded aggregate coverage, revision-bound refresh, capture-place skip persistence, sortable account table, account cards and setup shortcuts. [Status evidence](milestone-40-status-overview.md#implementation-evidence)

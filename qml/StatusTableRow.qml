@@ -8,6 +8,8 @@ import "google-accounts.js" as GoogleAccounts
 Frame {
     id: root
     required property var row
+    required property var columns
+    required property var metricValue
     property bool summary: false
     property bool ready: true
     signal detailsRequested(string account)
@@ -44,16 +46,16 @@ Frame {
         }
 
         Repeater {
-            model: [root.row.counts.total, root.row.counts.waiting, root.row.counts.described,
-                root.row.counts.analyzed, root.row.counts.indexed,
-                root.row.takeout?.counts?.photos ?? null, root.row.takeout?.counts?.videos ?? null]
+            model: root.columns
             Label {
                 required property var modelData
-                required property int index
-                Layout.preferredWidth: index >= 5 ? 132 : index === 4 ? 142 : 100
+                readonly property var value: root.metricValue(root.row, modelData.key)
+                objectName: "statusMetric_" + modelData.key + "_" + (root.summary ? "unique" : root.row.id)
+                Layout.preferredWidth: modelData.width
                 horizontalAlignment: Text.AlignRight
-                text: modelData === null ? "—" : index === 4 ? qsTr("%L1 / %L2").arg(modelData).arg(root.row.counts.photos)
-                                  : qsTr("%L1").arg(modelData)
+                text: value === null ? "—"
+                    : modelData.key === "indexed" ? qsTr("%L1 / %L2").arg(value).arg(root.row.counts.photos)
+                    : qsTr("%L1").arg(value)
                 font.weight: root.summary ? Font.DemiBold : Font.Normal
             }
         }

@@ -20,18 +20,27 @@ Pane {
     readonly property bool ready: actionsAvailable && (coverage.state === "ready" || coverage.state === "refreshing")
     readonly property var account: accounts.find(row => row.id === accountId) ?? accounts[0] ?? null
     readonly property var counts: account?.counts ?? ({})
+    readonly property var metricColumns: [
+        {key: "total", label: qsTr("Total"), width: 100},
+        {key: "waiting", label: qsTr("Waiting"), width: 100},
+        {key: "described", label: qsTr("Described"), width: 100},
+        {key: "analyzed", label: qsTr("Analyzed"), width: 100},
+        {key: "analysis_triples", label: qsTr("Analyze triples"), width: 126},
+        {key: "web_search_triples", label: qsTr("Web triples"), width: 116},
+        {key: "indexed", label: qsTr("Indexed"), width: 142},
+        {key: "takeout_photos", label: qsTr("Takeout photos"), width: 132},
+        {key: "takeout_videos", label: qsTr("Takeout videos"), width: 132}
+    ]
     readonly property var sortedAccounts: accounts.slice().sort((a, b) => {
-        if (root.sortKey.startsWith("takeout_")) {
-            const key = root.sortKey.slice("takeout_".length)
-            const first = a.takeout?.counts?.[key] ?? null
-            const second = b.takeout?.counts?.[key] ?? null
-            if (first === null || second === null)
-                return first === second ? a.id.localeCompare(b.id) : first === null ? 1 : -1
-            return (root.descending ? second - first : first - second) || a.id.localeCompare(b.id)
+        if (root.sortKey === "address") {
+            const difference = a.address.localeCompare(b.address)
+            return (root.descending ? -difference : difference) || a.id.localeCompare(b.id)
         }
-        const difference = root.sortKey === "address" ? a.address.localeCompare(b.address)
-            : a.counts[root.sortKey] - b.counts[root.sortKey]
-        return (root.descending ? -difference : difference) || a.id.localeCompare(b.id)
+        const first = root.metricValue(a, root.sortKey)
+        const second = root.metricValue(b, root.sortKey)
+        if (first === null || second === null)
+            return first === second ? a.id.localeCompare(b.id) : first === null ? 1 : -1
+        return (root.descending ? second - first : first - second) || a.id.localeCompare(b.id)
     })
     signal refreshRequested()
     signal viewRequested(string view, string account)
@@ -39,6 +48,12 @@ Pane {
     signal sortRequested(string key, bool descending)
     signal taskRequested(string task, var account)
     signal progressRequested(var job)
+
+    function metricValue(row: var, key: string): var {
+        if (key.startsWith("takeout_"))
+            return row.takeout?.counts?.[key.slice("takeout_".length)] ?? null
+        return row.counts[key] ?? null
+    }
 
     padding: 22
 
@@ -106,7 +121,7 @@ Pane {
             visible: root.snapshot !== null && root.view === "overall"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentWidth: Math.max(availableWidth, 1230)
+            contentWidth: Math.max(availableWidth, 1500)
             contentHeight: availableHeight
             ScrollBar.horizontal.policy: ScrollBar.AsNeeded
             ScrollBar.vertical.policy: ScrollBar.AlwaysOff
@@ -123,21 +138,14 @@ Pane {
                     Layout.rightMargin: 6
                     spacing: 10
                     Repeater {
-                        model: [{key: "address", label: qsTr("Account")},
-                            {key: "total", label: qsTr("Total")},
-                            {key: "waiting", label: qsTr("Waiting")},
-                            {key: "described", label: qsTr("Described")},
-                            {key: "analyzed", label: qsTr("Analyzed")},
-                            {key: "indexed", label: qsTr("Indexed")},
-                            {key: "takeout_photos", label: qsTr("Takeout photos")},
-                            {key: "takeout_videos", label: qsTr("Takeout videos")}]
+                        model: [{key: "address", label: qsTr("Account"), width: 190}].concat(root.metricColumns)
                         ShellButton {
                             required property var modelData
                             required property int index
                             objectName: "statusSort_" + modelData.key
                             Layout.fillWidth: index === 0
-                            Layout.minimumWidth: index === 0 ? 190 : index >= 6 ? 132 : index === 5 ? 142 : 100
-                            Layout.preferredWidth: index >= 6 ? 132 : index === 5 ? 142 : 100
+                            Layout.minimumWidth: modelData.width
+                            Layout.preferredWidth: modelData.width
                             quiet: true
                             captionAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
                             text: modelData.label + (root.sortKey === modelData.key ? root.descending ? " ↓" : " ↑" : "")
@@ -153,14 +161,21 @@ Pane {
                 StatusTableRow {
                     Layout.fillWidth: true
                     summary: true
-                    row: ({id: "", address: "", counts: root.snapshot?.unique ?? {total: 0, waiting: 0, described: 0, analyzed: 0, indexed: 0, photos: 0}})
+                    row: ({id: "", address: "", counts: root.snapshot?.unique ?? {}})
+                    columns: root.metricColumns
+                    metricValue: root.metricValue
                 }
 
                 Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: table.availableWidth
                     Layout.topMargin: 6
                     Layout.bottomMargin: 9
-                    text: qsTr("Shared items count once in each account and once in the unique library. Takeout counts show files in each account’s latest recorded scan. — means no recorded scan.")
+                    text: {
+                        const coverage = qsTr("Shared items count once in each account and once in the unique library. Analyze triples count current effective findings. Takeout counts show each account’s latest recorded scan.")
+                        return (root.snapshot?.unique?.web_search_triples ?? null) === null
+                            ? qsTr("%1 Web triple counts are planned for M21.").arg(coverage) : coverage
+                    }
                     color: palette.placeholderText
                     wrapMode: Text.WordWrap
                 }
@@ -182,6 +197,8 @@ Pane {
                                 required property var modelData
                                 Layout.fillWidth: true
                                 row: modelData
+                                columns: root.metricColumns
+                                metricValue: root.metricValue
                                 ready: root.ready
                                 onDetailsRequested: account => root.viewRequested("account", account)
                                 onTaskRequested: (task, account) => root.taskRequested(task, account)
@@ -269,6 +286,7 @@ Pane {
                     }
                 }
                 StatusCard {
+                    objectName: "statusAnalysisCard"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
@@ -280,7 +298,9 @@ Pane {
                     rows: [[qsTr("Waiting"), total - completed],
                         [qsTr("Eligible for Analyze"), root.counts.analysis_eligible ?? 0],
                         [qsTr("Needs description evidence"), total - completed - (root.counts.analysis_eligible ?? 0)],
-                        [qsTr("Analyzed with zero triples"), root.counts.zero_triples ?? 0]]
+                        [qsTr("Analyzed with zero triples"), root.counts.zero_triples ?? 0],
+                        [qsTr("Analyze triples"), root.counts.analysis_triples ?? 0],
+                        [qsTr("Web-search triples"), root.counts.web_search_triples ?? qsTr("Planned (M21)")]]
                     StatusActions {
                         account: root.account ?? {id: "", address: "", counts: {}}
                         ready: root.ready

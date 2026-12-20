@@ -58,13 +58,19 @@ impl Browse {
                  WITH m, photo, indexed, texts, place_state, analyzed, accounts, thumbnail,
                     evidence AND analysis_waiting AS analysis_eligible,
                     texts AND place_state IN ['saved','unavailable','skipped'] AS described,
+                    COUNT {{
+                        MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true,origin:'ai'}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                        WHERE NOT coalesce(c.rejected,false)
+                        OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
+                        RETURN DISTINCT subject.key,c.predicate,v.key
+                    }} AS analysis_triples,
                     analyzed AND NOT EXISTS {{
                         MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})-[:AGR_CLAIM_VALUE]->(:AGRClaimValue)
                         WHERE NOT coalesce(c.rejected,false)
                     }} AS zero_triples
                  UNWIND accounts + [null] AS account
                  WITH account, photo, indexed, texts, place_state, analyzed, thumbnail,
-                    analysis_eligible, described, zero_triples,
+                    analysis_eligible, described, zero_triples, analysis_triples,
                     EXISTS {{ MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)
                         WHERE (account IS NULL OR s.account_id = account) AND coalesce(s.kind,'takeout') = 'takeout' }} AS imported,
                     EXISTS {{ MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)
@@ -74,6 +80,7 @@ impl Browse {
                      count(CASE WHEN NOT described OR NOT analyzed OR (photo AND NOT indexed) THEN 1 END) AS waiting,
                      count(CASE WHEN described THEN 1 END) AS described,
                      count(CASE WHEN analyzed THEN 1 END) AS analyzed,
+                     sum(analysis_triples) AS analysis_triples,
                      count(CASE WHEN indexed THEN 1 END) AS indexed,
                      count(CASE WHEN NOT texts THEN 1 END) AS missing_text,
                      count(CASE WHEN place_state = 'saved' THEN 1 END) AS saved_place,
@@ -89,7 +96,7 @@ impl Browse {
                      count(CASE WHEN imported AND updated THEN 1 END) AS both,
                      count(CASE WHEN NOT imported AND NOT updated THEN 1 END) AS unknown_source
                  RETURN {{account:account, counts:{{
-                     total:total, photos:photos, waiting:waiting, described:described, analyzed:analyzed, indexed:indexed, missing_text:missing_text, saved_place:saved_place, unavailable_place:unavailable_place, skipped_place:skipped_place, pending_place:pending_place, unknown_place:unknown_place, analysis_eligible:analysis_eligible, zero_triples:zero_triples, index_eligible:index_eligible, import_only:import_only, update_only:update_only, both:both, unknown_source:unknown_source
+                     total:total, photos:photos, waiting:waiting, described:described, analyzed:analyzed, analysis_triples:analysis_triples, web_search_triples:null, indexed:indexed, missing_text:missing_text, saved_place:saved_place, unavailable_place:unavailable_place, skipped_place:skipped_place, pending_place:pending_place, unknown_place:unknown_place, analysis_eligible:analysis_eligible, zero_triples:zero_triples, index_eligible:index_eligible, import_only:import_only, update_only:update_only, both:both, unknown_source:unknown_source
                  }}}} AS result"
             ),
             json!({"recipe":THUMBNAIL_RECIPE,"max_bytes":THUMBNAIL_BYTES}),
@@ -197,8 +204,10 @@ mod tests {
                     (:AGRSource {key:'shared-a-viewer',account_id:'a',kind:'viewer'})-[:AGR_SOURCE_OF]->(m)"
         );
         fixture.query(
-            "MATCH (m:AGRMedia) WHERE m.id IN ['video','pending']
-             CREATE (:AGRClaim {id:m.id+'-claim',effective:true})-[:AGR_CLAIM_OF]->(m)
+            "CREATE (:AGRMedia {id:'historical',kind:'photo',historical:true})
+             WITH 1 AS seed
+             MATCH (m:AGRMedia) WHERE m.id IN ['video','pending','historical']
+             CREATE (:AGRClaim {id:m.id+'-claim',effective:true,origin:'ai',predicate:'depicts'})-[:AGR_CLAIM_OF]->(m)
              WITH m MATCH (c:AGRClaim {id:m.id+'-claim'})
              CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:m.id+'-value'})",
         );
@@ -238,6 +247,16 @@ mod tests {
         assert_eq!(snapshot.accounts[0].counts.both, 1);
         assert_eq!(snapshot.accounts[1].counts.update_only, 1);
         assert_eq!(snapshot.unique.zero_triples, 1);
+        assert_eq!(snapshot.unique.analysis_triples, 2);
+        assert_eq!(snapshot.accounts[0].counts.analysis_triples, 1);
+        assert_eq!(snapshot.accounts[1].counts.analysis_triples, 1);
+        assert_eq!(snapshot.unique.web_search_triples, None);
+        assert!(
+            snapshot
+                .accounts
+                .iter()
+                .all(|account| account.counts.web_search_triples.is_none())
+        );
         assert_eq!(snapshot.unique.skipped_place, 1);
         assert_eq!(snapshot.unique.pending_place, 1);
         assert_eq!(snapshot.unique.index_eligible, 1);
@@ -255,6 +274,35 @@ mod tests {
                 );
             }
         }
+        // Several claim records can describe one logical triple. Owner,
+        // retired and rejected findings do not contribute to Analyze totals.
+        fixture.query(
+            "MATCH (m:AGRMedia {id:'shared'})
+             CREATE (v:AGRClaimValue {key:'shared-finding'}),
+                    (other:AGRClaimValue {key:'shared-other'}),
+                    (subject:AGRClaimValue {key:'shared-subject'})
+             WITH m,v,other,subject
+             UNWIND [
+                 {id:'new-one',origin:'ai',effective:true,rejected:false},
+                 {id:'new-duplicate',origin:'ai',effective:true,rejected:false},
+                 {id:'new-entity-subject',origin:'ai',effective:true,rejected:false},
+                 {id:'old',origin:'ai',effective:false,rejected:false},
+                 {id:'rejected',origin:'ai',effective:true,rejected:true},
+                 {id:'owner',origin:'owner',effective:true,rejected:false}
+             ] AS finding
+             CREATE (c:AGRClaim {id:finding.id,origin:finding.origin,effective:finding.effective,
+                     rejected:finding.rejected,predicate:'depicts'})-[:AGR_CLAIM_OF]->(m)
+             WITH c,finding,subject,CASE WHEN finding.id STARTS WITH 'new-' THEN v ELSE other END AS value
+             CREATE (c)-[:AGR_CLAIM_VALUE]->(value)
+             FOREACH (_ IN CASE WHEN finding.id = 'new-entity-subject' THEN [1] ELSE [] END |
+                 CREATE (c)-[:AGR_CLAIM_SUBJECT]->(subject))"
+        );
+        let with_shared = fixture.browse(3).status_coverage().unwrap();
+        assert_eq!(with_shared.unique.analysis_triples, 4);
+        assert_eq!(with_shared.accounts[0].counts.analysis_triples, 3);
+        assert_eq!(with_shared.accounts[1].counts.analysis_triples, 3);
+        assert_eq!(with_shared.accounts[2].counts.analysis_triples, 0);
+
         let reader = fixture.browse(3);
         let changed = std::cell::Cell::new(false);
         let current = reader
@@ -272,6 +320,7 @@ mod tests {
         assert_eq!(current.started, current.observed);
         assert!(current.started > current.baseline);
         assert_eq!(tuple(&current.value.unique), (4, 3, 1, 2, 2, 2));
+        assert_eq!(current.value.unique.analysis_triples, 2);
     }
     #[test]
     #[ignore = "requires a fresh disposable Neo4j instance and target-size synthetic corpus"]

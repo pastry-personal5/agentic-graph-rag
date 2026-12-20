@@ -21,6 +21,8 @@ The owner defined this milestone on 2026-12-20 and scheduled it after P1-M20.
 
 - Record the photo and video file counts from each verified Google Takeout inventory before the first media batch. Status displays the latest recorded scan for each account, including when its import is still running or stopped. Preserve earlier scan counts on their import records. Count separate files, including repeated album copies, using recognized filename extensions within the existing Import scope. Show other file entries separately. The unique library counts continue to describe retained canonical items.
 
+- Show the count of current effective Analyze triples and a separate web-search triple count in Overall and the Analysis card. Count distinct subject–predicate–object tuples for each retained item using the Analyze job's tuple identity. Exclude rejected, retired and owner-authored findings. Web-search triples are a subset of Analyze triples whose effective claims cite verified web evidence when P1-M21 delivers that provenance. Until then show an em dash or the planned state.
+
 ## Scope and prerequisites
 
 Deliver after P1-M20, using the local library and the existing Import, Update, Analyze and Index workflows. Status reports committed coverage of retained items. It cannot determine the size of the remote Google Photos collection or establish that every remote item has been imported. Job history and active progress remain in the existing job views. Review coverage and automatic follow-up jobs belong to their later milestones.
@@ -29,13 +31,13 @@ Deliver after P1-M20, using the local library and the existing Import, Update, A
 
 Show a sortable table with one row per account and a distinct **Unique library** summary row. Proposed column names and example values (illustrative):
 
-| Account | Total | Waiting | Described | Analyzed | Indexed | Takeout photos | Takeout videos | Actions |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| account-a | 12,400 | 4,000 | 11,800 | 9,100 | 8,900 / 12,000 | 13,000 | 450 | Import · Update · Analyze · Index |
-| account-b | 8,200 | 1,050 | 8,200 | 7,500 | 7,600 / 8,000 | 8,500 | 250 | Import · Update · Analyze · Index |
-| Unique library | 20,100 | 4,900 | 19,500 | 16,200 | 16,100 / 19,500 | — | — | |
+| Account | Total | Waiting | Described | Analyzed | Analyze triples | Web triples | Indexed | Takeout photos | Takeout videos | Actions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| account-a | 12,400 | 4,000 | 11,800 | 9,100 | 42,000 | — | 8,900 / 12,000 | 13,000 | 450 | Import · Update · Analyze · Index |
+| account-b | 8,200 | 1,050 | 8,200 | 7,500 | 35,000 | — | 7,600 / 8,000 | 8,500 | 250 | Import · Update · Analyze · Index |
+| Unique library | 20,100 | 4,900 | 19,500 | 16,200 | 75,000 | — | 16,100 / 19,500 | — | — | |
 
-The local numeric columns count items, with Indexed showing photos. Takeout columns count files in the latest scan for each account. Use an em dash for accounts with no recorded scan and in the unique library summary, since file counts from separate exports can overlap. Sort Takeout counts numerically, with unknown counts last. The unique library summary counts distinct canonical items across accounts and stays visible when sorting. Provide the photo denominator for indexing coverage in the table and the account cards. Use bitmap icons with account-specific tooltips for the action buttons. Activating the account name opens Per-account with that account selected. Default to account-name order and retain the selected sort while the dashboard refreshes. Show the time of the last successful coverage read and a Refresh control. Keep the bottom pane available for job activity and problems.
+The local coverage columns count items, with Indexed showing photos. Analyze triples and Web triples count distinct tuples attributed to current retained items. The web subset displays an em dash until M21 delivers web evidence. The table scrolls horizontally when additional columns do not fit. Takeout columns count files in the latest scan for each account. Use an em dash for accounts with no recorded scan and in the unique library summary, since file counts from separate exports can overlap. Sort Takeout counts numerically, with unknown counts last. The unique library summary counts distinct canonical items across accounts and stays visible when sorting. Provide the photo denominator for indexing coverage in the table and the account cards. Use bitmap icons with account-specific tooltips for the action buttons. Activating the account name opens Per-account with that account selected. Default to account-name order and retain the selected sort while the dashboard refreshes. Show the time of the last successful coverage read and a Refresh control. Keep the bottom pane available for job activity and problems.
 
 ## Per-account
 
@@ -43,7 +45,7 @@ Place an account selector above the cards. Show the same counts calculated for t
 
 - **Library** — Total, photo and video breakdown, Waiting, fully processed items, and distinct items sourced from Import only, Update only, both, or unknown. Include shared items in the account's counts. Show latest Takeout photo files, video files, other files, and scan date or a no-recorded-scan state.
 - **Descriptions and places** — Described coverage, missing titles or descriptions, saved places, verified unavailable places, intentionally skipped places, unresolved lookup work and unverified historical outcome evidence, and Import and Update buttons.
-- **Analysis** — Analyzed coverage, waiting items eligible for Analyze, waiting items requiring description evidence first, current analyzed items with zero supported triples, and an Analyze button.
+- **Analysis** — Analyzed coverage, waiting items eligible for Analyze, waiting items requiring description evidence first, current analyzed items with zero supported triples, the current Analyze triple count, the web-search triple count (planned for M21), and an Analyze button.
 - **Indexing** — Indexed photos out of total photos, photos waiting for indexing, eligible photos and photos with unavailable or incompatible thumbnail metadata, and an Index button. Show when the account has no photos.
 
 Use numeric counts and progress bars with explicit denominators. Show the distinct number of items waiting and explain that per-stage waiting counts can overlap. Coverage describes saved results. Eligible work describes what the current setup can process, so a pending place need not prevent Analyze and a photo can be indexed before it is described. Show active jobs, blockers, and **View progress** for the relevant job or update session. An empty account has zero counts, while unverified or unavailable counts have an explicit state. Use an em dash for percentages with a zero denominator.
@@ -76,6 +78,8 @@ The first import pass already builds a verified inventory from the selected extr
 
 ## Completion checklist
 
+- [x] Verify Analyze triple totals for overlapping accounts, repeated claims with the same tuple, effective owner corrections, rejected and retired claims, and removed or historical items. Verify the pending M21 web count, sortable Analyze column and account details.
+
 - [x] Verify folder, multipart ZIP and TGZ counts, including repeated files, malformed media, unknown extensions, excluded folders and sidecars. Verify each verified start records photo and video counts before any media commit. Verify immutable replay/resume, a later scan replacing the displayed values, older unknown scan states, and Status sorting and account detail presentation.
 
 - [x] Verify exact account and unique counts against the acceptance fixture, including overlap, media kinds, current-library visibility, source coverage and empty accounts. Check every count invariant and zero denominator.
@@ -103,3 +107,10 @@ The dedicated `m40-status` worktree includes the current uncommitted P1-M20 prer
 - `make test-focused SUITES=db-status,db-import,db-receipts` passed five disposable database scenarios. The import fixture verifies the counts and scan time at cursor zero, and a repeat export advances the visible revision for the new scan while its unchanged media batches preserve that revision. The Status fixture verifies newest recorded counts and unknown legacy accounts. Report `target/test-runs/run-8fvza_lf/report.json`.
 - `make check` passed, including the additional inventory fixture and Status sorting assertions. Report `target/test-runs/run-0hffbnyv/report.json`. Build and affected QML lint passed.
 - Native Peekaboo verified the Overall columns showing 7 photo files and 3 video files for the recorded account, em dashes for unknown scans, and the Per-account scan date and other-file count. The synthetic app and server were closed.
+
+### Analyze triple counts
+
+- The disposable Status fixture passed with shared items, duplicate claims, distinct entity subjects, owner-origin claims, rejected and retired findings, historical media, and removal during a guarded read. The same run measured 3,112 ms cold and 935 ms warm for 101,000 items and 111,100 account memberships. The scale fixture contains no claims. Report `target/test-runs/run-oi8se5wj/report.json`.
+- The focused Status Qt Quick suite verified numeric ordering, the unique and per-account values, and the planned M21 state. Report `target/test-runs/run-dpsao08g/report.json`.
+- Formatting, Clippy, documentation, layer checks, and the core, desktop Rust, and non-browser Qt Quick suites passed in `make check`. The browser fixture's default ports were occupied. The browser suite passed all 22 checks using a temporary fixture with isolated ports. The desktop build and QML lint passed. Main check report `target/test-runs/run-wrk08qz_/report.json`.
+- Native Peekaboo verified Overall and the Per-account Analysis card on a disposable library with a shared item and one effective Analyze triple. The unique library displayed one Analyze triple and a web-count em dash. The account card displayed one Analyze triple and **Planned (M21)**. The synthetic app and Neo4j instance were closed.
