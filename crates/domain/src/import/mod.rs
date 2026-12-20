@@ -11,6 +11,21 @@ pub use metadata::{
 };
 pub use sidecar::{Attachment, Problem, Sidecar, associate, parse_sidecar};
 
+/// File entries found in the selected Takeout inventory before ingestion.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TakeoutFileCounts {
+    pub photos: u64,
+    pub videos: u64,
+    pub other: u64,
+}
+
+/// A recorded inventory observation, independent of retained library items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TakeoutScan {
+    pub counts: TakeoutFileCounts,
+    pub scanned_ms: u64,
+}
+
 /// Inventory format used for new sessions. An unfinished session must resume
 /// with the same parsing, matching and work ordering rules it started with.
 pub const INVENTORY_VERSION: u64 = 3;

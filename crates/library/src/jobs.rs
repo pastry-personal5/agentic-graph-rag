@@ -603,10 +603,18 @@ impl JobStore for Jobs {
                     json!({"id":id}),
                 )?;
             }
-            transaction.run(
-                "MATCH (w:AGRPlaceWork {job_id:$id}) DETACH DELETE w",
+            let removed_places = transaction.run(
+                "MATCH (w:AGRPlaceWork {job_id:$id}) DETACH DELETE w RETURN count(*)",
                 json!({"id":id}),
             )?;
+            if removed_places
+                .first()
+                .and_then(|row| row[0].as_u64())
+                .unwrap_or(0)
+                > 0
+            {
+                super::writes::advance_visible(&transaction)?;
+            }
             // A canceled removal keeps nothing of the items it did not remove.
             transaction.run(
                 "MATCH (:AGRJob {id: $id})-[:AGR_REMOVES]->(t:AGRRemoveTask) DETACH DELETE t",

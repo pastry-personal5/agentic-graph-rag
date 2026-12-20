@@ -50,6 +50,24 @@ ScaffoldWindow {
         }
     }
     readonly property var browseView: browseController ? JSON.parse(browseController.view) : ({})
+    readonly property bool statusActive: destinations[selectedDestination].id === "open_status"
+    readonly property var coverageView: browseController?.statusCoverage !== undefined
+        ? JSON.parse(browseController.statusCoverage) : (browseView.coverage ?? {state: "unavailable"})
+    property string statusView: "overall"
+    property string statusAccount: ""
+    property string statusSort: "address"
+    property bool statusDescending: false
+    property string analysisTarget: ""
+    property string indexTarget: ""
+    property string updateTarget: ""
+    property string updateTargetAddress: ""
+    Timer {
+        interval: 1500
+        repeat: true
+        triggeredOnStart: true
+        running: root.statusActive && root.libraryState === "ready" && !root.shuttingDown
+        onTriggered: root.browseController?.refreshStatus?.(false)
+    }
     property var viewerController: null
     property var settingsController: null
     /// Covers the workspace while open, and keeps its page while closed.
@@ -106,6 +124,10 @@ ScaffoldWindow {
     readonly property bool jobsAvailable: libraryState === "ready" && queue.state === "ready"
     readonly property bool importActive: destinations[selectedDestination].id === "open_import"
     readonly property bool updateActive: destinations[selectedDestination].id === "open_update_library"
+    onUpdateActiveChanged: if (!updateActive) {
+        updateTarget = ""
+        updateTargetAddress = ""
+    }
     readonly property bool analysisActive: destinations[selectedDestination].id === "open_analyze"
     readonly property bool browseActive: destinations[selectedDestination].id === "open_browse"
     readonly property bool timelineHasFocus: mainCommandsAvailable && browseActive && !browserOpen
@@ -159,7 +181,8 @@ ScaffoldWindow {
         {id: "open_update_library", label: qsTr("Update"), menu: qsTr("Open Update"), icon: "update", description: qsTr("Library updates will be available here.")},
         {id: "open_index", label: qsTr("Index"), menu: qsTr("Open Index"), icon: "browse", description: ""},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
-        {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")}
+        {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")},
+        {id: "open_status", label: qsTr("Status"), menu: qsTr("Open Status"), icon: "info", description: ""}
     ]
     signal retryRequested()
     signal setupConfirmed()
@@ -254,6 +277,10 @@ ScaffoldWindow {
             const tab = bottom.tabs.findIndex(entry => entry.show === command)
             if (command === "find_photos" && findAvailable) {
                 browserOpen = false
+                if (command !== "open_update_library") {
+                    updateTarget = ""
+                    updateTargetAddress = ""
+                }
                 selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
                 returnToTextSearch(true)
             } else if (command === "open_google_photos") {
@@ -263,6 +290,10 @@ ScaffoldWindow {
             } else if (destination >= 0 && (command !== "open_graph" || graphAvailable)) {
                 browserOpen = false
                 selectedDestination = destination
+                if (indexActive)
+                    indexTarget = ""
+                if (analysisActive)
+                    analysisTarget = ""
                 if (indexActive)
                     showIndex(indexJobId)
                 else if (analysisActive)
@@ -371,12 +402,16 @@ ScaffoldWindow {
             run("open_browse", null)
         } else if (command === "new_index" || command === "view_progress" && job?.kind === "index") {
             browserOpen = false
+            indexTarget = ""
             showIndex(command === "new_index" ? "" : job.id)
         } else if (command === "new_analysis" || command === "view_progress" && job?.kind === "analyze") {
             browserOpen = false
+            analysisTarget = ""
             showAnalysis(command === "new_analysis" ? "" : job.id)
         } else if (command === "view_progress" && job?.kind === "update") {
             browserOpen = false
+            updateTarget = ""
+            updateTargetAddress = ""
             showUpdate(job.id)
         } else if (command === "view_progress" && job || command === "new_import") {
             browserOpen = false
@@ -466,6 +501,38 @@ ScaffoldWindow {
             upgradeBackup = chosen
     }
 
+    function openStatusTask(task: string, account: var): void {
+        if (!jobsAvailable || !account || !["ready", "refreshing"].includes(coverageView.state))
+            return
+        account = coverageView.snapshot?.accounts.find(row => row.id === account.id)
+        if (!account)
+            return
+        if (task === "import") {
+            if (importSelection.pendingLimit == null)
+                importAccount = account.address
+            showImport("")
+            if (importSelection.pendingLimit == null && (workspace.contentItem as ImportSetup) !== null)
+                workspace.contentItem.account = account.address
+        } else if (task === "analyze") {
+            analysisTarget = analysisSetup.pending?.account ?? account.id
+            showAnalysis("")
+            const setup = workspace.contentItem as AnalyzeSetup
+            if (setup && !analysisSetup.pending)
+                setup.selectWaiting(analysisTarget)
+        } else if (task === "index") {
+            indexTarget = indexSetup.pending?.account ?? account.id
+            showIndex("")
+            const setup = workspace.contentItem as IndexSetup
+            if (setup && !indexSetup.pending)
+                setup.account = indexTarget
+        } else if (task === "update") {
+            updateTarget = account.id
+            updateTargetAddress = account.address
+            selectedDestination = destinations.findIndex(entry => entry.id === "open_update_library")
+            chooseUpdateView("new")
+        }
+    }
+
     function showImport(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_import")
         importView = jobId === "" ? "photos" : "history"
@@ -488,7 +555,7 @@ ScaffoldWindow {
         showingAnalysisJob = true
         jobController.open(jobId)
         if (jobId === "" && jobsAvailable)
-            jobController.estimateIndex(indexSetup?.account ?? "")
+            jobController.estimateIndex(indexTarget || indexSetup?.account || "")
         Qt.callLater(focusIndex)
     }
 
@@ -513,7 +580,7 @@ ScaffoldWindow {
         showingAnalysisJob = true
         jobController.open(view === "history" ? analysisJobId : "")
         if (view === "new" && jobsAvailable)
-            jobController.estimateAnalysis("")
+            jobController.estimateAnalysis(analysisTarget)
         Qt.callLater(focusAnalysis)
     }
 
@@ -575,7 +642,7 @@ ScaffoldWindow {
 
     onJobsAvailableChanged: {
         if (indexActive && jobsAvailable && indexJobId === "")
-            jobController.estimateIndex(indexSetup?.account ?? "")
+            jobController.estimateIndex((workspace.contentItem as IndexSetup)?.account ?? indexTarget ?? "")
         if (analysisActive && jobsAvailable && analysisView === "new")
             jobController.estimateAnalysis("")
     }
@@ -658,6 +725,8 @@ ScaffoldWindow {
             calls: root.importSelection
             upgradeRequired: root.importUpgrade
             separatorColor: root.separatorColor
+            targetAccount: root.updateTarget
+            targetAddress: root.updateTargetAddress
             onCloseRequested: root.run("close_google_photos", null)
             onProgressRequested: session => root.runJob("view_progress", session)
             onAnalyzeRequested: root.runJob("new_analysis", null)
@@ -755,6 +824,7 @@ ScaffoldWindow {
 
     IndexPanes {
         id: indexPanes
+        targetAccount: root.indexTarget
         controller: root.jobController
         history: root.indexHistory
         activeJobs: root.activeJobs
@@ -768,6 +838,7 @@ ScaffoldWindow {
 
     AnalyzePanes {
         id: analyzePanes
+        targetAccount: root.analysisTarget
         controller: root.jobController
         view: root.analysisView
         onViewChosen: view => root.chooseAnalysisView(view)
@@ -786,6 +857,8 @@ ScaffoldWindow {
 
     UpdatePanes {
         id: updatePanes
+        targetAccount: root.updateTarget
+        targetAddress: root.updateTargetAddress
         controller: root.jobController
         view: root.updateView
         onViewChosen: view => root.chooseUpdateView(view)
@@ -799,6 +872,45 @@ ScaffoldWindow {
         available: root.jobsAvailable
         onCommandRequested: (command, job) => root.runJob(command, job)
         onOpenBrowserRequested: root.openBrowser()
+    }
+
+    Component {
+        id: statusViewBarPane
+        WorkspaceViewBar {
+            objectName: "statusViewBar"
+            Accessible.name: qsTr("Status views")
+            selectedView: root.statusView
+            views: [
+                {id: "overall", name: "statusOverallView", label: qsTr("Overall"), icon: "icons/import_history.png"},
+                {id: "account", name: "statusAccountView", label: qsTr("Per-account"), icon: "icons/general.png"}
+            ]
+            onChosen: view => root.statusView = view
+        }
+    }
+
+    Component {
+        id: statusContentPane
+        StatusDashboard {
+            coverage: root.coverageView
+            view: root.statusView
+            accountId: root.statusAccount
+            sortKey: root.statusSort
+            descending: root.statusDescending
+            jobs: root.activeJobs.jobs ?? []
+            actionsAvailable: root.jobsAvailable
+            onRefreshRequested: root.browseController?.refreshStatus?.(true)
+            onViewRequested: (view, account) => {
+                root.statusAccount = account
+                root.statusView = view
+            }
+            onAccountRequested: account => root.statusAccount = account
+            onSortRequested: (key, descending) => {
+                root.statusSort = key
+                root.statusDescending = descending
+            }
+            onTaskRequested: (task, account) => root.openStatusTask(task, account)
+            onProgressRequested: job => root.runJob("view_progress", job)
+        }
     }
 
     Component {
@@ -848,6 +960,7 @@ ScaffoldWindow {
             Qt.callLater(focusSelectedJob)
     }
     onLibraryStateChanged: {
+        if (libraryState !== "ready") { statusAccount = ""; updateTarget = ""; updateTargetAddress = "" }
         // Library setup uses the same area.
         if (libraryState !== "ready")
             browserOpen = false
@@ -1035,7 +1148,8 @@ ScaffoldWindow {
                             : root.browseActive && root.browseController ? browsePanes.browseViewBarPane
                             : root.importActive ? importPanes.importViewBarPane
                             : root.analysisActive ? analyzePanes.analysisViewBarPane
-                            : root.updateActive ? updatePanes.updateViewBarPane : null
+                            : root.updateActive ? updatePanes.updateViewBarPane
+                            : root.statusActive ? statusViewBarPane : null
                         sidePanel: visible && root.browseActive && root.browseController
                             && !browsePanes.showingRemoved && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
                         listContent: !visible ? null
@@ -1045,10 +1159,11 @@ ScaffoldWindow {
                             : root.indexActive && root.jobsAvailable ? indexPanes.listPane
                             : root.analysisActive ? (root.jobsAvailable && root.analysisView === "history" ? analyzePanes.analysisListPane : null)
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
-                            : root.graphActive ? null : root.destinationList
+                            : root.graphActive || root.statusActive ? null : root.destinationList
                         destinationContent: root.searchActive && root.searchController ? searchContentPane
                             : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane : browsePanes.browseDetailsPane)
                             : root.graphActive && root.graphAvailable ? graphPane
+                            : root.statusActive ? statusContentPane
                             : root.updateActive && root.jobsAvailable
                                 ? (root.updateView === "new" ? updatePanes.updateSetupPane
                                     : root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateHistoryEmptyPane)

@@ -155,6 +155,16 @@ Item {
             verify(viewer.calls.includes("started"))
         }
 
+        function test_statusTargetRequiresMatchingAccount(): void {
+            browser.targetAccount = "b"
+            browser.targetAddress = "two@example.com"
+            viewer.show("verified", {account: "a", address: "one@example.com", kind: "photo", imported: true})
+            tryCompare(browser, "canStart", false)
+            verify(findChild(browser, "googlePhotosStatus").text.includes("two@example.com"))
+            viewer.show("verified", {account: "b", address: "two@example.com", kind: "photo", imported: true})
+            tryCompare(browser, "canStart", true)
+        }
+
         function test_abandonedAttachmentRequiresReloadBeforePlayback(): void {
             viewer.show("verified", {address: "one@example.com", kind: "photo", imported: true})
             tryCompare(browser, "canStart", true)

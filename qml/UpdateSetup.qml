@@ -9,6 +9,8 @@ Pane {
     id: root
 
     required property var viewer
+    property string targetAccount: ""
+    property string targetAddress: ""
     // With a Browse controller, the setup reads accounts and requests the
     // preview of the open item itself.
     property var browseController: null
@@ -35,11 +37,16 @@ Pane {
 
     readonly property var importedAccounts: root.accounts.filter(account => account.imported)
     readonly property bool unclearItem: viewer.state === "account_unclear" && Boolean(viewer.item)
-    readonly property bool eligible: viewer.state === "verified" && viewer.imported
-        || unclearItem && Boolean(viewer.confirmedAccount)
+    readonly property bool eligible: (viewer.state === "verified" && viewer.imported
+        || unclearItem && Boolean(viewer.confirmedAccount))
+        && (targetAccount === "" || previewAccount === targetAccount)
     readonly property string address: viewer.address ?? viewer.confirmedAddress ?? ""
 
     function prerequisite(): string {
+        if (targetAccount !== "" && !importedAccounts.some(account => account.id === targetAccount))
+            return qsTr("Finish importing a Google Takeout export for %1 first.").arg(GoogleAccounts.display(targetAddress))
+        if (targetAccount !== "" && previewAccount !== "" && previewAccount !== targetAccount)
+            return qsTr("Switch Google Photos to %1 before starting the update.").arg(GoogleAccounts.display(targetAddress))
         if (importedAccounts.length === 0)
             return qsTr("Finish importing a Google Takeout export first.")
         if (viewer.state === "account_not_in_library" || viewer.state === "verified" && !viewer.imported)
@@ -67,11 +74,11 @@ Pane {
         }
 
         Label {
-            visible: root.address !== ""
+            visible: root.address !== "" || root.targetAddress !== ""
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
-            text: GoogleAccounts.display(root.address)
+            text: GoogleAccounts.display(root.targetAddress || root.address)
         }
 
         Label {
@@ -107,7 +114,7 @@ Pane {
             ComboBox {
                 id: picker
                 Layout.preferredWidth: 280
-                model: GoogleAccounts.displayRows(root.importedAccounts)
+                model: GoogleAccounts.displayRows(root.importedAccounts.filter(account => root.targetAccount === "" || account.id === root.targetAccount))
                 textRole: "address"
                 valueRole: "id"
                 Accessible.name: qsTr("Confirm Google Photos account")

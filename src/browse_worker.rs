@@ -60,6 +60,7 @@ pub enum Action {
     Count(Selection),
     ViewerCount(Selection),
     Poll(Option<u64>),
+    Status(Option<u64>),
     Removal(RemovalAction),
     Correction(CorrectionAction),
     /// The capture date tree, dated in this time zone.
@@ -116,9 +117,10 @@ pub enum Lane {
     Preview,
     Poll,
     Tree,
+    Status,
 }
 
-pub const LANES: usize = 9;
+pub const LANES: usize = 10;
 
 impl Action {
     pub fn lane(&self) -> Lane {
@@ -133,6 +135,7 @@ impl Action {
             Self::ViewerPreview { .. } => Lane::Preview,
             Self::Count(_) | Self::ViewerCount(_) => Lane::Count,
             Self::Poll(_) => Lane::Poll,
+            Self::Status(_) => Lane::Status,
             Self::Removal(_) => Lane::Removal,
             Self::Correction(_) => Lane::Correction,
             Self::Resolve { .. } => Lane::Resolve,
@@ -180,6 +183,7 @@ pub enum Data {
     ViewerPreview(Option<Row>),
     Count(u64),
     Polled(Option<Vec<AccountOption>>),
+    Status(Option<agr_domain::status::Snapshot>),
     Removal(Result<RemovalData, removal::Problem>),
     DateTree(Vec<DateRow>),
     Resolved {
@@ -290,6 +294,26 @@ impl Action {
                     revision
                 },
                 data: Data::Polled(accounts),
+            });
+        }
+        if let Self::Status(known) = self {
+            let revision = db.revision()?;
+            if *known == Some(revision) {
+                return Ok(Reply {
+                    root: db.root().to_owned(),
+                    baseline: revision,
+                    started: revision,
+                    observed: revision,
+                    data: Data::Status(None),
+                });
+            }
+            let read = db.consistent(|db| db.status_coverage())?;
+            return Ok(Reply {
+                root: db.root().to_owned(),
+                baseline: read.baseline,
+                started: read.started,
+                observed: read.observed,
+                data: Data::Status(Some(read.value)),
             });
         }
         let read = db.consistent(|db| {
@@ -436,7 +460,9 @@ impl Action {
                     };
                     Data::Resolved { ids, elsewhere }
                 }
-                Self::Poll(_) | Self::Search { .. } | Self::Similar { .. } => unreachable!(),
+                Self::Poll(_) | Self::Status(_) | Self::Search { .. } | Self::Similar { .. } => {
+                    unreachable!()
+                }
                 Self::Removal(_) | Self::Correction(_) => unreachable!(),
             })
         })?;

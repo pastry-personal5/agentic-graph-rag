@@ -28,6 +28,11 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Index destination | Index | `indexDestination` | `index_destination` | Index retained photo thumbnails for local visual similarity. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
 | Review destination | Review | `reviewDestination` | `review_destination` | Placeholder for checking and automatically fixing graph triples in the planned Review workflow. |
+| Status destination | Status | `statusDestination` | `status_destination` | Account-level coverage and processing status. [P1-M40](phase-1/phase-1.md#p1-m40--status) |
+| Status view bar | Status views | `statusViewBar` | `status_view_bar` | Bitmap buttons for Overall and Per-account. |
+| Overall table | Overall | `statusOverallTable` | `status_overall_table` | Sortable account counts and unique-library summary. |
+| Per-account cards | Per-account | `statusAccountCards` | `status_account_cards` | Coverage, source and eligible-work details. |
+| Status account selector | Account | `statusAccountSelector` | `status_account_selector` | Select an account by stable local ID. |
 | Side bar | — | `sideBar` | `side_bar` | Optional fixed-width strip between the navigation sidebar and the list pane, such as the Browse view bar. |
 | Side panel | — | `sidePanel` | `side_panel` | Optional resizable pane after the side bar, such as the capture date tree. |
 | List pane | — | `listPane` | `list_pane` | Optional pane for the active destination's results, timeline or job history. |

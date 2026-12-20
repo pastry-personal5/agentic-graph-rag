@@ -310,6 +310,16 @@ Plan: [Overview](milestone-20-owner-corrections-overview.md) · [Architecture](m
 
 Notes: Schema 14, correction and merge sheets, and owner-aware Analyze publication delivered. Automated, disposable and macOS checks passed. [Validation evidence](milestone-20-owner-corrections-overview.md#validation-evidence)
 
+### P1-M40 — Status
+
+Status: Active
+
+Goal: Show overall and per-account local library coverage, unfinished processing and account-scoped task setup shortcuts.
+
+Plan: [Overview](milestone-40-status-overview.md) · [Architecture](milestone-40-status-architecture.md)
+
+Notes: Status, Takeout inventory counts, and Analyze triple totals are implemented on the completed M20 baseline. See [implementation evidence](milestone-40-status-overview.md#implementation-evidence) for validation and remaining acceptance checks.
+
 ### P1-M38 — Theme Browser
 
 Status: Planned
@@ -395,4 +405,5 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - Long-running live tests deferred by earlier milestones, as recorded in their evidence.
 - Full-size live photo indexing and visual similarity timing deferred from P1-M18.
 - Full-size live graph exploration deferred from P1-M19.
+- Full-size live Status responsiveness during processing deferred from P1-M40.
 - The owner’s [three-query Google Photos comparison](milestone-17-photo-search-overview.md#google-photos-comparison) deferred from P1-M17.

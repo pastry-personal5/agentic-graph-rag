@@ -6,6 +6,7 @@ import QtQuick.Controls.Fusion
 QtObject {
     id: panes
 
+    property string targetAccount: ""
     required property var controller
     required property string view
     required property var history
@@ -64,6 +65,7 @@ QtObject {
 
         AnalyzeSetup {
             setup: panes.setup
+            selectedAccount: panes.targetAccount
             defaultLimit: panes.defaultLimit
             onEstimateRequested: account => panes.controller.estimateAnalysis(account)
             onStartRequested: (account, all, limit) => panes.controller.startAnalysis(account, all, limit)

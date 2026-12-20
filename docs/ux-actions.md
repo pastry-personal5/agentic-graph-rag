@@ -51,6 +51,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Index | `open_index` | Main window | None | Open the photo indexing destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
 | Open Review | `open_review` | Main window | None | Open the Review placeholder. [P1-M25](phase-1/phase-1.md#p1-m25--review) adds the review workflow. |
+| Open Status | `open_status` | Main window | None | Open the account coverage dashboard. [P1-M40](phase-1/phase-1.md#p1-m40--status) |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
 | Open Item | `open_update_item` | Update progress | None | Open the stopped update’s last saved item, or its starting item if no step was saved, in the embedded browser. |
 | Close Google Photos | `close_google_photos` | Google Photos browser | None | Return to the previous destination while retaining the browser session. |

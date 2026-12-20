@@ -48,11 +48,16 @@ pub mod ffi {
         #[qproperty(QString, view, READ = view, NOTIFY = view_changed)]
         #[qproperty(QString, rows, READ = rows, NOTIFY = rows_changed)]
         #[qproperty(QString, correction, READ = correction, NOTIFY = correction_changed)]
+        #[qproperty(QString, status_coverage, READ = status_coverage, NOTIFY = status_coverage_changed, cxx_name = "statusCoverage")]
         type BrowseController = super::BrowseControllerRust;
 
         fn view(&self) -> QString;
         fn rows(&self) -> QString;
         fn correction(&self) -> QString;
+        fn status_coverage(&self) -> QString;
+        #[qsignal]
+        #[cxx_name = "statusCoverageChanged"]
+        fn status_coverage_changed(self: Pin<&mut BrowseController>);
 
         #[qinvokable]
         #[cxx_name = "openCorrection"]
@@ -92,6 +97,9 @@ pub mod ffi {
         fn refresh(self: Pin<&mut BrowseController>);
         #[qinvokable]
         fn poll(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "refreshStatus"]
+        fn refresh_status(self: Pin<&mut BrowseController>, force: bool);
         #[qinvokable]
         #[cxx_name = "previewViewerItem"]
         fn preview_viewer_item(self: Pin<&mut BrowseController>, account: &QString, item: &QString);
@@ -165,6 +173,13 @@ pub mod ffi {
 
 #[derive(Default)]
 pub struct BrowseControllerRust {
+    status_snapshot: Option<agr_domain::status::Snapshot>,
+    status_revision: Option<u64>,
+    status_updated: u64,
+    status_loading: bool,
+    status_refreshing: bool,
+    status_force_pending: bool,
+    status_failed: bool,
     correction_state: serde_json::Value,
     correction_merge: serde_json::Value,
     correction_draft: Option<agr_domain::corrections::Snapshot>,
@@ -364,6 +379,22 @@ impl ffi::BrowseController {
         }).to_string().as_str())
     }
 
+    fn status_coverage(&self) -> QString {
+        let state = self.rust();
+        QString::from(json!({
+            "snapshot": state.status_snapshot,
+            "updated": state.status_updated,
+            "state": if state.library.is_empty() { "unavailable" }
+                else if state.status_failed { if state.status_snapshot.is_some() { "stale" } else { "unavailable" } }
+                else if state.status_loading && (state.status_snapshot.is_none() || state.status_refreshing) {
+                    if state.status_snapshot.is_some() { "refreshing" } else { "loading" }
+                }
+                else if state.status_snapshot.is_none() { "loading" }
+                else if state.status_revision.is_some_and(|rev| rev < state.known_revision) { "stale" }
+                else { "ready" },
+        }).to_string().as_str())
+    }
+
     fn rows(&self) -> QString {
         let state = self.rust();
         let rows: Vec<_> = state
@@ -385,6 +416,14 @@ impl ffi::BrowseController {
         {
             let mut state = self.as_mut().rust_mut();
             state.session += 1;
+            state.status_snapshot = None;
+            state.status_revision = None;
+            state.status_updated = 0;
+            state.status_loading = false;
+            state.status_refreshing = false;
+            state.status_force_pending = false;
+            state.status_failed = false;
+            state.known_revision = 0;
             state.pending = [const { None }; LANES];
             state.date_tree.clear();
             state.tree_revision = None;
@@ -430,6 +469,7 @@ impl ffi::BrowseController {
         if !self.library.is_empty() {
             self.as_mut().reload();
         }
+        self.as_mut().status_coverage_changed();
         self.publish(true);
     }
 
@@ -462,6 +502,31 @@ impl ffi::BrowseController {
         } else {
             let revision = self.accounts_revision;
             self.enqueue(Action::Poll(revision));
+        }
+    }
+
+    fn refresh_status(mut self: Pin<&mut Self>, force: bool) {
+        if self.library.is_empty() {
+            return;
+        }
+        if self.status_loading {
+            self.as_mut().rust_mut().status_force_pending |= force;
+            return;
+        }
+        let revision = if force || self.status_failed {
+            None
+        } else {
+            self.status_revision
+        };
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.status_loading = true;
+            state.status_refreshing = revision.is_none();
+            state.status_failed = false;
+        }
+        self.as_mut().enqueue(Action::Status(revision));
+        if revision.is_none() || self.status_failed {
+            self.status_coverage_changed();
         }
     }
 
@@ -1112,7 +1177,10 @@ impl ffi::BrowseController {
             state.in_flight = Some((session, id));
         } else {
             state.window_loading = false;
-            if lane == Lane::Correction {
+            if lane == Lane::Status {
+                state.status_loading = false;
+                state.status_failed = true;
+            } else if lane == Lane::Correction {
                 state.correction_state = json!({"status":"unavailable"});
                 self.correction_changed();
             } else if lane == Lane::Removal {
@@ -1147,6 +1215,52 @@ impl ffi::BrowseController {
         }
         if lane == Lane::Window {
             self.as_mut().rust_mut().window_loading = false;
+        }
+        if lane == Lane::Status {
+            let mut state = self.as_mut().rust_mut();
+            state.status_loading = false;
+            let mut changed = state.status_refreshing || state.status_failed;
+            state.status_refreshing = false;
+            let force_pending = std::mem::take(&mut state.status_force_pending);
+            let wrong_library = matches!(result, Err(Failure::WrongLibrary));
+            match result {
+                Ok(reply)
+                    if reply.started == reply.observed
+                        && reply.observed >= state.known_revision =>
+                {
+                    state.known_revision = reply.observed;
+                    if let Data::Status(Some(snapshot)) = reply.data {
+                        changed = true;
+                        state.status_snapshot = Some(snapshot);
+                        state.status_revision = Some(reply.observed);
+                        state.status_updated = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64;
+                    }
+                    state.status_failed = false;
+                }
+                Err(Failure::WrongLibrary) => {
+                    changed = true;
+                    state.status_snapshot = None;
+                    state.status_revision = None;
+                    state.status_failed = true;
+                }
+                _ => {
+                    changed = true;
+                    state.status_failed = true;
+                }
+            }
+            if changed {
+                self.as_mut().status_coverage_changed();
+            }
+            if wrong_library {
+                self.as_mut().recovery_requested();
+            } else if force_pending {
+                self.as_mut().refresh_status(true);
+            }
+            self.dispatch();
+            return;
         }
         let reply = match result {
             Ok(reply) => reply,
@@ -1201,6 +1315,7 @@ impl ffi::BrowseController {
         }
         let mut window_changed = false;
         match reply.data {
+            Data::Status(_) => unreachable!(),
             Data::Correction(result) => {
                 if result["status"] == "saved" {
                     self.as_mut().refresh();

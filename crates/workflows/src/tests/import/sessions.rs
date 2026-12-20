@@ -14,6 +14,21 @@ pub(super) fn issues_and_outcomes(library: &Writable, root: &Path) {
     let selection = folder(root, "issues", &files);
     let owner = "issues@example.com";
     let mut attempt = begin(library, "issues", owner, &selection);
+    let scan = attempt
+        .session
+        .takeout
+        .expect("inventory recorded before the first batch");
+    assert_eq!(
+        scan.counts,
+        agr_domain::import::TakeoutFileCounts {
+            photos: 2,
+            videos: 1,
+            other: 0
+        }
+    );
+    assert!(scan.scanned_ms > 0);
+    assert_eq!(session(library, "issues").takeout, Some(scan));
+    assert_eq!(attempt.session.progress.cursor, 0);
     let done = run(library, &mut attempt, 50);
     assert_eq!(done.totals.created, 2);
     assert_eq!(done.totals.skipped, 1);
@@ -172,8 +187,15 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
     // A deliberate second import maps to the same records and adds nothing.
     let before = revision(library);
     let mut again = begin(library, "session-again", owner, &moved);
+    // The new scan is visible even though its media already exist.
+    let scanned_revision = revision(library);
+    assert_eq!(
+        scanned_revision.as_u64(),
+        before.as_u64().map(|value| value + 1)
+    );
+    assert_eq!(again.session.takeout.unwrap().counts.photos, 6);
     assert_ne!(again.session.id, id);
     assert_eq!(run(library, &mut again, 50).totals, counts(0, 6, 0, 1));
     assert_eq!(media_by_path(library, &again.session.account_id), media);
-    assert_eq!(revision(library), before);
+    assert_eq!(revision(library), scanned_revision);
 }

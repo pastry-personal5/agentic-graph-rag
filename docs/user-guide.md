@@ -160,6 +160,18 @@ Select a photo or video in **Browse** or **Search**, then choose **Show in Graph
 
 Traverse reads the saved library. Exploring uses no AI calls. [Graph workspace](ux-graph-information-architecture.md)
 
+## Check library coverage
+
+Open **Status** from the navigation sidebar. **Overall** displays the local item counts for each account and the unique library. Select a column heading to sort and select an account name to open **Per-account**. Photos shared between accounts contribute to each account's total and to the unique library once.
+
+Per-account shows photo and video counts, remaining processing work, import and update source coverage, description and place coverage, analysis, and photo indexing. Waiting counts each unfinished item once, even when it needs several stages. Analyzed includes completed analysis that found zero supported triples. Indexing covers photos.
+
+The **Analyze triples** column and Analysis card count currently retained effective tuples from Analyze. **Web triples** will show the subset supported by verified web-search findings once M21 is delivered.
+
+The **Takeout photos** and **Takeout videos** columns show file counts from the account's most recent recorded Takeout inventory. Per-account also shows the scan time and other file count. The import records these counts before adding media, using the selected folder or archive parts. Album copies count as separate files. Unknown older scans display an em dash.
+
+The bitmap task buttons open the corresponding account's existing setup. Import Photos fills in the account address. Analyze and Index select eligible waiting work. For Update, switch the embedded Google Photos browser to the requested account and open an eligible photo. Start the operation from its setup. Use **Refresh** if you want to recheck coverage immediately. Counts update as local library changes commit.
+
 ## Manage your library
 
 [P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts and a filter for historical source records. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)

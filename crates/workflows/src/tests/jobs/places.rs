@@ -387,6 +387,10 @@ fn disposable_neo4j_skips_import_capture_places() {
         [[json!(0)]]
     );
 
+    let skipped = fixture.browse(1).status_coverage().unwrap().unique;
+    assert_eq!(skipped.skipped_place, 1);
+    assert_eq!(skipped.described, 1);
+
     let root = inputs.0.join("blocked");
     let mut files = vec![];
     pair(&mut files, ENGLISH, "00.jpg", jpeg(100));

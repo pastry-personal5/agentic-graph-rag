@@ -127,7 +127,8 @@ use agr_domain::{
     similarity::{ARTIFACT_DIGEST, DIMENSIONS, Embedding, Input, PROFILE},
 };
 
-const COMPATIBLE_THUMBNAIL: &str = "m.thumbnail =~ '[0-9a-f]{64}' AND m.thumbnail_recipe = $recipe
+pub(super) const COMPATIBLE_THUMBNAIL: &str =
+    "m.thumbnail =~ '[0-9a-f]{64}' AND m.thumbnail_recipe = $recipe
      AND m.thumbnail_bytes > 0 AND m.thumbnail_bytes <= $max_bytes";
 pub(super) fn current_embedding(media: &str, embedding: &str) -> String {
     format!("{embedding}.current AND {embedding}.thumbnail = {media}.thumbnail

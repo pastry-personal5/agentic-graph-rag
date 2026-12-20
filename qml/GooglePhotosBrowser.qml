@@ -15,6 +15,8 @@ FocusScope {
     required property url startUrl
     /// The library's accounts cannot be read until it is upgraded.
     property bool upgradeRequired: false
+    property string targetAccount: ""
+    property string targetAddress: ""
     property color surface: palette.window
     property color separatorColor: palette.mid
     readonly property var status: JSON.parse(controller.view)
@@ -43,12 +45,13 @@ FocusScope {
     readonly property bool accountEligible: status.state === "verified" && status.imported
         || Boolean(status.confirmedAccount)
     readonly property var resumeTarget: updateSession?.updateTarget
-    readonly property bool canResume: canBeginPlayback && accountEligible
+    readonly property bool targetMatches: targetAccount === "" || observedAccount === targetAccount
+    readonly property bool canResume: canBeginPlayback && accountEligible && targetMatches
         && (!updateSession?.reason?.startsWith("place_") || updateSession?.actions?.resume === true)
         && resumeSession !== "" && updateSession?.id === resumeSession
         && updateSession.state === "stopped" && observedAccount === resumeTarget?.account
         && status.item === (resumeTarget?.saved ?? resumeTarget?.start)
-    readonly property bool canStart: canBeginPlayback && accountEligible && status.kind === "photo"
+    readonly property bool canStart: canBeginPlayback && accountEligible && targetMatches && status.kind === "photo"
 
     onVisibleChanged: {
         if (!visible)
@@ -265,7 +268,7 @@ FocusScope {
                     Label {
                         objectName: "googlePhotosStatus"
                         Layout.fillWidth: true
-                        text: root.message()
+                        text: !root.targetMatches ? qsTr("Switch Google Photos to %1 to start the requested update.").arg(GoogleAccounts.display(root.targetAddress)) : root.message()
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
@@ -311,13 +314,16 @@ FocusScope {
             visible: root.page !== null
             canStart: root.canStart
             canResume: root.canResume
-            canContinue: root.canBeginPlayback
+            canContinue: root.canBeginPlayback && root.targetMatches
             resumeSession: root.resumeSession
             slideshow: root.slideshow
             session: root.updateSession
             onAnalyzeRequested: root.analyzeRequested()
             calls: root.calls
-            onStartRequested: (seconds, resume, limit) => root.controller.startUpdate(JSON.stringify(root.status), seconds, resume, limit)
+            onStartRequested: (seconds, resume, limit) => {
+                if (root.targetMatches)
+                    root.controller.startUpdate(JSON.stringify(root.status), seconds, resume, limit)
+            }
             onControlRequested: action => root.controller.controlUpdate(action)
             onProgressRequested: session => root.progressRequested(session)
         }

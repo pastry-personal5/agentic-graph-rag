@@ -46,7 +46,8 @@ ScrollView {
                 model: GoogleAccounts.displayRows(root.accounts)
                 textRole: "address"
                 valueRole: "id"
-                currentIndex: Math.max(0, root.accounts.findIndex(row => row.id === root.account))
+                currentIndex: root.accounts.findIndex(row => row.id === root.account)
+                enabled: !root.setup.pending
                 Accessible.name: qsTr("Account")
                 onActivated: {
                     root.account = String(currentValue)
@@ -83,10 +84,10 @@ ScrollView {
         RowLayout {
             ShellButton {
                 objectName: "startIndexingButton"
-                text: qsTr("Start indexing")
+                text: root.setup.pending ? qsTr("Retry start") : qsTr("Start indexing")
                 highlighted: true
-                enabled: root.current && root.setup.modelConfigured && root.setup.eligible > 0
-                onClicked: root.startRequested(root.account)
+                enabled: Boolean(root.setup.pending) || (root.current && root.setup.modelConfigured && root.setup.eligible > 0 && root.accounts.some(row => row.id === root.account))
+                onClicked: root.startRequested(root.setup.pending?.account ?? root.account)
             }
             ShellButton {
                 visible: root.setup?.failed ?? false
