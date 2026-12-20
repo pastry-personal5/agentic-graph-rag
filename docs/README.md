@@ -105,6 +105,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M21 overview](phase-1/milestone-21-web-research-overview.md) | Web search ownership rules, provider research task and acceptance checks. |
 | [P1-M21 architecture](phase-1/milestone-21-web-research-architecture.md) | Search ports, typed agent lookups, accounting and evidence cache. |
 | [P1-M21 execution plan](phase-1/milestone-21-web-research-execution-plan.md) | Provider selection, agent protocol, accounting, evidence lifecycle and qualification sequence. |
+| [P1-M21 provider research](phase-1/milestone-21-web-search-providers-research.md) | Current text and visual candidates, terms and retention gaps, costs, and qualification criteria. |
 | [P1-M22 overview](phase-1/milestone-22-ask-overview.md) | Ask mode, citations, abstention and acceptance checks. |
 | [P1-M22 architecture](phase-1/milestone-22-ask-architecture.md) | Typed query plan, citation verification and answer refresh. |
 | [P1-M23 overview](phase-1/milestone-23-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |

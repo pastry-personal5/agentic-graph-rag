@@ -4,7 +4,7 @@ Status: Planned
 
 Let Analyze use independently configured text and visual web search providers when they can resolve a visible subject or establish a relevant public fact. Meter every submitted search against the job's allowance and retain traceable, permitted evidence for reuse in later analyses and reviews.
 
-Plan: [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · Research: see the first execution stage
+Plan: [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md)
 
 ## Owner decisions
 
@@ -15,7 +15,7 @@ Plan: [Architecture](milestone-21-web-research-architecture.md) · [Execution pl
 
 ## Open owner decisions
 
-- **Text search provider.** Decide after the research doc. [Deferred owner decisions](../product-behavior.md#deferred-owner-decisions)
+- **Text search provider.** Tavily leads the comparison on documented local retention and reuse. Account terms, regional access, owner selection and live qualification are pending. [Text provider comparison](milestone-21-web-search-providers-research.md#text-candidates) · [Deferred owner decisions](../product-behavior.md#deferred-owner-decisions)
 - **Visual search provider.** Left open by the owner on 2026-12-18. Decide after the research doc.
 
 The research must establish which providers permit the intended local retention and reuse, what processing and retention of submitted images they perform, and the costs of the required request shapes. Present recommendations for each search mode and obtain the owner's selections before implementing adapters or changing dependencies. Record the selections and any resulting retention or upload conditions in product behavior. If no candidate meets a mode's requirements, bring that mode back to the owner for a decision.
