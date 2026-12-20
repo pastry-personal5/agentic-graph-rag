@@ -334,7 +334,7 @@ Status: Planned
 
 Goal: Let Analyze use independently configured text and visual search providers, meter the calls, and retain evidence for reuse in later analyses and reviews.
 
-Plan: [Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md)
+Plan: [Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md)
 
 Notes: Research and document the text and visual search providers before implementation. See the [deferred search provider choices](../product-behavior.md#deferred-owner-decisions).
 

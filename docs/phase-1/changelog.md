@@ -18,6 +18,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 - 2026-12-20 — Completed P1-M20. Delivered recoverable owner edits, preserved competing Analyze evidence, and added a dedicated choice sheet for conflicting owner edits during merge. Schema 14 upgrade, automated and disposable suites, and the native correction walkthrough passed. [Validation evidence](milestone-20-owner-corrections-overview.md#validation-evidence)
 
+- 2026-12-20 — Reviewed and expanded the P1-M21 plan with a provider qualification protocol, recoverable typed investigation, metered operation settlement, verified web evidence and cleanup, and the existing Web search Settings category. Provider choices remain deferred pending research. [P1-M21 execution plan](milestone-21-web-research-execution-plan.md)
+
 - 2026-12-20 — The owner approved shared entity rename and occurrence-specific separation in P1-M20, and requested a dedicated picker for conflicting owner edits during a canonical merge. [P1-M20 decisions](milestone-20-owner-corrections-overview.md#entity-edits-and-merge-decisions)
 
 - 2026-12-20 — Drafted overview, architecture and execution plans for P1-M24 through P1-M27 against the delivered crate and job boundaries. The owner approved Review independently identifying people and confirming identity findings under evidence rules. The plans cover shortcut persistence, recoverable review and undo, atomic follow-up enrollment, and synthetic scale and isolated restore qualification. [Milestones](phase-1.md#p1-m24--keyboard-shortcuts) · [Review decision](milestone-25-review-overview.md#owner-decision)
