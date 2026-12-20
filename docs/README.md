@@ -16,9 +16,13 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [ux-terms.md](ux-terms.md) | Canonical component names, UI labels and implementation identifiers. |
 | [ux-actions.md](ux-actions.md) | Canonical app action IDs, behavior, shortcut contexts and factory defaults. |
 | [ux-information-architecture.md](ux-information-architecture.md) | Main window structure, current destination layouts, and planned views. |
+| [Basic Search information architecture](ux-basic-search-information-architecture.md) | Search workspace, account scope, item selection and the similarity view. |
+| [Ask information architecture](ux-ask-information-architecture.md) | Chat navigation, conversation scope and citation detail. |
 | [ux-graph-information-architecture.md](ux-graph-information-architecture.md) | Traverse workspace, navigation, relationships and evidence. |
 | [ux-settings-information-architecture.md](ux-settings-information-architecture.md) | Settings window structure, sidebar categories and control placement. |
 | [ux-gui.md](ux-gui.md) | Dark-only macOS interface, interaction and accessibility requirements, and GUI acceptance checks. |
+| [Basic Search GUI](ux-basic-search-gui.md) | Search controls, results, item details, similarity and acceptance checks. |
+| [Ask GUI](ux-ask-gui.md) | Chat layout, composer, reasoning, streaming and acceptance checks. |
 | [ux-graph-gui.md](ux-graph-gui.md) | Graph canvas, inspector, controls, visual feedback and acceptance checks. |
 | [Archived HTML UX prototype](archive/prototypes/index.html) · [Walkthrough](archive/prototypes/README.md) | Offline prototype for the planned destinations, settings and job queue. |
 
@@ -108,7 +112,6 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M21 provider research](phase-1/milestone-21-web-search-providers-research.md) | Current text and visual candidates, terms and retention gaps, costs, and qualification criteria. |
 | [P1-M22 overview](phase-1/milestone-22-ask-overview.md) | Ask mode, citations, abstention and acceptance checks. |
 | [P1-M22 architecture](phase-1/milestone-22-ask-architecture.md) | Typed queries, multi-turn graph retrieval, citation verification and answer refresh. |
-| [P1-M22 information architecture and GUI](phase-1/milestone-22-ask-gui.md) | Search view bar, Ask chat, composer, reasoning, streaming and evidence navigation. |
 | [P1-M22 research](phase-1/milestone-22-ask-research.md) | Agentic GraphRAG over Analyze triples, citation support and qualification experiments. |
 | [P1-M23 overview](phase-1/milestone-23-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |
 | [P1-M23 architecture](phase-1/milestone-23-confirm-moves-and-copies-architecture.md) | Candidates, confirmation commits and the historical filter. |

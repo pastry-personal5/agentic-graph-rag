@@ -344,7 +344,7 @@ Status: Planned
 
 Goal: Answer natural-language questions over saved graph triples and media evidence, with citations to the supporting items.
 
-Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md) · [Information architecture and GUI](milestone-22-ask-gui.md) · [Research](milestone-22-ask-research.md)
+Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md) · [Ask information architecture](../ux-ask-information-architecture.md) · [Ask GUI](../ux-ask-gui.md) · [Research](milestone-22-ask-research.md)
 
 ### P1-M23 — Confirm Moves and Copies
 

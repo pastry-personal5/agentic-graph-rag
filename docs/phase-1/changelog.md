@@ -6,7 +6,7 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
-- 2026-12-20 — The owner chose a second vertical sidebar in Search with Search and Ask icon buttons, and a chat layout with a bottom composer for Ask. Planned live reasoning and progressive delivery where the backend qualifies. [Ask GUI plan](milestone-22-ask-gui.md)
+- 2026-12-20 — The owner chose a second vertical sidebar in Search with Search and Ask icon buttons, and a chat layout with a bottom composer for Ask. Planned live reasoning and progressive delivery where the backend qualifies. [Ask GUI plan](../ux-ask-gui.md)
 
 - 2026-12-20 — Expanded the P1-M22 plan with bounded multi-turn retrieval over existing Analyze triples, path-level evidence validation, and a fixed versus adaptive retrieval comparison. [Ask architecture](milestone-22-ask-architecture.md#multi-turn-backend-protocol) · [GraphRAG research](milestone-22-ask-research.md#agentic-graphrag-findings)
 

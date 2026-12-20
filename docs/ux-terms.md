@@ -95,8 +95,8 @@ This section covers current and planned components. Use these names and labels i
 
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|
-| Search view bar | Search views | `searchViewBar` | `search_view_bar` | Secondary vertical sidebar with the Search and Ask icon buttons. |
-| Photo search mode | Search | `photoSearchMode` | `photo_search_mode` | Opens the saved-text and similarity results interface. The Find photos command also selects this view. |
+| Search view bar | Search views | `searchViewBar` | `search_view_bar` | Secondary vertical sidebar with the Basic Search and Ask icon buttons. |
+| Photo search mode | Basic Search | `photoSearchMode` | `photo_search_mode` | Opens the saved-text and similarity results interface. The Find photos command also selects this view. |
 | Question mode | Ask | `askMode` | `ask_mode` | Opens the chat for asking questions about the library. |
 | Search field | Search photos | `searchField` | `search_field` | Input for a photo search query. |
 | Question field | Ask a question | `questionField` | `question_field` | Multiline composer fixed below the chat transcript. |
