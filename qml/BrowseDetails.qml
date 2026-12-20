@@ -16,6 +16,8 @@ Item {
     property bool similarityAvailable: false
     signal findSimilar(string media, string account)
     signal showInGraph(string media, string account)
+    signal correctRequested(string media, Item source)
+    property bool correctionsAvailable: false
     readonly property bool multiSelection: (view.count ?? 0) > 1
         || (!searchMode && (Boolean(view.allSelected) || (Boolean(view.bulkSelection) && view.count === null)))
     readonly property var detail: multiSelection ? null : view.details
@@ -24,7 +26,7 @@ Item {
     readonly property string currentItem: view.current ?? ""
     readonly property string graphMedia: graphAvailable && !view.bulkSelection ? photo?.id ?? "" : ""
     readonly property string graphAccount: view.account ?? ""
-    readonly property string captureText: capture.detailText
+    readonly property string captureText: detail?.ownerCapture ?? capture.detailText
     readonly property RemoveItemSheet confirmation: removeSheetLoader.item as RemoveItemSheet
     readonly property bool confirmationOpen: (confirmation?.visible ?? false) || creditTarget !== null
     property var creditTarget: null
@@ -158,6 +160,31 @@ Item {
                 text: root.findingText(entry.modelData.finding)
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: entry.modelData.finding.owner ?? false
+                text: entry.modelData.finding.rejected ? qsTr("Rejected by owner") : qsTr("Owner correction · authoritative")
+                color: palette.placeholderText
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: (entry.modelData.finding.competing?.length ?? 0) > 0
+                text: qsTr("Competing findings · %1").arg(entry.modelData.finding.competing?.join(", ") ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: palette.placeholderText
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: (entry.modelData.finding.unresolved?.length ?? 0) > 0
+                text: qsTr("Unresolved occurrences · %1").arg(entry.modelData.finding.unresolved?.join(", ") ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: palette.placeholderText
             }
 
             Label {
@@ -313,6 +340,16 @@ Item {
                         ToolTip.text: text
                         ToolTip.visible: hovered
                         onClicked: root.showInGraph(root.graphMedia, root.graphAccount)
+                    }
+
+                    ShellButton {
+                        id: correctButton
+                        objectName: "correctDetailsAction"
+                        visible: root.correctionsAvailable && Boolean(root.photo) && !root.view.bulkSelection
+                        quiet: true
+                        compact: true
+                        text: qsTr("Correct details…")
+                        onClicked: root.correctRequested(root.photo.id, correctButton)
                     }
 
                     ShellButton {
@@ -472,6 +509,12 @@ Item {
                         Accessible.role: Accessible.Heading
                     }
 
+                    Label {
+                        visible: root.detail?.ownerTitle ?? false
+                        text: qsTr("Owner correction · authoritative")
+                        color: palette.placeholderText
+                    }
+
                     DetailCard {
                         visible: Boolean(root.detail?.description) || summaryFindings.count > 0
                         contentItem: ColumnLayout {
@@ -485,6 +528,11 @@ Item {
                                 textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                             }
+                            Label {
+                                visible: root.detail?.ownerDescription ?? false
+                                text: qsTr("Owner correction · authoritative")
+                                color: palette.placeholderText
+                            }
                             FindingRows {
                                 id: summaryFindings
                                 matchesPredicate: predicate => predicate !== "depicts" && predicate !== "captured_on"
@@ -497,6 +545,11 @@ Item {
                             spacing: 6
                             CardHeading { text: qsTr("Captured on") }
                             MetadataRow { value: root.captureText }
+                            Label {
+                                visible: Boolean(root.detail?.ownerCapture)
+                                text: qsTr("Owner correction · authoritative")
+                                color: palette.placeholderText
+                            }
                             FindingRows { matchesPredicate: predicate => predicate === "captured_on" }
 
                             MetadataRow {
@@ -505,8 +558,14 @@ Item {
                                 value: root.detail?.capturePlace ?? ""
                             }
 
+                            Label {
+                                visible: root.detail?.ownerPlace ?? false
+                                text: qsTr("Owner correction · authoritative")
+                                color: palette.placeholderText
+                            }
+
                             Flow {
-                                visible: Boolean(root.detail?.capturePlace)
+                                visible: Boolean(root.detail?.capturePlace) && !root.detail?.ownerPlace
                                 Layout.fillWidth: true
                                 spacing: 10
 

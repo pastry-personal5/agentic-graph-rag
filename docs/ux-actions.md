@@ -58,8 +58,10 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Show Jobs | `show_jobs` | Main window | None | Expand the bottom pane and show running, queued and stopped jobs. |
 | Show Problems | `show_problems` | Main window | None | Expand the bottom pane and show unresolved problems. |
 | Collapse bottom pane | `collapse_bottom_pane` | Expanded bottom pane | None | Collapse the bottom pane to its tab strip. |
+| Resolve corrections… | `resolve_correction_merge` | Problems | None | Choose which owner corrections an interrupted import will carry into the merged record. |
 | View progress | `view_progress` | Activity, Jobs or Problems entry | None | Open the referenced job or update session in its destination. |
 | Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the single selected photo, with indexing guidance when its vector is unavailable. |
+| Correct details… | `correct_details` | Item details or Graph details for a media item or claim | None | Open the correction sheet for one photo or video and its findings. [P1-M20](phase-1/milestone-20-owner-corrections-overview.md) |
 | Review… | `review_items` | Item details or multiple selection | None | Open the review setup with the selected items. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
 | Remove selected from library… | `remove_selected_from_library` | Browse or Search selection | None | Open the confirmation sheet for removing items from the selected date groups or list results in one job. |

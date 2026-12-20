@@ -318,7 +318,7 @@ pub fn describe_slide(
         Some(Outcome::Storage | Outcome::LibraryChanged | Outcome::IndexModelUnavailable) => {
             Err(Stop::Storage)
         }
-        Some(Outcome::LibraryLost) => Err(Stop::LibraryLost),
+        Some(Outcome::LibraryLost | Outcome::CorrectionConflict) => Err(Stop::LibraryLost),
         Some(Outcome::CallLimit) => Err(Stop::CallLimit),
         Some(Outcome::Waiting(reason)) => Err(Stop::Waiting(reason)),
         Some(Outcome::Place(reason)) => Err(Stop::Place(reason)),

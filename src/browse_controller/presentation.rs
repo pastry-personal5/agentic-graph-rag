@@ -27,6 +27,10 @@ pub(super) fn details_json(details: &Details, image_epoch: u64) -> Value {
     json!({
         "row": row_json(&details.row, image_epoch),
         "origin": details.capture_origin.map(Origin::code),
+        "ownerCapture": details.owner_capture,
+        "ownerTitle": details.owner_title,
+        "ownerDescription": details.owner_description,
+        "ownerPlace": details.owner_place,
         "accountValues": details.account_values.iter().map(|seen| json!({
             "account": seen.address, "instant": seen.instant_ms,
             "localTime": seen.local_time, "caption": seen.caption,
@@ -48,7 +52,8 @@ pub(super) fn details_json(details: &Details, image_epoch: u64) -> Value {
             // Exact offsets on either side of a window edge can round to
             // the same displayed millisecond.
             timestamps.dedup();
-            json!({"predicate": finding.predicate, "value": finding.value, "timestamps": timestamps})
+            json!({"predicate": finding.predicate, "value": finding.value, "timestamps": timestamps,
+                "owner":finding.owner, "rejected":finding.rejected, "competing":finding.competing, "unresolved":finding.unresolved})
         }).collect::<Vec<_>>(),
     })
 }

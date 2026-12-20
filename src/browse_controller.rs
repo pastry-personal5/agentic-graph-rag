@@ -20,6 +20,7 @@ use agr_library::{
     browse::{DateFilter, PAGE_SIZE},
     new_id,
 };
+mod corrections;
 mod presentation;
 mod search;
 mod window;
@@ -46,10 +47,32 @@ pub mod ffi {
         #[qml_element]
         #[qproperty(QString, view, READ = view, NOTIFY = view_changed)]
         #[qproperty(QString, rows, READ = rows, NOTIFY = rows_changed)]
+        #[qproperty(QString, correction, READ = correction, NOTIFY = correction_changed)]
         type BrowseController = super::BrowseControllerRust;
 
         fn view(&self) -> QString;
         fn rows(&self) -> QString;
+        fn correction(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openCorrection"]
+        fn open_correction(self: Pin<&mut BrowseController>, media: &QString);
+        #[qinvokable]
+        #[cxx_name = "saveCorrection"]
+        fn save_correction(self: Pin<&mut BrowseController>, changes: &QString);
+        #[qinvokable]
+        #[cxx_name = "openCorrectionMerge"]
+        fn open_correction_merge(self: Pin<&mut BrowseController>, job: &QString);
+        #[qinvokable]
+        #[cxx_name = "resolveCorrectionMerge"]
+        fn resolve_correction_merge(self: Pin<&mut BrowseController>, selection: &QString);
+        #[qinvokable]
+        #[cxx_name = "dismissCorrection"]
+        fn dismiss_correction(self: Pin<&mut BrowseController>);
+
+        #[qsignal]
+        #[cxx_name = "correctionChanged"]
+        fn correction_changed(self: Pin<&mut BrowseController>);
 
         #[qinvokable]
         fn bind(self: Pin<&mut BrowseController>, library: &QString);
@@ -142,6 +165,10 @@ pub mod ffi {
 
 #[derive(Default)]
 pub struct BrowseControllerRust {
+    correction_state: serde_json::Value,
+    correction_merge: serde_json::Value,
+    correction_draft: Option<agr_domain::corrections::Snapshot>,
+    correction_request: (String, String),
     library: String,
     search: Option<search::State>,
     saved_library: String,
@@ -351,6 +378,9 @@ impl ffi::BrowseController {
         let library = library.to_string();
         if self.library == library {
             return;
+        }
+        if !self.correction_state.is_null() && self.correction_state["status"] != "idle" {
+            self.as_mut().dismiss_correction();
         }
         {
             let mut state = self.as_mut().rust_mut();
@@ -1082,7 +1112,10 @@ impl ffi::BrowseController {
             state.in_flight = Some((session, id));
         } else {
             state.window_loading = false;
-            if lane == Lane::Removal {
+            if lane == Lane::Correction {
+                state.correction_state = json!({"status":"unavailable"});
+                self.correction_changed();
+            } else if lane == Lane::Removal {
                 state.removal_busy = false;
                 state.removal_notice = "unavailable";
             } else if lane == Lane::Resolve {
@@ -1131,7 +1164,10 @@ impl ffi::BrowseController {
                         | Failure::ServerVersion
                         | Failure::RequiredIndex
                 );
-                if lane == Lane::Removal {
+                if lane == Lane::Correction {
+                    self.as_mut()
+                        .accept_correction(json!({"status":"unavailable"}));
+                } else if lane == Lane::Removal {
                     self.as_mut().removal_error("unavailable");
                 } else if lane == Lane::Resolve {
                     {
@@ -1165,6 +1201,12 @@ impl ffi::BrowseController {
         }
         let mut window_changed = false;
         match reply.data {
+            Data::Correction(result) => {
+                if result["status"] == "saved" {
+                    self.as_mut().refresh();
+                }
+                self.as_mut().accept_correction(result);
+            }
             Data::Searched(page) => {
                 window_changed = self.as_mut().accept_search(page, action);
             }

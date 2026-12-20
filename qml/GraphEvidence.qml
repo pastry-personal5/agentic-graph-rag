@@ -11,6 +11,8 @@ ColumnLayout {
     required property var view
     required property var controller
     signal browseRequested(string media, string account)
+    signal correctRequested(string media, string claim, Item source)
+    property bool correctionsAvailable: false
     readonly property var evidence: view.evidence?.citations
     readonly property var header: evidence?.header
     readonly property var relation: header?.relation
@@ -40,6 +42,15 @@ ColumnLayout {
         compact: true
         text: qsTr("Retry evidence")
         onClicked: root.controller.retry("citations")
+    }
+
+    ShellButton {
+        id: correctClaim
+        objectName: "graphCorrectClaim"
+        visible: root.correctionsAvailable && Boolean(root.claim?.id) && Boolean(root.relation?.owner)
+        compact: true
+        text: qsTr("Correct details…")
+        onClicked: root.correctRequested(root.relation.owner, root.claim.id, correctClaim)
     }
 
     DetailCard {
@@ -247,7 +258,10 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     text: [modelData.value || GraphLabels.relation(modelData.kind),
                         GraphLabels.status(modelData.origin, modelData.provisional),
-                        modelData.rejected ? qsTr("Rejected") : modelData.effective ? "" : qsTr("Retired")].filter(Boolean).join(" · ")
+                        modelData.rejected ? qsTr("Rejected")
+                            : modelData.unresolved ? qsTr("Unresolved occurrence")
+                            : disclosure.modelData === "history" && !modelData.effective ? qsTr("Retired") : "",
+                        ...(modelData.support ?? [])].filter(Boolean).join(" · ")
                 }
             }
             ShellButton {

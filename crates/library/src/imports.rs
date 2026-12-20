@@ -428,7 +428,20 @@ impl Writable {
             }
         }
         interrupt(Fault::ThumbnailsPublished)?;
-        let (mut counts, failed, changed) = write_items(&transaction, &session, &items)?;
+        let mut correction_conflict = None;
+        let result = write_items(
+            &transaction,
+            &session,
+            &items,
+            &batch.claim.job_id,
+            &mut correction_conflict,
+        );
+        if let Some(pending) = correction_conflict {
+            drop(transaction);
+            super::corrections::merge::record(self, &batch.claim.job_id, &pending)?;
+            return Err(Failure::CorrectionConflict.into());
+        }
+        let (mut counts, failed, changed) = result?;
         if self.ai.is_some() {
             let verified: Vec<_> = items.iter().filter_map(|item| {
                 let Outcome::Usable { digest, media, sidecar, .. } = &item.outcome else { return None };
@@ -768,6 +781,8 @@ fn write_items(
     transaction: &Transaction<'_>,
     session: &Session,
     items: &[&Prepared],
+    job: &str,
+    correction_conflict: &mut Option<super::corrections::merge::Pending>,
 ) -> Result<(Counts, u64, bool), ImportError> {
     let usable: Vec<_> = items
         .iter()
@@ -1064,7 +1079,11 @@ fn write_items(
             &created,
         ),
         (
-            "UNWIND $rows AS row MATCH (m:AGRMedia {id: row.id}) SET m += row.properties",
+            "UNWIND $rows AS row MATCH (m:AGRMedia {id: row.id})
+             WITH m, row, m.capture_ms AS instant, m.capture_unknown AS unknown, m.local_time AS local
+             SET m += row.properties
+             FOREACH (_ IN CASE WHEN m.owner_capture IS NULL THEN [] ELSE [1] END |
+                 SET m.capture_ms = instant, m.capture_unknown = unknown, m.local_time = local)",
             &updated,
         ),
         (
@@ -1089,7 +1108,7 @@ fn write_items(
     let held: Vec<_> = sources.iter().map(|row| &row["media"]).collect();
     sync_copies(transaction, &session.account_id, &held)?;
     if !viewer_merges.is_empty() {
-        merge_viewer_media(transaction, &viewer_merges)?;
+        merge_viewer_media(transaction, &viewer_merges, job, correction_conflict)?;
     }
     let changed_ids: Vec<_> = held
         .iter()
@@ -1143,8 +1162,28 @@ fn promote_viewer_media(
 
 fn merge_viewer_media(
     transaction: &Transaction<'_>,
+
     merges: &HashMap<String, (Digest, String)>,
+    job: &str,
+    correction_conflict: &mut Option<super::corrections::merge::Pending>,
 ) -> Result<(), Failure> {
+    let mut ordered: Vec<_> = merges.iter().collect();
+    ordered.sort_unstable_by_key(|(media, _)| *media);
+    let input_revisions = super::corrections::merge::basis(
+        transaction,
+        ordered
+            .iter()
+            .flat_map(|(from, (_, keep))| [from.as_str(), keep.as_str()])
+            .collect(),
+    )?;
+    for (media, (_, keep)) in &ordered {
+        if let Some(pending) =
+            super::corrections::merge::transfer(transaction, job, media, keep, &input_revisions)?
+        {
+            *correction_conflict = Some(pending);
+            return Err(Failure::CorrectionConflict);
+        }
+    }
     for (media, (_, keep)) in merges {
         let replaced = transaction.run(
             "MATCH (old:AGRMedia {id: $old}), (keep:AGRMedia {id: $keep})
@@ -1167,9 +1206,9 @@ fn merge_viewer_media(
              SET keep.thumbnail = from.thumbnail, keep.thumbnail_bytes = from.thumbnail_bytes,
                  keep.thumbnail_recipe = from.thumbnail_recipe, keep.thumbnail_frame_ms = from.thumbnail_frame_ms,
                  keep.rendition_digest = from.rendition_digest)
-         FOREACH (_ IN CASE WHEN keep.capture_ms IS NULL AND from.capture_ms IS NOT NULL THEN [1] ELSE [] END |
+         FOREACH (_ IN CASE WHEN keep.owner_capture IS NULL AND keep.capture_ms IS NULL AND from.capture_ms IS NOT NULL THEN [1] ELSE [] END |
              SET keep.capture_ms = from.capture_ms, keep.viewer_capture = from.viewer_capture REMOVE keep.capture_unknown)
-         FOREACH (_ IN CASE WHEN keep.local_time IS NULL AND from.local_time IS NOT NULL THEN [1] ELSE [] END |
+         FOREACH (_ IN CASE WHEN keep.owner_capture IS NULL AND keep.local_time IS NULL AND from.local_time IS NOT NULL THEN [1] ELSE [] END |
              SET keep.local_time = from.local_time, keep.viewer_local = from.viewer_local)
          FOREACH (_ IN CASE WHEN keep.latitude IS NULL AND from.latitude IS NOT NULL THEN [1] ELSE [] END |
              SET keep.latitude = from.latitude, keep.longitude = from.longitude, keep.altitude = from.altitude,
@@ -1269,7 +1308,14 @@ impl Writable {
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         let merges = HashMap::from([(from.to_owned(), (Digest::of(b"fixture"), keep.to_owned()))]);
-        merge_viewer_media(&transaction, &merges)?;
+        let mut conflict = None;
+        let result = merge_viewer_media(&transaction, &merges, "fixture", &mut conflict);
+        if let Some(pending) = conflict {
+            drop(transaction);
+            super::corrections::merge::record(self, "fixture", &pending)?;
+            return Err(Failure::CorrectionConflict);
+        }
+        result?;
         super::writes::advance_visible(&transaction)?;
         transaction.commit()
     }

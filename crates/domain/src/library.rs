@@ -5,10 +5,11 @@ pub const SERVER_VERSION: &str = "2026.11.0";
 /// Version 6 adds viewer occurrences, version 7 adds removal markers and
 /// version 8 adds AI tasks and attempts.
 /// Version 13 adds photo embeddings and frozen Index work.
-pub const SCHEMA_VERSION: u64 = 13;
+/// Version 14 adds owner corrections and merge decisions.
+pub const SCHEMA_VERSION: u64 = 14;
 /// How many leading definitions each version has, starting with version 1.
 const DEFINITIONS: [usize; SCHEMA_VERSION as usize] =
-    [2, 15, 18, 20, 25, 33, 40, 45, 46, 52, 55, 57, 60];
+    [2, 15, 18, 20, 25, 33, 40, 45, 46, 52, 55, 57, 60, 63];
 
 /// How many leading definitions a known schema version has.
 pub fn definitions_in(version: u64) -> Option<usize> {

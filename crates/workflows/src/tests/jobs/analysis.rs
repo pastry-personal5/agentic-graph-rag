@@ -798,3 +798,166 @@ fn disposable_neo4j_analyzes_with_ollama() {
     );
     assert_eq!(job(&queue, "photo-input").calls.waiting_analysis, 0);
 }
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_analyze_respects_owner_correction_races() {
+    use agr_domain::corrections::{Change, Command};
+
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    seed_analysis(&fixture);
+    let mock = |_: &Call| panic!("this scenario settles scripted attempts explicitly");
+    let services = configured_analysis(&fixture, Some(mock));
+    let store = Jobs(services.library.clone());
+    let run = |name: &str| {
+        let request = store
+            .analysis_request(Some("b".into()), true, name.into(), 2)
+            .unwrap();
+        store.add(&request).unwrap();
+        let claim = store.claim().unwrap().unwrap().claim();
+        let lease = store.lease(&claim, 1).unwrap().remove(0);
+        let input = store.analysis_input(&lease).unwrap().unwrap();
+        let attempt = store.reserve(&lease, true, 2).unwrap().unwrap();
+        (claim, lease, input, attempt)
+    };
+    let answer = json!({"claims":[
+        {"predicate":"depicts", "type":"thing", "value":"kayak",
+         "evidence":[{"input":0, "quote":"a red kayak"}]},
+        {"predicate":"captured_on", "type":"date", "value":"2026-05-04",
+         "evidence":[{"input":1, "quote":"2026-05-04"}]}
+    ]});
+    let edit = |key: &str, changes| {
+        let snapshot = fixture.browse(7).correction("first").unwrap().unwrap();
+        services
+            .library
+            .correct(&Command {
+                key: key.into(),
+                library: services.library.library_id.clone(),
+                media: "first".into(),
+                revision: snapshot.revision,
+                changes,
+            })
+            .unwrap();
+    };
+    let settle = |attempt: &str, signature: &str| {
+        store
+            .settle(
+                attempt,
+                Some(&json!({"signature":signature,"reply":answer.to_string()}).to_string()),
+            )
+            .unwrap();
+    };
+
+    let (claim, lease, input, attempt) = run("owner-seed");
+    settle(&attempt.id, &input.signature);
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    let prior = fixture
+        .browse(8)
+        .correction("first")
+        .unwrap()
+        .unwrap()
+        .claims
+        .into_iter()
+        .find(|claim| claim.predicate == "depicts")
+        .unwrap()
+        .id;
+
+    let (claim, lease, input, attempt) = run("owner-during-call");
+    edit(
+        "owner-replace",
+        vec![Change::Replace {
+            claim: prior,
+            value: "canoe".into(),
+        }],
+    );
+    settle(&attempt.id, &input.signature);
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(store.job(&claim.job_id).unwrap().unwrap().calls.used, 1);
+
+    fixture.query(
+        "MATCH (m:AGRMedia {id:'first'})
+         CREATE (:AGRGeneratedText {id:'first-v2',text:'Near water, a red kayak',original_capture_date:'2026-05-04'})
+           -[:AGR_TEXT_OF]->(m)
+         SET m.current_description_id = 'first-v2'",
+    );
+    let (claim, lease, input, attempt) = run("owner-after-rewrite");
+    settle(&attempt.id, &input.signature);
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(
+        fixture.query(
+            "MATCH (c:AGRClaim {origin:'owner',effective:true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+             MATCH (c)<-[:AGR_COMPETES_WITH]-(other)
+             RETURN v.text, count(DISTINCT other)"),
+        [[json!("canoe"), json!(2)]],
+    );
+    assert_eq!(fixture.query(
+        "MATCH (c:AGRClaim {media_id:'first', effective:true}) RETURN c.predicate, c.origin ORDER BY c.predicate"),
+        [[json!("captured_on"), json!("ai")], [json!("depicts"), json!("owner")]]);
+
+    let (claim, lease, input, attempt) = run("owner-obsolete-call");
+    edit(
+        "owner-redate",
+        vec![Change::Capture("2026-12-20T12:00:00Z".into())],
+    );
+    settle(&attempt.id, &input.signature);
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    let saved = store.job(&claim.job_id).unwrap().unwrap();
+    assert_eq!(
+        (
+            saved.calls.used,
+            saved.calls.reserved,
+            saved.analysis.unwrap().triples
+        ),
+        (1, 0, 0)
+    );
+    assert_eq!(
+        fixture.query("MATCH (m:AGRMedia {id:'first'}) RETURN m.analyzed_description_id"),
+        [[json!(null)]]
+    );
+    let adjusted = fixture
+        .browse(8)
+        .correction("first")
+        .unwrap()
+        .unwrap()
+        .claims
+        .into_iter()
+        .find(|claim| claim.owner)
+        .unwrap()
+        .id;
+    edit(
+        "owner-agrees",
+        vec![Change::Replace {
+            claim: adjusted,
+            value: "kayak".into(),
+        }],
+    );
+    let (claim, lease, input, attempt) = run("owner-ai-agrees");
+    settle(&attempt.id, &input.signature);
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(
+        fixture.query(
+            "MATCH (c:AGRClaim {origin:'owner',effective:true})
+         RETURN COUNT { (c)<-[:AGR_COMPETES_WITH]-(:AGRClaim) }"
+        ),
+        [[json!(0)]]
+    );
+
+    let (claim, lease, input, attempt) = run("owner-empty-rerun");
+    store
+        .settle(
+            &attempt.id,
+            Some(&json!({"signature":input.signature, "reply":"{\"claims\":[]}"}).to_string()),
+        )
+        .unwrap();
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(fixture.query(
+        "MATCH (c:AGRClaim {media_id:'first',effective:true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         RETURN c.origin,v.text"), [[json!("owner"), json!("kayak")]]);
+}

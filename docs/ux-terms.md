@@ -22,7 +22,7 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Toggle navigation sidebar | Collapse navigation sidebar / Expand navigation sidebar | `toggleNavigationSidebar` | `toggle_navigation_sidebar` | Switches between labeled navigation and an icon rail. |
 | Search destination | Search | `searchDestination` | `search_destination` | Search saved library text or view similarity results. Ask is planned. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
-| Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data and inspect supporting evidence. Owner corrections are planned. |
+| Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data, inspect supporting evidence, and correct details on a selected item or claim. |
 | Import destination | Import | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
 | Library update destination | Update | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
 | Index destination | Index | `indexDestination` | `index_destination` | Index retained photo thumbnails for local visual similarity. |

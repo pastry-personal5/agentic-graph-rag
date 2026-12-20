@@ -90,6 +90,10 @@ pub struct Details {
     /// What each account recorded, if they disagree.
     pub account_values: Vec<AccountValues>,
     pub capture_origin: Option<Origin>,
+    pub owner_capture: Option<String>,
+    pub owner_title: bool,
+    pub owner_description: bool,
+    pub owner_place: bool,
     pub capture_source: Option<String>,
     pub caption: Option<String>,
     pub description: Option<String>,
@@ -113,6 +117,10 @@ pub struct Finding {
     pub predicate: String,
     pub value: String,
     pub offsets: Vec<crate::media::Offset>,
+    pub owner: bool,
+    pub rejected: bool,
+    pub competing: Vec<String>,
+    pub unresolved: Vec<String>,
 }
 
 impl Finding {
@@ -128,6 +136,10 @@ impl Finding {
             predicate,
             value,
             offsets,
+            owner: false,
+            rejected: false,
+            competing: vec![],
+            unresolved: vec![],
         }
     }
 }

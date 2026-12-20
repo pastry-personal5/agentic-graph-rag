@@ -32,15 +32,22 @@ const ACCOUNTS: &str = "accounts: COLLECT {
 pub(super) const TITLE: &str = "title: coalesce(m.owner_title, head(COLLECT {
     MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text
 }))";
-pub(super) const DESCRIPTION: &str = "description: head(COLLECT {
+pub(super) const DESCRIPTION: &str = "description: coalesce(m.owner_description, head(COLLECT {
     MATCH (g:AGRGeneratedText {id: m.current_description_id}) RETURN g.text
-})";
+}))";
 /// Effective findings and any supporting frames of the current rendition.
 const FINDINGS: &str = "findings: COLLECT {
     MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-    RETURN [c.predicate, v.text, COLLECT {
+    RETURN [c.predicate, coalesce(v.owner_name, v.text), COLLECT {
         MATCH (c)-[:AGR_SUPPORTED_BY]->(f:AGRVideoFrame {media_id: m.id, rendition: m.described_input})
         RETURN [f.offset_value, f.offset_timescale]
+    }, c.origin = 'owner', coalesce(c.rejected, false), COLLECT {
+        MATCH (c)<-[:AGR_COMPETES_WITH]-(r:AGRClaim)-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
+        WITH value.kind AS kind, toLower(value.text) AS key, min(value.text) AS label
+        RETURN label ORDER BY kind, key LIMIT 24
+    }, COLLECT {
+        MATCH (c)<-[:AGR_UNRESOLVED_WITH]-(:AGRClaim)-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
+        RETURN DISTINCT value.text AS label ORDER BY label LIMIT 24
     }] AS finding ORDER BY c.predicate, v.text
 }";
 
@@ -374,7 +381,9 @@ impl Browse {
         locate(rows, scope, |value| {
             let row = read_row(value)?;
             let origin = || -> Result<_, Failure> {
-                if row.position.instant_ms.is_none() && row.local_time.is_none() {
+                if value["owner_capture"].is_string()
+                    || row.position.instant_ms.is_none() && row.local_time.is_none()
+                {
                     return Ok(None);
                 }
                 let viewer_key = if row.position.instant_ms.is_some() {
@@ -424,16 +433,25 @@ impl Browse {
                 row,
                 account_values,
                 capture_origin,
+                owner_capture: optional_string(&value["owner_capture"]),
+                owner_title: value["owner_title"].is_string(),
+                owner_description: value["owner_description"].is_string(),
+                owner_place: value["owner_place"].is_string(),
                 capture_source,
                 caption: optional_string(&value["caption"]),
                 description: optional_string(&value["description"]),
                 description_revision: optional_string(&value["current_description_id"]),
-                capture_place: if value["capture_place_revision"] == value["place_input"] {
+                capture_place: if let Some(place) = optional_string(&value["owner_place"]) {
+                    Some(place)
+                } else if value["capture_place_revision"] == value["place_input"] {
                     optional_string(&value["capture_place"])
                 } else {
                     None
                 },
-                capture_place_attribution: optional_string(&value["capture_place_attribution"]),
+                capture_place_attribution: value["owner_place"]
+                    .is_null()
+                    .then(|| optional_string(&value["capture_place_attribution"]))
+                    .flatten(),
                 location: value["latitude"]
                     .as_f64()
                     .zip(value["longitude"].as_f64())
@@ -911,7 +929,24 @@ fn findings(value: &Value) -> Result<Vec<Finding>, Failure> {
                         .ok_or(Failure::Protocol)
                 })
                 .collect::<Result<_, _>>()?;
-            Ok(Finding::new(text(0)?, text(1)?, offsets))
+            let mut finding = Finding::new(text(0)?, text(1)?, offsets);
+            finding.owner = row[3] == true;
+            finding.rejected = row[4] == true;
+            finding.competing = row[5]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            finding.unresolved = row[6]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            Ok(finding)
         })
         .collect()
 }

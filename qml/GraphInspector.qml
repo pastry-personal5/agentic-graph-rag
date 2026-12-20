@@ -13,6 +13,8 @@ FocusScope {
     required property var controller
     signal goToIndex()
     signal browseRequested(string media, string account)
+    signal correctRequested(string media, string claim, Item source)
+    property bool correctionsAvailable: false
     signal relationshipRequested(string key)
     signal refocusRequested
     signal presentationChanged
@@ -166,6 +168,12 @@ FocusScope {
                     }
                 }
 
+                Label {
+                    visible: root.node?.ownerName ?? false
+                    text: qsTr("Owner correction · authoritative")
+                    color: palette.placeholderText
+                }
+
                 Flow {
                     Layout.fillWidth: true
                     spacing: 5
@@ -180,6 +188,15 @@ FocusScope {
                         ToolTip.text: text
                         ToolTip.visible: hovered
                         onClicked: root.browseRequested(root.node.media, root.node.account ?? "")
+                    }
+
+                    ShellButton {
+                        id: correctNode
+                        objectName: "graphCorrectDetails"
+                        visible: root.correctionsAvailable && Boolean(root.node?.media)
+                        compact: true
+                        text: qsTr("Correct details…")
+                        onClicked: root.correctRequested(root.node.media, "", correctNode)
                     }
 
                     ShellButton {
@@ -415,7 +432,9 @@ FocusScope {
                             required property var modelData
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            text: qsTr("%1 · Rejected by owner").arg(GraphLabels.relation(modelData.kind))
+                            textFormat: Text.PlainText
+                            text: [qsTr("%1 · Rejected by owner").arg(GraphLabels.relation(modelData.kind)),
+                                modelData.value].concat(modelData.support ?? []).filter(Boolean).join(" · ")
                         }
                     }
 
@@ -446,6 +465,8 @@ FocusScope {
                     controller: root.controller
                     view: root.view
                     onBrowseRequested: (media, account) => root.browseRequested(media, account)
+                    correctionsAvailable: root.correctionsAvailable
+                    onCorrectRequested: (media, claim, source) => root.correctRequested(media, claim, source)
                 }
             }
         }

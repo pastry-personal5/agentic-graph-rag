@@ -61,6 +61,7 @@ pub enum Action {
     ViewerCount(Selection),
     Poll(Option<u64>),
     Removal(RemovalAction),
+    Correction(CorrectionAction),
     /// The capture date tree, dated in this time zone.
     DateTree(String),
     /// The items a bulk removal would remove. `accounts` names the selected
@@ -70,6 +71,17 @@ pub enum Action {
         viewer: bool,
         accounts: Vec<String>,
         revision: Option<u64>,
+    },
+}
+
+pub enum CorrectionAction {
+    Open(String),
+    Save(agr_domain::corrections::Command),
+    OpenMerge(String),
+    ResolveMerge {
+        key: String,
+        stamp: String,
+        choices: serde_json::Value,
     },
 }
 
@@ -95,6 +107,7 @@ pub enum RemovalData {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Removal,
+    Correction,
     /// Separate from removal commands, so neither supersedes the other.
     Resolve,
     Window,
@@ -105,7 +118,7 @@ pub enum Lane {
     Tree,
 }
 
-pub const LANES: usize = 8;
+pub const LANES: usize = 9;
 
 impl Action {
     pub fn lane(&self) -> Lane {
@@ -121,6 +134,7 @@ impl Action {
             Self::Count(_) | Self::ViewerCount(_) => Lane::Count,
             Self::Poll(_) => Lane::Poll,
             Self::Removal(_) => Lane::Removal,
+            Self::Correction(_) => Lane::Correction,
             Self::Resolve { .. } => Lane::Resolve,
             Self::DateTree(_) => Lane::Tree,
         }
@@ -146,6 +160,7 @@ pub struct Reply {
 }
 
 pub enum Data {
+    Correction(serde_json::Value),
     Searched(Option<SearchPage>),
     Similar(Box<SimilarityReply>),
     StaleSelection,
@@ -422,7 +437,7 @@ impl Action {
                     Data::Resolved { ids, elsewhere }
                 }
                 Self::Poll(_) | Self::Search { .. } | Self::Similar { .. } => unreachable!(),
-                Self::Removal(_) => unreachable!(),
+                Self::Removal(_) | Self::Correction(_) => unreachable!(),
             })
         })?;
         Ok(Reply {
@@ -431,6 +446,67 @@ impl Action {
             observed: read.observed,
             data: read.value,
             root: db.root().to_owned(),
+        })
+    }
+}
+
+impl CorrectionAction {
+    fn run(
+        &self,
+        connection: &Mutex<Connection>,
+        library: &str,
+        db: &Browse,
+    ) -> Result<Reply, Failure> {
+        use agr_library::corrections::Problem;
+        use serde_json::json;
+        let baseline = db.revision()?;
+        let mut observed = baseline;
+        let result = match self {
+            Self::Open(media) => match db.correction(media)? {
+                Some(snapshot) => json!({"status":"ready", "snapshot":snapshot}),
+                None => json!({"status":"missing"}),
+            },
+            Self::OpenMerge(job) => match db.correction_merge(job)? {
+                Some(merge) => json!({"status":"merge_ready", "merge":merge}),
+                None => json!({"status":"missing"}),
+            },
+            Self::Save(_) | Self::ResolveMerge { .. } => {
+                let writable = connection
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .open_writable()?;
+                if writable.library_id != library {
+                    return Err(Failure::WrongLibrary);
+                }
+                let result = match self {
+                    Self::Save(command) => writable.correct(command).map(|revision| {
+                        observed = revision;
+                        "saved"
+                    }),
+                    Self::ResolveMerge {
+                        key,
+                        stamp,
+                        choices,
+                    } => writable
+                        .resolve_correction_merge(key, stamp, choices)
+                        .map(|()| "merge_saved"),
+                    _ => unreachable!(),
+                };
+                match result {
+                    Ok(status) => json!({"status":status}),
+                    Err(Problem::Missing) => json!({"status":"missing"}),
+                    Err(Problem::Stale) => json!({"status":"stale"}),
+                    Err(Problem::Invalid(field)) => json!({"status":"invalid", "field":field}),
+                    Err(Problem::Library(_)) => json!({"status":"unavailable"}),
+                }
+            }
+        };
+        Ok(Reply {
+            root: db.root().to_owned(),
+            baseline,
+            started: baseline,
+            observed,
+            data: Data::Correction(result),
         })
     }
 }
@@ -607,6 +683,7 @@ impl BrowseWorker {
                         let db = &*db;
                         match &action {
                             Action::Removal(action) => action.run(&connection, &library, db),
+                            Action::Correction(action) => action.run(&connection, &library, db),
                             _ => action.read(db, scope.as_deref()),
                         }
                     })();

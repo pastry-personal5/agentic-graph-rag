@@ -65,6 +65,7 @@ pub enum Outcome {
     Place(super::PlaceBlock),
     /// Other writes kept changing the library under a removal.
     LibraryChanged,
+    CorrectionConflict,
 }
 
 pub type Report<'a> = &'a dyn Fn(Phase, Option<Progress>);
@@ -277,6 +278,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             Outcome::IndexModelUnavailable => Event::Interrupt(Reason::IndexModel),
             Outcome::Storage => Event::Interrupt(Reason::Storage),
             Outcome::LibraryChanged => Event::Interrupt(Reason::LibraryChanged),
+            Outcome::CorrectionConflict => Event::Interrupt(Reason::CorrectionConflict),
             Outcome::CallLimit => Event::Interrupt(Reason::CallLimit),
             Outcome::Waiting(reason) => Event::Interrupt(Reason::Wait(reason)),
             Outcome::Place(reason) => Event::Interrupt(Reason::Place(reason)),

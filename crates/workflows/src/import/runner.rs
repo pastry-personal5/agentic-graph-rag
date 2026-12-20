@@ -20,6 +20,7 @@ pub fn run(services: &Services, job: &Job, cancel: &Cancel, report: Report<'_>) 
         Err(_) if cancel.is_set() => Outcome::Interrupted(Interruption::NotRunning),
         Err(ImportError::Interrupted(reason)) => Outcome::Interrupted(reason),
         Err(ImportError::Library(Failure::Storage)) => Outcome::Storage,
+        Err(ImportError::Library(Failure::CorrectionConflict)) => Outcome::CorrectionConflict,
         // Reopening the library settles any commit still unknown.
         Err(
             ImportError::Library(_) | ImportError::Unresolved | ImportError::SuppressionChanged,

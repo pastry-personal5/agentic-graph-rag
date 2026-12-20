@@ -29,8 +29,10 @@ fn disposable_neo4j_searches_current_library() {
                 (:AGRAccount {id:'b', address:'b@example.invalid'})
          WITH 1 AS seed UNWIND range(0,54) AS i
          CREATE (m:AGRMedia {id:right('00'+toString(i),2), filename:'privacy.jpg', kind:'photo',
-            owner_title: CASE WHEN i=0 THEN 'Woman drinking tea 五粮液 Café' ELSE 'Tea' END,
+            owner_title: CASE WHEN i=0 THEN 'Woman drinking tea 五粮液 Café' END,
+            current_title_id:'tea-' + toString(i),
             capture_ms: CASE WHEN i < 10 THEN 100-i WHEN i < 53 THEN 90 END})
+         CREATE (:AGRGeneratedText {id:m.current_title_id, text:'Tea', kind:'photo_title'})-[:AGR_TEXT_OF]->(m)
          CREATE (:AGRCopy {key:m.id+':a', account_id:'a', media_id:m.id})-[:AGR_COPY_OF]->(m)
          WITH m,i WHERE i IN [0,1,2,3,4,5]
          FOREACH (_ IN CASE WHEN i=0 THEN [1] ELSE [] END |

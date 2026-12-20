@@ -68,6 +68,7 @@ SUITES = {
     "media": Suite("rust", ("",), ("crates/media/", "tests/fixtures/"), "Native media decoding", "agr-media"),
     "geo": Suite("core", ("",), ("crates/places/",), "SQLite, scripted HTTP, macOS clock", "agr-places"),
     "viewer": Suite("rust", ("viewer_controller::", "viewer_playback::", "webengine::"), ("src/viewer", "src/webengine.rs"), "Qt build"),
+    "qml-corrections": Suite("qml", ("tst_CorrectionSheet.qml",), ("qml/Correction", "tests/tst_CorrectionSheet.qml"), "Qt Quick"),
     "qml-graph": Suite("qml", ("tst_Graph.qml",), ("qml/Graph", "qml/graph-labels.js", "tests/tst_Graph.qml"), "Qt Quick"),
     "qml-search": Suite("qml", ("tst_LibrarySearch.qml",), ("qml/Search", "qml/BulkRemovalSheet", "tests/tst_LibrarySearch.qml"), "Qt Quick"),
     "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
@@ -96,6 +97,7 @@ database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links
 database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resolves_sidecar_and_video_places disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
 database("db-index", "disposable_neo4j_indexes_and_retrieves_photos", "crates/library/src/similarity crates/workflows/src/index.rs crates/workflows/src/tests/index.rs crates/domain/src/similarity.rs")
 database("similarity-scale", "disposable_neo4j_scales_similarity_reader", "", "expensive-db")
+database("db-corrections", "disposable_neo4j_applies_owner_corrections disposable_neo4j_resolves_correction_merge disposable_neo4j_analyze_respects_owner_correction_races", "crates/library/src/corrections crates/domain/src/corrections.rs")
 database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/library/src/graph crates/domain/src/graph.rs")
 database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
@@ -323,7 +325,7 @@ class Run:
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "12-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "13-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

@@ -3,6 +3,7 @@
 use crate::{
     Failure,
     browse::{Browse, DESCRIPTION, Observed, PAGE_SIZE, TITLE, read_row, row_fields},
+    corrections::PLACE,
 };
 use agr_domain::search::live::{Cursor, Page, Query, Rank};
 use serde_json::json;
@@ -123,7 +124,7 @@ fn statement() -> String {
               WITH m, terms, [term IN terms WHERE title =~ term] AS titles,
                              [term IN terms WHERE description =~ term] AS descriptions
               WHERE all(term IN terms WHERE term IN titles OR term IN descriptions
-                OR (m.capture_place_revision = m.place_input AND normalize(m.capture_place) =~ term)
+                OR normalize({PLACE}) =~ term
                 OR EXISTS {{
                     MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)<-[:AGR_OBSERVED_IN]-(o:AGRObservation {{origin: 'sidecar'}})
                     WHERE ($account IS NULL OR s.account_id = $account)
@@ -131,8 +132,8 @@ fn statement() -> String {
                       AND normalize(o.caption) =~ term
                 }}
                 OR EXISTS {{
-                    MATCH (m)<-[:AGR_CLAIM_OF]-(:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                    WHERE normalize(v.text) =~ term
+                    MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                    WHERE NOT coalesce(c.rejected, false) AND normalize(coalesce(v.owner_name, v.text)) =~ term
                 }})
               WITH m, size(titles) AS titleRank, size(descriptions) AS descriptionRank,
                    m.capture_ms AS capture, m.capture_ms IS NULL AS undated

@@ -16,6 +16,7 @@ fn entity(id: usize) -> Node {
         .into(),
         text: "Same label".into(),
         identity_context: None,
+        owner_name: false,
     })
 }
 

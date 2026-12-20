@@ -160,6 +160,7 @@ impl Service {
                 Outcome::UpdateInterrupted(reason) => Some(Reason::Update(reason)),
                 Outcome::Storage => Some(Reason::Storage),
                 Outcome::LibraryChanged => Some(Reason::LibraryChanged),
+                Outcome::CorrectionConflict => Some(Reason::CorrectionConflict),
                 Outcome::LibraryLost => Some(Reason::LibraryUnavailable),
                 Outcome::CallLimit => Some(Reason::CallLimit),
                 Outcome::Waiting(reason) => Some(Reason::Wait(reason)),

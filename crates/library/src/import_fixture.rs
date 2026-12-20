@@ -169,6 +169,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "10-populated" => (10, true),
         "11-populated" => (11, true),
         "12-populated" => (12, true),
+        "13-populated" => (13, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -272,6 +273,12 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         if from >= 12 {
             fixture.query("MATCH (m:AGRMedia {id:'m'}) SET m.place_input = m.photo_input");
         }
+        if from >= 13 {
+            fixture.query(
+                "CREATE (:AGRPhotoEmbeddingDinov2 {media_id:'m', current:true,
+                values:[i IN range(0,383) | CASE WHEN i = 0 THEN 1.0 ELSE 0.0 END]})",
+            );
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
@@ -297,6 +304,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             8 => 533,
             9 | 10 => 534,
             11 | 12 => 535,
+            13 => 536,
             _ if populated => 5,
             _ => 0,
         }
@@ -348,6 +356,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_photo_embedding_dinov2_media",
             "DROP CONSTRAINT agr_photo_embedding_dinov2_media",
             "AGRPhotoEmbeddingDinov2",
+        ),
+        13 => (
+            "agr_owner_edit_id",
+            "DROP CONSTRAINT agr_owner_edit_id",
+            "AGROwnerEdit",
         ),
         _ => (
             "agr_media_unknown",
@@ -583,7 +596,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=12 => 521,
+            3 | 5..=13 => 521,
             _ => 1,
         };
         assert_eq!(

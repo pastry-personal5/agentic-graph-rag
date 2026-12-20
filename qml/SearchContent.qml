@@ -18,6 +18,8 @@ ColumnLayout {
     signal backToSearch()
     signal goToIndex()
     signal showInGraph(string media, string account)
+    signal correctRequested(string media, Item source)
+    property bool correctionsAvailable: false
     required property bool canRemove
     readonly property string graphMedia: details.graphMedia
     readonly property string graphAccount: details.graphAccount
@@ -166,6 +168,8 @@ ColumnLayout {
         graphAvailable: root.graphAvailable
         similarityAvailable: root.similarityAvailable
         onFindSimilar: (id, account) => root.findSimilar(id, account)
+        correctionsAvailable: root.correctionsAvailable
+        onCorrectRequested: (media, source) => root.correctRequested(media, source)
         onShowInGraph: (id, account) => root.showInGraph(id, account)
     }
 }

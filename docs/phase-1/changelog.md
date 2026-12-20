@@ -6,7 +6,13 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — Completed P1-M20. Delivered recoverable owner edits, preserved competing Analyze evidence, and added a dedicated choice sheet for conflicting owner edits during merge. Schema 14 upgrade, automated and disposable suites, and the native correction walkthrough passed. [Validation evidence](milestone-20-owner-corrections-overview.md#validation-evidence)
+
+- 2026-12-20 — The owner approved shared entity rename and occurrence-specific separation in P1-M20, and requested a dedicated picker for conflicting owner edits during a canonical merge. [P1-M20 decisions](milestone-20-owner-corrections-overview.md#entity-edits-and-merge-decisions)
+
 - 2026-12-20 — Drafted overview, architecture and execution plans for P1-M24 through P1-M27 against the delivered crate and job boundaries. The owner approved Review independently identifying people and confirming identity findings under evidence rules. The plans cover shortcut persistence, recoverable review and undo, atomic follow-up enrollment, and synthetic scale and isolated restore qualification. [Milestones](phase-1.md#p1-m24--keyboard-shortcuts) · [Review decision](milestone-25-review-overview.md#owner-decision)
+
+- 2026-12-20 — Reviewed the P1-M20 plan against schema 13 and the delivered library readers. Specified correction replay, Analyze slot reconciliation, merge and removal coverage, and the shared correction sheet. Entity edit scope and conflicting owner edits during merge remain open for owner review. [P1-M20 plan](milestone-20-owner-corrections-overview.md)
 
 - 2026-12-20 — Closed P1-M39 at the owner's request after automated validation passed. Native Peekaboo verification remains pending. [P1-M39 validation evidence](milestone-39-gui-polish-overview.md#validation-evidence)
 

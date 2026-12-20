@@ -302,11 +302,13 @@ Notes: Closed at the owner's request. Automated validation passed, and native Pe
 
 ### P1-M20 — Owner Corrections
 
-Status: Planned
+Status: Done
 
 Goal: Correct metadata and claims, with owner edits taking precedence over AI findings.
 
 Plan: [Overview](milestone-20-owner-corrections-overview.md) · [Architecture](milestone-20-owner-corrections-architecture.md)
+
+Notes: Schema 14, correction and merge sheets, and owner-aware Analyze publication delivered. Automated, disposable and macOS checks passed. [Validation evidence](milestone-20-owner-corrections-overview.md#validation-evidence)
 
 ### P1-M38 — Theme Browser
 

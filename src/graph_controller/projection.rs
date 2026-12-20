@@ -53,7 +53,7 @@ fn node_value(node: &Node, epoch: u64, preferred: &str) -> Value {
             },
         }),
         Node::Entity(entity) => json!({
-            "key": key, "kind": entity.kind, "title": entity.text, "context": entity.identity_context
+            "key": key, "kind": entity.kind, "title": entity.text, "context": entity.identity_context, "ownerName":entity.owner_name
         }),
     }
 }
@@ -94,11 +94,12 @@ fn relationship_value(relation: &Relationship) -> Value {
 }
 
 fn claim_value(claim: &ClaimRecord) -> Value {
-    json!({"key": edge_key(&RelationId::Claim(claim.id.clone())), "kind": claim.predicate,
+    json!({"id": claim.id, "key": edge_key(&RelationId::Claim(claim.id.clone())), "kind": claim.predicate,
         "value": claim.value, "origin": claim.origin, "effective": claim.effective,
         "rejected": claim.rejected, "provisional": claim.provisional,
         "job": claim.job, "attempt": claim.attempt, "model": claim.model,
-        "prompt": claim.prompt_version, "created": claim.created_ms})
+        "prompt": claim.prompt_version, "created": claim.created_ms,
+        "support": claim.support, "unresolved": claim.unresolved})
 }
 
 impl GraphControllerRust {

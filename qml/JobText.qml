@@ -165,6 +165,8 @@ QtObject {
             return qsTr("The verified DINOv2 model is unavailable. Check the local installation and resume.")
         case "storage":
             return qsTr("The app could not save files. Free some disk space and check folder access, then resume.")
+        case "correction_conflict":
+            return qsTr("Choose which owner corrections to keep before merging these records.")
         case "library_changed":
             return qsTr("Other changes to the library kept interrupting the removal. Resume when they finish.")
         case "import_incomplete":

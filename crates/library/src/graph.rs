@@ -421,7 +421,7 @@ impl Browse {
                     WHERE NOT coalesce(c.rejected, false) AND NOT coalesce(m.historical, false)
                     MATCH (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue)
                 }
-                RETURN v {.key, .kind, .text, .identity_context} AS result",
+                RETURN v {.key, .kind, text:coalesce(v.owner_name, v.text), owner_name:v.owner_name IS NOT NULL, .identity_context} AS result",
                 json!({"ids": entities}),
             )?;
             for row in rows {
@@ -431,6 +431,7 @@ impl Browse {
                     kind: string(&value["kind"])?,
                     text: string(&value["text"])?,
                     identity_context: optional_string(&value["identity_context"]),
+                    owner_name: value["owner_name"] == true,
                 });
                 nodes.insert(node.id(), node);
             }
@@ -504,7 +505,11 @@ fn statement(request: &Request, existence: bool) -> Option<String> {
                     from_type: CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END,
                     from_id: coalesce(subject.key, m.id), to_type: 'entity', to_id: v.key,
                     owner: m.id, predicate: c.predicate, origin: c.origin, provisional: coalesce(c.provisional, false),
-                    competing: COUNT {{ MATCH (c)-[:AGR_COMPETES_WITH]-(other:AGRClaim) RETURN DISTINCT other.id }}}} AS result"))
+                    competing: COUNT {{ MATCH (c)<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(other:AGRClaim)
+                              OPTIONAL MATCH (other)-[:AGR_CLAIM_VALUE]->(alternative:AGRClaimValue)
+                              RETURN DISTINCT type(link), alternative.kind,
+                                CASE WHEN alternative.shared THEN alternative.key
+                                     ELSE toLower(coalesce(alternative.text, other.id)) END }}}} AS result"))
         }
         RelationKind::ObservedNext => {
             if request.filters.hide_next || !matches!(request.focus, NodeId::Media(_)) {

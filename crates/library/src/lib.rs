@@ -6,6 +6,7 @@ mod analysis;
 #[cfg(any(test, feature = "test-support"))]
 pub use analysis::Input as AnalysisInput;
 pub mod browse;
+pub mod corrections;
 mod describe;
 mod duplicates;
 pub mod graph;
@@ -50,6 +51,7 @@ pub enum Failure {
     Busy,
     Certificate,
     Credentials,
+    CorrectionConflict,
     Database,
     Endpoint,
     ImportIncomplete,
@@ -100,6 +102,7 @@ impl Failure {
             Self::Busy => "busy",
             Self::Certificate => "certificate",
             Self::Credentials => "credentials",
+            Self::CorrectionConflict => "correction_conflict",
             Self::Database => "database",
             Self::Endpoint => "endpoint",
             Self::ImportIncomplete => "import_incomplete",

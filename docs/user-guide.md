@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search uses saved library text, and Traverse shows saved relationships and their evidence. Index computes vectors from retained thumbnails for visual similarity in Search and Traverse. Ask, owner corrections, and Review are planned workflows. [Roadmap](roadmap.md)
+Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search uses saved library text, and Traverse shows saved relationships and their evidence. Index computes vectors from retained thumbnails for visual similarity in Search and Traverse. Use Correct details to edit metadata and graph findings. Ask and Review are planned workflows. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -121,6 +121,14 @@ Select **Browse by Google Photos order**, the list icon, and choose an account t
 3. Check the estimates and select **Start analysis**. The job fixes its item list when it first runs. Choose **Analysis history** in the Analyze sidebar to open a run, follow its progress, or check **Problems** for item failures.
 
 Analyze uses saved photo and video text and supporting local evidence. For a video it cites the frame observations, so each finding links to the frames that show it. A successful rerun replaces the earlier AI findings. If the backend cannot repair some citations, Analyze may publish the claims it can verify. [AI processing](product-behavior.md#ai-processing)
+
+## Correct photo and video details
+
+Select an item in **Browse** or **Search**, or select a media node or claim in **Traverse**. Choose **Correct details…**. Edit the title, description, capture time or place, or add, replace or reject findings. Enter a date as `YYYY-MM-DD` or a timestamp such as `2026-06-07T12:10:00+09:00`. Save the changes together.
+
+**Rename entity** changes the display name across linked items. **Separate occurrence** creates a distinct identity for the selected finding. Owner corrections take precedence when Analyze runs again. Inspect competing AI findings in the item's details or in the relationship's **Evidence** tab.
+
+If an import stops for conflicting owner edits, select **Resolve corrections…** in **Problems**. Save a choice for each conflict and resume the import.
 
 ## Planned Review workflow
 

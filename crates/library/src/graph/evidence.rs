@@ -6,7 +6,7 @@ use agr_domain::graph::{
 };
 
 const CLAIM_RECORD: &str = "c {.id, .predicate, .origin, .effective, .rejected,
-    .provisional, .job_id, .attempt, .model, .prompt_version, .created_ms, value: v.text}";
+    .provisional, .job_id, .attempt, .model, .prompt_version, .created_ms, value: coalesce(v.owner_name, v.text)}";
 
 impl Browse {
     /// The inner None indicates a missing relationship. The outer None invalidates the read.
@@ -108,7 +108,11 @@ impl Browse {
                             from_id: coalesce(subject.key, m.id), to_type: 'entity', to_id: v.key,
                             owner: m.id, predicate: c.predicate, origin: c.origin,
                             provisional: coalesce(c.provisional, false),
-                            competing: COUNT {{ MATCH (c)-[:AGR_COMPETES_WITH]-(other:AGRClaim) RETURN DISTINCT other.id }}}},
+                            competing: COUNT {{ MATCH (c)<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(other:AGRClaim)
+                              OPTIONAL MATCH (other)-[:AGR_CLAIM_VALUE]->(alternative:AGRClaimValue)
+                              RETURN DISTINCT type(link), alternative.kind,
+                                CASE WHEN alternative.shared THEN alternative.key
+                                     ELSE toLower(coalesce(alternative.text, other.id)) END }}}},
                         claim: {CLAIM_RECORD}}} AS result LIMIT 1"),
                     json!({"id": id}),
                 )?,
@@ -179,8 +183,13 @@ impl Browse {
         let rows = self.query(
             "MATCH (:AGRMedia {id: $id})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective:true, rejected:true, origin:'owner'})
              WITH DISTINCT c ORDER BY c.id LIMIT $limit
+             OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              RETURN c {.id, .predicate, .origin, .effective, .rejected, .provisional,
-                       .job_id, .attempt, .model, .prompt_version, .created_ms} AS result
+                       .job_id, .attempt, .model, .prompt_version, .created_ms,
+                       value:coalesce(v.owner_name,v.text), support: COLLECT {
+                           MATCH (c)<-[:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(other)-[cite:AGR_CITES]->()
+                           RETURN DISTINCT cite.quote AS quote ORDER BY quote LIMIT 8
+                       }} AS result
              ORDER BY c.id",
             json!({"id": id, "limit": PAGE_SIZE + 1}),
         )?;
@@ -198,30 +207,54 @@ impl Browse {
         group: EvidenceGroup,
         after: &str,
     ) -> Result<(Vec<ClaimRecord>, Option<String>), Failure> {
-        let link = match group {
-            EvidenceGroup::History => "AGR_SUPERSEDES",
-            EvidenceGroup::Competition => "AGR_COMPETES_WITH",
+        let rows = match group {
+            EvidenceGroup::History => self.query(
+                &format!(
+                    "MATCH (:AGRClaim {{id:$id}})-[:AGR_SUPERSEDES*1..]->(c:AGRClaim)-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                     WHERE c.id > $after AND NOT coalesce(m.historical, false)
+                     WITH DISTINCT c ORDER BY c.id LIMIT $limit
+                     OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                     RETURN [{CLAIM_RECORD}, c.id] AS result ORDER BY c.id"
+                ),
+                json!({"id":id, "after":after, "limit":PAGE_SIZE + 1}),
+            )?,
+            EvidenceGroup::Competition => self.query(
+                "MATCH (:AGRClaim {id:$id})<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-
+                       (claim:AGRClaim)-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                 WHERE NOT coalesce(m.historical, false)
+                 OPTIONAL MATCH (claim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                 WITH claim, v, type(link) AS relation
+                 ORDER BY claim.id
+                 WITH relation, coalesce(v.kind,'') AS kind,
+                      CASE WHEN v.shared THEN v.key ELSE toLower(coalesce(v.text,claim.id)) END AS normalized,
+                      head(collect(claim)) AS c, min(v.text) AS label
+                 WITH c, relation, label, relation + '|' + kind + '|' + normalized AS key
+                 WHERE key > $after
+                 ORDER BY key LIMIT $limit
+                 RETURN [c {.id, .predicate, .origin, .effective, .rejected, .provisional, .job_id,
+                     .attempt, .model, .prompt_version, .created_ms, value:label,
+                     unresolved:relation = 'AGR_UNRESOLVED_WITH', support: COLLECT {
+                         MATCH (anchor:AGRClaim {id:$id})<-[l:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-
+                               (same:AGRClaim)-[cite:AGR_CITES]->()
+                         MATCH (same)-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
+                         WHERE type(l) + '|' + value.kind + '|' +
+                             CASE WHEN value.shared THEN value.key ELSE toLower(value.text) END = key
+                         RETURN DISTINCT cite.quote AS quote ORDER BY quote LIMIT 8
+                     }}, key] AS result ORDER BY key",
+                json!({"id":id, "after":after, "limit":PAGE_SIZE + 1}),
+            )?,
             EvidenceGroup::Citations => return Err(Failure::Protocol),
         };
-        let rows = self.query(
-            &format!(
-                "MATCH (:AGRClaim {{id: $id}})-[:{link}]-(c:AGRClaim)-[:AGR_CLAIM_OF]->(m:AGRMedia)
-                WHERE c.id > $after AND NOT coalesce(m.historical, false)
-                WITH DISTINCT c ORDER BY c.id LIMIT $limit
-                OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                RETURN {CLAIM_RECORD} AS result ORDER BY c.id"
-            ),
-            json!({"id": id, "after": after, "limit": PAGE_SIZE + 1}),
-        )?;
-        let claims: Vec<_> = rows
+        let claims = rows
             .iter()
             .take(PAGE_SIZE)
-            .map(|row| read_claim(&row[0]))
-            .collect::<Result<_, _>>()?;
-        let next = claims
-            .last()
+            .map(|row| read_claim(&row[0][0]))
+            .collect::<Result<Vec<_>, _>>()?;
+        let next = rows
+            .get(PAGE_SIZE - 1)
             .filter(|_| rows.len() > PAGE_SIZE)
-            .map(|claim| claim.id.clone());
+            .map(|row| string(&row[0][1]))
+            .transpose()?;
         Ok((claims, next))
     }
 
@@ -233,15 +266,17 @@ impl Browse {
                 cite.start AS start, cite.end AS end, cite.quote AS quote
              ORDER BY source.id, version, field, start, end, quote SKIP $offset LIMIT $limit
              OPTIONAL MATCH (g:AGRGeneratedText {id: version})-[:AGR_TEXT_OF]->(source)
+             OPTIONAL MATCH (edit:AGROwnerEdit {id:version})-[:AGR_EDIT_OF]->(source)
              OPTIONAL MATCH (candidate:AGRClaim {id: version})-[:AGR_CLAIM_OF]->(source)
              OPTIONAL MATCH (candidate)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              OPTIONAL MATCH (o:AGRObservation {key: version})-[:AGR_OBSERVED_IN]->(:AGRSource)-[:AGR_SOURCE_OF]->(source)
              OPTIONAL MATCH (g)-[span:AGR_OBSERVES]->(frame:AGRVideoFrame {media_id: source.id})<-[:AGR_SUPPORTED_BY]-(c)
              WHERE field = 'observation' AND span.start <= start AND end <= span.end
-             WITH source, version, field, start, end, quote, g, v, o, frame ORDER BY frame.key
-             WITH source, version, field, start, end, quote, g, v, o, head(collect(frame)) AS frame
+             WITH source, version, field, start, end, quote, g, v, o, edit, frame ORDER BY frame.key
+             WITH source, version, field, start, end, quote, g, v, o, edit, head(collect(frame)) AS frame
              RETURN {media: source.id, version: version, field: field, start: start, end: end, quote: quote,
                 text: CASE
+                    WHEN field = 'owner' THEN edit.value
                     WHEN field = 'candidate' THEN v.text
                     WHEN field = 'capture_date' THEN coalesce(g.original_capture_date, substring(o.local_time, 0, 10))
                     WHEN field = 'title' AND g.kind = 'photo_title' THEN g.text
@@ -281,6 +316,14 @@ fn read_claim(value: &Value) -> Result<ClaimRecord, Failure> {
         model: optional_string(&value["model"]),
         prompt_version: optional_string(&value["prompt_version"]),
         created_ms: value["created_ms"].as_i64(),
+        support: value["support"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        unresolved: value["unresolved"] == true,
     })
 }
 

@@ -38,6 +38,7 @@ pub struct EntityNode {
     pub kind: String,
     pub text: String,
     pub identity_context: Option<String>,
+    pub owner_name: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,6 +266,8 @@ pub struct ClaimRecord {
     pub model: Option<String>,
     pub prompt_version: Option<String>,
     pub created_ms: Option<i64>,
+    pub support: Vec<String>,
+    pub unresolved: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

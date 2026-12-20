@@ -1,0 +1,241 @@
+//! Resolve transient extraction slots against durable owner decisions.
+
+use crate::{Failure, neo4j::Transaction};
+use agr_domain::import::Digest;
+use serde_json::{Value, json};
+
+pub(crate) fn reconcile(
+    tx: &Transaction<'_>,
+    media: &Value,
+    findings: &mut [Value],
+) -> Result<(), Failure> {
+    let rows = tx.run(
+        "MATCH (m:AGRMedia {id:$media})<-[:AGR_CLAIM_OF]-(c:AGRClaim {origin:'owner', effective:true})
+         OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(s:AGRClaimValue)
+         RETURN {slot:c.slot, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name,v.text),
+                 subject:s.key,
+                 anchors:COLLECT {
+                     MATCH (c)-[:AGR_SUPERSEDES*1..]->(prior:AGRClaim {origin:'ai'})
+                           -[cite:AGR_CITES]->(m)
+                     RETURN DISTINCT cite {.version, .field, .start, .end, .quote}
+                 }}",
+        json!({"media":media}),
+    )?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let controls: Vec<_> = rows.iter().map(|row| &row[0]).collect();
+    let mut matches: Vec<_> = findings
+        .iter()
+        .map(|finding| classify(&controls, media, finding))
+        .collect();
+    // Across source versions, one owner slot must not absorb multiple candidate occurrences.
+    for id in matches
+        .iter()
+        .filter_map(|entry| entry.matched.as_ref())
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        if matches
+            .iter()
+            .filter(|entry| entry.matched.as_ref() == Some(&id))
+            .count()
+            > 1
+        {
+            for entry in &mut matches {
+                if entry.matched.as_ref() == Some(&id) && !entry.exact {
+                    entry.matched = None;
+                    entry.unresolved.push(id.clone());
+                }
+            }
+        }
+    }
+    let resolved: Vec<_> = matches
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| entry.matched.clone().map(|slot| (index, slot)))
+        .collect();
+    for (index, entry) in matches.iter_mut().enumerate() {
+        entry.unresolved.retain(|slot| {
+            !resolved.iter().any(|(other, known)| {
+                known == slot && separate_evidence(media, &findings[index], &findings[*other])
+            })
+        });
+    }
+    for (finding, result) in findings.iter_mut().zip(matches) {
+        if let Some(slot) = result.matched {
+            finding["slot"] = slot;
+        } else if controls
+            .iter()
+            .any(|control| control["slot"] == finding["slot"])
+        {
+            // A coincidentally reused extraction key must not claim an owner slot.
+            let input = json!([finding["slot"], finding["evidence"]]);
+            finding["slot"] = json!(Digest::of(input.to_string().as_bytes()).to_string());
+        }
+        finding["unresolved"] = json!(result.unresolved);
+    }
+    Ok(())
+}
+
+/// Two citations can distinguish occurrences once the corrected one is found
+/// in the same saved version.
+fn separate_evidence(media: &Value, candidate: &Value, matched: &Value) -> bool {
+    let mut comparable = false;
+    for left in primary_citations(media, candidate) {
+        for right in primary_citations(media, matched) {
+            if left["version"] == right["version"] && left["field"] == right["field"] {
+                comparable = true;
+                if left["start"].as_u64() < right["end"].as_u64()
+                    && right["start"].as_u64() < left["end"].as_u64()
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    comparable
+}
+
+fn primary_citations<'a>(media: &'a Value, finding: &'a Value) -> impl Iterator<Item = &'a Value> {
+    finding["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|citation| citation["media"] == *media)
+}
+
+#[derive(Default)]
+struct Match {
+    matched: Option<Value>,
+    unresolved: Vec<Value>,
+    exact: bool,
+}
+
+fn classify(controls: &[&Value], media: &Value, finding: &Value) -> Match {
+    let evidence: Vec<_> = primary_citations(media, finding).collect();
+    if let Some(control) = controls.iter().find(|control| {
+        control["slot"] == finding["slot"]
+            && (finding["kind"] == "date"
+                || control["anchors"].as_array().is_none_or(Vec::is_empty)
+                || control["anchors"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|old| {
+                        evidence.iter().any(|new| {
+                            old["version"] == new["version"]
+                                && old["field"] == new["field"]
+                                && old["start"] == new["start"]
+                                && old["end"] == new["end"]
+                        })
+                    }))
+    }) {
+        return Match {
+            matched: Some(control["slot"].clone()),
+            exact: true,
+            ..Match::default()
+        };
+    }
+    let mut matched = vec![];
+    let mut unresolved = vec![];
+    for control in controls.iter().filter(|control| {
+        control["predicate"] == finding["predicate"]
+            && control["kind"] == finding["kind"]
+            && (control["subject"].is_null() == finding["subject"].is_null())
+    }) {
+        let citations: Vec<_> = control["anchors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        let same_subject = control["subject"] == finding["subject_key"];
+        let same_occurrence = same_subject
+            && citations.iter().any(|old| {
+                evidence.iter().any(|new| {
+                    old["field"] == new["field"]
+                        && if old["version"] == new["version"] {
+                            old["start"] == new["start"] && old["end"] == new["end"]
+                        } else {
+                            old["quote"] == new["quote"]
+                                && old["quote"].as_str().is_some_and(|quote| !quote.is_empty())
+                        }
+                })
+            });
+        let normalized = |value: &Value| value.as_str().map(str::to_lowercase);
+        if same_occurrence
+            || same_subject
+                && citations.is_empty()
+                && normalized(&control["value"]) == normalized(&finding["value"])
+        {
+            matched.push(control["slot"].clone());
+        } else if citations.iter().any(|old| {
+            evidence.iter().any(|new| {
+                old["field"] == new["field"]
+                    && (old["version"] != new["version"]
+                        || (old["start"].as_u64() < new["end"].as_u64()
+                            && new["start"].as_u64() < old["end"].as_u64()))
+            })
+        }) {
+            unresolved.push(control["slot"].clone());
+        }
+    }
+    if matched.len() == 1 {
+        Match {
+            matched: matched.pop(),
+            ..Match::default()
+        }
+    } else {
+        unresolved.extend(matched);
+        Match {
+            unresolved,
+            ..Match::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrected_occurrence_survives_shift_and_ambiguity() {
+        let citation = |version: &str, start: u64, quote: &str| {
+            json!({
+                "media":"photo", "field":"description", "version":version, "start":start,
+                "end":start + quote.len() as u64, "quote":quote,
+            })
+        };
+        let owner = json!({"slot":"boat-one", "predicate":"depicts", "kind":"thing",
+            "value":"Canoe", "anchors":[citation("old", 10, "red kayak")]});
+        let finding = |evidence| {
+            json!({"slot":"generated", "predicate":"depicts", "kind":"thing",
+            "value":"Kayak", "evidence":[evidence]})
+        };
+        let media = json!("photo");
+        let restored = classify(
+            &[&owner],
+            &media,
+            &finding(citation("new", 30, "red kayak")),
+        );
+        assert_eq!(restored.matched, Some(json!("boat-one")));
+        let other = classify(
+            &[&owner],
+            &media,
+            &finding(citation("old", 80, "blue kayak")),
+        );
+        assert!(other.matched.is_none() && other.unresolved.is_empty());
+        let uncertain = classify(
+            &[&owner],
+            &media,
+            &finding(citation("new", 80, "blue kayak")),
+        );
+        assert_eq!(uncertain.unresolved, [json!("boat-one")]);
+        assert!(separate_evidence(
+            &media,
+            &finding(citation("new", 80, "blue kayak")),
+            &finding(citation("new", 30, "red kayak"))
+        ));
+    }
+}

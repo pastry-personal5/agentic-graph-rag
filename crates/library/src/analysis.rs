@@ -233,7 +233,8 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                     RETURN [n.id, other.id, substring(other.text, 0, 1000),
                         COLLECT {
                             MATCH (n)<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue {shared: true})
-                            WHERE c.job_id IS NULL OR c.job_id <> $job
+                            WHERE c.origin <> 'owner' AND NOT coalesce(c.rejected, false)
+                              AND (c.job_id IS NULL OR c.job_id <> $job)
                             WITH c, value ORDER BY c.id LIMIT 2
                             RETURN [c.id, value.text]
                         }]
@@ -626,6 +627,7 @@ fn publish_findings(
             finding["subject_key"] = key.clone();
         }
     }
+    super::corrections::slots::reconcile(tx, &args["item"], &mut findings)?;
     args["findings"] = json!(findings);
     args["revision"] = tx
         .run(
@@ -658,7 +660,7 @@ fn publish_findings(
                        value.identity_context = f.identity_context
          CREATE (c:AGRClaim {id: f.id, media_id: $item, description: $description,
                  predicate: f.predicate, slot: f.slot, provisional: f.provisional, source_revision: $revision,
-                 origin: 'ai', effective: true, job_id: $job, created_ms: $now, attempt: $attempt, backend: $backend, model: $model,
+                 origin: 'ai', effective: size(coalesce(f.unresolved, [])) = 0, job_id: $job, created_ms: $now, attempt: $attempt, backend: $backend, model: $model,
                  provider_version: $provider_version, connector_version: '5.4.0', profile_digest: $profile_digest,
                  prompt_version: $prompt_version, schema_version: $schema_version})
          CREATE (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(value)
@@ -703,9 +705,18 @@ fn publish_findings(
          WITH c, value, fix
          WHERE coalesce(fix.rejected, false) OR NOT EXISTS {
              MATCH (fix)-[:AGR_CLAIM_VALUE]->(fixed:AGRClaimValue)
-             WHERE fixed.kind = value.kind AND toLower(fixed.text) = toLower(value.text)
+             WHERE fixed.kind = value.kind AND
+                 (fixed.key = value.key OR NOT coalesce(fix.separated,false) AND
+                  toLower(coalesce(fixed.owner_name, fixed.text)) = toLower(value.text))
          }
          CREATE (c)-[:AGR_COMPETES_WITH]->(fix)",
+        args.clone(),
+    )?;
+    tx.run(
+        "UNWIND $findings AS finding UNWIND coalesce(finding.unresolved, []) AS slot
+         MATCH (derived:AGRClaim {id:finding.id})-[:AGR_CLAIM_OF]->(m:AGRMedia {id:$item})
+         MATCH (m)<-[:AGR_CLAIM_OF]-(owner:AGRClaim {slot:slot, origin:'owner', effective:true})
+         MERGE (derived)-[:AGR_UNRESOLVED_WITH]->(owner)",
         args.clone(),
     )?;
     tx.run(

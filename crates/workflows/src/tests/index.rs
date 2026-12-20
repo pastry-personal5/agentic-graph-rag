@@ -1,6 +1,7 @@
 use super::services;
 use crate::Runner;
 use agr_domain::{
+    corrections::{Change, Command},
     graph::{
         Direction, EvidenceGroup, Filters, NodeId, RelationDetails, RelationKind,
         Request as GraphRequest,
@@ -226,13 +227,34 @@ fn disposable_neo4j_indexes_and_retrieves_photos() {
         panic!("expected restarted page");
     };
     let next = before_change.next.as_ref().unwrap();
-    fixture.query("MATCH (l:AGRLibrary) SET l.revision = l.revision + 1");
+    let near = reader.correction("near").unwrap().unwrap();
+    services
+        .library
+        .correct(&Command {
+            library: services.library.library_id.clone(),
+            media: near.media,
+            key: "similarity-metadata-correction".into(),
+            revision: near.revision,
+            changes: vec![Change::Title("Corrected neighbor".into())],
+        })
+        .unwrap();
     assert!(matches!(
         reader
             .similar_photos("anchor", Some("a"), cutoff, 1, Some(next))
             .unwrap(),
         SimilarResult::Restart
     ));
+    let SimilarResult::Page(corrected) = reader
+        .similar_photos("anchor", Some("a"), cutoff, 1, None)
+        .unwrap()
+    else {
+        panic!("expected similarity results after a metadata correction");
+    };
+    assert_eq!(
+        corrected.rows[0].row.title.as_deref(),
+        Some("Corrected neighbor")
+    );
+    assert_eq!(corrected.rows[0].score, before_change.rows[0].score);
 
     fixture.query("MATCH (e:AGRPhotoEmbeddingDinov2 {media_id:'anchor'}) SET e.profile='obsolete'");
     assert!(matches!(

@@ -16,6 +16,8 @@ QtObject {
     signal findSimilar(string id, string account)
     property bool graphAvailable: false
     signal showInGraph(string media, string account)
+    signal correctRequested(string media, Item source)
+    property bool correctionsAvailable: false
 
     function refreshRemovedItems(): void {
         if (!showingRemoved)
@@ -92,6 +94,8 @@ QtObject {
             graphAvailable: panes.graphAvailable
             similarityAvailable: panes.similarityAvailable
             onFindSimilar: (id, account) => panes.findSimilar(id, account)
+            correctionsAvailable: panes.correctionsAvailable
+            onCorrectRequested: (media, source) => panes.correctRequested(media, source)
             onShowInGraph: (id, account) => panes.showInGraph(id, account)
         }
     }

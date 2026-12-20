@@ -34,6 +34,21 @@ ScaffoldWindow {
         && searchController !== null && !importUpgrade
     readonly property bool searchHasFocus: mainCommandsAvailable && searchActive && !browserOpen
         && (workspace.listItem as SearchResults)?.resultsHaveFocus === true
+    readonly property bool correctionsAvailable: libraryState === "ready" && !importUpgrade
+        && typeof browseController?.openCorrection === "function"
+    property string correctionMedia: ""
+    property string correctionClaim: ""
+    property string correctionJob: ""
+    property Item correctionInvoker
+    readonly property var correctionResult: JSON.parse(browseController?.correction ?? "{}")
+    onCorrectionResultChanged: {
+        if (correctionResult?.status === "idle") {
+            if (correctionLoader.item)
+                (correctionLoader.item as CorrectionSheet).close()
+            if (correctionMergeLoader.item)
+                (correctionMergeLoader.item as CorrectionMergeSheet).close()
+        }
+    }
     readonly property var browseView: browseController ? JSON.parse(browseController.view) : ({})
     property var viewerController: null
     property var settingsController: null
@@ -119,7 +134,7 @@ ScaffoldWindow {
         }
     }
     readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
-        || capturePlaceSheet.visible
+        || capturePlaceSheet.visible || correctionLoader.active || correctionMergeLoader.active
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
@@ -292,7 +307,62 @@ ScaffoldWindow {
     }
 
     /// Act on one job. The queue checks the command again when it arrives.
+    function correctDetails(media: string, claim: string, source: Item): void {
+        if (!correctionsAvailable || !media)
+            return
+        correctionInvoker = source
+        correctionClaim = claim
+        browseController.openCorrection(media)
+        correctionMedia = media
+    }
+
+    function closeCorrection(): void {
+        correctionMedia = ""
+        correctionJob = ""
+        correctionClaim = ""
+        browseController?.dismissCorrection?.()
+        if (correctionInvoker?.visible && correctionInvoker?.enabled)
+            correctionInvoker.forceActiveFocus()
+        correctionInvoker = null
+    }
+
+    Loader {
+        id: correctionLoader
+        active: root.correctionMedia !== ""
+        onLoaded: (item as CorrectionSheet).open()
+        sourceComponent: CorrectionSheet {
+            response: root.correctionResult
+            focusedClaim: root.correctionClaim
+            onSaveRequested: changes => root.browseController.saveCorrection(JSON.stringify(changes))
+            onReloadRequested: root.browseController.openCorrection(root.correctionMedia)
+            onAccepted: {
+                root.activeSearchController?.refresh?.()
+                if (root.graphActive && root.graphAvailable)
+                    root.graphController.enter(root.browseView.revision ?? "")
+            }
+            onClosed: root.closeCorrection()
+        }
+    }
+
+    Loader {
+        id: correctionMergeLoader
+        active: root.correctionJob !== ""
+        onLoaded: (item as CorrectionMergeSheet).open()
+        sourceComponent: CorrectionMergeSheet {
+            response: root.correctionResult
+            onReloadRequested: root.browseController.openCorrectionMerge(root.correctionJob)
+            onResolveRequested: choices => root.browseController.resolveCorrectionMerge(JSON.stringify(choices))
+            onClosed: root.closeCorrection()
+        }
+    }
+
     function runJob(command: string, job: var): void {
+        if (command === "resolve_correction_merge" && correctionsAvailable && job?.id) {
+            correctionInvoker = activeFocusItem
+            browseController.openCorrectionMerge(job.id)
+            correctionJob = job.id
+            return
+        }
         if (!mainCommandsAvailable)
             return
         if (command === "view_progress" && job?.kind === "remove") {
@@ -617,6 +687,8 @@ ScaffoldWindow {
             onGoToIndex: root.run("open_index", null)
             graphAvailable: root.graphAvailable
             onShowInGraph: (id, account) => root.showInGraph(id, account)
+            correctionsAvailable: root.correctionsAvailable
+            onCorrectRequested: (media, source) => root.correctDetails(media, "", source)
         }
     }
 
@@ -631,6 +703,8 @@ ScaffoldWindow {
             onFiltersRequested: json => root.graphFilters = json
             onInspectorResized: width => root.graphInspectorWidth = width
             onBrowseRequested: (media, account) => root.revealInBrowse(media, account)
+            correctionsAvailable: root.correctionsAvailable
+            onCorrectRequested: (media, claim, source) => root.correctDetails(media, claim, source)
             onGoToBrowse: root.run("open_browse", null)
             onGoToAnalyze: root.runJob("new_analysis", null)
             onGoToIndex: root.run("open_index", null)
@@ -648,6 +722,8 @@ ScaffoldWindow {
         upgradeRequired: root.importUpgrade
         graphAvailable: root.graphAvailable
         onShowInGraph: (id, account) => root.showInGraph(id, account)
+        correctionsAvailable: root.correctionsAvailable
+        onCorrectRequested: (media, source) => root.correctDetails(media, "", source)
     }
 
     ImportPanes {

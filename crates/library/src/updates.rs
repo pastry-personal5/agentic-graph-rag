@@ -632,7 +632,7 @@ fn write_occurrence(
              CREATE (o)-[:AGR_OBSERVED_IN]->(s))
          FOREACH (_ IN CASE WHEN $observed.instant_ms IS NOT NULL THEN [1] ELSE [] END |
              SET s.viewer_instant = s.viewer_observation, s.viewer_read_ms = $now)
-         FOREACH (_ IN CASE WHEN $observed.local_time IS NOT NULL
+         FOREACH (_ IN CASE WHEN $observed.local_time IS NOT NULL AND m.owner_capture IS NULL
              AND (m.local_time IS NULL OR EXISTS {
                  MATCH (s)<-[:AGR_OBSERVED_IN]-(:AGRObservation {key: m.viewer_local})
              }) THEN [1] ELSE [] END |
@@ -695,9 +695,11 @@ pub(super) fn refresh_capture(
              AND (coalesce(a.account_id = $observed_account, false) OR (m.capture_takeout_source IS NOT NULL AND
                   (m.viewer_capture IS NOT NULL OR m.capture_takeout_source <> input.source OR m.capture_takeout_ms <> t.instant_ms)))
          )) AS use_viewer
-         SET m.capture_ms = CASE WHEN use_viewer THEN v.instant_ms ELSE t.instant_ms END,
+         SET m.capture_ms = CASE WHEN m.owner_capture IS NOT NULL THEN m.capture_ms
+                                     WHEN use_viewer THEN v.instant_ms ELSE t.instant_ms END,
              m.viewer_capture = CASE WHEN use_viewer THEN v.key END,
-             m.capture_unknown = CASE WHEN NOT use_viewer AND t.instant_ms IS NULL THEN true END,
+             m.capture_unknown = CASE WHEN m.owner_capture IS NOT NULL THEN m.capture_unknown
+                                      WHEN NOT use_viewer AND t.instant_ms IS NULL THEN true END,
              m.capture_takeout_source = input.source, m.capture_takeout_ms = t.instant_ms
          WITH m MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy)
          SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",

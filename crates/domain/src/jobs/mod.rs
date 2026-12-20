@@ -61,6 +61,7 @@ pub enum Reason {
     Storage,
     /// Other writes kept changing the library under a removal.
     LibraryChanged,
+    CorrectionConflict,
     Source(Interruption),
     Update(UpdateReason),
     /// Metered tasks wait for a higher call limit.
@@ -80,6 +81,7 @@ impl Reason {
             Self::Owner => "owner",
             Self::Storage => "storage",
             Self::LibraryChanged => "library_changed",
+            Self::CorrectionConflict => "correction_conflict",
             Self::Source(reason) => reason.code(),
             Self::Update(reason) => reason.code(),
             Self::CallLimit => "call_limit",
@@ -102,6 +104,7 @@ impl Reason {
             Self::Owner,
             Self::Storage,
             Self::LibraryChanged,
+            Self::CorrectionConflict,
             Self::CallLimit,
         ]
         .into_iter()
