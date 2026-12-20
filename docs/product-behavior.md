@@ -27,6 +27,7 @@ The goal for v1.0.0 is to let the owner build and manage a graph of their Google
 - **Prompts.** Don't hard-code AI prompts in the codebase. Keep each prompt and the metadata it needs, such as its version and input variables, in a YAML file under `assets/prompts/`, and track those files in Git. The app embeds them at build time and reads them with `serde-saphyr` and `serde` derive. The owner decided this and approved the `serde` dependency on 2026-12-18.
 - **Analyze repairs mismatched claims.** When an extracted claim lacks a literal match or its quote is ambiguous, the next attempt sends the model its reply and each problem so it can correct them. If repair ends unsuccessfully, Analyze can publish earlier verified claims after rechecking the current evidence. A generic `people` claim can cite any exact passage of the photo's text. Analyze ignores an extra `value_prefix` on generic people and capture-date citations. The owner decided this on 2026-12-18. [Extraction and evidence](phase-1/milestone-15-analyze-architecture.md#extraction-and-evidence)
 - **People across photos.** The owner approved provisional identity inference on 2026-12-18. Describe can record a readable name and identifying detail explicitly associated with a person shown. Analyze can link the person across the cited photos when saved text for each photo independently supports the same name or distinctive identifier and a separate distinguishing detail. Use generic people otherwise. [Extraction and evidence](phase-1/milestone-15-analyze-architecture.md#extraction-and-evidence)
+- **Review person identity.** On 2026-12-20 the owner approved Review independently identifying people and confirming identity findings under evidence rules. Use corroborated, verified evidence and keep unsupported identity findings provisional or generic. Honor owner corrections and prohibit automatic merges of people. [P1-M25 plan](phase-1/milestone-25-review-overview.md#owner-decision)
 - **Filenames.** Don't show the filenames of library items in the interface. Keep them in the library for matching. The owner decided this on 2026-12-13.
 - **Accessibility scope.** VoiceOver support and verification are out of scope for this project. Follow the GUI requirements for keyboard navigation, focus, contrast, macOS appearance and motion settings, and accessible control properties. [GUI specification](ux-gui.md#keyboard-and-accessibility)
 - **Test scope.** Accessibility tests, keyboard navigation tests and long-running live tests are exempt until P1-M64. Skip disposable Neo4j tests in milestones unrelated to what they cover. [Test scope by milestone](contribution-guide.md#test-scope-by-milestone)
@@ -40,7 +41,6 @@ Resolve these with the owner before building on them.
 
 | Decision | When to revisit |
 | --- | --- |
-| Whether **Review** may independently identify people or confirm identity findings | Before planning Review. Analyze can publish provisional findings under the [owner-approved rules](#owner-approved-constraints). |
 | Which providers to use for text and visual web search | After the [P1-M21 provider research](phase-1/milestone-21-web-research-overview.md#open-owner-decisions), before implementing web research. |
 | Whether to build a signed `.app` bundle, including the Qt WebEngine helper and license notices | Before distributing the app or running it outside Cargo. |
 | Pull request conventions | When the first pull request is opened. |
@@ -122,6 +122,7 @@ Only analyzed items can be reviewed. Show how many selected items are left out b
 | **Merged** | `Trip to Jeju` and `Jeju trip` become one event. |
 
 - Keep every owner correction. If the evidence disagrees with one, show the disagreement and leave the corrected value in place.
+- Review may independently identify people and confirm identity findings when verified evidence supports them. Follow the [identity evidence rules](phase-1/milestone-25-review-architecture.md#person-identity).
 - Merge only events, activities, places and things of the same kind, and only with evidence that they are the same. Never merge people. A merge can change the links of items outside the set, so show how many items it affects.
 - When evidence is insufficient to decide, leave the triple as it is and mark it uncertain.
 - Review changes triples only. It leaves the title and description as they are, and the reason for a fix says when the image contradicts them.

@@ -348,11 +348,15 @@ Status: Planned
 
 Goal: View, edit and reset shortcuts for every app action.
 
+Plan: [Overview](milestone-24-keyboard-shortcuts-overview.md) · [Architecture](milestone-24-keyboard-shortcuts-architecture.md) · [Execution plan](milestone-24-keyboard-shortcuts-execution-plan.md)
+
 ### P1-M25 — Review
 
 Status: Planned
 
 Goal: Review selected or filtered analyzed photos and videos, apply evidence-backed triple fixes, and let the owner undo individual changes or a whole review.
+
+Plan: [Overview](milestone-25-review-overview.md) · [Architecture](milestone-25-review-architecture.md) · [Execution plan](milestone-25-review-execution-plan.md)
 
 Notes: Verify that repeat analysis preserves applicable review fixes, undone changes, and owner corrections. Use evidence saved by earlier milestones.
 
@@ -362,6 +366,8 @@ Status: Planned
 
 Goal: Offer opt-in Analyze after Import or Update library, and opt-in Review after Analyze, each with its own call limit and only the eligible items from the completed job or foreground update session.
 
+Plan: [Overview](milestone-26-automatic-follow-up-jobs-overview.md) · [Architecture](milestone-26-automatic-follow-up-jobs-architecture.md) · [Execution plan](milestone-26-automatic-follow-up-jobs-execution-plan.md)
+
 Notes: Verify that completing or replaying a job or update session creates at most one follow-up and that a follow-up cannot schedule another.
 
 ### P1-M27 — Scale and Recovery
@@ -369,6 +375,8 @@ Notes: Verify that completing or replaying a job or update session creates at mo
 Status: Planned
 
 Goal: Measure import and retrieval on the owner's Mac with approximately 100,000 synthetic items, then verify backup and restore of the library, job state, and graph evidence.
+
+Plan: [Overview](milestone-27-scale-and-recovery-overview.md) · [Architecture](milestone-27-scale-and-recovery-architecture.md) · [Execution plan](milestone-27-scale-and-recovery-execution-plan.md)
 
 ### P1-M64 — Version 1.0.0 Acceptance
 

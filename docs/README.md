@@ -106,6 +106,18 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M22 architecture](phase-1/milestone-22-ask-architecture.md) | Typed query plan, citation verification and answer refresh. |
 | [P1-M23 overview](phase-1/milestone-23-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |
 | [P1-M23 architecture](phase-1/milestone-23-confirm-moves-and-copies-architecture.md) | Candidates, confirmation commits and the historical filter. |
+| [P1-M24 overview](phase-1/milestone-24-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |
+| [P1-M24 architecture](phase-1/milestone-24-keyboard-shortcuts-architecture.md) | Action registry, SQLite overrides and native command dispatch. |
+| [P1-M24 execution plan](phase-1/milestone-24-keyboard-shortcuts-execution-plan.md) | Command inventory, migration, UI and validation sequence. |
+| [P1-M25 overview](phase-1/milestone-25-review-overview.md) | Evidence-backed changes, owner decisions and undo acceptance. |
+| [P1-M25 architecture](phase-1/milestone-25-review-architecture.md) | Review tasks, person identity, publication, history and undo. |
+| [P1-M25 execution plan](phase-1/milestone-25-review-execution-plan.md) | Evidence validation, durable changes, recovery and Review UI. |
+| [P1-M26 overview](phase-1/milestone-26-automatic-follow-up-jobs-overview.md) | Optional child jobs, separate budgets and completion checks. |
+| [P1-M26 architecture](phase-1/milestone-26-automatic-follow-up-jobs-architecture.md) | Committed result membership and transactional enrollment. |
+| [P1-M26 execution plan](phase-1/milestone-26-automatic-follow-up-jobs-execution-plan.md) | Payload, lifecycle, fault fixtures and UI sequence. |
+| [P1-M27 overview](phase-1/milestone-27-scale-and-recovery-overview.md) | Synthetic target-size qualification and backup/restore checks. |
+| [P1-M27 architecture](phase-1/milestone-27-scale-and-recovery-architecture.md) | Corpus, measurement budgets, asset manifest and isolated recovery. |
+| [P1-M27 execution plan](phase-1/milestone-27-scale-and-recovery-execution-plan.md) | Scale runs, recovery faults and acceptance evidence. |
 
 ## Research archive
 

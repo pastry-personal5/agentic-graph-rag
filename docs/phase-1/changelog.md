@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — Drafted overview, architecture and execution plans for P1-M24 through P1-M27 against the delivered crate and job boundaries. The owner approved Review independently identifying people and confirming identity findings under evidence rules. The plans cover shortcut persistence, recoverable review and undo, atomic follow-up enrollment, and synthetic scale and isolated restore qualification. [Milestones](phase-1.md#p1-m24--keyboard-shortcuts) · [Review decision](milestone-25-review-overview.md#owner-decision)
+
 - 2026-12-20 — Closed P1-M39 at the owner's request after automated validation passed. Native Peekaboo verification remains pending. [P1-M39 validation evidence](milestone-39-gui-polish-overview.md#validation-evidence)
 
 - 2026-12-20 — Added the Update view bar to P1-M39 with New update and Update history. [P1-M39](milestone-39-gui-polish-overview.md)
