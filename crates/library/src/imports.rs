@@ -438,7 +438,12 @@ impl Writable {
         );
         if let Some(pending) = correction_conflict {
             drop(transaction);
-            super::corrections::merge::record(self, &batch.claim.job_id, &pending)?;
+            super::corrections::merge::record(
+                self,
+                &batch.claim.job_id,
+                Some(batch.claim.generation),
+                &pending,
+            )?;
             return Err(Failure::CorrectionConflict.into());
         }
         let (mut counts, failed, changed) = result?;
@@ -1108,7 +1113,13 @@ fn write_items(
     let held: Vec<_> = sources.iter().map(|row| &row["media"]).collect();
     sync_copies(transaction, &session.account_id, &held)?;
     if !viewer_merges.is_empty() {
-        merge_viewer_media(transaction, &viewer_merges, job, correction_conflict)?;
+        merge_viewer_media(
+            transaction,
+            &viewer_merges,
+            |keep| new_media.contains_key(keep),
+            job,
+            correction_conflict,
+        )?;
     }
     let changed_ids: Vec<_> = held
         .iter()
@@ -1160,10 +1171,11 @@ fn promote_viewer_media(
     Ok(())
 }
 
-fn merge_viewer_media(
+pub(super) fn merge_viewer_media(
     transaction: &Transaction<'_>,
 
     merges: &HashMap<String, (Digest, String)>,
+    is_new: impl Fn(&str) -> bool,
     job: &str,
     correction_conflict: &mut Option<super::corrections::merge::Pending>,
 ) -> Result<(), Failure> {
@@ -1173,13 +1185,27 @@ fn merge_viewer_media(
         transaction,
         ordered
             .iter()
-            .flat_map(|(from, (_, keep))| [from.as_str(), keep.as_str()])
+            .flat_map(|(from, (_, keep))| {
+                std::iter::once(from.as_str()).chain((!is_new(keep)).then_some(keep.as_str()))
+            })
             .collect(),
     )?;
-    for (media, (_, keep)) in &ordered {
-        if let Some(pending) =
-            super::corrections::merge::transfer(transaction, job, media, keep, &input_revisions)?
-        {
+    for (media, (digest, keep)) in &ordered {
+        // A new canonical record is rolled back with this batch and receives a
+        // different ID on retry. Bind its picker to the verified Takeout digest.
+        let target = if is_new(keep) {
+            format!("takeout:{digest}")
+        } else {
+            keep.clone()
+        };
+        if let Some(pending) = super::corrections::merge::transfer(
+            transaction,
+            job,
+            media,
+            keep,
+            &target,
+            &input_revisions,
+        )? {
             *correction_conflict = Some(pending);
             return Err(Failure::CorrectionConflict);
         }
@@ -1309,10 +1335,10 @@ impl Writable {
         let transaction = store.lock(&self.library_id)?;
         let merges = HashMap::from([(from.to_owned(), (Digest::of(b"fixture"), keep.to_owned()))]);
         let mut conflict = None;
-        let result = merge_viewer_media(&transaction, &merges, "fixture", &mut conflict);
+        let result = merge_viewer_media(&transaction, &merges, |_| false, "fixture", &mut conflict);
         if let Some(pending) = conflict {
             drop(transaction);
-            super::corrections::merge::record(self, "fixture", &pending)?;
+            super::corrections::merge::record(self, "fixture", None, &pending)?;
             return Err(Failure::CorrectionConflict);
         }
         result?;

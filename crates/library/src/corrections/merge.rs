@@ -33,13 +33,9 @@ fn conflicts(rows: &[Vec<Value>]) -> Result<(String, Value), Failure> {
     Ok((stamp, row[2].clone()))
 }
 
-fn params(job: &str, from: &str, keep: &str) -> Value {
-    json!({"key":format!("{job}:{from}:{keep}"), "job":job, "from":from, "keep":keep})
-}
-
 pub(crate) struct Pending {
     pub from: String,
-    pub keep: String,
+    pub target: String,
     pub stamp: String,
     pub conflicts: Value,
     pub basis: Vec<Vec<Value>>,
@@ -55,21 +51,35 @@ pub(crate) fn basis(tx: &Transaction<'_>, media: Vec<&str>) -> Result<Vec<Vec<Va
 
 /// Retain the proposed values from the rolled-back batch, including corrections
 /// a preceding merge in that batch would have transferred to the survivor.
-pub(crate) fn record(library: &Writable, job: &str, pending: &Pending) -> Result<(), Failure> {
+pub(crate) fn record(
+    library: &Writable,
+    job: &str,
+    generation: Option<u64>,
+    pending: &Pending,
+) -> Result<(), Failure> {
     let store = library.store();
     let tx = store.lock(&library.library_id)?;
-    let mut args = params(job, &pending.from, &pending.keep);
-    args["stamp"] = json!(pending.stamp);
-    args["conflicts"] = json!(pending.conflicts.to_string());
-    args["basis"] = json!(json!(pending.basis).to_string());
-    args["media"] = json!(pending.basis.iter().map(|row| &row[0]).collect::<Vec<_>>());
     tx.run(
-        "MATCH (:AGRMedia {id:$from}), (:AGRMedia {id:$keep})
+        "MATCH (:AGRMedia {id:$from})
+         WHERE $generation IS NULL OR EXISTS {
+             MATCH (:AGRJob {id:$job, generation:$generation, state:$running})
+         }
+         OPTIONAL MATCH (superseded:AGRCorrectionMerge {job:$job, pending:true})
+         WHERE superseded.key <> $key
+         DELETE superseded
+         WITH DISTINCT 1 AS matched
          MERGE (r:AGRCorrectionMerge {key:$key})
-         SET r.job = $job, r.source = $from, r.target = $keep, r.pending = true,
+         SET r.job = $job, r.source = $from, r.target = $target, r.pending = true,
              r.stamp = $stamp, r.conflicts = $conflicts, r.basis = $basis, r.media = $media
          REMOVE r.choices",
-        args,
+        json!({
+            "key":format!("{job}:{}:{}", pending.from, pending.target),
+            "job":job, "from":pending.from, "target":pending.target,
+            "generation":generation, "running":agr_domain::jobs::State::Running.code(),
+            "stamp":pending.stamp, "conflicts":pending.conflicts.to_string(),
+            "basis":json!(pending.basis).to_string(),
+            "media":pending.basis.iter().map(|row| &row[0]).collect::<Vec<_>>(),
+        }),
     )?;
     tx.commit()
 }
@@ -79,7 +89,6 @@ impl Browse {
         let reading = self.consistent(|db| {
             let pending = db.query(
                 "MATCH (r:AGRCorrectionMerge {job:$job, pending:true})
-                 MATCH (old:AGRMedia {id:r.source}), (keep:AGRMedia {id:r.target})
                  RETURN [r.key, r.source, r.target, r.stamp, r.conflicts] AS result
                  ORDER BY r.key LIMIT 1",
                 json!({"job":job}),
@@ -167,20 +176,22 @@ pub(crate) fn transfer(
     job: &str,
     from: &str,
     keep: &str,
+    target: &str,
     input_revisions: &[Vec<Value>],
 ) -> Result<Option<Pending>, Failure> {
-    let mut args = params(job, from, keep);
+    let mut args = json!({"key":format!("{job}:{from}:{target}"), "from":from, "keep":keep});
     let (stamp, conflicts) = conflicts(&tx.run(DISAGREEMENTS, args.clone())?)?;
     let mut choices = json!({});
     if conflicts.as_array().is_some_and(|rows| !rows.is_empty()) {
         let decisions = tx.run(
-            "MATCH (r:AGRCorrectionMerge {key:$key, pending:false}) WHERE r.stamp = $stamp RETURN r.choices",
-            json!({"key":args["key"], "stamp":stamp}),
+            "MATCH (r:AGRCorrectionMerge {key:$key, pending:false})
+             WHERE r.stamp = $stamp AND r.basis = $basis RETURN r.choices",
+            json!({"key":args["key"], "stamp":stamp, "basis":json!(input_revisions).to_string()}),
         )?;
         let Some(saved) = decisions.first().and_then(|row| row[0].as_str()) else {
             return Ok(Some(Pending {
                 from: from.into(),
-                keep: keep.into(),
+                target: target.into(),
                 stamp,
                 conflicts,
                 basis: input_revisions.to_vec(),
@@ -189,6 +200,20 @@ pub(crate) fn transfer(
         choices = serde_json::from_str(saved).map_err(|_| Failure::Protocol)?;
     }
     args["choices"] = choices;
+    // Reconcile only corresponding slots. A decision for a distinct occurrence travels intact.
+    let resolved = tx.run(
+        "MATCH (old:AGRMedia {id:$from})<-[:AGR_CLAIM_OF]-(a:AGRClaim {effective:true, origin:'owner'})
+         MATCH (keep:AGRMedia {id:$keep})<-[:AGR_CLAIM_OF]-(b:AGRClaim {effective:true, slot:a.slot})
+         WITH a,b, CASE WHEN b.origin <> 'owner' OR $choices[a.slot] = 'from' THEN a ELSE b END AS winner
+         WITH winner, CASE WHEN winner = a THEN b ELSE a END AS retired
+         SET retired.effective = false
+         MERGE (winner)-[:AGR_SUPERSEDES]->(retired)
+         RETURN retired.id, winner.id",
+        args.clone(),
+    )?;
+    if !resolved.is_empty() {
+        super::carry_alternatives(tx, json!(resolved))?;
+    }
     for statement in [
         // Preserve stored source values. The current owner correction controls indexed capture order.
         "MATCH (old:AGRMedia {id:$from}), (keep:AGRMedia {id:$keep})
@@ -201,16 +226,9 @@ pub(crate) fn transfer(
          FOREACH (_ IN CASE WHEN old.owner_capture IS NOT NULL
                     AND (keep.owner_capture IS NULL OR $choices.capture = 'from') THEN [1] ELSE [] END |
              SET keep.owner_capture = old.owner_capture, keep.capture_ms = old.capture_ms,
-                 keep.capture_unknown = old.capture_unknown, keep.local_time = old.local_time)
+                 keep.capture_unknown = old.capture_unknown, keep.local_time = old.local_time
+             REMOVE keep.analyzed_description_id)
          SET keep.owner_revision = coalesce(keep.owner_revision,0) + 1",
-        // Reconcile only corresponding slots. A decision for a distinct occurrence travels intact.
-        "MATCH (old:AGRMedia {id:$from})<-[:AGR_CLAIM_OF]-(a:AGRClaim {effective:true, origin:'owner'})
-         MATCH (keep:AGRMedia {id:$keep})<-[:AGR_CLAIM_OF]-(b:AGRClaim {effective:true, slot:a.slot})
-         WITH a,b, CASE WHEN b.origin <> 'owner' OR $choices[a.slot] = 'from' THEN a ELSE b END AS winner
-         FOREACH (_ IN CASE WHEN winner = a THEN [1] ELSE [] END | SET b.effective = false)
-         FOREACH (_ IN CASE WHEN winner = b THEN [1] ELSE [] END | SET a.effective = false)
-         FOREACH (_ IN CASE WHEN winner = a THEN [1] ELSE [] END | MERGE (a)-[:AGR_SUPERSEDES]->(b))
-         FOREACH (_ IN CASE WHEN winner = b THEN [1] ELSE [] END | MERGE (b)-[:AGR_SUPERSEDES]->(a))",
         // Owner decisions, their prior versions and the competing evidence follow the surviving media.
         "MATCH (old:AGRMedia {id:$from})<-[:AGR_CLAIM_OF]-(owner:AGRClaim {origin:'owner'}),
                (keep:AGRMedia {id:$keep})
@@ -219,7 +237,7 @@ pub(crate) fn transfer(
              UNION
              MATCH (owner)-[:AGR_SUPERSEDES*1..]->(prior:AGRClaim) RETURN prior AS c
              UNION
-             MATCH (owner)<-[:AGR_COMPETES_WITH]-(other:AGRClaim) RETURN other AS c
+             MATCH (owner)<-[:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(other:AGRClaim) RETURN other AS c
          }
          WITH DISTINCT c, old, keep
          MATCH (c)-[link:AGR_CLAIM_OF]->(old)

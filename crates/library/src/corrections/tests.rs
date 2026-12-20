@@ -146,6 +146,34 @@ fn disposable_neo4j_applies_owner_corrections() {
     assert_eq!(findings[0]["slot"], "red");
     drop(tx);
 
+    fixture.query(
+        "MATCH (m:AGRMedia {id:'m'})<-[:AGR_CLAIM_OF]-(owner:AGRClaim {origin:'owner', effective:true})
+         CREATE (a:AGRClaim {id:'uncertain', media_id:'m', slot:'shifted', predicate:'depicts',
+                            origin:'ai', effective:false})-[:AGR_CLAIM_OF]->(m),
+                (a)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:'uncertain-board', kind:'thing', text:'Board'}),
+                (a)-[:AGR_UNRESOLVED_WITH]->(owner)",
+    );
+    let photo = db.correction("m").unwrap().unwrap();
+    library
+        .correct(&command(
+            &library,
+            "m",
+            "revise-claim",
+            photo.revision,
+            vec![Change::Replace {
+                claim: photo.claims[0].id.clone(),
+                value: "Paddleboard".into(),
+            }],
+        ))
+        .unwrap();
+    assert_eq!(
+        fixture.query(
+            "MATCH (:AGRClaim {id:'uncertain'})-[:AGR_UNRESOLVED_WITH]->(owner:AGRClaim {effective:true})
+             RETURN owner.id"
+        ),
+        [[json!("correction:revise-claim:0")]]
+    );
+
     let video = db.correction("v").unwrap().unwrap();
     library
         .correct(&command(
@@ -213,6 +241,49 @@ fn disposable_neo4j_applies_owner_corrections() {
         .unwrap();
     assert!(db.correction("v").unwrap().unwrap().claims[0].rejected);
 
+    let video = db.correction("v").unwrap().unwrap();
+    library
+        .correct(&command(
+            &library,
+            "v",
+            "add-event",
+            video.revision,
+            vec![Change::Add {
+                predicate: "taken_during".into(),
+                kind: "event".into(),
+                value: "Paddling trip".into(),
+                subject: None,
+            }],
+        ))
+        .unwrap();
+    let video = db.correction("v").unwrap().unwrap();
+    let event = video
+        .claims
+        .iter()
+        .find(|claim| claim.predicate == "taken_during")
+        .unwrap();
+    let add_place = Change::Add {
+        predicate: "took_place_at".into(),
+        kind: "place".into(),
+        value: "Cove".into(),
+        subject: event.entity.clone(),
+    };
+    let reject_event = Change::Reject {
+        claim: event.id.clone(),
+    };
+    for (key, changes) in [
+        (
+            "add-place-and-reject",
+            vec![add_place.clone(), reject_event.clone()],
+        ),
+        ("reject-and-add-place", vec![reject_event, add_place]),
+    ] {
+        assert_eq!(
+            library.correct(&command(&library, "v", key, video.revision, changes)),
+            Err(Problem::Invalid("claim"))
+        );
+    }
+
     let video_revision = db.correction("v").unwrap().unwrap().revision;
     let start = std::sync::Barrier::new(2);
     let (left, right) = std::thread::scope(|threads| {
@@ -275,13 +346,20 @@ fn disposable_neo4j_resolves_correction_merge() {
     seed(&fixture);
     let library = fixture.open("app").unwrap();
     let db = fixture.browse(1);
+    fixture.query("MATCH (c:AGRClaim {id:'original'}) SET c.slot = 'different'");
     library
         .correct(&command(
             &library,
             "m",
             "keep",
             0,
-            vec![Change::Title("Mine".into())],
+            vec![
+                Change::Title("Mine".into()),
+                Change::Replace {
+                    claim: "original".into(),
+                    value: "Board".into(),
+                },
+            ],
         ))
         .unwrap();
     library
@@ -300,6 +378,14 @@ fn disposable_neo4j_resolves_correction_merge() {
             ],
         ))
         .unwrap();
+    fixture.query(
+        "MATCH (v:AGRMedia {id:'v'})<-[:AGR_CLAIM_OF]-(owner:AGRClaim {origin:'owner', effective:true})
+         CREATE (a:AGRClaim {id:'source-alternative', media_id:'v', slot:'uncertain', predicate:'depicts',
+                            origin:'ai', effective:false})-[:AGR_CLAIM_OF]->(v),
+                (a)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:'other-board', kind:'thing', text:'Longboard'}),
+                (a)-[:AGR_UNRESOLVED_WITH]->(owner),
+                (a)-[:AGR_CITES {version:'old-description', field:'description', start:0, end:9, quote:'Longboard'}]->(v)",
+    );
     assert_eq!(
         library.fixture_merge_viewer_media("v", "m"),
         Err(Failure::CorrectionConflict)
@@ -329,5 +415,89 @@ fn disposable_neo4j_resolves_correction_merge() {
             .iter()
             .any(|claim| claim.owner && claim.value == "Board")
     );
+    assert_eq!(
+        fixture.query(
+            "MATCH (candidate:AGRClaim {id:'source-alternative'})
+                -[:AGR_UNRESOLVED_WITH]->(owner:AGRClaim {effective:true})-[:AGR_CLAIM_OF]->(:AGRMedia {id:'m'})
+             MATCH (candidate)-[cite:AGR_CITES]->(:AGRMedia {id:'m'})
+             RETURN owner.id, cite.quote"
+        ),
+        [[json!("correction:keep:1"), json!("Longboard")]]
+    );
     assert!(db.correction_merge("fixture").unwrap().is_none());
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance"]
+fn disposable_neo4j_preserves_choices_for_rolled_back_merge_target() {
+    let fixture = FixtureLibrary::new();
+    seed(&fixture);
+    let library = fixture.open("app").unwrap();
+    let db = fixture.browse(1);
+    for (id, title) in [("n", "First owner title"), ("v", "Second owner title")] {
+        library
+            .correct(&command(
+                &library,
+                id,
+                id,
+                0,
+                vec![Change::Title(title.into())],
+            ))
+            .unwrap();
+    }
+
+    let merge_batch = |keep: &str| {
+        let store = library.store();
+        let tx = store.lock(&library.library_id).unwrap();
+        let digest = Digest::of(b"same Takeout file");
+        tx.run(
+            "CREATE (:AGRMedia {id:$keep, kind:'photo', digest:$digest})",
+            json!({"keep":keep, "digest":digest.to_string()}),
+        )
+        .unwrap();
+        let merges = ["n", "v"]
+            .into_iter()
+            .map(|from| (from.to_owned(), (digest, keep.to_owned())))
+            .collect();
+        let mut pending = None;
+        let result = crate::imports::merge_viewer_media(
+            &tx,
+            &merges,
+            |id| id == keep,
+            "fixture",
+            &mut pending,
+        );
+        if let Some(pending) = pending {
+            assert_eq!(result, Err(Failure::CorrectionConflict));
+            drop(tx);
+            merge::record(&library, "fixture", None, &pending).unwrap();
+            return false;
+        }
+        result.unwrap();
+        writes::advance_visible(&tx).unwrap();
+        tx.commit().unwrap();
+        true
+    };
+    assert!(!merge_batch("rolled-back"));
+    assert!(db.correction("rolled-back").unwrap().is_none());
+    let conflict = db.correction_merge("fixture").unwrap().unwrap();
+    assert_eq!(conflict["conflicts"][0]["keep"], "First owner title");
+    library
+        .resolve_correction_merge(
+            conflict["key"].as_str().unwrap(),
+            conflict["stamp"].as_str().unwrap(),
+            &json!({"title":"from"}),
+        )
+        .unwrap();
+    assert!(merge_batch("committed"));
+    assert_eq!(
+        db.correction("committed")
+            .unwrap()
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Second owner title")
+    );
+    assert!(db.correction("n").unwrap().is_none());
+    assert!(db.correction("v").unwrap().is_none());
 }

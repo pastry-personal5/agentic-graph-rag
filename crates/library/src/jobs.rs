@@ -590,6 +590,12 @@ impl JobStore for Jobs {
         }
         save(&transaction, &job)?;
         if *event == Event::Cancel {
+            if job.payload.kind() == Kind::Import {
+                transaction.run(
+                    "MATCH (r:AGRCorrectionMerge {job:$id}) DELETE r",
+                    json!({"id":id}),
+                )?;
+            }
             if job.payload.kind() == Kind::Index {
                 transaction.run(
                     "MATCH (w:AGRIndexWork {job_id:$id}) WHERE w.state IN ['pending','leased']

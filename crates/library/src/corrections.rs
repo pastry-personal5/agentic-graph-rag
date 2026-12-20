@@ -90,7 +90,13 @@ impl Writable {
         if row[0] != command.revision {
             return Err(Problem::Stale);
         }
-        for (index, change) in command.changes.iter().enumerate() {
+        // Resolve new findings against the event decisions in this same batch.
+        let (additions, edits): (Vec<_>, Vec<_>) = command
+            .changes
+            .iter()
+            .enumerate()
+            .partition(|(_, change)| matches!(change, Change::Add { .. }));
+        for (index, change) in edits.into_iter().chain(additions) {
             let mut args = params.clone();
             args["edit"] = json!(format!("{key}:{index}"));
             apply(&tx, change, args)?;
@@ -323,7 +329,9 @@ fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
          OPTIONAL MATCH (previous:AGRClaim {id:$prior})-[:AGR_CLAIM_OF]->(m)
          OPTIONAL MATCH (subject:AGRClaimValue {key:$subject})
          WHERE $prior IS NOT NULL OR subject.kind = 'event' AND EXISTS {
-             MATCH (m)<-[:AGR_CLAIM_OF]-(:AGRClaim {effective:true})-[:AGR_CLAIM_VALUE]->(subject)
+             MATCH (m)<-[:AGR_CLAIM_OF]-(event:AGRClaim {effective:true, predicate:'taken_during'})
+                   -[:AGR_CLAIM_VALUE]->(subject)
+             WHERE NOT coalesce(event.rejected,false)
          }
          WITH m, previous, subject WHERE $subject IS NULL OR subject IS NOT NULL
          MERGE (v:AGRClaimValue {key:coalesce($entity, $edit)})
@@ -331,7 +339,7 @@ fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
          CREATE (e:AGROwnerEdit {id:$edit, media_id:$media, kind:$action, value:$value, created_ms:$now})
          CREATE (c:AGRClaim {id:$edit, media_id:$media, predicate:$predicate, slot:$slot,
              origin:'owner', effective:true, provisional:false, rejected:$action = 'reject',
-             separated:($action = 'separate' OR coalesce(previous.separated,false) AND $action = 'reject'),
+             separated:($action = 'separate' OR coalesce(previous.separated,false)),
              created_ms:$now})
          CREATE (e)-[:AGR_EDIT_OF]->(m), (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(v),
                 (c)-[:AGR_CITES {version:$edit, field:'owner', start:0, end:$end, quote:$value}]->(m)
@@ -353,16 +361,27 @@ fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
              SET claim.effective = false REMOVE other.analyzed_description_id",
             args.clone(),
         )?;
-        tx.run(
-            "MATCH (old:AGRClaim {id:$prior})<-[link:AGR_COMPETES_WITH]-(candidate:AGRClaim)
-             MATCH (current:AGRClaim {id:$edit})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-             MATCH (candidate)-[:AGR_CLAIM_VALUE]->(other:AGRClaimValue)
-             WHERE current.rejected OR v.kind <> other.kind OR current.separated AND v.key <> other.key
-                 OR toLower(coalesce(v.owner_name,v.text)) <> toLower(other.text)
-             MERGE (candidate)-[:AGR_COMPETES_WITH]->(current)",
-            args,
-        )?;
+        carry_alternatives(tx, json!([[args["prior"], args["edit"]]]))?;
     }
+    Ok(())
+}
+
+/// Keep saved alternatives reachable when a new decision takes over a slot.
+fn carry_alternatives(tx: &Transaction<'_>, versions: Value) -> Result<(), Failure> {
+    tx.run(
+        "UNWIND $versions AS pair
+         MATCH (:AGRClaim {id:pair[0]})<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(candidate:AGRClaim)
+         MATCH (current:AGRClaim {id:pair[1]})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         MATCH (candidate)-[:AGR_CLAIM_VALUE]->(other:AGRClaimValue)
+         FOREACH (_ IN CASE WHEN type(link) = 'AGR_UNRESOLVED_WITH' THEN [1] ELSE [] END |
+             MERGE (candidate)-[:AGR_UNRESOLVED_WITH]->(current))
+         FOREACH (_ IN CASE WHEN type(link) = 'AGR_COMPETES_WITH' AND
+             (coalesce(current.rejected,false) OR v.kind <> other.kind OR
+              (v.key <> other.key AND (coalesce(current.separated,false) OR
+               toLower(coalesce(v.owner_name,v.text)) <> toLower(other.text)))) THEN [1] ELSE [] END |
+             MERGE (candidate)-[:AGR_COMPETES_WITH]->(current))",
+        json!({"versions":versions}),
+    )?;
     Ok(())
 }
 
