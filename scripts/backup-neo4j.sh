@@ -6,7 +6,16 @@ set -eu
 umask 077 # dumps hold the private library
 
 bin=/opt/homebrew/opt/neo4j/bin
-root=$(cd "$(dirname "$0")/.." && pwd)
+script_path=$0
+while [ -L "$script_path" ]; do
+    script_dir=$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)
+    link=$(readlink "$script_path")
+    case $link in
+        /*) script_path=$link ;;
+        *) script_path=$script_dir/$link ;;
+    esac
+done
+root=$(CDPATH= cd -P "$(dirname "$script_path")/.." && pwd)
 dest="$root/assets/neo4j-graph-backup/$(date +%Y%m%d-%H%M%S)"
 
 if [ ! -x "$bin/neo4j-admin" ]; then
