@@ -15,3 +15,5 @@ pub mod similarity;
 pub mod update;
 pub mod video_text;
 pub mod viewer;
+
+pub mod status;

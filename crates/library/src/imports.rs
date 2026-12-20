@@ -56,6 +56,7 @@ pub struct Session {
     pub fingerprint: String,
     pub inventory_version: u64,
     pub total: u64,
+    pub takeout: Option<agr_domain::import::TakeoutScan>,
     pub finished: bool,
     pub progress: Receipt,
     reimport_through: Option<u64>,
@@ -114,7 +115,8 @@ const SESSION: &str = "MATCH (a:AGRAccount {id: i.account_id})
     OPTIONAL MATCH (j:AGRJob {id: i.request_id})
     RETURN i.id, i.account_id, a.key, i.kind, i.fingerprint, i.inventory_version, i.total, i.state = 'finished', i.cursor, i.created, i.reused, i.skipped, i.issues,
     i.suppressed, coalesce(i.failed, COUNT { MATCH (x:AGRIssue {import_id: i.id}) WHERE x.code IN $failed_codes }),
-    i.reimport_through, coalesce(j.look_up_capture_places, true) AND NOT coalesce(j.capture_places_skipped, false)";
+    i.reimport_through, coalesce(j.look_up_capture_places, true) AND NOT coalesce(j.capture_places_skipped, false),
+    i.inventory_photos, i.inventory_videos, i.inventory_other, i.inventory_scanned_ms";
 
 fn session(rows: &[Vec<Value>]) -> Result<Option<Session>, Failure> {
     let [row] = rows else {
@@ -135,6 +137,19 @@ fn session(rows: &[Vec<Value>]) -> Result<Option<Session>, Failure> {
             fingerprint: text(4)?,
             inventory_version: number(5)?,
             total: number(6)?,
+            takeout: match (number(17), number(18), number(19), number(20)) {
+                (Some(photos), Some(videos), Some(other), Some(scanned_ms)) => {
+                    Some(agr_domain::import::TakeoutScan {
+                        counts: agr_domain::import::TakeoutFileCounts {
+                            photos,
+                            videos,
+                            other,
+                        },
+                        scanned_ms,
+                    })
+                }
+                _ => None,
+            },
             finished: row[7].as_bool()?,
             progress: receipt(&row[8..])?,
             reimport_through: number(15),
@@ -266,6 +281,7 @@ impl Writable {
         kind: &str,
         fingerprint: Digest,
         total: u64,
+        file_counts: agr_domain::import::TakeoutFileCounts,
     ) -> Result<Session, ImportError> {
         let request_id = &claim.job_id;
         let store = self.store();
@@ -284,23 +300,30 @@ impl Writable {
         }
         jobs::require_running(&transaction, claim)?;
         let id = native::new_id()?;
+        let account_id = native::new_id()?;
         transaction.run(
-            "MATCH (j:AGRJob {id: $request})
+            "MATCH (j:AGRJob {id: $request}), (l:AGRLibrary {key:'library'})
              MERGE (a:AGRAccount {key: $key})
              ON CREATE SET a.id = $account_id, a.address = $address, a.lookup_version = $lookup, a.imported = false
              CREATE (i:AGRImport {id: $id, request_id: $request, account_id: a.id, kind: $kind, fingerprint: $fingerprint,
                  inventory_version: $version, total: $total, state: 'open', cursor: 0,
-                 created: 0, reused: 0, skipped: 0, issues: 1})
+                 created: 0, reused: 0, skipped: 0, issues: 1,
+                 inventory_photos: $photos, inventory_videos: $videos, inventory_other: $other,
+                 inventory_scanned_ms: $scanned, inventory_revision: l.revision + 1})
              SET i.reimport_through = j.reimport_through
              CREATE (:AGRIssue {key: $id + ':session', import_id: $id, position: -1, code: $unknown, resolved: false})",
             json!({
-                "key": account.key, "account_id": native::new_id()?, "address": account.address,
+                "key": account.key, "account_id": account_id, "address": account.address,
                 "lookup": Account::LOOKUP_VERSION, "id": id, "request": request_id, "kind": kind,
+                "photos":file_counts.photos, "videos":file_counts.videos, "other":file_counts.other,
+                "scanned":jobs::now_ms(),
                 "fingerprint": fingerprint, "version": INVENTORY_VERSION, "total": total,
                 // No qualified export lists its parts or files.
                 "unknown": Issue::CompletenessUnknown.code(),
             }),
         )?;
+        // The new inventory is visible immediately, even for an existing account.
+        writes::advance_visible(&transaction)?;
         let created = find_session(&transaction, "id", &id)?.ok_or(Failure::Protocol)?;
         interrupt(Fault::BeforeCommit)?;
         let sent = transaction
@@ -447,6 +470,7 @@ impl Writable {
             return Err(Failure::CorrectionConflict.into());
         }
         let (mut counts, failed, changed) = result?;
+        let mut coverage_changed = false;
         if self.ai.is_some() {
             let verified: Vec<_> = items.iter().filter_map(|item| {
                 let Outcome::Usable { digest, media, sidecar, .. } = &item.outcome else { return None };
@@ -465,7 +489,7 @@ impl Writable {
                     "accuracy": media.gps_accuracy.filter(|_| origin == Some(PlaceOrigin::Embedded)),
                 }))
             }).collect();
-            super::places::bind(&transaction, &verified)?;
+            coverage_changed = super::places::bind(&transaction, &verified)?;
             let photos: Vec<_> = verified
                 .iter()
                 .filter(|item| item["kind"] == "photo")
@@ -479,7 +503,9 @@ impl Writable {
                 .collect();
             super::describe::plan_videos(&transaction, batch.claim, &videos)?;
             if self.places.is_some() && session.look_up_capture_places {
-                super::places::plan(&transaction, batch.claim, &verified)?;
+                coverage_changed |= super::places::plan(&transaction, batch.claim, &verified)?;
+            } else if !session.look_up_capture_places {
+                coverage_changed |= super::places::skip(&transaction, &verified)?;
             }
         }
         counts.suppressed = (batch.items.len() - items.len()) as u64;
@@ -499,7 +525,7 @@ impl Writable {
                 "suppressed": totals.suppressed, "failed": result.failed,
             }),
         )?;
-        if changed {
+        if changed || coverage_changed {
             writes::advance_visible(&transaction)?;
         }
         command.write(&transaction, result)?;
@@ -1257,6 +1283,9 @@ pub(super) fn merge_viewer_media(
                  keep.capture_place_lookup_ms = from.capture_place_lookup_ms,
                  keep.capture_place_policy = from.capture_place_policy,
                  keep.capture_place_origin = from.capture_place_origin)
+         FOREACH (_ IN CASE WHEN from.capture_place_skipped_input = keep.place_input
+                     AND keep.capture_place_revision IS NULL THEN [1] ELSE [] END |
+             SET keep.capture_place_skipped_input = from.capture_place_skipped_input)
          FOREACH (_ IN CASE WHEN from.capture_place_cache IS NOT NULL
                AND (keep.capture_place_cache IS NULL OR keep.capture_place_cache <> from.capture_place_cache) THEN [1] ELSE [] END |
              MERGE (:AGRPlaceCacheRemoval {key:from.capture_place_cache}))",

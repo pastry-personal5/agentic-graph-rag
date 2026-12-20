@@ -24,25 +24,31 @@ pub(super) fn skip_import_places(
         json!({"job":job.id}),
     )?;
     transaction.run(
-        "MATCH (w:AGRPlaceWork {job_id:$job}) DETACH DELETE w",
+        "MATCH (w:AGRPlaceWork {job_id:$job})
+         OPTIONAL MATCH (m:AGRMedia {id:w.item,place_input:w.revision})
+         FOREACH (_ IN CASE WHEN m IS NOT NULL AND coalesce(m.capture_place_revision,'') <> w.revision THEN [1] ELSE [] END |
+            SET m.capture_place_skipped_input = w.revision)
+         DETACH DELETE w",
         json!({"job":job.id}),
     )?;
+    writes::advance_visible(transaction)?;
     Ok(())
 }
 
 /// Bind each verified item's place input at its source commit. A changed
 /// input clears the earlier place and retires its pending work. `place` is
 /// the place revision, which defaults to the media digest.
-pub(super) fn bind(transaction: &Transaction<'_>, items: &[Value]) -> Result<(), Failure> {
+pub(super) fn bind(transaction: &Transaction<'_>, items: &[Value]) -> Result<bool, Failure> {
     if items.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
-    transaction.run(
+    let bound = transaction.run(
         "UNWIND $items AS item
          MATCH (src:AGRSource {key: item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia)
          WITH m, item ORDER BY item.position
          WITH m, head(collect(item)) AS item
          WITH m, coalesce(item.place, item.digest) AS input
+         WITH m, input, coalesce(m.place_input,'') <> input AS changed
          FOREACH (_ IN CASE WHEN m.capture_place_revision IS NOT NULL AND m.capture_place_revision <> input THEN [1] ELSE [] END |
              REMOVE m.capture_place, m.capture_place_level, m.capture_place_attribution, m.capture_place_feature,
                  m.capture_place_revision, m.capture_place_source, m.capture_place_lookup_ms,
@@ -52,34 +58,62 @@ pub(super) fn bind(transaction: &Transaction<'_>, items: &[Value]) -> Result<(),
              MERGE (:AGRPlaceCacheRemoval {key:m.capture_place_cache})
              REMOVE m.capture_place_cache
          )
+         FOREACH (_ IN CASE WHEN coalesce(m.capture_place_skipped_input,'') <> input THEN [1] ELSE [] END |
+             REMOVE m.capture_place_skipped_input)
          SET m.place_input = input
-         WITH m MATCH (w:AGRPlaceWork {item:m.id}) WHERE w.revision <> m.place_input
-         DETACH DELETE w",
+         WITH m, changed
+         OPTIONAL MATCH (w:AGRPlaceWork {item:m.id}) WHERE w.revision <> m.place_input
+         WITH changed, m, collect(w) AS retired
+         FOREACH (w IN retired | DETACH DELETE w)
+         RETURN count(CASE WHEN changed OR size(retired) > 0 THEN 1 END)",
         json!({"items": items}),
     )?;
-    Ok(())
+    changed_rows(&bound)
+}
+
+/// Persist an explicit disabled lookup decision for the verified input.
+pub(super) fn skip(transaction: &Transaction<'_>, items: &[Value]) -> Result<bool, Failure> {
+    let skipped = transaction.run(
+        "UNWIND $items AS item
+         WITH item, coalesce(item.place,item.digest) AS input
+         MATCH (:AGRSource {key:item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input:input})
+         WHERE coalesce(m.capture_place_revision,'') <> input
+           AND coalesce(m.capture_place_skipped_input,'') <> input
+         SET m.capture_place_skipped_input = input RETURN count(*)",
+        json!({"items":items}),
+    )?;
+    changed_rows(&skipped)
 }
 
 pub(super) fn plan(
     transaction: &Transaction<'_>,
     claim: &Claim,
     items: &[Value],
-) -> Result<(), Failure> {
+) -> Result<bool, Failure> {
     if items.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
+    let reopened = transaction.run(
+        "UNWIND $items AS item
+         WITH item, coalesce(item.place,item.digest) AS input
+         MATCH (:AGRSource {key:item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input:input})
+         WHERE m.capture_place_skipped_input IS NOT NULL
+         REMOVE m.capture_place_skipped_input RETURN count(*)",
+        json!({"items":items}),
+    )?;
     // A verified absence settles once for its input, so a revisit does not
     // reopen the bytes.
-    transaction.run(
+    let settled = transaction.run(
         "UNWIND $items AS item
          WITH item, coalesce(item.place, item.digest) AS input
          MATCH (:AGRSource {key: item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input: input})
          WHERE item.latitude IS NULL OR item.longitude IS NULL
+         WITH m,item,input,coalesce(m.capture_place_revision,'') <> input AS changed
          SET m.capture_place_revision = input, m.capture_place_source = item.source,
-             m.capture_place_policy = 1",
+             m.capture_place_policy = 1 RETURN count(CASE WHEN changed THEN 1 END)",
         json!({"items": items}),
     )?;
-    transaction.run(
+    let planned = transaction.run(
         "UNWIND $items AS item
          WITH item, coalesce(item.place, item.digest) AS input
          MATCH (:AGRSource {key: item.source})-[:AGR_SOURCE_OF]->(m:AGRMedia {place_input: input})
@@ -92,10 +126,18 @@ pub(super) fn plan(
          MERGE (w:AGRPlaceWork {key: $job + '|' + m.id + '|' + input})
          ON CREATE SET w.job_id = $job, w.item = m.id, w.source = item.source, w.revision = input,
            w.origin = coalesce(item.origin, 'embedded'),
-           w.position = item.position, w.latitude = item.latitude, w.longitude = item.longitude, w.accuracy = item.accuracy",
+           w.position = item.position, w.latitude = item.latitude, w.longitude = item.longitude, w.accuracy = item.accuracy
+         RETURN count(*)",
         json!({"job": claim.job_id, "items": items}),
     )?;
-    Ok(())
+    Ok(changed_rows(&reopened)? || changed_rows(&settled)? || changed_rows(&planned)?)
+}
+
+fn changed_rows(rows: &[Vec<Value>]) -> Result<bool, Failure> {
+    rows.first()
+        .and_then(|row| row.first()?.as_u64())
+        .map(|count| count > 0)
+        .ok_or(Failure::Protocol)
 }
 
 impl Writable {
@@ -199,7 +241,7 @@ impl Writable {
                 // retire work while a different job is holding the lookup.
                 let store = self.store();
                 let transaction = store.lock(&self.library_id)?;
-                transaction.run(
+                let retired = transaction.run(
                     "MATCH (j:AGRJob|AGRUpdateSession {id:$job,generation:$generation,state:'running'})
                      MATCH (w:AGRPlaceWork {job_id:j.id})
                      WHERE NOT EXISTS {
@@ -207,9 +249,12 @@ impl Writable {
                          WHERE coalesce(m.capture_place_revision,'') <> w.revision
                              OR (m.capture_place IS NULL AND m.capture_place_lookup_ms <= timestamp() - 86400000)
                      }
-                     DETACH DELETE w",
+                     DETACH DELETE w RETURN count(*)",
                     context.clone(),
                 )?;
+                if retired.first().and_then(|row| row[0].as_u64()).unwrap_or(0) > 0 {
+                    writes::advance_visible(&transaction)?;
+                }
                 transaction.commit()?;
                 if !cancel.is_set() && self.clean_place_cache()? {
                     service.enrich_boundary(self.browse_assets(), cancel);
@@ -300,7 +345,7 @@ impl Writable {
                  RETURN m.id",
                 parameters,
             )?;
-            if !rows.is_empty() && label.is_some() {
+            if !rows.is_empty() {
                 writes::advance_visible(&transaction)?;
             }
             transaction.commit()?;

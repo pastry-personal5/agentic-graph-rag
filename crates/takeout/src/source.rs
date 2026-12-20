@@ -5,7 +5,7 @@ use crate::compose::composed;
 use agr_domain::{
     import::{
         Account, AttachedSidecar, Digest, Hasher, INVENTORY_VERSION, Interruption, Issue, PartName,
-        Problem, Sidecar, associate, check_parts, fingerprint, parse_sidecar,
+        Problem, Sidecar, TakeoutFileCounts, associate, check_parts, fingerprint, parse_sidecar,
     },
     jobs::{self, Cancel},
 };
@@ -334,6 +334,40 @@ impl Source {
             }
         };
         builder.finish(kind, fingerprint, selection, scans, reader)
+    }
+
+    /// Count file entries in the verified import scope by filename extension.
+    /// Album copies and damaged media count as files. Sidecars, skipped
+    /// private folders, unsafe entries, and directory markers do not.
+    pub fn file_counts(&self) -> TakeoutFileCounts {
+        let mut counts = TakeoutFileCounts::default();
+        for work in &self.work {
+            if !matches!(scope(&work.path), Scope::Inside)
+                || matches!(
+                    work.item,
+                    Item::Notice(_)
+                        | Item::Rejected(Issue::TrashSkipped | Issue::LockedFolderSkipped)
+                )
+            {
+                continue;
+            }
+            let extension = Path::new(&work.path)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            match extension.as_str() {
+                "jpg" | "jpeg" | "jpe" | "jfif" | "heic" | "heif" | "hif" | "png" | "webp"
+                | "gif" | "tif" | "tiff" | "bmp" | "avif" | "ico" | "dng" | "raw" | "cr2"
+                | "cr3" | "crw" | "nef" | "nrw" | "arw" | "srf" | "sr2" | "raf" | "rw2" | "orf"
+                | "pef" | "rwl" | "srw" | "x3f" => counts.photos += 1,
+                "mp4" | "mov" | "m4v" | "avi" | "mpg" | "mpeg" | "3gp" | "3g2" | "mts" | "m2ts"
+                | "webm" | "mkv" | "wmv" | "asf" | "mod" | "tod" | "flv" | "vob" | "divx"
+                | "dv" | "ts" | "m2t" => counts.videos += 1,
+                _ => counts.other += 1,
+            }
+        }
+        counts
     }
 
     pub fn check_exporter(&self, account: &Account) -> Result<(), Interruption> {

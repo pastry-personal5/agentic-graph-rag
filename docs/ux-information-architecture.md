@@ -20,6 +20,7 @@ Main window
 │   │   ├── Index
 │   │   ├── Analyze
 │   │   ├── Review
+│   │   ├── Status
 │   │   └── Settings button (opens the Settings window)
 │   ├── Side bar (optional, such as the Browse view bar)
 │   ├── Side panel (optional, such as the capture date tree)
@@ -57,6 +58,8 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Analyze · New analysis | Side bar: Analyze view bar. List pane: hidden. | Analysis setup. |
 | Analyze · Analysis history | Side bar: Analyze view bar. List pane: analysis history. | Progress for the selected analysis. |
 | Review | Hidden | Placeholder. [P1-M25](phase-1/phase-1.md#p1-m25--review) adds a history list and setup, progress, and changes views. |
+| Status · Overall ([P1-M40](phase-1/phase-1.md#p1-m40--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
+| Status · Per-account ([P1-M40](phase-1/phase-1.md#p1-m40--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
 
 Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time. [P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) adds historical-record filtering. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 

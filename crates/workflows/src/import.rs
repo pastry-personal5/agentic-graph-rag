@@ -54,6 +54,7 @@ pub fn start(
         source.kind,
         source.fingerprint,
         source.work.len() as u64,
+        source.file_counts(),
     )?;
     Ok(attempt(claim, session, source, media))
 }

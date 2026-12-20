@@ -593,13 +593,36 @@ impl ffi::JobController {
     }
 
     fn index_setup(&self) -> QString {
-        text(&self.index_estimate)
+        let mut estimate = self.index_estimate.clone();
+        if !estimate.is_object() {
+            estimate = json!({});
+        }
+        estimate["pending"] = self
+            .index_pending
+            .as_ref()
+            .map(|(_, account)| {
+                json!({
+                    "account": account.as_deref().unwrap_or("")
+                })
+            })
+            .unwrap_or(serde_json::Value::Null);
+        text(&estimate)
     }
 
     fn estimate_index(mut self: Pin<&mut Self>, account: &QString) {
-        let account = account.to_string();
+        let account = self.index_pending.as_ref().map_or_else(
+            || account.to_string(),
+            |(_, account)| account.clone().unwrap_or_default(),
+        );
         let request = self.index_request + 1;
-        self.as_mut().rust_mut().index_request = request;
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.index_request = request;
+            if let Some(estimate) = state.index_estimate.as_object_mut() {
+                estimate.remove("eligible");
+            }
+        }
+        self.as_mut().index_setup_changed();
         self.send(Command::EstimateIndex {
             request,
             account: (!account.is_empty()).then_some(account),
@@ -614,6 +637,7 @@ impl ffi::JobController {
             let account = account.to_string();
             self.as_mut().rust_mut().index_pending =
                 Some((id, (!account.is_empty()).then_some(account)));
+            self.as_mut().index_setup_changed();
         }
         if let Some((id, account)) = &self.index_pending {
             self.send(Command::StartIndex {
@@ -1313,6 +1337,7 @@ impl ffi::JobController {
                         .is_some_and(|(id, _)| id == &job.id)
                     {
                         self.as_mut().rust_mut().index_pending = None;
+                        self.as_mut().index_setup_changed();
                         self.started_index(QString::from(job.id.as_str()));
                     }
                     return;

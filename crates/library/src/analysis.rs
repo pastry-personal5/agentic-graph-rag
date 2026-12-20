@@ -12,7 +12,7 @@ use agr_domain::{
 };
 use serde_json::{Value, json};
 
-const SCOPE: &str = "m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
+const SCOPE: &str = "NOT coalesce(m.historical,false) AND m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
     MATCH (:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m)
 })";
 pub(super) const WAITING: &str = "m.current_description_id IS NOT NULL

@@ -26,6 +26,11 @@ ScrollView {
     contentHeight: content.implicitHeight + 52
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
+    function selectWaiting(target: string): void {
+        selectedAccount = target
+        waitingItems.checked = true
+    }
+
     function focusFirst(): void {
         if (root.pending)
             start.forceActiveFocus()
@@ -68,7 +73,7 @@ ScrollView {
                 model: GoogleAccounts.displayRows(root.accounts)
                 textRole: "address"
                 valueRole: "id"
-                currentIndex: Math.max(0, root.accounts.findIndex(row => row.id === root.account))
+                currentIndex: root.accounts.findIndex(row => row.id === root.account)
                 enabled: !root.pending
                 Accessible.name: accountLabel.text
                 onActivated: {
@@ -86,6 +91,7 @@ ScrollView {
         ButtonGroup { id: scope }
 
         RadioButton {
+            id: waitingItems
             objectName: "analysisWaitingItems"
             text: qsTr("Waiting items")
             checked: true
@@ -141,7 +147,7 @@ ScrollView {
                 objectName: "startAnalysis"
                 text: root.pending ? qsTr("Retry start") : qsTr("Start analysis")
                 highlighted: true
-                enabled: Boolean(root.pending) || (root.count > 0 && limit.valid)
+                enabled: Boolean(root.pending) || (root.count > 0 && limit.valid && root.accounts.some(row => row.id === root.account))
                 onClicked: if (enabled) root.startRequested(root.account, root.all, limit.text)
             }
 

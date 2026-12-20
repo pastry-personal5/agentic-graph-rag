@@ -21,6 +21,7 @@ pub mod search;
 mod sessions;
 mod settings;
 pub mod similarity;
+pub mod status;
 mod tasks;
 mod updates;
 mod viewer_browse;

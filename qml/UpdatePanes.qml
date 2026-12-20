@@ -6,6 +6,8 @@ import QtQuick.Controls.Fusion
 QtObject {
     id: panes
 
+    property string targetAccount: ""
+    property string targetAddress: ""
     required property var controller
     required property var browseController
     required property var viewerController
@@ -62,6 +64,8 @@ QtObject {
     readonly property Component updateSetupPane: Component {
 
         UpdateSetup {
+            targetAccount: panes.targetAccount
+            targetAddress: panes.targetAddress
             browseController: panes.browseController
             viewer: JSON.parse(panes.viewerController?.view ?? "{}")
             onOpenBrowserRequested: panes.openBrowserRequested()

@@ -6,6 +6,14 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-20 — Extended P1-M40 at the owner's request to record each verified Takeout inventory's photo and video file counts before ingestion and display the latest scan per account in Status. [Inventory observations](milestone-40-status-architecture.md#takeout-inventory-observations)
+
+- 2026-12-20 — Implemented P1-M40 Status in its dedicated worktree on the current P1-M20 working snapshot. Added guarded aggregate coverage, revision-bound refresh, capture-place skip persistence, sortable account table, account cards and setup shortcuts. [Status evidence](milestone-40-status-overview.md#implementation-evidence)
+
+- 2026-12-20 — Reviewed the P1-M40 plan against the current library, place settlement and setup routes. Specified independent coverage and eligible-work counts, per-item skip persistence, revision-consistent aggregation, account-targeted setup safeguards, and deterministic acceptance fixtures. [Status architecture](milestone-40-status-architecture.md) · [Completion checklist](milestone-40-status-overview.md#completion-checklist)
+
+- 2026-12-20 — Planned P1-M40 Status after P1-M20. The owner approved local item totals across photos and videos, account membership counts and unique library totals, distinct unfinished-item counts, settled place coverage, zero-triple analysis completion, photo-only indexing and account-scoped setup shortcuts. [Status owner decisions](milestone-40-status-overview.md#owner-decisions)
+
 - 2026-12-20 — Completed P1-M20. Delivered recoverable owner edits, preserved competing Analyze evidence, and added a dedicated choice sheet for conflicting owner edits during merge. Schema 14 upgrade, automated and disposable suites, and the native correction walkthrough passed. [Validation evidence](milestone-20-owner-corrections-overview.md#validation-evidence)
 
 - 2026-12-20 — The owner approved shared entity rename and occurrence-specific separation in P1-M20, and requested a dedicated picker for conflicting owner edits during a canonical merge. [P1-M20 decisions](milestone-20-owner-corrections-overview.md#entity-edits-and-merge-decisions)

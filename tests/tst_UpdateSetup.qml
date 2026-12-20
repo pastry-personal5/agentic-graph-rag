@@ -67,6 +67,17 @@ Item {
             setup.viewer = Object.assign({}, setup.viewer, {confirmedAccount: "a", confirmedAddress: "one@example.invalid"});
             compare(setup.eligible, true);
             compare(hint.text, "");
+
+            setup.targetAccount = "b";
+            setup.targetAddress = "two@example.invalid";
+            compare(setup.eligible, false);
+            verify(hint.text.includes("Finish importing"));
+            setup.accounts = setup.accounts.concat([{id: "b", address: "two@example.invalid", imported: true}]);
+            compare(setup.eligible, false);
+            verify(hint.text.includes("Switch Google Photos to two@example.invalid"));
+            setup.viewer = {state: "verified", imported: true, kind: "photo", account: "b"};
+            compare(setup.eligible, true);
+            compare(hint.text, "");
         }
 
     }

@@ -630,8 +630,45 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     with_controller(&mut |controller| {
         assert_eq!(controller.search_view().unwrap()["status"], "ready");
         assert_eq!(controller.rows[0].position.id, "match");
-        controller.bind_search(&QString::from(""));
+        controller.refresh_status(true);
     });
+    let raced = receive();
+    assert!(matches!(raced.action, Action::Status(None)));
+    deliver_result(
+        raced,
+        Ok(Reply {
+            root: PathBuf::new(),
+            baseline: 5,
+            started: 5,
+            observed: 6,
+            data: Data::Status(Some(agr_domain::status::Snapshot::default())),
+        }),
+    );
+    with_controller(&mut |mut controller| {
+        assert!(controller.status_snapshot.is_none());
+        assert!(controller.status_failed);
+        controller.as_mut().refresh_status(false);
+        controller.refresh_status(false);
+    });
+    let current = receive();
+    assert!(matches!(current.action, Action::Status(None)));
+    at_new_revision(
+        current,
+        Data::Status(Some(agr_domain::status::Snapshot::default())),
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(controller.status_revision, Some(5));
+        assert!(controller.status_snapshot.is_some());
+        controller.refresh_status(false);
+    });
+    let old_status = receive();
+    assert!(matches!(old_status.action, Action::Status(Some(5))));
+    with_controller(&mut |controller| controller.bind_search(&QString::from("")));
+    at_new_revision(
+        old_status,
+        Data::Status(Some(agr_domain::status::Snapshot::default())),
+    );
+    with_controller(&mut |controller| assert!(controller.status_snapshot.is_none()));
     with_controller(&mut |controller| {
         assert!(controller.accounts.is_empty());
         assert!(controller.rows.is_empty());

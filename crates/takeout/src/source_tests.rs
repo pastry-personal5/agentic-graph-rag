@@ -679,3 +679,40 @@ fn a_canceled_job_stops_hashing_copying_and_verifying() {
         );
     }
 }
+
+#[test]
+fn counts_takeout_file_entries_before_decoding() {
+    use agr_domain::import::TakeoutFileCounts;
+
+    let directory = TempDirectory::new();
+    let mut files = vec![];
+    let photo = jpeg(1);
+    pair(&mut files, ENGLISH, "photo.JPG", photo.clone());
+    pair(&mut files, &format!("{ENGLISH}/Album"), "copy.jpg", photo);
+    pair(&mut files, ENGLISH, "video.MOV", b"damaged video".to_vec());
+    file(&mut files, format!("{ENGLISH}/unrecognized.bin"), vec![1]);
+    pair(
+        &mut files,
+        &format!("{ENGLISH}/Trash"),
+        "deleted.png",
+        jpeg(2),
+    );
+    file(&mut files, "Takeout/Drive/other.jpg".into(), jpeg(3));
+    write_folder(&directory.0, &files);
+    let expected = TakeoutFileCounts {
+        photos: 2,
+        videos: 1,
+        other: 1,
+    };
+    assert_eq!(
+        open(Selection::Folder(directory.0.clone()))
+            .unwrap()
+            .file_counts(),
+        expected
+    );
+    for (extension, write) in [("zip", write_zip as fn(&Path, &Files)), ("tgz", write_tgz)] {
+        let parts = write_parts(&directory.0, extension, &files, 2, write);
+        let source = open(Selection::Archives(parts)).unwrap();
+        assert_eq!(source.file_counts(), expected);
+    }
+}

@@ -5,6 +5,7 @@ import QtQuick
 QtObject {
     id: panes
 
+    property string targetAccount: ""
     required property var controller
     required property var history
     required property var activeJobs
@@ -29,6 +30,7 @@ QtObject {
     readonly property Component setupPane: Component {
         IndexSetup {
             setup: panes.setup
+            account: setup.pending?.account ?? (panes.targetAccount || setup.account || "")
             onEstimateRequested: account => panes.controller.estimateIndex(account)
             onStartRequested: account => panes.controller.startIndex(account)
         }

@@ -10,6 +10,7 @@ Button {
     property bool quiet: false
     property bool compact: false
     property bool wrapCaption: false
+    property int captionAlignment: quiet ? Text.AlignLeft : Text.AlignHCenter
     implicitHeight: compact ? Math.max(24, implicitContentHeight + topPadding + bottomPadding) : 36
     leftPadding: compact ? 8 : quiet ? 11 : 12
     rightPadding: leftPadding
@@ -41,7 +42,7 @@ Button {
             font.weight: root.highlighted ? Font.DemiBold : Font.Normal
             color: !root.enabled || root.quiet ? root.palette.placeholderText
                 : root.highlighted ? "#201638" : root.palette.buttonText
-            horizontalAlignment: root.quiet ? Text.AlignLeft : Text.AlignHCenter
+            horizontalAlignment: root.captionAlignment
             Accessible.ignored: true
 
             Binding {
