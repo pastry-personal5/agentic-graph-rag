@@ -10,13 +10,17 @@ ScrollView {
 
     property var geoapify: null
     required property var job
+    required property var recent
     required property var issues
     required property var duplicates
     required property string chooseError
     property bool available: true
     property int defaultLimit: 10000
-    readonly property bool running: job.state === "running"
-    readonly property bool measured: job.phase === "importing" && (job.progress?.total ?? 0) > 0
+    readonly property bool running: job?.state === "running"
+    readonly property bool measured: words.measuresImportEntries(job)
+    readonly property bool wide: availableWidth >= 920
+    readonly property bool reportColumns: availableWidth >= 680
+    readonly property int knownFailures: (job?.progress?.failed ?? 0) + (job?.calls?.failed ?? 0)
     signal commandRequested(string command, var job)
     signal moreIssuesRequested(bool failed)
     signal moreDuplicatesRequested()
@@ -43,8 +47,8 @@ ScrollView {
 
         Label {
             Layout.fillWidth: true
-            Layout.preferredWidth: 190
-            Layout.maximumWidth: 190
+            Layout.preferredWidth: 150
+            Layout.maximumWidth: 150
             Layout.alignment: Qt.AlignTop
             wrapMode: Text.WordWrap
             text: fact.label
@@ -74,6 +78,7 @@ ScrollView {
         Label {
             text: list.title
             font.weight: Font.DemiBold
+            font.pointSize: 11
             Accessible.role: Accessible.Heading
         }
         Repeater {
@@ -86,11 +91,12 @@ ScrollView {
                 text: modelData.path ? words.issue(modelData.code) + "\n" + modelData.path : words.issue(modelData.code)
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                font.pixelSize: 13
+                font.pointSize: 11
             }
         }
         ShellButton {
             visible: list.page.more
+            font.pointSize: 11
             text: qsTr("Show more")
             Accessible.name: qsTr("%1, %2").arg(text).arg(list.title)
             onClicked: list.moreRequested()
@@ -103,9 +109,9 @@ ScrollView {
 
         ColumnLayout {
             id: content
-            x: 45
+            x: (parent.width - width) / 2
             y: 27
-            width: Math.min(760, parent.width - 90)
+            width: Math.min(1170, parent.width - 48)
             spacing: 18
 
             Label {
@@ -116,24 +122,29 @@ ScrollView {
                 Accessible.role: Accessible.Heading
             }
 
-            Pane {
-                id: card
+            GridLayout {
                 Layout.fillWidth: true
-                padding: 24
-                background: Rectangle {
-                    radius: 10
-                    color: card.palette.alternateBase
-                    border.color: card.palette.mid
-                }
+                columns: root.wide ? 2 : 1
+                rowSpacing: 16
+                columnSpacing: 16
 
-                ColumnLayout {
-                    width: card.availableWidth
-                    spacing: 10
+                ProgressCard {
+                    id: card
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 385
+                    title: qsTr("Progress")
+                    helpName: "importProgressHelp"
+                    helpText: qsTr("The bar counts committed export entries. A full bar can still be followed by titles, descriptions, or export verification.")
+                    onInfoOpening: {
+                        activity.closeInfo()
+                        usage.closeInfo()
+                    }
 
                     Label {
                         objectName: "importAccount"
                         Layout.fillWidth: true
-                        text: GoogleAccounts.display(root.job.account)
+                        text: GoogleAccounts.display(root.job?.account ?? "")
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         font.pixelSize: 17
@@ -142,7 +153,7 @@ ScrollView {
                     Label {
                         objectName: "importStatus"
                         Layout.fillWidth: true
-                        text: words.status(root.job)
+                        text: root.job ? words.status(root.job) : ""
                     }
                     ProgressBar {
                         objectName: "importProgressBar"
@@ -151,16 +162,16 @@ ScrollView {
                         indeterminate: !root.measured
                         palette.highlight: card.palette.accent
                         value: root.measured ? root.job.progress.cursor / root.job.progress.total : 0
-                        Accessible.name: qsTr("Import progress")
+                        Accessible.name: qsTr("Export entries processed")
                     }
                     Label {
                         objectName: "importReason"
                         Layout.fillWidth: true
                         visible: text !== ""
-                        text: words.outcome(root.job)
+                        text: root.job ? words.outcome(root.job) : ""
                         textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
-                        color: root.job.state === "done" ? card.palette.text : "#f0cb93"
+                        color: root.job?.state === "done" ? card.palette.text : "#f0cb93"
                     }
                     Label {
                         Layout.fillWidth: true
@@ -178,13 +189,45 @@ ScrollView {
                         color: "#f0cb93"
                     }
 
-                    JobCalls {
-                        Layout.fillWidth: true
-                        job: root.job
-                        defaultLimit: root.defaultLimit
-                        available: root.available
-                        onAnalyzeRequested: root.commandRequested("new_analysis", null)
-                        onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
+                    Fact {
+                        Layout.topMargin: 10
+                        label: root.job?.folder ? qsTr("Export folder") : qsTr("Export parts")
+                        value: root.job?.names?.join("\n") ?? ""
+                    }
+                    Fact {
+                        visible: root.job?.started != null
+                        label: qsTr("Started")
+                        value: root.job?.started ? words.when(root.job.started) : ""
+                    }
+                    Fact {
+                        visible: Boolean(root.job?.progress)
+                        label: qsTr("Entries processed")
+                        value: qsTr("%L1 of %L2 entries").arg(root.job?.progress?.cursor ?? 0).arg(root.job?.progress?.total ?? 0)
+                    }
+                    Fact {
+                        visible: Boolean(root.job?.progress)
+                        label: qsTr("Added to the library")
+                        value: qsTr("%L1").arg(root.job?.progress?.added ?? 0)
+                    }
+                    Fact {
+                        visible: Boolean(root.job?.progress)
+                        label: qsTr("Already in the library")
+                        value: qsTr("%L1").arg(root.job?.progress?.reused ?? 0)
+                    }
+                    Fact {
+                        visible: Boolean(root.job?.progress)
+                        label: qsTr("Skipped")
+                        value: qsTr("%L1").arg(root.job?.progress?.skipped ?? 0)
+                    }
+                    Fact {
+                        visible: (root.job?.progress?.suppressed ?? 0) > 0
+                        label: qsTr("Previously removed")
+                        value: qsTr("%L1").arg(root.job?.progress?.suppressed ?? 0)
+                    }
+                    Fact {
+                        visible: (root.job?.progress?.failed ?? 0) > 0
+                        label: qsTr("Problems")
+                        value: qsTr("%L1").arg(root.job?.progress?.failed ?? 0)
                     }
                     JobControls {
                         id: controls
@@ -196,7 +239,7 @@ ScrollView {
                     }
                     ShellButton {
                         objectName: "continueWithoutCapturePlacesButton"
-                        visible: root.job.state === "stopped" && (root.job.reason?.startsWith("place_") ?? false)
+                        visible: root.job?.state === "stopped" && (root.job.reason?.startsWith("place_") ?? false)
                         enabled: root.available
                         text: qsTr("Continue without capture places…")
                         onClicked: root.commandRequested("continue_without_capture_places", root.job)
@@ -210,62 +253,97 @@ ScrollView {
                         font.pixelSize: 12
                     }
 
-                    Fact {
-                        Layout.topMargin: 10
-                        label: root.job.folder ? qsTr("Export folder") : qsTr("Export parts")
-                        value: root.job.names.join("\n")
+                }
+
+                ImportRecentActivity {
+                    id: activity
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 475
+                    Layout.rowSpan: root.wide ? 2 : 1
+                    jobId: root.job?.id ?? ""
+                    recent: root.recent
+                    onInfoOpening: {
+                        card.closeInfo()
+                        usage.closeInfo()
                     }
-                    Fact {
-                        visible: root.job.started !== null
-                        label: qsTr("Started")
-                        value: words.when(root.job.started)
+                }
+
+                ProgressCard {
+                    id: usage
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 385
+                    title: qsTr("AI Usage")
+                    helpName: "importUsageHelp"
+                    helpText: qsTr("The limit applies to metered AI calls. Descriptions written counts the items with a saved title and description.")
+                    onInfoOpening: {
+                        card.closeInfo()
+                        activity.closeInfo()
                     }
-                    Fact {
-                        visible: root.job.progress !== null
-                        label: qsTr("Checkpoint")
-                        value: qsTr("%L1 of %L2 entries").arg(root.job.progress?.cursor ?? 0).arg(root.job.progress?.total ?? 0)
-                    }
-                    Fact {
-                        visible: root.job.progress !== null
-                        label: qsTr("Added to the library")
-                        value: qsTr("%L1").arg(root.job.progress?.added ?? 0)
-                    }
-                    Fact {
-                        visible: root.job.progress !== null
-                        label: qsTr("Already in the library")
-                        value: qsTr("%L1").arg(root.job.progress?.reused ?? 0)
-                    }
-                    Fact {
-                        visible: root.job.progress !== null
-                        label: qsTr("Skipped")
-                        value: qsTr("%L1").arg(root.job.progress?.skipped ?? 0)
-                    }
-                    Fact {
-                        visible: (root.job.progress?.suppressed ?? 0) > 0
-                        label: qsTr("Previously removed")
-                        value: qsTr("%L1").arg(root.job.progress?.suppressed ?? 0)
+
+                    JobCalls {
+                        Layout.fillWidth: true
+                        job: root.job
+                        defaultLimit: root.defaultLimit
+                        available: root.available
+                        onAnalyzeRequested: root.commandRequested("new_analysis", null)
+                        onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
                     }
                 }
             }
 
-            ImportDuplicates {
-                objectName: "importDuplicates"
+            GridLayout {
                 Layout.fillWidth: true
-                visible: root.job.state === "done" && root.duplicates.ready
-                page: root.duplicates
-                onMoreRequested: root.moreDuplicatesRequested()
-            }
-            IssueList {
-                objectName: "failedEntries"
-                title: qsTr("Could not be imported (%L1)").arg(root.job.progress?.failed ?? page.rows.length)
-                page: root.issues.failed
-                onMoreRequested: root.moreIssuesRequested(true)
-            }
-            IssueList {
-                objectName: "importNotices"
-                title: qsTr("Notices")
-                page: root.issues.notices
-                onMoreRequested: root.moreIssuesRequested(false)
+                columns: root.reportColumns ? 2 : 1
+                rowSpacing: 16
+                columnSpacing: 16
+
+                ProgressReportCard {
+                    objectName: "importProblemsCard"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 400
+                    visible: root.issues.failed.rows.length > 0 || root.issues.notices.rows.length > 0
+                    title: root.knownFailures > 0 ? qsTr("Problems (%L1)").arg(root.knownFailures) : qsTr("Problems")
+                    reportKey: root.job?.id ?? ""
+
+                    IssueList {
+                        id: failedEntries
+                        objectName: "failedEntries"
+                        title: (root.job?.calls?.failed ?? 0) > 0
+                            ? qsTr("Items with errors (%L1)").arg(root.knownFailures)
+                            : qsTr("Could not be imported (%L1)").arg(root.knownFailures || page.rows.length)
+                        page: root.issues.failed
+                        onMoreRequested: root.moreIssuesRequested(true)
+                    }
+                    IssueList {
+                        id: importNotices
+                        objectName: "importNotices"
+                        title: qsTr("Notices")
+                        page: root.issues.notices
+                        onMoreRequested: root.moreIssuesRequested(false)
+                    }
+                }
+
+                ProgressReportCard {
+                    objectName: "importDuplicatesCard"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 400
+                    visible: root.job?.state === "done" && root.duplicates.ready
+                    title: root.duplicates.total > 0 ? qsTr("Duplicates (%L1)").arg(root.duplicates.total)
+                        : qsTr("Duplicates")
+                    reportKey: root.job?.id ?? ""
+
+                    ImportDuplicates {
+                        objectName: "importDuplicates"
+                        Layout.fillWidth: true
+                        page: root.duplicates
+                        showHeading: false
+                        onMoreRequested: root.moreDuplicatesRequested()
+                    }
+                }
             }
         }
     }

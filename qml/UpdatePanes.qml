@@ -15,6 +15,7 @@ QtObject {
     required property var history
     required property var activeJobs
     required property var opened
+    required property var slideshow
     required property var geoapify
     required property int defaultLimit
     required property bool available
@@ -77,6 +78,8 @@ QtObject {
 
         UpdateProgress {
             job: panes.opened.job
+            playback: panes.slideshow.session?.id === panes.opened.id && job?.state === "running"
+                ? panes.slideshow.state ?? "" : ""
             geoapify: panes.geoapify
             defaultLimit: panes.defaultLimit
             available: panes.available

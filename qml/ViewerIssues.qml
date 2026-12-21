@@ -10,16 +10,20 @@ ColumnLayout {
     required property var page
     required property bool failed
     property bool analysis: false
+    property bool compact: false
     signal moreRequested()
 
     visible: (page.rows?.length ?? 0) > 0
     spacing: 8
+
+    Label { id: defaultLabel; visible: false }
 
     JobText { id: words }
 
     Label {
         text: root.analysis ? qsTr("Problems") : root.failed ? qsTr("Items that could not be read") : qsTr("Notices")
         font.weight: Font.DemiBold
+        font.pointSize: root.compact ? 11 : defaultLabel.font.pointSize
         Accessible.role: Accessible.Heading
     }
 
@@ -55,13 +59,16 @@ ColumnLayout {
                 Label {
                     text: capture.title
                     textFormat: Text.PlainText
-                    elide: Text.ElideRight
+                    elide: root.compact ? Text.ElideNone : Text.ElideRight
+                    wrapMode: root.compact ? Text.Wrap : Text.NoWrap
+                    font.pointSize: root.compact ? 11 : defaultLabel.font.pointSize
                     Layout.fillWidth: true
                 }
 
                 Label {
                     Layout.fillWidth: true
                     text: words.issue(row.modelData.code)
+                    font.pointSize: root.compact ? 11 : defaultLabel.font.pointSize
                     wrapMode: Text.WordWrap
                     color: palette.placeholderText
                 }
@@ -72,6 +79,7 @@ ColumnLayout {
     ShellButton {
         visible: root.page.more ?? false
         text: qsTr("Show more")
+        font.pointSize: root.compact ? 11 : defaultLabel.font.pointSize
         onClicked: root.moreRequested()
     }
 }

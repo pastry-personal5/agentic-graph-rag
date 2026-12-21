@@ -73,6 +73,22 @@ Item {
             mouseClick(browser.page, 200, 30)
         }
 
+        function test_slideshowCounterFollowsTheActiveRun() {
+            browser.updateSession = {id: "old", updateProgress: {processed: 33}};
+            const status = findChild(browser, "slideshowStatus");
+            verify(status);
+            browser.slideshow = {state: "describing", seconds: 15,
+                session: {id: "live", updateProgress: {processed: 2}}};
+            tryCompare(status, "text", "Writing title and description… · 15 seconds · 2 visited");
+            browser.updateSession = {id: "another", updateProgress: {processed: 77}};
+            browser.slideshow = {state: "paused", seconds: 15,
+                session: {id: "live", updateProgress: {processed: 2}}};
+            tryCompare(status, "text", "Paused · 15 seconds · 2 visited");
+            browser.slideshow = {state: "downloading", seconds: 15,
+                session: {id: "live", updateProgress: {processed: 3}}};
+            tryCompare(status, "text", "Downloading photo… · 15 seconds · 3 visited");
+        }
+
         function test_keepsThePageWhenALinkOrRedirectIsBlocked_data(): var {
             return [{tag: "link", to: "http://127.0.0.1:18732/link", shown: "127.0.0.1:18732"},
                 {tag: "redirect", to: "/redirect", shown: "127.0.0.1:18732"},

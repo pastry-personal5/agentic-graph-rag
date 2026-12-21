@@ -70,15 +70,15 @@ ColumnLayout {
 
     GridLayout {
         visible: root.editable
-        Layout.fillWidth: root.analysis
-        columns: root.analysis && root.width < 435 ? 1 : 2
+        Layout.fillWidth: true
+        columns: root.width < 435 ? 1 : 2
         columnSpacing: 10
         rowSpacing: 8
 
         CallLimitField {
             id: field
-            Layout.fillWidth: root.analysis
-            adaptive: root.analysis
+            Layout.fillWidth: true
+            adaptive: true
             defaultLimit: root.defaultLimit
             showEstimate: false
             spent: (root.calls.used ?? 0) + (root.calls.reserved ?? 0)

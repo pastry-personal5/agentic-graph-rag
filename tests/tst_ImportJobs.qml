@@ -738,6 +738,93 @@ Item {
             tryCompare(control("history-saved"), "highlighted", true)
         }
 
+        function test_runningImportKeepsEntryProgressAndRefreshesSavedText() {
+            const job = jobs.row("live", "running", {
+                phase: "importing", progress: {cursor: 1, total: 4, added: 1, reused: 0, skipped: 0, failed: 0}
+            });
+            jobs.publish([job]);
+            shell.runJob("view_progress", job);
+            const pane = control("importProgress");
+            const bar = within(pane, "importProgressBar");
+            const status = within(pane, "importStatus");
+            tryCompare(bar, "value", 0.25);
+            const update = (result, described) => {
+                const row = Object.assign({}, job, {
+                    phase: "describing",
+                    progress: Object.assign({}, job.progress, {cursor: 4, added: 4}),
+                    calls: {described: described}
+                });
+                jobs.opened = JSON.stringify({id: job.id, job: row, recent: {
+                    photo: {id: "latest-photo", kind: "photo", image: ""},
+                    text: result
+                }});
+            };
+            update(null, 0);
+            tryCompare(status, "text", "Running · Writing titles and descriptions · 100%");
+            compare(bar.indeterminate, false);
+            const title = within(pane, "importRecentTitle");
+            tryCompare(title, "text", "No title or description generated yet");
+
+            const video = {id: "first", media: "video", kind: "video", title: "Opening frames",
+                description: "A long description of the opening frames. ".repeat(90)};
+            update(video, 1);
+            tryCompare(title, "text", video.title);
+            compare(within(pane, "importRecentTextSource").text, "From a video");
+            const description = within(pane, "importRecentDescription");
+            compare(description.text, video.description);
+
+            description.forceActiveFocus();
+            update({id: "second", media: "latest-photo", kind: "photo", title: "Photo title",
+                description: "The saved photo description."}, 2);
+            tryCompare(within(pane, "descriptionsWritten"), "text", "2 descriptions written");
+            compare(title.text, video.title);
+            const showLatest = within(pane, "importShowLatest");
+            verify(showLatest.visible);
+            showLatest.clicked();
+            tryCompare(title, "text", "Photo title");
+            compare(description.text, "The saved photo description.");
+        }
+
+        function test_importProgressInfoOverlaysAreExclusive() {
+            const job = jobs.row("live", "running");
+            jobs.publish([job]);
+            shell.runJob("view_progress", job);
+            const progress = control("importProgressHelp");
+            const recent = control("importRecentHelp");
+            progress.clicked();
+            tryCompare(progress.popup, "visible", true);
+            recent.clicked();
+            tryCompare(recent.popup, "visible", true);
+            tryCompare(progress.popup, "visible", false);
+            recent.clicked();
+            tryCompare(recent.popup, "visible", false);
+        }
+
+        function test_reportCardsScrollIndependentlyDuringPaging() {
+            const job = jobs.row("reports", "done");
+            const issue = id => ({id, code: "damaged_entry", path: "Folder/Long item " + id});
+            const duplicate = id => ({id, kind: "photo", instant: null, image: "", accounts: ["a@example.com"]});
+            jobs.history = JSON.stringify({rows: [job], more: false});
+            const problems = Array.from({length: 28}, (_, index) => issue("issue-" + index));
+            const duplicates = Array.from({length: 24}, (_, index) => duplicate("copy-" + index));
+            const showProblems = rows => {
+                jobs.issues = JSON.stringify({failed: {rows, more: true}, notices: {rows: [], more: false}});
+            };
+            showProblems(problems);
+            showDuplicates({total: 40, more: true, rows: duplicates});
+            shell.runJob("view_progress", job);
+            const problemScroll = control("importProblemsCardScroll").contentItem;
+            const duplicateScroll = control("importDuplicatesCardScroll").contentItem;
+            tryVerify(() => problemScroll.contentHeight > problemScroll.height);
+            tryVerify(() => duplicateScroll.contentHeight > duplicateScroll.height);
+            problemScroll.contentY = 110;
+            duplicateScroll.contentY = 65;
+            showProblems([...problems, issue("next")]);
+            showDuplicates({total: 40, more: true, rows: [...duplicates, duplicate("next")]});
+            tryCompare(problemScroll, "contentY", 110);
+            tryCompare(duplicateScroll, "contentY", 65);
+        }
+
         function test_issuesSeparateFailuresFromNotices() {
             const job = jobs.row("job", "done", {progress: {cursor: 3, total: 3, added: 1, reused: 0, skipped: 2, failed: 120}});
             jobs.history = JSON.stringify({rows: [job], more: false});

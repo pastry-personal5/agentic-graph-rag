@@ -108,6 +108,7 @@ ScaffoldWindow {
         onTriggered: root.refreshGeoapify()
     }
 
+    readonly property var slideshow: JSON.parse(jobController.slideshow ?? "{}")
     readonly property var openedUpdate: JSON.parse(jobController.openedUpdate ?? '{"id":"","job":null}')
     readonly property var indexHistory: JSON.parse(jobController.indexHistory ?? '{"rows":[],"more":false}')
     readonly property var indexSetup: JSON.parse(jobController.indexSetup ?? "{}")
@@ -760,7 +761,7 @@ ScaffoldWindow {
             controller: root.viewerController
             startUrl: root.browserStartUrl
             updateSession: root.openedUpdate.job
-            slideshow: JSON.parse(root.jobController.slideshow ?? "{}")
+            slideshow: root.slideshow
             calls: root.importSelection
             upgradeRequired: root.importUpgrade
             separatorColor: root.separatorColor
@@ -943,6 +944,7 @@ ScaffoldWindow {
         history: root.updateHistory
         activeJobs: root.activeJobs
         opened: root.openedUpdate
+        slideshow: root.slideshow
         geoapify: root.geoapify
         defaultLimit: root.importSelection.callLimit ?? 10000
         available: root.jobsAvailable

@@ -8,6 +8,7 @@ ScrollView {
     id: root
 
     property var geoapify: null
+    property string playback: ""
     required property var job
     required property var confirmed
     required property var likely
@@ -19,6 +20,7 @@ ScrollView {
     signal moreCopiesRequested(bool likely)
     signal moreIssuesRequested(bool failed)
     readonly property var progress: job?.updateProgress ?? ({})
+    readonly property bool reportColumns: availableWidth >= 680
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -40,7 +42,10 @@ ScrollView {
             Accessible.role: Accessible.Heading
         }
 
-        Label { text: root.job ? words.status(root.job) : "" }
+        Label {
+            objectName: "updateStatus"
+            text: root.job ? [words.status(root.job), words.playbackPhase(root.playback)].filter(Boolean).join(" · ") : ""
+        }
 
         JobCalls {
             job: root.job
@@ -67,7 +72,7 @@ ScrollView {
 
         ProgressBar {
             Layout.fillWidth: true
-            visible: root.job?.state === "running"
+            visible: root.job?.state === "running" && root.playback !== "paused"
             indeterminate: true
             Accessible.name: qsTr("Update progress")
         }
@@ -87,7 +92,10 @@ ScrollView {
             onClicked: root.commandRequested("cancel_job", root.job)
         }
 
-        Label { text: qsTr("%L1 visited").arg(root.progress.processed ?? 0) }
+        Label {
+            objectName: "updateVisited"
+            text: qsTr("%L1 visited").arg(root.progress.processed ?? 0)
+        }
         Label { text: qsTr("%L1 added").arg(root.progress.added ?? 0) }
         Label { text: qsTr("%L1 matched").arg(root.progress.matched ?? 0) }
         Label {
@@ -99,34 +107,61 @@ ScrollView {
             text: qsTr("%L1 previously removed").arg(root.progress.suppressed ?? 0)
         }
 
-        ImportDuplicates {
+        GridLayout {
             Layout.fillWidth: true
-            visible: root.confirmed.ready ?? false
-            mode: "confirmed"
-            page: root.confirmed
-            onMoreRequested: root.moreCopiesRequested(false)
-        }
+            columns: root.reportColumns ? 2 : 1
+            rowSpacing: 16
+            columnSpacing: 16
 
-        ViewerIssues {
-            Layout.fillWidth: true
-            page: root.failed
-            failed: true
-            onMoreRequested: root.moreIssuesRequested(true)
-        }
+            ProgressReportCard {
+                objectName: "updateProblemsCard"
+                title: (root.progress.failed ?? 0) > 0 ? qsTr("Problems (%L1)").arg(root.progress.failed) : qsTr("Problems")
+                reportKey: root.job?.id ?? ""
+                visible: (root.failed.rows?.length ?? 0) > 0 || (root.notices.rows?.length ?? 0) > 0
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: 390
 
-        ViewerIssues {
-            Layout.fillWidth: true
-            page: root.notices
-            failed: false
-            onMoreRequested: root.moreIssuesRequested(false)
-        }
+                ViewerIssues {
+                    Layout.fillWidth: true
+                    compact: true
+                    page: root.failed
+                    failed: true
+                    onMoreRequested: root.moreIssuesRequested(true)
+                }
+                ViewerIssues {
+                    Layout.fillWidth: true
+                    compact: true
+                    page: root.notices
+                    failed: false
+                    onMoreRequested: root.moreIssuesRequested(false)
+                }
+            }
 
-        ImportDuplicates {
-            Layout.fillWidth: true
-            visible: root.likely.ready ?? false
-            mode: "likely"
-            page: root.likely
-            onMoreRequested: root.moreCopiesRequested(true)
+            ProgressReportCard {
+                objectName: "updateDuplicatesCard"
+                title: qsTr("Duplicates")
+                reportKey: root.job?.id ?? ""
+                visible: Boolean(root.confirmed.ready || root.likely.ready)
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: 390
+
+                ImportDuplicates {
+                    Layout.fillWidth: true
+                    visible: root.confirmed.ready ?? false
+                    mode: "confirmed"
+                    page: root.confirmed
+                    onMoreRequested: root.moreCopiesRequested(false)
+                }
+                ImportDuplicates {
+                    Layout.fillWidth: true
+                    visible: root.likely.ready ?? false
+                    mode: "likely"
+                    page: root.likely
+                    onMoreRequested: root.moreCopiesRequested(true)
+                }
+            }
         }
     }
 }

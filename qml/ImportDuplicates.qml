@@ -11,6 +11,7 @@ ColumnLayout {
 
     required property var page
     property string mode: "import"
+    property bool showHeading: true
     readonly property string heading: mode === "likely" ? qsTr("Likely copies")
         : mode === "confirmed" ? qsTr("Confirmed copies") : qsTr("Duplicates")
     readonly property string summary: mode === "likely"
@@ -26,12 +27,15 @@ ColumnLayout {
     spacing: 6
 
     Label {
+        visible: root.showHeading
         text: root.heading
+        font.pointSize: 11
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
     }
     Label {
         objectName: "duplicatesSummary"
+        font.pointSize: 11
         Layout.fillWidth: true
         text: root.summary
         textFormat: Text.PlainText
@@ -97,7 +101,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: row.title
                     textFormat: Text.PlainText
-                    elide: Text.ElideRight
+                    wrapMode: Text.Wrap
+                    font.pointSize: 11
                     Accessible.ignored: true
                 }
                 Label {
@@ -107,7 +112,7 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: palette.placeholderText
-                    font.pixelSize: 11
+                    font.pointSize: 11
                     Accessible.ignored: true
                 }
                 Label {
@@ -119,7 +124,7 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: palette.placeholderText
-                    font.pixelSize: 11
+                    font.pointSize: 11
                     Accessible.ignored: true
                 }
             }
@@ -128,6 +133,7 @@ ColumnLayout {
 
     ShellButton {
         objectName: "moreDuplicatesButton"
+        font.pointSize: 11
         visible: root.page.more ?? false
         text: qsTr("Show more")
         Accessible.name: qsTr("%1, %2").arg(text).arg(root.heading)
@@ -141,6 +147,6 @@ ColumnLayout {
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         color: palette.placeholderText
-        font.pixelSize: 12
+        font.pointSize: 11
     }
 }

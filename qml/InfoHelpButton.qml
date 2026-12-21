@@ -10,11 +10,11 @@ BitmapButton {
     readonly property alias popup: help
     signal opening()
 
-    implicitWidth: 26
-    implicitHeight: 26
+    implicitWidth: 30
+    implicitHeight: 30
     icon.source: "icons/info.png"
-    icon.width: 15
-    icon.height: 15
+    icon.width: 16
+    icon.height: 16
     onClicked: {
         if (help.visible) {
             help.close()
@@ -31,6 +31,7 @@ BitmapButton {
         y: root.height + 6
         width: 320
         padding: 16
+        margins: 8
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
@@ -41,6 +42,11 @@ BitmapButton {
         }
 
         contentItem: Label {
+            focus: true
+            Keys.onEscapePressed: {
+                help.close()
+                root.forceActiveFocus()
+            }
             text: root.helpText
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap

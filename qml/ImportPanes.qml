@@ -59,6 +59,7 @@ QtObject {
 
         ImportProgress {
             job: panes.opened.job
+            recent: panes.opened.recent ?? null
             geoapify: panes.geoapify
             issues: panes.issues
             duplicates: panes.duplicates

@@ -22,16 +22,10 @@ Pane {
     signal progressRequested(var session)
     signal analyzeRequested()
 
-    function playbackMessage(): string {
-        switch (slideshow.state) {
-        case "pausing": return qsTr("Pausing…")
-        case "paused": return qsTr("Paused")
-        case "stopping": return qsTr("Stopping…")
-        case "downloading": return qsTr("Downloading photo…")
-        case "saving": return qsTr("Saving slide…")
-        default: return qsTr("Playing")
-        }
-    }
+    readonly property var liveSession: slideshow.session ?? session
+    readonly property var resultSession: root.canResume ? session : liveSession
+
+    JobText { id: words }
 
     leftPadding: 24
     rightPadding: 24
@@ -80,7 +74,7 @@ Pane {
         ShellButton {
             objectName: "pauseSlideshowButton"
             visible: root.running && !root.paused
-            enabled: ["playing", "saving", "downloading"].includes(root.slideshow.state)
+            enabled: ["playing", "saving", "downloading", "describing"].includes(root.slideshow.state)
             text: qsTr("Pause slideshow")
             onClicked: root.controlRequested("pause")
         }
@@ -107,21 +101,22 @@ Pane {
         }
 
         ShellButton {
-            visible: !root.running && root.session?.kind === "update"
+            visible: !root.running && root.resultSession?.kind === "update"
             text: qsTr("View progress")
-            onClicked: root.progressRequested(root.session)
+            onClicked: root.progressRequested(root.resultSession)
         }
 
         ShellButton {
-            visible: !root.running && root.session?.state === "done" && (root.session?.calls?.waitingAnalysis ?? 0) > 0
+            visible: !root.running && root.resultSession?.state === "done" && (root.resultSession?.calls?.waitingAnalysis ?? 0) > 0
             text: qsTr("Go to Analyze")
             onClicked: root.analyzeRequested()
         }
 
         Label {
+            objectName: "slideshowStatus"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: root.running ? qsTr("%1 · %L2 seconds · %L3 saved").arg(root.playbackMessage()).arg(root.slideshow.seconds).arg(root.session?.updateProgress?.processed ?? 0)
+            text: root.running ? qsTr("%1 · %L2 seconds · %L3 visited").arg(words.playbackPhase(root.slideshow.state)).arg(root.slideshow.seconds).arg(root.liveSession?.updateProgress?.processed ?? 0)
                 : intervalLabel.visible && !intervalField.validSeconds ? qsTr("Enter a positive whole number of seconds.")
                 : ""
         }

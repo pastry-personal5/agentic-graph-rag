@@ -37,12 +37,30 @@ QtObject {
         return qsTr("%1th").arg(position)
     }
 
+    function measuresImportEntries(job: var): bool {
+        return job?.kind === "import" && job.state === "running" && job.phase !== "checking"
+            && (job.progress?.total ?? 0) > 0
+    }
+
+    function playbackPhase(state: string): string {
+        switch (state) {
+        case "playing": return qsTr("Playing")
+        case "pausing": return qsTr("Pausing…")
+        case "paused": return qsTr("Paused")
+        case "stopping": return qsTr("Stopping…")
+        case "downloading": return qsTr("Downloading photo…")
+        case "saving": return qsTr("Saving slide…")
+        case "describing": return qsTr("Writing title and description…")
+        default: return ""
+        }
+    }
+
     function percent(job: var): string {
         const removal = job.kind === "remove" ? job.analysisProgress : null
         if (removal)
             return qsTr("%L1 of %L2 done").arg(removal.succeeded + removal.skipped).arg(removal.total)
         const progress = job.progress
-        return job.phase === "importing" && progress && progress.total > 0
+        return measuresImportEntries(job)
             ? qsTr("%1%").arg(Math.floor(100 * progress.cursor / progress.total)) : ""
     }
 
