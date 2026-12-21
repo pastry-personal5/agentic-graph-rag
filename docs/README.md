@@ -116,6 +116,9 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M22 architecture](phase-1/milestone-22-ask-architecture.md) | Typed queries, multi-turn graph retrieval, citation verification and answer refresh. |
 | [P1-M22 execution plan](phase-1/milestone-22-ask-execution-plan.md) | Ordered retrieval, grounded synthesis, cache, streaming and qualification stages. |
 | [P1-M22 research](phase-1/milestone-22-ask-research.md) | Agentic GraphRAG over Analyze triples, citation support and qualification experiments. |
+| [P1-M42 overview](phase-1/milestone-42-ai-request-response-storage-overview.md) | Separate AI exchange database, seven-day retention, failure investigation, RL/RLHF and acceptance checks. |
+| [P1-M42 architecture](phase-1/milestone-42-ai-request-response-storage-architecture.md) | Capture boundaries, separate database lifecycle, workflow correlation, feedback and learning examples. |
+| [P1-M42 research](phase-1/milestone-42-ai-request-response-storage-research.md) | Source audit, observability approaches, retention probe, diagnostic metrics and learning readiness. |
 | [P1-M23 overview](phase-1/milestone-23-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |
 | [P1-M23 architecture](phase-1/milestone-23-confirm-moves-and-copies-architecture.md) | Candidates, confirmation commits and the historical filter. |
 | [P1-M24 overview](phase-1/milestone-24-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |

@@ -358,6 +358,16 @@ Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-as
 
 Notes: Scoped graph answers, citation validation, durable question accounting, revision-safe chat and the schema-15 upgrade are complete. The short oMLX qualification, disposable fixtures and native video-citation walkthrough passed. Larger retrieval measurements are part of M27 and full-size live qualification is part of M64. [Implementation evidence](milestone-22-ask-overview.md#implementation-evidence)
 
+### P1-M42 — AI Request and Response Storage
+
+Status: Done
+
+Goal: Persist unredacted AI backend exchanges and workflow outcomes in a separate local database for seven days, to diagnose Analyze failures and poor Ask answers and support later RL or RLHF.
+
+Plan: [Overview](milestone-42-ai-request-response-storage-overview.md) · [Architecture](milestone-42-ai-request-response-storage-architecture.md) · [Research](milestone-42-ai-request-response-storage-research.md)
+
+Notes: The separate seven-day store, receipt recovery, local inspection, and feedback and learning-example commands passed validation. The final live Ask run supported all five baseline questions and returned a complete answer on the held-out case. [Implementation evidence](milestone-42-ai-request-response-storage-overview.md#implementation-evidence)
+
 ### P1-M23 — Confirm Moves and Copies
 
 Status: Planned
@@ -408,7 +418,7 @@ Status: Planned
 
 Goal: Verify the complete [v1.0.0 workflow](../product-behavior.md#intended-capabilities), [GUI acceptance checks](../ux-gui.md#gui-acceptance-checks), [Graph GUI acceptance checks](../ux-graph-gui.md#graph-gui-acceptance-checks), and [trust boundaries](../software-architecture.md#trust-boundaries) on the owner's Mac, including an end-to-end run at the target library size.
 
-Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-scope-by-milestone) and remove their skips.
+Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-scope-by-milestone) and remove their skips. The owner-approved live Ollama exemption applies throughout Phases 1 and 2.
 
 - `test_jobControlsNameTheirAccount` in `tests/tst_ImportJobs.qml`.
 - `disposable_neo4j_imports_a_private_export` with the owner's export.

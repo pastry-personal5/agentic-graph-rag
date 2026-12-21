@@ -6,6 +6,18 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-21 — Completed P1-M42 after automated, disposable Neo4j, and live oMLX validation. The desktop CLI verified seven-day retention and the feedback lifecycle. The recovery fixture reconstructed a missing Analyze publication event exactly once without another inference call. [Implementation evidence](milestone-42-ai-request-response-storage-overview.md#implementation-evidence)
+
+- 2026-12-21 — The owner exempted live Ollama tests throughout Phases 1 and 2, including P1-M64, after M42 captured a pre-existing incomplete Describe result at the local model's prediction limit. [Validation scope](../contribution-guide.md#test-scope-by-milestone)
+
+- 2026-12-21 — Reviewed the P1-M42 plan against the pinned connector and delivered workflows. Fixed the seven-day phase summary and specified capture visibility, delivery correlation, expiry and removal reconciliation, diagnostic experiments, and learning-data readiness. [Research and review](milestone-42-ai-request-response-storage-research.md)
+
+- 2026-12-21 — The owner revised P1-M42 exchange retention to seven days (168 hours). [Updated retention plan](milestone-42-ai-request-response-storage-architecture.md#storage-lifecycle-and-inspection)
+
+- 2026-12-21 — The owner clarified that P1-M42 must use a separate database with three-day retention, and that its exchanges will support future reinforcement learning or RLHF. The plan proposes a dedicated SQLite store and a recent-example and human-feedback contract. [P1-M42 owner decisions](milestone-42-ai-request-response-storage-overview.md#owner-decisions)
+
+- 2026-12-21 — Planned P1-M42 at the owner's request to store AI backend requests and responses without payload redaction or retaining original photos. Use saved exchanges and workflow context to identify causes of Analyze failures and poor Ask answers before subsequent quality improvements. [P1-M42 plan](milestone-42-ai-request-response-storage-overview.md)
+
 - 2026-12-21 — Reviewed P1-M22 and tightened calendar-bound validation, fallback scope and cancellation, retention of expanded graph facts, and similarity coverage. Ask also refreshes account choices when the library changes and keeps the submitted account label on each turn. [P1-M22 implementation evidence](milestone-22-ask-overview.md#implementation-evidence)
 
 - 2026-12-21 — Completed P1-M22 after the final scripted and disposable suites, live oMLX qualification, serial automated validation and native video citation, return and stale-source withdrawal walkthrough. Larger measurements remain with M27 and full-size live acceptance with M64. [P1-M22 acceptance](milestone-22-ask-overview.md#implementation-evidence)
