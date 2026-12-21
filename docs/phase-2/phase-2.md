@@ -1,0 +1,131 @@
+# Phase 2 — Complete and qualify v1.0.0
+
+Status: Active
+
+Finish the photo graph workflows carried over from Phase 1 and qualify v1.0.0 on the owner's Mac. Close out the implemented features first, then deliver the remaining workflows before synthetic scale, recovery, and live acceptance.
+
+## Exit criteria
+
+- Each milestone has recorded acceptance evidence or an owner-approved disposition under the [development process](../development-process.md#definition-of-done).
+- A reproducible run with approximately 100,000 synthetic items records import and retrieval behavior. An isolated restore preserves library identity, durable work, and evidence.
+- The owner verifies the complete [v1.0.0 workflow](../product-behavior.md#intended-capabilities), including account-bound import and update, Browse, Analyze, graph correction, Review, and cited Ask answers. The final run covers deferred keyboard, accessibility, and full-size live checks under the [validation scope](../contribution-guide.md#test-scope-by-milestone).
+
+## Phase 1 handoff
+
+Phase 1 closed on 2026-12-21 with 32 milestones done, three in progress, and eight planned. The [Phase 1 record](../archive/phase-1/phase-1.md#milestones) preserves the original IDs and status at handoff. Existing scope, owner decisions, and evidence carry forward with each plan.
+
+| Phase 1 | Status at handoff | Phase 2 |
+| --- | --- | --- |
+| P1-M31 | In progress | [P2-M17 SQLite Preferences](#p2-m17--sqlite-preferences) |
+| P1-M16 | In progress | [P2-M18 Video Descriptions and Evidence](#p2-m18--video-descriptions-and-evidence) |
+| P1-M40 | In progress | [P2-M19 Status](#p2-m19--status) |
+| P1-M38 | Planned | [P2-M20 Theme Browser](#p2-m20--theme-browser) |
+| P1-M21 | Planned | [P2-M21 Web Research](#p2-m21--web-research) |
+| P1-M23 | Planned | [P2-M22 Confirm Moves and Copies](#p2-m22--confirm-moves-and-copies) |
+| P1-M24 | Planned | [P2-M23 Keyboard Shortcuts](#p2-m23--keyboard-shortcuts) |
+| P1-M25 | Planned | [P2-M24 Review](#p2-m24--review) |
+| P1-M26 | Planned | [P2-M25 Automatic Follow-up Jobs](#p2-m25--automatic-follow-up-jobs) |
+| P1-M27 | Planned | [P2-M27 Scale and Recovery](#p2-m27--scale-and-recovery) |
+| P1-M64 | Planned | [P2-M28 Version 1.0.0 Acceptance](#p2-m28--version-100-acceptance) |
+
+The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--live-video-descriptions). Video similarity and frame indexing stay deferred pending an owner decision on scope.
+
+## Milestones
+
+Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review needs the web evidence, historical filtering, and command routing contracts. Automatic follow-ups need Review's committed-analysis scope.
+
+### P2-M17 — SQLite Preferences
+
+Status: Active
+
+Close the implemented SQLite migration with the target-Mac check in a scratch settings directory. Confirm defaults, legacy JSON cleanup, and restart persistence before the shortcut preferences migration.
+
+[Overview](milestone-17-sqlite-preferences-overview.md) · [Architecture](milestone-17-sqlite-preferences-architecture.md)
+
+### P2-M18 — Video Descriptions and Evidence
+
+Status: Active
+
+Finish the blocked native Takeout Import, Analyze, and Browse walkthrough with a synthetic clip and the qualified oMLX backend. Check progress, Problems, timestamps, selection refresh, and minimum-width rendering.
+
+[Overview](milestone-18-video-descriptions-and-evidence-overview.md) · [Architecture](milestone-18-video-descriptions-and-evidence-architecture.md)
+
+### P2-M19 — Status
+
+Status: Active
+
+Qualify the delivered dashboard's lifecycle counts, native layout, and account-scoped shortcuts. Measure aggregate reads on synthetic libraries. P2-M21 owns the actual web-triple count, and P2-M28 owns full-size live responsiveness.
+
+[Overview](milestone-19-status-overview.md) · [Architecture](milestone-19-status-architecture.md)
+
+### P2-M20 — Theme Browser
+
+Status: Planned
+
+Resolve navigation, grouping, and evidence choices with the owner. Browse bounded themes from current text and effective claims, with tentative visual candidates clearly labeled.
+
+[Overview](milestone-20-theme-browser-overview.md) · [Architecture](milestone-20-theme-browser-architecture.md)
+
+### P2-M21 — Web Research
+
+Status: Planned
+
+Select text and visual providers after the research and owner review. Deliver metered Analyze lookups, reusable evidence, and the Status web-triple count. Qualify the provider contracts before using private inputs.
+
+[Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md)
+
+### P2-M22 — Confirm Moves and Copies
+
+Status: Planned
+
+Confirm likely cross-account transfers, preserve history, and apply historical-record visibility consistently across Browse, Search, Traverse, and Ask before Review depends on it.
+
+[Overview](milestone-22-confirm-moves-and-copies-overview.md) · [Architecture](milestone-22-confirm-moves-and-copies-architecture.md)
+
+### P2-M23 — Keyboard Shortcuts
+
+Status: Planned
+
+Add the command registry, SQLite overrides, and shortcut editor. Verify equivalent menu, button, and keyboard dispatch.
+
+[Overview](milestone-23-keyboard-shortcuts-overview.md) · [Architecture](milestone-23-keyboard-shortcuts-architecture.md) · [Execution plan](milestone-23-keyboard-shortcuts-execution-plan.md)
+
+### P2-M24 — Review
+
+Status: Planned
+
+Publish evidence-backed triple fixes over frozen work sets, honor owner corrections, and support individual and whole-review undo.
+
+[Overview](milestone-24-review-overview.md) · [Architecture](milestone-24-review-architecture.md) · [Execution plan](milestone-24-review-execution-plan.md)
+
+### P2-M25 — Automatic Follow-up Jobs
+
+Status: Planned
+
+Enroll opt-in Analyze and Review jobs from the exact results of a completed job or update. Give each follow-up an independent budget and make enrollment safe to replay.
+
+[Overview](milestone-25-automatic-follow-up-jobs-overview.md) · [Architecture](milestone-25-automatic-follow-up-jobs-architecture.md) · [Execution plan](milestone-25-automatic-follow-up-jobs-execution-plan.md)
+
+### P2-M26 — Live Video Descriptions
+
+Status: Planned
+
+Qualify a verified Google Photos video rendition for foreground Update library. Reuse the Takeout sampling and evidence path once acquisition qualifies. If the source cannot be qualified, record the evidence and get the owner's disposition before release acceptance.
+
+[Overview](milestone-26-live-video-descriptions-overview.md) · [Architecture](milestone-26-live-video-descriptions-architecture.md)
+
+### P2-M27 — Scale and Recovery
+
+Status: Planned
+
+Run the approximately 100,000-item synthetic import and retrieval workload against the delivered feature set. Verify a consistent backup, isolated restore, and safe continuation of stopped work before the full-size live run.
+
+[Overview](milestone-27-scale-and-recovery-overview.md) · [Architecture](milestone-27-scale-and-recovery-architecture.md) · [Execution plan](milestone-27-scale-and-recovery-execution-plan.md)
+
+### P2-M28 — Version 1.0.0 Acceptance
+
+Status: Planned
+
+Complete the deferred checks and qualify one end-to-end owner workflow on the target Mac after synthetic scale and recovery pass. Record the release acceptance evidence and any owner-approved exclusions.
+
+[Overview](milestone-28-version-100-acceptance-overview.md) · [Architecture](milestone-28-version-100-acceptance-architecture.md)

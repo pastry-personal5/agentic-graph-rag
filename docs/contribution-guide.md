@@ -6,7 +6,7 @@ Set up the development environment, validate changes, and contribute code and do
 
 ## Setup and development
 
-The root run and build targets use the [two-crate Cargo workspace](phase-1/milestone-03-scaffolding-architecture.md#build-and-startup).
+The root run and build targets use the project's [Cargo workspace](software-architecture.md#runtime-boundaries).
 
 - A Rust toolchain with Cargo, rustfmt, and Clippy.
 - GNU Make and Python 3 for the development and test-suite targets.
@@ -64,12 +64,12 @@ Individual Rust or Qt Quick tests remain runnable directly through Cargo and `qm
 
 The [owner approved](product-behavior.md#owner-approved-constraints) milestone test exemptions on 2026-12-13 and quick, selective agent testing in P1-M37 on 2026-12-18.
 
-- **Accessibility tests are exempt until P1-M64.** This covers automated and live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings. Keep implementing the [accessibility requirements](ux-gui.md#keyboard-and-accessibility).
-- **Keyboard navigation tests are exempt until P1-M64.** Don't add automated tests or run live checks of moving between or operating controls with the keyboard. Keep implementing the [keyboard requirements](ux-gui.md#keyboard-and-accessibility). Existing tests that press keys while checking other behavior stay in the suite. Where focus goes after an action is ordinary behavior, so keep testing it.
-- **Long-running live tests are exempt until P1-M64.** This covers checks that need a prolonged run of the live app, a live service or a full-size library. Keep running short live checks of the changed behavior. Record a deferred check in the milestone evidence.
-- **Live Ollama tests are exempt throughout Phases 1 and 2.** The owner decided this on 2026-12-21, including P1-M64. Omit `live-ollama` from required completion validation. It remains available for explicitly requested diagnostics. Keep deterministic tests of shared AI behavior and the other applicable live provider suites.
+- **Accessibility tests are exempt until P2-M28.** This covers automated and live checks of accessible names, roles and values, contrast, larger text, and the macOS appearance, Increase Contrast, Reduce Transparency and Reduce Motion settings. Keep implementing the [accessibility requirements](ux-gui.md#keyboard-and-accessibility).
+- **Keyboard navigation tests are exempt until P2-M28.** Don't add automated tests or run live checks of moving between or operating controls with the keyboard. Keep implementing the [keyboard requirements](ux-gui.md#keyboard-and-accessibility). Existing tests that press keys while checking other behavior stay in the suite. Where focus goes after an action is ordinary behavior, so keep testing it.
+- **Long-running live tests are exempt until P2-M28.** This covers checks that need a prolonged run of the live app, a live service or a full-size library. Keep running short live checks of the changed behavior. Record a deferred check in the milestone evidence.
+- **Live Ollama tests are exempt throughout Phases 1 and 2.** The owner decided this on 2026-12-21, including P2-M28. Omit `live-ollama` from required completion validation. It remains available for explicitly requested diagnostics. Keep deterministic tests of shared AI behavior and the other applicable live provider suites.
 - **Skip Neo4j tests that are unrelated to the milestone.** Run a disposable Neo4j test only when the milestone changes what it covers, as listed under [test data](#test-data). Record a skipped test as not applicable in the milestone evidence.
-- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P1-M64")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P1-M64](phase-1/phase-1.md#p1-m64--version-100-acceptance).
+- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P2-M28")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P2-M28](phase-2/phase-2.md#p2-m28--version-100-acceptance).
 - **Keep one test per behavior.** Remove a test when another test already checks the same behavior.
 
 ### Qt Quick validation
@@ -118,7 +118,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 
 For example, `make test-focused SUITES=db-describe,db-analysis` verifies both AI workflows with deterministic replies. `make test-focused SUITES=db-upgrade` verifies a `14-populated` library through an offline backup and upgrade to schema 15. Set `AGR_FIXTURE_FROM` to another supported fixture version (`1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, `6-populated`, `7-populated`, `8-populated`, `9-populated`, `10-populated`, `11-populated`, `12-populated`, or `13-populated`) to test that upgrade.
 
-Live backend suites need a running qualified loopback model. The Ollama default is `http://127.0.0.1:8186`, overridden by `AGR_FIXTURE_OLLAMA_ENDPOINT`. `AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT` selects an additional loopback fixture with an unqualified digest. The oMLX defaults are `http://127.0.0.1:8196` and `Qwen4-35B-A3B-oQ6e-mtp`, overridden by `AGR_FIXTURE_OMLX_ENDPOINT` and `AGR_FIXTURE_OMLX_MODEL`. Set `OMLX_API_KEY` when the isolated oMLX fixture requires authentication. Local inference calls are unmetered by the app. [Backend qualification](phase-1/milestone-15-analyze-architecture.md#ollama-validation)
+Live backend suites need a running qualified loopback model. The Ollama default is `http://127.0.0.1:8186`, overridden by `AGR_FIXTURE_OLLAMA_ENDPOINT`. `AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT` selects an additional loopback fixture with an unqualified digest. The oMLX defaults are `http://127.0.0.1:8196` and `Qwen4-35B-A3B-oQ6e-mtp`, overridden by `AGR_FIXTURE_OMLX_ENDPOINT` and `AGR_FIXTURE_OMLX_MODEL`. Set `OMLX_API_KEY` when the isolated oMLX fixture requires authentication. Local inference calls are unmetered by the app. [Backend qualification](archive/phase-1/milestone-15-analyze-architecture.md#ollama-validation)
 
 ### Direct disposable fixture commands
 
@@ -126,7 +126,7 @@ For an exact scenario not exposed as a suite, use a fresh private Neo4j Communit
 
 List test names with `cargo test --quiet -p <package> -- --list`. The Import, Describe, Analyze, Remove and queue scenarios are in `agr-workflows`; the Update and removal library scenarios are in `agr-desktop`. Run one exact test with `cargo test --quiet -p <package> <full-name> -- --ignored --exact`. Use a fresh instance for every scenario. The focused Takeout names have the prefix `tests::import::disposable_neo4j_import_` in `agr-workflows`; the focused Update names have the prefix `library_tests::update::disposable_neo4j_update_`. Both sets include independent receipt and repair/identity scenarios and retain the umbrella fixtures for deliberately shared-state flows.
 
-For initialization fault points, set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema` or `lost_commit` on the direct fixture command. For an upgrade, run the exact upgrade test once to seed the previous version, run `neo4j-admin database dump` against the stopped fixture service, then restart and run the same test with `AGR_FIXTURE_BACKUP` set to that dump and the same `AGR_FIXTURE_FROM`. Use `--nocapture` for diagnostic query plans or scale results. In P1-M64, run `cargo test --release --quiet disposable_neo4j_imports_a_private_export -- --ignored --nocapture` with `AGR_FIXTURE_EXPORT` set to the selected export. Remove that instance afterward because it contains private metadata and thumbnails.
+For initialization fault points, set `AGR_FIXTURE_INTERRUPT` to `before_schema`, `partial_schema` or `lost_commit` on the direct fixture command. For an upgrade, run the exact upgrade test once to seed the previous version, run `neo4j-admin database dump` against the stopped fixture service, then restart and run the same test with `AGR_FIXTURE_BACKUP` set to that dump and the same `AGR_FIXTURE_FROM`. Use `--nocapture` for diagnostic query plans or scale results. In P2-M28, run `cargo test --release --quiet disposable_neo4j_imports_a_private_export -- --ignored --nocapture` with `AGR_FIXTURE_EXPORT` set to the selected export. Remove that instance afterward because it contains private metadata and thumbnails.
 
 The media files in `tests/fixtures` are synthetic. `tests/fixtures/recorded` holds the native decoder's output for them, which workflow tests replay. After a change to the media adapter or the fixtures, regenerate it with `cargo run -p agr-media --example record_media` and run `SUITES=media`. Image I/O and AVFoundation produced the photo and video fixtures, ImageMagick produced the readable and blurred labels, and the WebP fixture is a one-pixel sample.
 
@@ -137,7 +137,7 @@ After changing QML layouts, bindings, or UI state, run the automated tests and u
 If the CLI reports a capture or input permission problem, compare its hosts with `peekaboo bridge status --verbose --json` and `peekaboo permissions status --all-sources --json`. Check permissions on the host that runs the operation.
 
 1. **Launch and target the app.** Run `cargo run &` or launch the rebuilt `.app` with synthetic data. Identify the app's PID and poll `peekaboo window list --pid "$APP_PID" --json` until the intended window appears. Resolve the ID of each new window or dialog before interacting.
-2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and use the accessibility tree to find controls. In P1-M64, also check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
+2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and use the accessibility tree to find controls. In P2-M28, also check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
 3. **Exercise the change.** Prefer background input using element IDs and a fresh snapshot, such as `peekaboo click --on "$ELEMENT_ID" --snapshot "$SNAPSHOT_ID"`. Confirm field focus with a fresh snapshot before typing. For custom canvas or shader content without an accessible target, use window-relative coordinates from a fresh screenshot of that exact window. Use foreground input only when authorized and needed.
 4. **Verify the result.** Capture again after each action and compare the layout, focus, and state with the expected result. A dispatched action may have changed the UI even if Peekaboo could not confirm it. Observe the window before retrying, and record any checks that remain unverified.
 5. **Clean up.** Even if verification fails, quit only the app instance you launched. Never use a name-wide `pkill`.
@@ -154,7 +154,8 @@ If the CLI reports a capture or input permission problem, compare its hosts with
 ## Document lifecycle
 
 - Outside phase and milestone plans, docs use `Draft`, `Proposal`, `Active`, `Superseded by <link>`, or `Archived`. Proposals are not decisions.
-- Update the status of completed or superseded docs, move them with `git mv` to `docs/archive/`, and fix incoming links. Move completed phase directories to `docs/archive/phases/`. Archived docs are inactive.
+- Move completed or superseded documents to `docs/archive/` with `git mv` when the Git index is writable. Update their status and incoming links as part of the move. Archive closed phase records under `docs/archive/phase-N/`. Keep plans for outstanding work in the active phase.
+- Preserve archived documents. Edit an archived file only when a necessary correction cannot be made in active documentation. Exclude links within archived documents from broken-link checks. Links from active documents to archived references are part of active-document validation.
 - Link to owner decisions from related plans, specifications, and the phase changelog.
 
 ## Commit messages

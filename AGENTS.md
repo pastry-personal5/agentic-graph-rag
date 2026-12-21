@@ -32,6 +32,8 @@ After changing QML layouts, bindings, or UI state, follow the [GUI verification 
 
 Follow the [documentation conventions](docs/contribution-guide.md#documentation).
 
+Edit files under `docs/archive/` only when a necessary correction cannot be made in active documentation. Exclude archived documents from broken-link checks. [Document lifecycle](docs/contribution-guide.md#document-lifecycle)
+
 ## Working efficiently
 
 Use `make test-list` to find suite IDs and their prerequisites. Start with `make test-quick`, use `make test-focused SUITES=...` for the changed module, or `make test-changed` for path-based selection. Set `EXCLUDE=...` to omit unrelated suites explicitly. Successful runs print compact counts and save a private detailed report and logs under `target/test-runs/`. Read only the failing suite's log when needed. Run `make check` and the applicable integration/live suites for completion, and record partial or blocked coverage under the [validation rules](docs/contribution-guide.md#required-validation).

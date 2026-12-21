@@ -1,6 +1,6 @@
 # M18 encoder qualification tools
 
-Run these scripts from the repository root with an Apple silicon Mac and a local Python environment containing PyTorch, Transformers, Pillow and NumPy. Core ML conversion and Python prediction also use Core ML Tools. See the [milestone research note](../../docs/phase-1/milestone-18-image-encoder-research.md) for the measured tool versions, pinned model and dataset revisions, and results. Use an isolated research environment with the approved tools.
+Run these scripts from the repository root with an Apple silicon Mac and a local Python environment containing PyTorch, Transformers, Pillow and NumPy. Core ML conversion and Python prediction also use Core ML Tools. See the [milestone research note](../../docs/archive/phase-1/milestone-18-image-encoder-research.md) for the measured tool versions, pinned model and dataset revisions, and results. Use an isolated research environment with the approved tools.
 
 Set `AGR_BENCH_PY` to that environment's Python executable. All downloaded images, weights, converted packages, intermediate files and detailed results belong in `target/m18-encoder-research/`.
 
@@ -41,7 +41,7 @@ After generating the DINOv2 reference CPU/GPU Core ML embedding matrix, run the 
 python3 scripts/encoder-research/neo4j_retrieval_pilot.py
 ```
 
-The script creates synthetic vectors around the existing 96 original photo embeddings, evaluates exact and approximate cosine retrieval for 30 warmed query anchors across five account scopes, and deletes the disposable service afterwards. Its data directories and ports are independent of the owner's service. Results and server logs go under `target/m18-encoder-research/`. See the [retrieval pilot](../../docs/phase-1/milestone-18-photo-similarity-research.md#neo4j-retrieval-pilot--2026-12-19) for the measured results and limitations.
+The script creates synthetic vectors around the existing 96 original photo embeddings, evaluates exact and approximate cosine retrieval for 30 warmed query anchors across five account scopes, and deletes the disposable service afterwards. Its data directories and ports are independent of the owner's service. Results and server logs go under `target/m18-encoder-research/`. See the [retrieval pilot](../../docs/archive/phase-1/milestone-18-photo-similarity-research.md#neo4j-retrieval-pilot--2026-12-19) for the measured results and limitations.
 
 ## Native parity and independent cutoff qualification
 

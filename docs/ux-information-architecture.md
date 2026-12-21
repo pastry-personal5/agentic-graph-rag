@@ -48,7 +48,7 @@ The table describes the current workspace. Planned layouts are marked and link t
 |---------------------|-----------|--------------|
 | Search · Basic Search | Search results and filters | Query field, item actions and selected-media details. [Basic Search workspace](ux-basic-search-information-architecture.md#workspace) |
 | Search · Basic Search · Similar photos | Ranked photo results, account filter and coverage | Source photo and return action above the shared photo detail layout. |
-| Search · Ask ([planned](phase-1/phase-1.md#p1-m22--ask)) | Hidden | Account scope, chat transcript, evidence and fixed composer. [Ask workspace](ux-ask-information-architecture.md#navigation-and-workspace) |
+| Search · Ask ([planned](archive/phase-1/phase-1.md#p1-m22--ask)) | Hidden | Account scope, chat transcript, evidence and fixed composer. [Ask workspace](ux-ask-information-architecture.md#navigation-and-workspace) |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Browse · Removed items | Side bar: Browse view bar. List pane: hidden. | Removed items with **Allow reimport**. |
@@ -60,11 +60,11 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Index | Index history | Index setup, coverage or progress for a selected Index job. |
 | Analyze · New analysis | Side bar: Analyze view bar. List pane: hidden. | Analysis setup. |
 | Analyze · Analysis history | Side bar: Analyze view bar. List pane: analysis history. | Progress for the selected analysis. |
-| Review | Hidden | Placeholder. [P1-M25](phase-1/phase-1.md#p1-m25--review) adds a history list and setup, progress, and changes views. |
-| Status · Overall ([P1-M40](phase-1/phase-1.md#p1-m40--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
-| Status · Per-account ([P1-M40](phase-1/phase-1.md#p1-m40--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
+| Review | Hidden | Placeholder. [P2-M24](phase-2/phase-2.md#p2-m24--review) adds a history list and setup, progress, and changes views. |
+| Status · Overall ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
+| Status · Per-account ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
 
-Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time. [P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) adds historical-record filtering. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
+Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) adds historical-record filtering. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 
 Item details show the preview, title, source accounts, metadata, description, and findings as available. The toolbar offers **Find similar photos** for photos, **Show in Graph**, and **Remove from library…**. Browse item details use a toolbar with bitmap icons and text, followed by cards for the media preview, findings, capture information, what the item shows, and other metadata. **Show in Graph** opens the same item in Traverse.
 

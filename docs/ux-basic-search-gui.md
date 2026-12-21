@@ -16,7 +16,7 @@ This specification covers the existing saved-text search and similar-photo inter
 
 - Show the source thumbnail or capture time with **Back to search** above the shared detail layout. Show indexing coverage and the account filter above the ranked results. Keep the source in place when selecting other photos in the results.
 - Distinguish an unindexed source, unavailable index, an index that is populating, partial coverage, no similar photos, and a failed read. Offer **Go to Index** when indexing the source could help.
-- Use the same paging, selection, details, and removal controls as saved-text search. **Back to search** restores the prior query and selection. Command–F returns to the text field. [M18 desktop delivery](phase-1/milestone-18-visual-similarity-architecture.md)
+- Use the same paging, selection, details, and removal controls as saved-text search. **Back to search** restores the prior query and selection. Command–F returns to the text field. [M18 desktop delivery](archive/phase-1/milestone-18-visual-similarity-architecture.md)
 
 ## Acceptance walkthrough
 

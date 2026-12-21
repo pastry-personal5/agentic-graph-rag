@@ -15,7 +15,7 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Google Photos button | Open Google Photos | `openGooglePhotosButton` | `open_google_photos_button` | Toolbar button that opens the embedded browser. |
 | Google Photos browser | Google Photos | `googlePhotosBrowser` | `google_photos_browser` | Embedded browser for signing in, switching accounts and opening a starting item for a library update. |
 | Close Google Photos button | Close Google Photos | `closeGooglePhotosButton` | `close_google_photos_button` | Closes the browser view and returns to the current destination. |
-| Google Photos status | — | `googlePhotosStatus` | `google_photos_status` | Line above the page that names the signed-in account, the open item or the next step. [States](phase-1/milestone-09-google-photos-browser-architecture.md#viewer-states) |
+| Google Photos status | — | `googlePhotosStatus` | `google_photos_status` | Line above the page that names the signed-in account, the open item or the next step. [States](archive/phase-1/milestone-09-google-photos-browser-architecture.md#viewer-states) |
 | Google Photos site | — | `googlePhotosSite` | `google_photos_site` | Current site host, or the host of a link that the app blocked. |
 | Reload button | Reload | `reloadGooglePhotosButton` | `reload_google_photos_button` | Loads the current page again, including after the page stops working. |
 | Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Collapsible left rail or labeled sidebar for switching destinations and opening Settings. |
@@ -28,7 +28,7 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Index destination | Index | `indexDestination` | `index_destination` | Index retained photo thumbnails for local visual similarity. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
 | Review destination | Review | `reviewDestination` | `review_destination` | Placeholder for checking and automatically fixing graph triples in the planned Review workflow. |
-| Status destination | Status | `statusDestination` | `status_destination` | Account-level coverage and processing status. [P1-M40](phase-1/phase-1.md#p1-m40--status) |
+| Status destination | Status | `statusDestination` | `status_destination` | Account-level coverage and processing status. [P2-M19](phase-2/phase-2.md#p2-m19--status) |
 | Status view bar | Status views | `statusViewBar` | `status_view_bar` | Bitmap buttons for Overall and Per-account. |
 | Overall table | Overall | `statusOverallTable` | `status_overall_table` | Sortable account counts and unique-library summary. |
 | Per-account cards | Per-account | `statusAccountCards` | `status_account_cards` | Coverage, source and eligible-work details. |

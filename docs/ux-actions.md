@@ -2,7 +2,7 @@
 
 Status: Active
 
-This catalog defines app command IDs, display names, target contexts, explanations, and factory shortcuts. The current app provides Command–F for **Find photos** and Command–Comma for **Settings**. User-editable shortcuts are planned for [P1-M24](phase-1/phase-1.md#p1-m24--keyboard-shortcuts).
+This catalog defines app command IDs, display names, target contexts, explanations, and factory shortcuts. The current app provides Command–F for **Find photos** and Command–Comma for **Settings**. User-editable shortcuts are planned for [P2-M23](phase-2/phase-2.md#p2-m23--keyboard-shortcuts).
 
 ## Action rules
 
@@ -31,7 +31,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Search | `open_search` | Main window | None | Open the Search destination. |
 | Find photos | `find_photos` | Main window | ⌘F | Open Basic Search in the Search destination and focus the search field. |
 | Ask a question | `ask_a_question` | Main window | None | Open the Ask view in the Search destination and focus the chat composer. |
-| Ask about this item | `ask_about_item` | Basic Search item details | None | Open Ask with the selected photo or video as a visible composer reference, subject to the Ask account scope. [P1-M22](phase-1/phase-1.md#p1-m22--ask) |
+| Ask about this item | `ask_about_item` | Basic Search item details | None | Open Ask with the selected photo or video as a visible composer reference, subject to the Ask account scope. [P1-M22](archive/phase-1/phase-1.md#p1-m22--ask) |
 | Open Browse | `open_browse` | Main window | None | Open the library timeline. |
 | Open Traverse | `open_graph` | Main window | None | Open the graph destination. |
 | Show in Graph | `show_in_graph` | Item details | None | Focus the selected photo or video in Traverse. |
@@ -51,8 +51,8 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Update | `open_update_library` | Main window | None | Open the library update destination. |
 | Open Index | `open_index` | Main window | None | Open the photo indexing destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
-| Open Review | `open_review` | Main window | None | Open the Review placeholder. [P1-M25](phase-1/phase-1.md#p1-m25--review) adds the review workflow. |
-| Open Status | `open_status` | Main window | None | Open the account coverage dashboard. [P1-M40](phase-1/phase-1.md#p1-m40--status) |
+| Open Review | `open_review` | Main window | None | Open the Review placeholder. [P2-M24](phase-2/phase-2.md#p2-m24--review) adds the review workflow. |
+| Open Status | `open_status` | Main window | None | Open the account coverage dashboard. [P2-M19](phase-2/phase-2.md#p2-m19--status) |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
 | Open Item | `open_update_item` | Update progress | None | Open the stopped update’s last saved item, or its starting item if no step was saved, in the embedded browser. |
 | Close Google Photos | `close_google_photos` | Google Photos browser | None | Return to the previous destination while retaining the browser session. |
@@ -63,7 +63,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Resolve corrections… | `resolve_correction_merge` | Problems | None | Choose which owner corrections an interrupted import will carry into the merged record. |
 | View progress | `view_progress` | Activity, Jobs or Problems entry | None | Open the referenced job or update session in its destination. |
 | Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the single selected photo, with indexing guidance when its vector is unavailable. |
-| Correct details… | `correct_details` | Item details or Graph details for a media item or claim | None | Open the correction sheet for one photo or video and its findings. [P1-M20](phase-1/milestone-20-owner-corrections-overview.md) |
+| Correct details… | `correct_details` | Item details or Graph details for a media item or claim | None | Open the correction sheet for one photo or video and its findings. [P1-M20](archive/phase-1/milestone-20-owner-corrections-overview.md) |
 | Review… | `review_items` | Item details or multiple selection | None | Open the review setup with the selected items. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
 | Remove selected from library… | `remove_selected_from_library` | Browse or Search selection | None | Open the confirmation sheet for removing items from the selected date groups or list results in one job. |

@@ -102,7 +102,7 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 - The account must use the address you entered in **Import**. Capitalization does not matter, but dots and plus tags do.
 - Open the item from the main Photos timeline. Albums, search results and shared items cannot start an update.
-- The browser allows HTTPS links to `*.google.com` and the [additional sign-in endpoints](phase-1/milestone-09-google-photos-browser-architecture.md#page-policy). It blocks new windows, unsolicited downloads, and camera, microphone, location or notification requests. The slideshow downloads only the current photo through its verified update session.
+- The browser allows HTTPS links to `*.google.com` and the [additional sign-in endpoints](archive/phase-1/milestone-09-google-photos-browser-architecture.md#page-policy). It blocks new windows, unsolicited downloads, and camera, microphone, location or notification requests. The slideshow downloads only the current photo through its verified update session.
 - To sign out, use the account menu on the Google page. The app keeps the session in the private folder `~/Library/Application Support/Agentic Graph RAG/browser`. To remove it completely, quit the app and delete that folder.
 
 ## Browse by capture time
@@ -132,11 +132,11 @@ If an import stops for conflicting owner edits, select **Resolve corrections…*
 
 ## Planned Review workflow
 
-In [P1-M25](phase-1/phase-1.md#p1-m25--review), open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to check the findings against the media and apply fixes. Open **Changes** to see the evidence and reasons. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes. Owner corrections take precedence over AI findings. [Review](product-behavior.md#review)
+In [P2-M24](phase-2/phase-2.md#p2-m24--review), open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to check the findings against the media and apply fixes. Open **Changes** to see the evidence and reasons. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes. Owner corrections take precedence over AI findings. [Review](product-behavior.md#review)
 
 ## Index photos for visual similarity
 
-Provision the approved DINOv2 Core ML package outside the app checkout. Keep the model package intact at `~/Library/Application Support/Agentic Graph RAG/Models/dinov2.mlpackage` or launch the app with `AGR_DINOV2_MODEL` set to its absolute path. The app verifies the qualified artifact before loading it. The upstream DINOv2 weights and license notices are listed in the [encoder research](phase-1/milestone-18-image-encoder-research.md#conversion-and-artifact-provenance).
+Provision the approved DINOv2 Core ML package outside the app checkout. Keep the model package intact at `~/Library/Application Support/Agentic Graph RAG/Models/dinov2.mlpackage` or launch the app with `AGR_DINOV2_MODEL` set to its absolute path. The app verifies the qualified artifact before loading it. The upstream DINOv2 weights and license notices are listed in the [encoder research](archive/phase-1/milestone-18-image-encoder-research.md#conversion-and-artifact-provenance).
 
 Open **Index**, select **All accounts** or an individual account, and choose **Start indexing**. The job uses retained thumbnails, runs on this Mac and uses zero metered calls. **Stop** keeps progress and **Resume** continues the same work set. New imports and updated thumbnails become eligible for a later Index job. If indexing fails, select **View progress** in Problems to see the job. Import or update photos to repair missing thumbnails.
 
@@ -146,7 +146,7 @@ Select a photo in Browse or Search and choose **Find similar photos**. The accou
 
 Open **Search → Basic Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
 
-Choose **All accounts** or one account above the results. Select an item to see its preview and available detail cards, such as **Findings**, **Captured on**, **Shows**, and **Other metadata**. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](phase-1/milestone-17-photo-search-overview.md)
+Choose **All accounts** or one account above the results. Select an item to see its preview and available detail cards, such as **Findings**, **Captured on**, **Shows**, and **Other metadata**. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](archive/phase-1/milestone-17-photo-search-overview.md)
 
 ## Ask about your library
 
@@ -182,7 +182,7 @@ The bitmap task buttons open the corresponding account's existing setup. Import 
 
 ## Manage your library
 
-[P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts and a filter for historical source records. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
+[P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts and a filter for historical source records. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 In **Browse** or **Search**, select an item and choose **Remove from library…** above its preview. The confirmation lists every affected account.
 
@@ -200,7 +200,7 @@ The planned automatic follow-up options will queue a separate Analyze job after 
 
 ## Diagnostics
 
-App diagnostics are stored in `~/Library/Logs/Agentic Graph RAG/` with seven-day retention. Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` before launch to change the minimum log level. From the repository root, `make run-trace` enables TRACE. [Application diagnostics](phase-1/milestone-03-scaffolding-architecture.md#application-diagnostics)
+App diagnostics are stored in `~/Library/Logs/Agentic Graph RAG/` with seven-day retention. Set `AGENTIC_GRAPH_RAG_LOG_LEVEL` before launch to change the minimum log level. From the repository root, `make run-trace` enables TRACE. [Application diagnostics](archive/phase-1/milestone-03-scaffolding-architecture.md#application-diagnostics)
 
 Find `component=ai_backend` and match `call_id` to follow a request through its response. Inference traces show input sizes, elapsed time, outcome, and diagnostic codes. Model listing and capability checks report result counts and readiness stages. Logs exclude prompts, model output, image data, profile paths, and credentials.
 

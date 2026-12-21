@@ -21,7 +21,7 @@ This specification describes the dark-only macOS interface in Qt Quick. Mileston
 
 [Main window layout](ux-information-architecture.md#main-window-layout) · [Apple HIG: Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) · [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) · [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 
-The Status destination sits immediately above Settings. Its side bar has bitmap buttons for **Overall** and **Per-account**. Overall shows a sortable table of account coverage, current Analyze and planned web-search triple counts, the latest recorded Takeout photo and video file counts, and a unique library summary. Per-account shows an account selector with Library, Descriptions and places, Analysis, and Indexing cards. The Library card includes the Takeout scan time and counts. Missing scan records display an em dash. Both views offer account-scoped bitmap task setup shortcuts with accessible names and tooltips. [P1-M40](phase-1/milestone-40-status-overview.md)
+The Status destination sits immediately above Settings. Its side bar has bitmap buttons for **Overall** and **Per-account**. Overall shows a sortable table of account coverage, current Analyze and planned web-search triple counts, the latest recorded Takeout photo and video file counts, and a unique library summary. Per-account shows an account selector with Library, Descriptions and places, Analysis, and Indexing cards. The Library card includes the Takeout scan time and counts. Missing scan records display an em dash. Both views offer account-scoped bitmap task setup shortcuts with accessible names and tooltips. [P2-M19](phase-2/milestone-19-status-overview.md)
 
 ## Bottom pane
 
@@ -41,7 +41,7 @@ Keep a short status summary visible in the collapsed strip. Include the number o
 
 ## Keyboard and accessibility
 
-VoiceOver support and verification are out of scope under the [project accessibility decision](product-behavior.md#owner-approved-constraints). Other accessibility tests are [deferred to P1-M64](contribution-guide.md#test-scope-by-milestone). The requirements below still apply.
+VoiceOver support and verification are out of scope under the [project accessibility decision](product-behavior.md#owner-approved-constraints). Other accessibility tests are [deferred to P2-M28](contribution-guide.md#test-scope-by-milestone). The requirements below still apply.
 
 - The macOS menu bar provides navigation, graph commands, job controls, and standard editing commands. Command–F invokes **Find photos** when search is available, and Command–Comma opens **Settings**. **Open Search** selects the destination independently of query availability. [Action catalog](ux-actions.md#action-catalog)
 - With macOS Keyboard Navigation enabled, let Tab and Shift–Tab move through visible controls in reading order, arrow keys move within lists, and Space or Return activate controls as appropriate. Keep focus visible and distinct from selection, including when the selected row is in an inactive pane. Restore focus to the invoking control after dismissing a temporary view, or to a stable control in the same region if the original control is gone.
@@ -66,15 +66,15 @@ For P1-M22, put **Basic Search** and **Ask** in the 44-point vertical Search vie
 - In Google Photos order, put the account selector, the **Remove selected from library…** icon and the list in the list pane.
 - Show the list pane as a single column of thumbnails at full pane width, each with one caption line: the capture time, then the title when there is one. Mark selected items with a fill and checkmark. Use a separate focus ring. Report whole-view selection while the total is being counted. Put the selected count and the three-dot **More** menu in the list header, with **Select all**, **Clear selection** and **Remove selected from library…**
 - Preserve selection by item ID when the item remains in the current view. If it falls outside the view, explain why and clear its details so actions apply only to a visible selection. Show unknown capture times, unverified positions and gaps in the relevant view. [Timeline rules](product-behavior.md#import-and-timeline-order)
-- Show the title in Browse’s preview card and show the source accounts in **Other metadata**. Present map credits as small gray text with bitmap buttons that confirm the destination before opening the website. [P1-M23 Confirm Moves and Copies](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies) adds move history and the **Historical record** badge and filter. Historical records are hidden by default.
-- In Browse, show the supporting elapsed timestamps next to each video finding backed by frames from that video. [P1-M16 Browse design](phase-1/milestone-16-video-descriptions-and-evidence-architecture.md#browse-and-validation-order)
+- Show the title in Browse’s preview card and show the source accounts in **Other metadata**. Present map credits as small gray text with bitmap buttons that confirm the destination before opening the website. [P2-M22 Confirm Moves and Copies](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) adds move history and the **Historical record** badge and filter. Historical records are hidden by default.
+- In Browse, show the supporting elapsed timestamps next to each video finding backed by frames from that video. [P2-M18 Browse design](phase-2/milestone-18-video-descriptions-and-evidence-architecture.md#browse-and-validation-order)
 - Use bitmap icons with text in the item toolbar. [Browse and graph links](ux-graph-gui.md#browse-and-graph-links)
-- Confirm a bulk removal in the same sheet. State the item count and the selected ranges, and how many items also have copies in other accounts. Make **Cancel** the default. Confirming queues a **Remove** job, which shows its progress in **Jobs** with **Stop**, **Resume** and **Cancel**. When a job with committed removals finishes, stops, is canceled, or fails, Browse and any open **Removed items** list refresh automatically. [Bulk removal](phase-1/milestone-35-browse-layout-and-bulk-removal-overview.md)
+- Confirm a bulk removal in the same sheet. State the item count and the selected ranges, and how many items also have copies in other accounts. Make **Cancel** the default. Confirming queues a **Remove** job, which shows its progress in **Jobs** with **Stop**, **Resume** and **Cancel**. When a job with committed removals finishes, stops, is canceled, or fails, Browse and any open **Removed items** list refresh automatically. [Bulk removal](archive/phase-1/milestone-35-browse-layout-and-bulk-removal-overview.md)
 - Label removal **Remove from library…**. Confirm it in a window-attached sheet with a removal button and a safe default that cancels. Explain that removal clears local analysis and corrections while leaving the item in Google Photos. In **Removed items**, explain that **Allow reimport** makes the item eligible for a future import or update. [Removal rules](product-behavior.md#import-and-timeline-order)
 
 [Apple HIG: Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields) · [Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts) · [Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets)
 
-- Place **Correct details…** in Browse and Search item actions and in Traverse details for a media node or claim. Use a shared window-attached form with Cancel as the default. Preserve the draft when the save outcome is uncertain and offer reload when a target is stale. [P1-M20](phase-1/milestone-20-owner-corrections-overview.md)
+- Place **Correct details…** in Browse and Search item actions and in Traverse details for a media node or claim. Use a shared window-attached form with Cancel as the default. Preserve the draft when the save outcome is uncertain and offer reload when a target is stale. [P1-M20](archive/phase-1/milestone-20-owner-corrections-overview.md)
 
 ## Exploring the graph
 
@@ -90,7 +90,7 @@ See the [Graph GUI specification](ux-graph-gui.md) for Traverse controls, naviga
 - Use **Open Google Photos** for sign-in, switching accounts and opening a starting item in the main Google Photos timeline. Keep the embedded browser session and open item when the owner returns to the app. Provide a visible **Close Google Photos** action. When the account is unclear, ask for confirmation before starting the session. If the account changes during playback, stop the session and explain which account is required. [Viewer research](archive/research/p1-m1/google-photos.md#what-worked-in-bu) · [Update rules](product-behavior.md#import-and-timeline-order)
 - Show the source account and checkpoint in progress views and the source account in both histories. Report items added and descriptions written separately with text labels. When the job is done, show how many items are waiting for analysis and offer **Go to Analyze**.
 - In the progress view of a finished import, show **Duplicates**: how many of its items other accounts also hold, then each item with its preview, capture time and every account. Mark items whose accounts recorded different dates or captions. Say when there is nothing to list or no other account to compare. Never show a filename.
-- For [P1-M23](phase-1/phase-1.md#p1-m23--confirm-moves-and-copies), in **Confirm moves and copies**, show the source and destination accounts and the evidence for each possible move or copy before confirmation. Let the owner confirm clear matches in batches and ambiguous matches individually. Returning to the job restores its selection. [Moves and copies between accounts](product-behavior.md#bulk-movement-between-accounts)
+- For [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies), in **Confirm moves and copies**, show the source and destination accounts and the evidence for each possible move or copy before confirmation. Let the owner confirm clear matches in batches and ambiguous matches individually. Returning to the job restores its selection. [Moves and copies between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 [Apple HIG: Progress indicators](https://developer.apple.com/design/human-interface-guidelines/progress-indicators)
 
@@ -102,7 +102,7 @@ See the [Graph GUI specification](ux-graph-gui.md) for Traverse controls, naviga
 
 See [visual similarity in Traverse](ux-graph-gui.md#visual-similarity) for graph controls and details.
 
-[P1-M18 architecture](phase-1/milestone-18-visual-similarity-architecture.md)
+[P1-M18 architecture](archive/phase-1/milestone-18-visual-similarity-architecture.md)
 
 ## Analyzing the library
 
@@ -116,7 +116,7 @@ See [visual similarity in Traverse](ux-graph-gui.md#visual-similarity) for graph
 
 ## Reviewing the graph
 
-The **Review** destination currently shows a placeholder. The requirements below apply to [P1-M25](phase-1/phase-1.md#p1-m25--review).
+The **Review** destination currently shows a placeholder. The requirements below apply to [P2-M24](phase-2/phase-2.md#p2-m24--review).
 
 - In **Review**, show **New review** with an **Items** choice of **Not reviewed** or **All analyzed items**, an **Account** choice and optional **From** and **To** capture dates. Default to items not reviewed across all accounts. Show the matching count beside **Start review**.
 - **Review…** in Browse or Search opens the same setup with **Selected items** chosen and hides the account and date filters. Show the count, and offer **Choose by filter** to return to the filters. The review starts only from **Start review**.
@@ -136,13 +136,13 @@ Apply the shared queue controls to Takeout imports, Index, Analyze, bulk removal
 
 - Show the state as text on every job: **Queued**, **Running**, **Stopped**, **Done**, **Failed** or **Canceled**. Add the position to a queued job, such as “Queued · 2nd”.
 - In Takeout Import and Analyze setup, and in the browser bar before starting an update, place a **Call limit** field filled with the default above the Start button. Beside it, show the estimated calls, such as “At least 120 calls”, or explain why there is no estimate yet. Warn without blocking when the limit is below the estimate. Offer **Use default** after the owner changes it.
-- For the planned P1-M26 follow-up, place the checkbox below the call limit. It reads **Analyze new items when done** in Import and Update library and **Review when done** in Analyze, and is off by default. A foreground update can launch the separate Analyze job when it finishes and the option is enabled. When it is on, show a **Follow-up call limit** field below it, filled with the default, with the same estimate and warning as **Call limit**. Explain that the follow-up is a separate job. In the originating progress view, show the planned follow-up. In the follow-up, name the job or session it came from.
+- For the planned P2-M25 follow-up, place the checkbox below the call limit. It reads **Analyze new items when done** in Import and Update library and **Review when done** in Analyze, and is off by default. A foreground update can launch the separate Analyze job when it finishes and the option is enabled. When it is on, show a **Follow-up call limit** field below it, filled with the default, with the same estimate and warning as **Call limit**. Explain that the follow-up is a separate job. In the originating progress view, show the planned follow-up. In the follow-up, name the job or session it came from.
 - When another job is running, keep the Start button available and explain beside it that the new job will join the queue.
 - Offer only the controls valid for the current state. Include the job kind and account in each control's accessible name, since several jobs can show the same buttons. **Stop** and **Resume** act immediately. Explain beside **Stop** that the job can be resumed and the next queued job will run.
 - **Cancel job…** opens a window-attached sheet with **Keep job** as the safe default and **Cancel job** as the confirming button. Explain that the job cannot be resumed and that saved results stay in the library.
 - For a stopped job, show the reason and what resolves it. Keep **Resume** disabled until the cause is resolved. After a call limit, show an editable **Call limit** for the job beside its call usage, and enable **Resume** once the value is above the calls used and reserved. The same field is available while a job is queued.
 - Keep call usage visible and distinguish a reached call limit from a failed job. Use a determinate indicator when the total is known. Otherwise show ongoing work and counts without a percentage.
-- Show **Stopped** when Geoapify blocks a required capture-place lookup in Import or Update library. Show the reason, what was saved, and **Resume** when the app can retry. Include the next eligible lookup time when known. Keep this status separate from the job's AI call usage. [P1-M34 stop and resume](phase-1/milestone-34-photo-capture-place-architecture.md#automatic-stop-and-resume)
+- Show **Stopped** when Geoapify blocks a required capture-place lookup in Import or Update library. Show the reason, what was saved, and **Resume** when the app can retry. Include the next eligible lookup time when known. Keep this status separate from the job's AI call usage. [P1-M34 stop and resume](archive/phase-1/milestone-34-photo-capture-place-architecture.md#automatic-stop-and-resume)
 - In the stopped Takeout job's progress view, offer **Continue without capture places…**. The confirmation defaults to **Stop and resume later**. Confirming skips pending and remaining lookups for that import and keeps saved places and descriptions.
 - Keep focus on the job when its state changes. If the focused control disappears, move focus to the next available control for that job.
 
@@ -156,13 +156,13 @@ Apply the shared queue controls to Takeout imports, Index, Analyze, bulk removal
 - Use a settings card when related controls benefit from a shared heading and boundary. Use the **Task assignments** card for the AI assignment table and its bulk assignment action. Keep standalone controls such as **Default call limit** as plain rows.
 - Use simple, single-color bitmap icons for familiar [backend table actions](ux-settings-information-architecture.md#ai-backends-layout). Match the existing Settings icons in scale and visual weight. Supply standard and Retina PNGs. Place the bitmap inside the standard button with a clear pointer target, visible focus, and consistent hover, pressed, and disabled states on dark surfaces. Give each icon-only button a tooltip and an accessible name that identifies its action and row. Use visible text for actions whose scope needs explanation, such as **Apply backend to all tasks…**.
 - Let the owner choose a saved backend item for each [AI task category](ux-settings-information-architecture.md#ai-task-layout) and apply a single backend to all tasks in one action. Show model and reasoning effort selectors for Codex assignments when supported. Send task data to the selected backend without a further prompt. Keep backend modes that can read files or run commands off by default and explain the implications next to their controls. [AI processing](product-behavior.md#ai-processing)
-- Put **Default call limit** in **AI Task**. The selected job’s progress view shows actual usage. **Web search** currently shows a placeholder. Independent text and visual provider controls are planned for [P1-M21](phase-1/phase-1.md#p1-m21--web-research). [Call accounting](product-behavior.md#ai-processing)
+- Put **Default call limit** in **AI Task**. The selected job’s progress view shows actual usage. **Web search** currently shows a placeholder. Independent text and visual provider controls are planned for [P2-M21](phase-2/phase-2.md#p2-m21--web-research). [Call accounting](product-behavior.md#ai-processing)
 
 [Apple HIG: Settings](https://developer.apple.com/design/human-interface-guidelines/settings) · [Menus](https://developer.apple.com/design/human-interface-guidelines/menus)
 
 ### Keyboard Shortcuts
 
-The category currently shows a placeholder. The editor and custom shortcuts below are the [P1-M24 design](phase-1/phase-1.md#p1-m24--keyboard-shortcuts).
+The category currently shows a placeholder. The editor and custom shortcuts below are the [P2-M23 design](phase-2/phase-2.md#p2-m23--keyboard-shortcuts).
 
 - Show one row per [app action](ux-actions.md#action-catalog) in the [keyboard shortcuts table](ux-settings-information-architecture.md#keyboard-shortcuts-layout). Use compact 11 pt system text by default. Honor larger text settings and let rows grow to fit. Keep text legible on dark surfaces and give buttons enough room for clear pointer targets and focus indicators.
 - Use macOS key notation in **Original** and **Current**. Show one shortcut per line in **Current**. Place a bitmap minus button beside each shortcut. **Remove shortcut** immediately removes only that binding and returns focus to **Current**. Show **None** without a minus button for an empty list.
@@ -179,7 +179,7 @@ Use Qt Quick Controls for standard buttons, fields, menus and progress controls.
 
 ## GUI acceptance checks
 
-Verify these interactions on the target Mac as each feature becomes available. See the [Graph GUI acceptance checks](ux-graph-gui.md#graph-gui-acceptance-checks) for Traverse scenarios. Checks for the shortcut editor, Review, and automatic follow-up jobs apply when their milestones deliver them. Leave the [accessibility and keyboard navigation checks](contribution-guide.md#test-scope-by-milestone) for P1-M64.
+Verify these interactions on the target Mac as each feature becomes available. See the [Graph GUI acceptance checks](ux-graph-gui.md#graph-gui-acceptance-checks) for Traverse scenarios. Checks for the shortcut editor, Review, and automatic follow-up jobs apply when their milestones deliver them. Leave the [accessibility and keyboard navigation checks](contribution-guide.md#test-scope-by-milestone) for P2-M28.
 
 | Scenario | Expected result |
 |----------|-----------------|

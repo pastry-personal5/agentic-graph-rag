@@ -26,10 +26,10 @@ Search → Basic Search
         └── Title, Findings, Captured on, Shows and Other metadata
 ```
 
-Saved-text results use the current canonical media record. Matching uses saved titles, descriptions, permitted imported captions, current capture-place labels, and effective findings. The account selector limits eligible copies and imported captions. One result represents each matching canonical item. [M17 search contract](phase-1/milestone-17-photo-search-architecture.md#search-contract)
+Saved-text results use the current canonical media record. Matching uses saved titles, descriptions, permitted imported captions, current capture-place labels, and effective findings. The account selector limits eligible copies and imported captions. One result represents each matching canonical item. [M17 search contract](archive/phase-1/milestone-17-photo-search-architecture.md#search-contract)
 
 ## Similar photos
 
-Similarity uses the same list and content panes. The list contains the account filter, indexing coverage and ranked photos. The content pane identifies the source photo and offers **Back to search** above the selected result's details. Selecting a result changes the preview while the source stays fixed. Returning restores the text query, matching results and previous selection where they remain valid. [M18 similarity design](phase-1/milestone-18-visual-similarity-architecture.md)
+Similarity uses the same list and content panes. The list contains the account filter, indexing coverage and ranked photos. The content pane identifies the source photo and offers **Back to search** above the selected result's details. Selecting a result changes the preview while the source stays fixed. Returning restores the text query, matching results and previous selection where they remain valid. [M18 similarity design](archive/phase-1/milestone-18-visual-similarity-architecture.md)
 
 **Show in Graph** opens the selected item's graph in Traverse. The list and detail panes preserve their state on return when the items remain available. [Traverse workspace](ux-graph-information-architecture.md#traverse-workspace)

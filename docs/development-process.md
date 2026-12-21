@@ -6,7 +6,7 @@ Work is organized into numbered phases and milestones.
 
 ## Structure and status
 
-- A **phase** is a product increment with a goal and exit criteria. Status: `Planned`, `Active`, or `Done`.
+- A **phase** is a product increment with a goal and exit criteria. Its status is `Planned`, `Active`, `Done`, or `Closed`. Use `Closed` when the owner moves its outstanding work to the next phase.
 - A **milestone** is a small, verifiable step that fits one reviewable change or short series. Numbering restarts per phase. Status: `Planned`, `Active`, `Done`, or `Dropped`.
 - IDs use `P<phase>-M<milestone>` (for example, `P1-M2`).
 - Keep one active phase and follow its milestones in order unless its plan says otherwise.
@@ -21,6 +21,8 @@ A milestone is done when:
 3. Affected docs and its phase-doc status are updated in the same change.
 
 A phase is done when every milestone is `Done` or `Dropped` and its exit criteria hold.
+
+When closing a phase with a handoff, record the outstanding exit criteria in the successor phase. Retain the original milestone IDs, handoff statuses, and links to the successor plans in the closed phase record. See the [archive rules](contribution-guide.md#document-lifecycle).
 
 ## Plan files
 
