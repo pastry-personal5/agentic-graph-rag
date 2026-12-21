@@ -110,6 +110,7 @@ fn import(
             if let Some(outcome) = sampled {
                 return Ok(outcome);
             }
+            let describe_progress = progress(&attempt);
             let source = std::sync::Mutex::new(&mut attempt);
             let next = crate::describe::run(
                 service,
@@ -144,6 +145,7 @@ fn import(
                         Err(_) => Preparation::Stop(Outcome::LibraryLost),
                     })
                 },
+                || report(Phase::Describing, describe_progress),
             );
             match next {
                 Some(Outcome::Waiting(_) | Outcome::CallLimit) => text_outcome = next,
@@ -171,6 +173,7 @@ fn import(
         settled(&cancel, || {
             attempt.run_batch(library, cursor, &key, MAX_BATCH_ENTRIES)
         })?;
+        report(Phase::Importing, progress(&attempt));
     }
     report(Phase::Verifying, progress(&attempt));
     while attempt.repair_thumbnails(library)? > 0 {}

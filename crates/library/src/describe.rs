@@ -179,8 +179,8 @@ pub(super) fn stage_photo(
     )?;
     transaction.run(
         "MATCH (j:AGRJob|AGRUpdateSession {id: $job})
-         SET j.calls_described = coalesce(j.calls_described, 0) + 1",
-        json!({"job": job.id}),
+         SET j.calls_described = coalesce(j.calls_described, 0) + 1, j.latest_description = $description",
+        json!({"job": job.id, "description": key}),
     )?;
     writes::advance_visible(transaction)?;
     Ok(Some(
@@ -568,8 +568,8 @@ pub(super) fn stage_frame(
     )?;
     transaction.run(
         "MATCH (j:AGRJob|AGRUpdateSession {id: $job})
-         SET j.calls_described = coalesce(j.calls_described, 0) + 1",
-        json!({"job": job.id}),
+         SET j.calls_described = coalesce(j.calls_described, 0) + 1, j.latest_description = $description",
+        json!({"job": job.id, "description": parent}),
     )?;
     writes::advance_visible(transaction)?;
     Ok(Some(

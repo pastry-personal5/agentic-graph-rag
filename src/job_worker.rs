@@ -95,6 +95,10 @@ pub enum Command {
         act: Act,
     },
     View(String),
+    ImportActivity {
+        id: String,
+        request: u64,
+    },
     RefreshPlaceJobs,
     History(Kind, Option<(u64, String)>),
     DeleteImportHistory(String),
@@ -173,6 +177,13 @@ pub enum Update {
         id: String,
         view: Option<View>,
     },
+    ImportActivity {
+        epoch: u64,
+        id: String,
+        request: u64,
+        root: PathBuf,
+        activity: Option<agr_library::ImportActivity>,
+    },
     Issues {
         epoch: u64,
         id: String,
@@ -225,7 +236,14 @@ pub enum Update {
         value: Option<serde_json::Value>,
     },
     /// A command did not apply, or its outcome could not be confirmed.
+    Checkpoint {
+        epoch: u64,
+        id: String,
+        generation: u64,
+        checkpoint: agr_domain::jobs::UpdateCheckpoint,
+    },
     Playback {
+        run: Option<(u64, String, u64)>,
         state: &'static str,
         seconds: u32,
     },
@@ -345,6 +363,7 @@ impl Service {
                         self.join_foreground(run);
                     }
                     self.publish_update(epoch, &id);
+                    self.with_queue(Command::RefreshPlaceJobs);
                 }
                 Command::UpdateChanged { epoch, id } => self.publish_update(epoch, &id),
                 Command::Upgrade(backup) => self.upgrade(&backup),
@@ -704,6 +723,17 @@ impl Service {
                     Err(error) => Err(error),
                 };
                 view.map(|view| self.send(Update::View { epoch, id, view }))
+            }
+            Command::ImportActivity { id, request } => {
+                let activity = open.library.import_activity(&id).ok();
+                self.send(Update::ImportActivity {
+                    epoch,
+                    id,
+                    request,
+                    root: open.library.root().to_owned(),
+                    activity,
+                });
+                Ok(())
             }
             Command::RefreshPlaceJobs => queue.publish(),
             Command::History(kind, after) => {

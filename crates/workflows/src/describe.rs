@@ -25,6 +25,7 @@ pub fn run(
     claim: &Claim,
     cancel: &Cancel,
     original: impl Fn(&Lease, &Profile, &[PhotoFormat]) -> Result<Preparation, StoreError> + Sync,
+    settled: impl Fn(),
 ) -> Option<Outcome> {
     let store = Jobs(library.clone());
     match store.pending_photos(claim) {
@@ -78,26 +79,30 @@ pub fn run(
         throttle: preferences.throttle,
         cancel,
     }
-    .run_prepared(claim, |lease, profile| {
-        let (formats, version) = evidence
-            .lock()
-            .unwrap()
-            .get(&profile.task)
-            .map(|entry| (entry.formats.clone(), entry.version.clone()))
-            .ok_or(StoreError::Unavailable)?;
-        let mut prepared = original(lease, &profile, &formats)?;
-        if let Preparation::Send(call) = &mut prepared
-            && let Call::Photo {
-                provider_version, ..
+    .run_reporting_each(
+        claim,
+        |lease, profile| {
+            let (formats, version) = evidence
+                .lock()
+                .unwrap()
+                .get(&profile.task)
+                .map(|entry| (entry.formats.clone(), entry.version.clone()))
+                .ok_or(StoreError::Unavailable)?;
+            let mut prepared = original(lease, &profile, &formats)?;
+            if let Preparation::Send(call) = &mut prepared
+                && let Call::Photo {
+                    provider_version, ..
+                }
+                | Call::Frame {
+                    provider_version, ..
+                } = &mut **call
+            {
+                *provider_version = version;
             }
-            | Call::Frame {
-                provider_version, ..
-            } = &mut **call
-        {
-            *provider_version = version;
-        }
-        Ok(prepared)
-    })
+            Ok(prepared)
+        },
+        settled,
+    )
 }
 
 /// Sampled frames kept for the current run, by item and window.
@@ -302,6 +307,7 @@ pub fn describe_slide(
                     };
                     Ok(prepare(&*services.media, file.path(), profile, formats))
                 },
+                || {},
             )
         });
     let outcome = match outcome {

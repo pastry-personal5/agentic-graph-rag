@@ -9,7 +9,10 @@ use agr_domain::{
     ai,
     browse::{Duplicates, Position},
     import::{Account, Interruption},
-    jobs::{Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, View},
+    jobs::{
+        Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, UpdateCheckpoint,
+        View,
+    },
 };
 use agr_library::{self, IssueRow, ViewerIssue};
 mod presentation;
@@ -408,6 +411,7 @@ pub struct JobControllerRust {
     more_history: bool,
     import_accounts: Vec<String>,
     slideshow: (&'static str, u32),
+    active_update: Option<Job>,
     update_history: Vec<Job>,
     more_update_history: bool,
     index_history: Vec<Job>,
@@ -424,6 +428,10 @@ pub struct JobControllerRust {
     analysis_pending: Option<AnalysisStart>,
     open_id: String,
     open: Option<View>,
+    import_activity: RecentImport,
+    activity_request: u64,
+    activity_pending: bool,
+    activity_dirty: bool,
     update_open_id: String,
     update_open: Option<View>,
     update_copies: [Copies; 2],
@@ -445,6 +453,92 @@ pub struct JobControllerRust {
     replacing: Option<Target>,
     /// Sent but not confirmed. Repeating it finds the job it may have created.
     pending: Option<Request>,
+}
+
+#[derive(Default)]
+struct RecentImport {
+    data: agr_library::ImportActivity,
+    images: u64,
+}
+
+impl Drop for RecentImport {
+    fn drop(&mut self) {
+        if self.images != 0 {
+            browse_images::release(self.images);
+        }
+    }
+}
+
+impl RecentImport {
+    fn show(&mut self, root: &Path, data: agr_library::ImportActivity) {
+        if self.images == 0 {
+            self.images = browse_images::next_epoch();
+        }
+        browse_images::register(
+            self.images,
+            Some(root),
+            data.photo.iter().filter_map(|row| row.thumbnail.as_ref()),
+        );
+        self.data = data;
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "photo": self.data.photo.as_ref().map(|row| json!({
+                "id": row.position.id, "kind": row.kind, "instant": row.position.instant_ms,
+                "localTime": row.local_time, "image": browse_images::source(self.images, row.thumbnail.as_ref()),
+            })),
+            "text": self.data.text.as_ref().map(|text| json!({
+                "id": text.id, "media": text.media, "kind": text.kind, "instant": text.instant,
+                "localTime": text.local_time, "title": text.title, "description": text.description,
+            })),
+        })
+    }
+}
+
+fn accept_checkpoint(job: &mut Job, checkpoint: &UpdateCheckpoint) -> bool {
+    if job.state != State::Running
+        || job
+            .checkpoint
+            .as_ref()
+            .is_some_and(|saved| saved.step >= checkpoint.step)
+    {
+        return false;
+    }
+    job.checkpoint = Some(Box::new(checkpoint.clone()));
+    true
+}
+
+fn retain_update_checkpoint(incoming: &mut Job, shown: &Job) {
+    if incoming.id == shown.id
+        && incoming.generation == shown.generation
+        && let Some(checkpoint) = &shown.checkpoint
+    {
+        accept_checkpoint(incoming, checkpoint);
+    }
+}
+
+fn stale_job(incoming: &Job, shown: &Job) -> bool {
+    incoming.generation < shown.generation
+        || (incoming.generation == shown.generation
+            && incoming.state == State::Running
+            && (matches!(
+                shown.state,
+                State::Done | State::Canceled | State::Failed | State::Stopped
+            ) || incoming.progress.map_or(0, |progress| progress.cursor)
+                < shown.progress.map_or(0, |progress| progress.cursor)
+                || incoming.calls.described < shown.calls.described
+                || incoming.calls.used < shown.calls.used
+                || incoming.calls.failed < shown.calls.failed))
+}
+
+impl JobControllerRust {
+    fn clear_activity(&mut self) {
+        self.import_activity = RecentImport::default();
+        self.activity_request += 1;
+        self.activity_pending = false;
+        self.activity_dirty = false;
+    }
 }
 
 struct AnalysisStart {
@@ -579,6 +673,7 @@ impl ffi::JobController {
             "id": self.open_id,
             "job": self.rust().open.as_ref().map(view_row),
             "chooseError": self.replace_error.map(Interruption::code),
+            "recent": self.import_activity.json(),
         }))
     }
 
@@ -749,7 +844,8 @@ impl ffi::JobController {
 
     fn slideshow(&self) -> QString {
         let (state, seconds) = self.slideshow;
-        text(&json!({"state": state, "seconds": seconds}))
+        text(&json!({"state": state, "seconds": seconds,
+            "session": self.active_update.as_ref().map(job_row)}))
     }
 
     fn opened_update(&self) -> QString {
@@ -768,7 +864,16 @@ impl ffi::JobController {
         {
             let mut state = self.as_mut().rust_mut();
             state.update_open_id = id.clone();
-            state.update_open = None;
+            state.update_open = state
+                .active_update
+                .as_ref()
+                .filter(|job| job.id == id && job.state == State::Running)
+                .map(|job| View {
+                    job: job.clone(),
+                    position: None,
+                    phase: None,
+                    actions: Default::default(),
+                });
             state.update_copies = Default::default();
             state.viewer_issues = ViewerIssues::default();
         }
@@ -817,6 +922,8 @@ impl ffi::JobController {
             state.failed = Issues::default();
             state.notices = Issues::default();
             state.clear_copies();
+            state.clear_activity();
+            self.as_mut().opened_changed();
             self.as_mut().load_open();
             self.as_mut().issues_changed();
             self.as_mut().duplicates_changed();
@@ -916,6 +1023,7 @@ impl ffi::JobController {
         let mut state = self.as_mut().rust_mut();
         state.sender = None;
         state.clear_copies();
+        state.clear_activity();
     }
 
     fn send(&self, command: Command) -> bool {
@@ -1056,6 +1164,7 @@ impl ffi::JobController {
                 .cloned();
             state.open_id = id;
             state.replace_error = None;
+            state.clear_activity();
             state.failed = Issues::default();
             state.notices = Issues::default();
             state.clear_copies();
@@ -1075,6 +1184,29 @@ impl ffi::JobController {
                 self.as_mut().request_issues(failed, None);
             }
         }
+    }
+
+    fn load_import_activity(mut self: Pin<&mut Self>) {
+        if !self
+            .open
+            .as_ref()
+            .is_some_and(|view| view.job.payload.kind() == Kind::Import)
+        {
+            return;
+        }
+        if self.activity_pending {
+            self.as_mut().rust_mut().activity_dirty = true;
+            return;
+        }
+        let request = self.activity_request + 1;
+        let sent = self.send(Command::ImportActivity {
+            id: self.open_id.clone(),
+            request,
+        });
+        let mut state = self.as_mut().rust_mut();
+        state.activity_request = request;
+        state.activity_pending = sent;
+        state.activity_dirty = false;
     }
 
     fn more_history(self: Pin<&mut Self>) {
@@ -1204,9 +1336,20 @@ impl ffi::JobController {
             Update::History {
                 epoch,
                 kind,
-                rows,
+                mut rows,
                 first,
             } if epoch == current => {
+                if kind == Kind::Update
+                    && let Some(active) = &self.active_update
+                {
+                    for row in rows.iter_mut().filter(|row| row.id == active.id) {
+                        if stale_job(row, active) {
+                            *row = active.clone();
+                        } else {
+                            retain_update_checkpoint(row, active);
+                        }
+                    }
+                }
                 // Removal jobs have no history list of their own.
                 if kind == Kind::Remove {
                     return;
@@ -1254,15 +1397,64 @@ impl ffi::JobController {
                     .as_ref()
                     .filter(|view| view.job.payload.kind() == Kind::Analyze)
                     .map(|view| view.job.calls.failed);
+                let supports_activity = view
+                    .as_ref()
+                    .is_some_and(|view| view.job.payload.kind() == Kind::Import);
+                if let (Some(shown), Some(incoming)) = (&self.open, &view)
+                    && shown.job.id == incoming.job.id
+                    && stale_job(&incoming.job, &shown.job)
+                {
+                    return;
+                }
                 self.as_mut().rust_mut().open = view;
                 self.as_mut().opened_changed();
+                if supports_activity {
+                    self.as_mut().load_import_activity();
+                }
                 if let Some(total) = analysis_total {
                     self.update_analysis_issue_total(total);
                 }
             }
-            Update::View { epoch, id, view } if epoch == current && id == self.update_open_id => {
+            Update::View {
+                epoch,
+                id,
+                mut view,
+            } if epoch == current && id == self.update_open_id => {
+                if let Some(incoming) = &mut view {
+                    if let Some(active) = &self.active_update {
+                        if incoming.job.id == active.id && stale_job(&incoming.job, active) {
+                            return;
+                        }
+                        retain_update_checkpoint(&mut incoming.job, active);
+                    }
+                    if let Some(shown) = &self.update_open
+                        && stale_job(&incoming.job, &shown.job)
+                    {
+                        return;
+                    }
+                }
                 self.as_mut().rust_mut().update_open = view;
                 self.opened_update_changed();
+            }
+            Update::ImportActivity {
+                epoch,
+                id,
+                request,
+                root,
+                activity,
+            } if epoch == current && id == self.open_id && request == self.activity_request => {
+                let dirty = self.activity_dirty;
+                {
+                    let mut state = self.as_mut().rust_mut();
+                    state.activity_pending = false;
+                    if let Some(activity) = activity {
+                        state.import_activity.show(&root, activity);
+                    }
+                }
+                self.as_mut().opened_changed();
+                if dirty {
+                    self.load_import_activity();
+                }
             }
             Update::Issues {
                 epoch,
@@ -1428,7 +1620,10 @@ impl ffi::JobController {
                     return;
                 }
                 if job.payload.kind() == Kind::Update {
-                    self.started_update(QString::from(job.id.as_str()));
+                    let id = QString::from(job.id.as_str());
+                    self.as_mut().rust_mut().active_update = Some(job);
+                    self.as_mut().slideshow_changed();
+                    self.started_update(id);
                     return;
                 }
                 if self.pending.as_ref().is_none_or(|start| start.id != job.id) {
@@ -1443,7 +1638,27 @@ impl ffi::JobController {
                 self.as_mut().setup_changed();
                 self.started(QString::from(job.id.as_str()));
             }
-            Update::Playback { state, seconds } => {
+            Update::Checkpoint {
+                epoch,
+                id,
+                generation,
+                checkpoint,
+            } if epoch == current => {
+                self.checkpoint(&id, generation, &checkpoint);
+            }
+            Update::Playback {
+                run,
+                state,
+                seconds,
+            } if run.as_ref().is_none_or(|(epoch, id, generation)| {
+                *epoch == current
+                    && self.active_update.as_ref().is_some_and(|job| {
+                        job.id == *id
+                            && job.generation == *generation
+                            && job.state == State::Running
+                    })
+            }) =>
+            {
                 self.as_mut().rust_mut().slideshow = (state, seconds);
                 self.slideshow_changed();
             }
@@ -1456,11 +1671,69 @@ impl ffi::JobController {
         }
     }
 
+    fn checkpoint(
+        mut self: Pin<&mut Self>,
+        id: &str,
+        generation: u64,
+        checkpoint: &UpdateCheckpoint,
+    ) {
+        let (shown, issues_changed) = {
+            let mut state = self.as_mut().rust_mut();
+            let Some(active) = state
+                .active_update
+                .as_mut()
+                .filter(|job| job.id == id && job.generation == generation)
+            else {
+                return;
+            };
+            let issues_changed = active
+                .checkpoint
+                .as_ref()
+                .map_or((0, 0), |saved| (saved.failed, saved.suppressed))
+                != (checkpoint.failed, checkpoint.suppressed);
+            if !accept_checkpoint(active, checkpoint) {
+                return;
+            }
+            if let Some(row) = state
+                .update_history
+                .iter_mut()
+                .find(|row| row.id == id && row.generation == generation)
+            {
+                accept_checkpoint(row, checkpoint);
+            }
+            let shown = state
+                .update_open
+                .as_mut()
+                .filter(|view| view.job.id == id && view.job.generation == generation)
+                .is_some_and(|view| accept_checkpoint(&mut view.job, checkpoint));
+            (shown, issues_changed)
+        };
+        self.as_mut().slideshow_changed();
+        self.as_mut().update_history_changed();
+        if shown {
+            self.as_mut().opened_update_changed();
+            if issues_changed
+                && self
+                    .viewer_issues
+                    .pages
+                    .iter()
+                    .all(|page| page.len() < ISSUE_PAGE)
+            {
+                self.load_viewer_issues();
+            }
+        }
+    }
+
     fn set_state(mut self: Pin<&mut Self>, epoch: u64, library_id: String, state: &'static str) {
         // A failed check names no library, and the same one can return.
         let other = !library_id.is_empty() && library_id != self.library_id;
         {
             let mut current = self.as_mut().rust_mut();
+            if current.epoch != epoch {
+                current.active_update = None;
+                current.slideshow = ("", 0);
+                current.clear_activity();
+            }
             current.epoch = epoch;
             // Readiness checks repeat the state and keep its explanation.
             if current.state != state {
@@ -1492,6 +1765,7 @@ impl ffi::JobController {
                 current.viewer_issues = ViewerIssues::default();
                 current.open_id.clear();
                 current.open = None;
+                current.clear_activity();
                 current.failed = Issues::default();
                 current.notices = Issues::default();
                 current.clear_copies();
@@ -1499,6 +1773,7 @@ impl ffi::JobController {
             }
         }
         self.as_mut().queue_changed();
+        self.as_mut().slideshow_changed();
         if other {
             self.as_mut().active_changed();
             self.as_mut().history_changed();
@@ -1523,8 +1798,46 @@ impl ffi::JobController {
     fn notice(mut self: Pin<&mut Self>, notice: Notice, hidden_from_history: bool) {
         match notice {
             Notice::Changed(job) => {
-                let job = *job;
+                let mut job = *job;
                 let kind = job.payload.kind();
+                if kind == Kind::Update {
+                    let mut active = false;
+                    let mut opened = false;
+                    {
+                        let mut state = self.as_mut().rust_mut();
+                        if let Some(current) =
+                            state.active_update.as_mut().filter(|run| run.id == job.id)
+                        {
+                            if stale_job(&job, current) {
+                                return;
+                            }
+                            retain_update_checkpoint(&mut job, current);
+                            *current = job.clone();
+                            active = true;
+                        }
+                        if let Some(view) = state
+                            .update_open
+                            .as_mut()
+                            .filter(|view| view.job.id == job.id)
+                        {
+                            retain_update_checkpoint(&mut job, &view.job);
+                            if !stale_job(&job, &view.job) {
+                                if view.job.state != job.state {
+                                    view.phase = None;
+                                    view.actions = Default::default();
+                                }
+                                view.job = job.clone();
+                                opened = true;
+                            }
+                        }
+                    }
+                    if active {
+                        self.as_mut().slideshow_changed();
+                    }
+                    if opened {
+                        self.as_mut().opened_update_changed();
+                    }
+                }
                 if !hidden_from_history && kind != Kind::Remove {
                     let mut state = self.as_mut().rust_mut();
                     let rows = match kind {
@@ -1559,15 +1872,64 @@ impl ffi::JobController {
                         self.send(Command::View(self.open_id.clone()));
                     }
                 }
-                if job.id == self.update_open_id {
+                if job.id == self.update_open_id && job.state != State::Running {
                     self.send(Command::View(job.id.clone()));
                     self.as_mut().load_update_copies();
-                    self.as_mut().load_viewer_issues();
+                    if self
+                        .viewer_issues
+                        .pages
+                        .iter()
+                        .all(|page| page.len() < ISSUE_PAGE)
+                    {
+                        self.as_mut().load_viewer_issues();
+                    }
                 }
                 if job.id == self.open_id {
                     if kind == Kind::Analyze {
                         self.send(Command::View(job.id.clone()));
                         self.as_mut().update_analysis_issue_total(job.calls.failed);
+                    } else if job.payload.kind() == Kind::Import
+                        && job.state == State::Running
+                        && self.open.as_ref().is_some_and(|view| {
+                            view.job.state == State::Running
+                                && view.job.generation == job.generation
+                        })
+                    {
+                        let current = &self.open.as_ref().unwrap().job;
+                        if !stale_job(&job, current) {
+                            let failed = job.calls.failed != current.calls.failed;
+                            let activity = job.calls.described != current.calls.described
+                                || job.progress != current.progress;
+                            self.as_mut().rust_mut().open.as_mut().unwrap().job = job.clone();
+                            self.as_mut().opened_changed();
+                            if activity {
+                                self.as_mut().load_import_activity();
+                            }
+                            if failed && self.failed.rows.len() < ISSUE_PAGE {
+                                self.as_mut().request_issues(true, None);
+                            }
+                        }
+                    } else if kind == Kind::Import && self.open.is_some() {
+                        if let Some(view) = self.as_mut().rust_mut().open.as_mut()
+                            && !stale_job(&job, &view.job)
+                        {
+                            if view.job.state != job.state {
+                                view.phase = None;
+                                view.actions = Default::default();
+                            }
+                            view.job = job.clone();
+                        }
+                        self.as_mut().opened_changed();
+                        self.send(Command::View(job.id.clone()));
+                        if job.state == State::Done {
+                            self.as_mut().load_duplicates();
+                        }
+                        if self.failed.rows.len() < ISSUE_PAGE {
+                            self.as_mut().request_issues(true, None);
+                        }
+                        if self.notices.rows.len() < ISSUE_PAGE {
+                            self.as_mut().request_issues(false, None);
+                        }
                     } else {
                         self.as_mut().load_open();
                     }
@@ -1580,20 +1942,32 @@ impl ffi::JobController {
             }
             Notice::Progress {
                 job_id,
+                generation,
                 phase,
                 progress,
             } => {
                 let mut failed_before = None;
+                let mut import_advanced = false;
                 {
                     let mut state = self.as_mut().rust_mut();
                     let state = &mut *state;
                     for view in state.snapshot.jobs.iter_mut().chain(&mut state.open) {
-                        if view.job.id == job_id {
+                        if view.job.id == job_id
+                            && view.job.generation == generation
+                            && view.job.state == State::Running
+                        {
                             view.phase = Some(phase);
-                            if progress.is_some() {
+                            if let Some(progress) = progress
+                                && view
+                                    .job
+                                    .progress
+                                    .is_none_or(|shown| progress.cursor >= shown.cursor)
+                            {
+                                import_advanced |= view.job.payload.kind() == Kind::Import
+                                    && view.job.progress != Some(progress);
                                 failed_before =
                                     Some(view.job.progress.map_or(0, |progress| progress.failed));
-                                view.job.progress = progress;
+                                view.job.progress = Some(progress);
                             }
                         }
                     }
@@ -1604,6 +1978,9 @@ impl ffi::JobController {
                 }
                 if job_id == self.open_id {
                     self.as_mut().opened_changed();
+                    if import_advanced {
+                        self.as_mut().load_import_activity();
+                    }
                     // Later pages load when the owner asks for them.
                     if progress.is_some()
                         && failed_before != progress.map(|progress| progress.failed)
@@ -1623,7 +2000,11 @@ impl ffi::JobController {
                     .iter()
                     .find(|view| view.job.id == self.open_id)
                     .cloned();
-                let opened = open.is_some();
+                let opened = open.as_ref().is_some_and(|incoming| {
+                    self.open
+                        .as_ref()
+                        .is_none_or(|shown| !stale_job(&incoming.job, &shown.job))
+                });
                 {
                     let mut state = self.as_mut().rust_mut();
                     state.snapshot = snapshot;
@@ -2067,6 +2448,81 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         assert_eq!(controller.failed.rows.len(), ISSUE_PAGE + 2);
         assert!(!controller.failed.more);
         assert!(!controller.failed.error);
+    });
+
+    // Live checkpoints do not follow the selection or wait for a View reply.
+    let mut foreground = job("foreground", 11);
+    foreground.payload = Payload::Update {
+        account_id: "owner".into(),
+        start_item: "start".into(),
+    };
+    foreground.state = State::Running;
+    deliver(Update::Started(foreground.clone()));
+    with_controller(&mut |controller| controller.open_update(&QString::from("old-session")));
+    let checkpoint = |epoch, generation, step| Update::Checkpoint {
+        epoch,
+        id: foreground.id.clone(),
+        generation,
+        checkpoint: UpdateCheckpoint {
+            step,
+            anchor: format!("slide-{step}"),
+            occurrence: None,
+            added: step,
+            matched: 0,
+            suppressed: 0,
+            failed: 0,
+        },
+    };
+    deliver(checkpoint(1, 0, 3));
+    deliver(checkpoint(1, 0, 1));
+    deliver(checkpoint(1, 1, 5));
+    deliver(checkpoint(0, 0, 6));
+    with_controller(&mut |controller| {
+        assert_eq!(
+            parse(controller.slideshow())["session"]["updateProgress"]["processed"],
+            3
+        );
+        assert_eq!(parse(controller.opened_update())["id"], "old-session");
+        controller.open_update(&QString::from("foreground"));
+    });
+    deliver(Update::View {
+        epoch: 1,
+        id: foreground.id.clone(),
+        view: Some(View {
+            job: foreground.clone(),
+            position: None,
+            phase: None,
+            actions: Default::default(),
+        }),
+    });
+    with_controller(&mut |controller| {
+        assert_eq!(
+            parse(controller.opened_update())["job"]["updateProgress"]["processed"],
+            3
+        );
+    });
+    let Update::Checkpoint {
+        checkpoint: saved, ..
+    } = checkpoint(1, 0, 3)
+    else {
+        unreachable!();
+    };
+    foreground.checkpoint = Some(Box::new(saved));
+    foreground.state = State::Done;
+    deliver(changed(1, foreground.clone()));
+    deliver(Update::Checkpoint {
+        epoch: 1,
+        id: foreground.id.clone(),
+        generation: 0,
+        checkpoint: UpdateCheckpoint {
+            step: 4,
+            ..*foreground.checkpoint.unwrap()
+        },
+    });
+    with_controller(&mut |controller| {
+        let active = &parse(controller.slideshow())["session"];
+        assert_eq!(active["state"], "done");
+        assert_eq!(active["updateProgress"]["processed"], 3);
     });
 
     // Another library drops every row.

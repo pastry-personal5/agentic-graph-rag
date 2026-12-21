@@ -138,6 +138,10 @@ pub(super) fn disposable_neo4j_recovers_foreground_update_after_restart() {
     verify();
     let abandoned = call("pre-advance verification");
     assert!(matches!(&abandoned.operation, Operation::Verify(expected) if expected == &item));
+    wait_for(&|event| {
+        matches!(event, Update::Checkpoint { id, checkpoint, .. }
+        if id == &request.id && checkpoint.step == 1 && checkpoint.added == 1)
+    });
     let before = Jobs(Arc::new(library)).job(&request.id).unwrap().unwrap();
     assert_eq!(before.checkpoint.as_ref().unwrap().step, 1);
 

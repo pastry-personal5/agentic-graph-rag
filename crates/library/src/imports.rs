@@ -2,8 +2,8 @@
 //! and leaves a receipt that proves whether it committed.
 
 use super::{
-    Failure, Fault, interrupt, jobs, native, neo4j::Transaction, removal, writable::Writable,
-    writes,
+    Failure, Fault, browse, interrupt, jobs, native, neo4j::Transaction, removal,
+    writable::Writable, writes,
 };
 use agr_domain::import::{AttachedSidecar, PlaceOrigin};
 use agr_domain::media::Media;
@@ -17,6 +17,22 @@ use agr_domain::{
 };
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+pub struct ImportActivity {
+    pub photo: Option<agr_domain::browse::Row>,
+    pub text: Option<ImportText>,
+}
+
+pub struct ImportText {
+    pub id: String,
+    pub media: String,
+    pub kind: String,
+    pub instant: Option<i64>,
+    pub local_time: Option<String>,
+    pub title: String,
+    pub description: String,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportError {
@@ -218,7 +234,12 @@ impl Command<'_> {
         Ok(Some(receipt(&row[3..]).ok_or(Failure::Protocol)?))
     }
 
-    fn write(&self, transaction: &Transaction<'_>, result: Receipt) -> Result<(), Failure> {
+    fn write(
+        &self,
+        transaction: &Transaction<'_>,
+        result: Receipt,
+        photos: &[&str],
+    ) -> Result<(), Failure> {
         let Counts {
             created,
             reused,
@@ -238,7 +259,7 @@ impl Command<'_> {
                     "result": {
                         "cursor": result.cursor, "created": created, "reused": reused,
                         "skipped": skipped, "issues": issues, "suppressed": suppressed,
-                        "failed": result.failed,
+                        "failed": result.failed, "photo_sources": photos,
                     },
                 }),
             )
@@ -518,19 +539,32 @@ impl Writable {
             totals,
             failed: session.progress.failed + failed,
         };
+        // Preserve the order of this run even when a source is reused. The keys
+        // are opaque and only resolve while the corresponding sources survive.
+        let photos: Vec<_> = items
+            .iter()
+            .rev()
+            .filter_map(|item| match &item.outcome {
+                Outcome::Usable { media, .. } if media.kind == "photo" => {
+                    Some(item.source_key.as_str())
+                }
+                _ => None,
+            })
+            .collect();
         transaction.run(
             "MATCH (i:AGRImport {id: $id}) SET i.cursor = $cursor, i.created = $created, i.reused = $reused,
-                i.skipped = $skipped, i.issues = $issues, i.suppressed = $suppressed, i.failed = $failed",
+                i.skipped = $skipped, i.issues = $issues, i.suppressed = $suppressed, i.failed = $failed,
+                i.latest_photo_source = coalesce($latest, i.latest_photo_source)",
             json!({
                 "id": session.id, "cursor": result.cursor, "created": totals.created,
                 "reused": totals.reused, "skipped": totals.skipped, "issues": totals.issues,
-                "suppressed": totals.suppressed, "failed": result.failed,
+                "suppressed": totals.suppressed, "failed": result.failed, "latest": photos.first(),
             }),
         )?;
         if changed || coverage_changed {
             writes::advance_visible(&transaction)?;
         }
-        command.write(&transaction, result)?;
+        command.write(&transaction, result, &photos)?;
         command.commit(self, transaction, result)
     }
 
@@ -571,12 +605,85 @@ impl Writable {
         if !account.is_empty() {
             writes::advance_visible(&transaction)?;
         }
-        command.write(&transaction, session.progress)?;
+        command.write(&transaction, session.progress, &[])?;
         command.commit(self, transaction, session.progress)
     }
 
     /// Page a job's issues in work order, either the files that could not be
     /// imported or the notices.
+    /// Read both items from committed provenance, scoped to this import.
+    pub fn import_activity(&self, job: &str) -> Result<ImportActivity, Failure> {
+        let rows = self.store().select(
+            &format!(
+                "MATCH (j:AGRJob {{id: $job, kind: 'import'}})
+                 MATCH (s:AGRImport {{request_id: j.id}})
+                 OPTIONAL MATCH (:AGRSource {{key: s.latest_photo_source}})-[:AGR_SOURCE_OF]->(latest:AGRMedia {{kind: 'photo'}})
+                 OPTIONAL CALL (s, latest) {{
+                    WITH s, latest WHERE latest IS NULL
+                    MATCH (r:AGRReceipt {{import_id: s.id, operation: 'batch'}})
+                    WHERE size(r.photo_sources) > 0
+                    WITH r ORDER BY r.cursor DESC
+                    CALL (r) {{
+                        UNWIND range(0, size(r.photo_sources) - 1) AS idx
+                        MATCH (:AGRSource {{key: r.photo_sources[idx]}})-[:AGR_SOURCE_OF]->(photo:AGRMedia {{kind: 'photo'}})
+                        RETURN photo ORDER BY idx LIMIT 1
+                    }}
+                    RETURN photo AS receipt_photo LIMIT 1
+                 }}
+                 OPTIONAL CALL (j, s, latest, receipt_photo) {{
+                    WITH j, s, latest, receipt_photo
+                    WHERE s.latest_photo_source IS NULL AND latest IS NULL AND receipt_photo IS NULL
+                    MATCH (t:AGRTask {{job_id: j.id, category: 'photo_description'}})
+                    MATCH (:AGRSource {{key: t.photo_source}})-[:AGR_SOURCE_OF]->(photo:AGRMedia {{kind: 'photo'}})
+                    RETURN photo AS legacy_photo ORDER BY t.photo_position DESC LIMIT 1
+                 }}
+                 OPTIONAL MATCH (d:AGRGeneratedText {{id: j.latest_description}})-[:AGR_TEXT_OF]->(described:AGRMedia)
+                 OPTIONAL CALL (j, d) {{
+                    WITH j, d WHERE d IS NULL
+                    MATCH (old:AGRGeneratedText {{job_id: j.id}})-[:AGR_TEXT_OF]->(media:AGRMedia)
+                    WHERE old.kind IN ['photo_description', 'video_description']
+                    RETURN old, media ORDER BY old.created_ms DESC, old.id DESC LIMIT 1
+                 }}
+                 WITH j, coalesce(latest, receipt_photo, legacy_photo) AS m,
+                      coalesce(d, old) AS description, coalesce(described, media) AS subject
+                 OPTIONAL MATCH (title:AGRGeneratedText {{id: j.id + '|' + subject.id + '|' + subject.kind + '_title'}})-[:AGR_TEXT_OF]->(subject)
+                 RETURN CASE WHEN m IS NULL THEN null ELSE {} END,
+                     CASE WHEN title IS NULL OR description IS NULL THEN null ELSE {{
+                         id: description.id, media: subject.id, kind: subject.kind, instant: subject.capture_ms,
+                         local_time: subject.local_time, title: title.text, description: description.text
+                     }} END", browse::row_fields()
+            ),
+            json!({"job": job}),
+        )?;
+        let Some(row) = rows.first() else {
+            return Ok(ImportActivity::default());
+        };
+        let photo = (!row[0].is_null())
+            .then(|| browse::read_row(&row[0]))
+            .transpose()?;
+        let text = &row[1];
+        let field = |key| {
+            text[key]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(Failure::Protocol)
+        };
+        let text = if text.is_null() {
+            None
+        } else {
+            Some(ImportText {
+                id: field("id")?,
+                media: field("media")?,
+                kind: field("kind")?,
+                instant: text["instant"].as_i64(),
+                local_time: text["local_time"].as_str().map(str::to_owned),
+                title: field("title")?,
+                description: field("description")?,
+            })
+        };
+        Ok(ImportActivity { photo, text })
+    }
+
     pub fn import_issues(
         &self,
         job_id: &str,

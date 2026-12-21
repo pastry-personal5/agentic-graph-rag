@@ -89,6 +89,7 @@ pub enum Notice {
     Changed(Box<Job>),
     Progress {
         job_id: String,
+        generation: u64,
         phase: Phase,
         progress: Option<Progress>,
     },
@@ -232,7 +233,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         };
         (self.notify)(Notice::Changed(Box::new(job.clone())));
         let result = self.publish().and_then(|()| {
-            let photo_counts = Mutex::new((job.calls.described, job.calls.failed, job.analysis));
+            let photo_counts = Mutex::new((job.calls, job.analysis));
             let outcome = self.runner.run(&job, &cancel, &|phase, progress| {
                 let mut current = self.current();
                 let Some(run) = current.run.as_mut().filter(|run| !run.cancel.is_set()) else {
@@ -245,7 +246,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                     Phase::Describing | Phase::Analyzing | Phase::Indexing | Phase::Removing
                 ) && let Ok(Some(saved)) = self.store.job(&job.id)
                 {
-                    let counts = (saved.calls.described, saved.calls.failed, saved.analysis);
+                    let counts = (saved.calls, saved.analysis);
                     let mut previous = photo_counts
                         .lock()
                         .unwrap_or_else(|error| error.into_inner());
@@ -256,6 +257,7 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 }
                 (self.notify)(Notice::Progress {
                     job_id: job.id.clone(),
+                    generation: job.generation,
                     phase,
                     progress,
                 });

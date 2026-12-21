@@ -192,6 +192,7 @@ fn commands_during_a_run(library: &Arc<Writable>, root: &Path) {
                 job_id,
                 phase,
                 progress: Some(progress),
+                ..
             } = notice
             {
                 let _ = send.send((job_id, phase, progress.cursor));
@@ -431,6 +432,7 @@ fn problems(library: &Arc<Writable>, root: &Path) {
         true,
         Box::new(move |notice| {
             if let Notice::Progress {
+                phase: Phase::Importing,
                 progress: Some(progress),
                 ..
             } = notice
@@ -451,7 +453,14 @@ fn problems(library: &Arc<Writable>, root: &Path) {
     let done = job(&queue, "problems");
     assert_eq!(done.state, State::Done);
     assert_eq!(done.progress.unwrap().failed, 1);
-    assert_eq!(*seen.lock().unwrap(), 1, "live progress agrees");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        1,
+        "live importing progress includes committed failures"
+    );
+    let activity = library.import_activity("problems").unwrap();
+    assert!(activity.photo.is_some());
+    assert!(activity.text.is_none());
     assert_eq!(troubles(&queue), [Trouble::FailedEntries(done)]);
     let rows = library.import_issues("problems", true, None, 100).unwrap();
     assert_eq!(

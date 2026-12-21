@@ -30,7 +30,7 @@ mod writable;
 mod writes;
 
 pub use describe::{PlannedFrame, VideoWork};
-pub use imports::{Batch, ImportError, IssueRow, Outcome, Prepared, Session};
+pub use imports::{Batch, ImportActivity, ImportError, IssueRow, Outcome, Prepared, Session};
 pub use jobs::Jobs;
 pub use updates::{UpdateWriter, ViewerIssue};
 pub use writable::Staged;

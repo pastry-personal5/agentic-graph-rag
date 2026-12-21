@@ -30,6 +30,7 @@ struct PlaybackState {
     paused: bool,
     parked: bool,
     downloading: bool,
+    describing: bool,
     resumed: Option<Instant>,
     acquisition: Option<Cancel>,
     #[cfg(test)]
@@ -95,6 +96,8 @@ impl Playback {
             "downloading"
         } else if state.acquisition.is_some() {
             "saving"
+        } else if state.describing {
+            "describing"
         } else {
             "playing"
         }
@@ -132,6 +135,13 @@ impl Playback {
         self.state().downloading = true;
         let result = action();
         self.state().downloading = false;
+        result
+    }
+
+    fn describe<T>(&self, action: impl FnOnce() -> Result<T, Stop>) -> Result<T, Stop> {
+        self.state().describing = true;
+        let result = action();
+        self.state().describing = false;
         result
     }
 
@@ -501,6 +511,15 @@ fn traverse(
         return Err(UpdateReason::ItemUnavailable.into());
     }
     let now = || playback.map_or_else(Instant::now, |(playback, _)| playback.state().now());
+    let describe = describe.map(|describe| {
+        move |request: &Request<'_>, item: &VerifiedItem, original: Option<&[u8]>| {
+            let action = || describe(request, item, original);
+            match playback {
+                Some((playback, _)) => playback.describe(action),
+                None => action(),
+            }
+        }
+    });
     let mut settled = now();
     let mut checkpoint = match checkpoint {
         Some(saved) => {
@@ -510,6 +529,7 @@ fn traverse(
                     ..request
                 };
                 describe(&description_request, &item, None)?;
+                report(&saved);
             }
             saved
         }

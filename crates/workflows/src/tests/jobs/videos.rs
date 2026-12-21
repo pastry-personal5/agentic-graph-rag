@@ -160,6 +160,28 @@ fn disposable_neo4j_describes_takeout_videos() {
     // oMLX is unmetered. The blank and unreadable openings failed without an attempt.
     assert_eq!((done.calls.used, done.calls.failed), (0, 2));
 
+    let activity = services.library.import_activity("videos").unwrap();
+    assert_eq!(activity.photo.unwrap().filename, "photo.jpg");
+    let text = activity.text.unwrap();
+    let saved = fixture.query(
+        "MATCH (j:AGRJob {id: 'videos'})
+         MATCH (d:AGRGeneratedText {id: j.latest_description})-[:AGR_TEXT_OF]->(m:AGRMedia)
+         RETURN d.id, m.id, m.kind",
+    );
+    assert_eq!(
+        saved,
+        [[json!(text.id), json!(text.media), json!(text.kind)]]
+    );
+    assert!(!text.title.is_empty() && !text.description.is_empty());
+    assert!(
+        services
+            .library
+            .import_activity("other-import")
+            .unwrap()
+            .text
+            .is_none()
+    );
+
     let frames = FRAMES.lock().unwrap().clone();
     // Eight frames for the full opening and three for the short clip, each
     // sent once even across the stop.

@@ -1,5 +1,5 @@
 //! Foreground Update library execution and session settlement.
-use super::{Command, Service, Update};
+use super::{Command, Service, Update, lock};
 use agr_domain::{
     import::Interruption,
     jobs::{Claim, JobStore, Kind, Notice, Outcome, Reason, Request},
@@ -42,18 +42,18 @@ impl Service {
                 hidden_from_history: false,
             });
         }
-        let _ = open.queue.publish();
     }
 
     pub(super) fn publish_playback(&mut self) {
-        let status = self
+        let run = self
             .foreground
             .as_ref()
-            .filter(|run| !run.thread.is_finished())
-            .map_or(("", 0), |run| (run.playback.status(), run.seconds));
+            .filter(|run| !run.thread.is_finished());
+        let status = run.map_or(("", 0), |run| (run.playback.status(), run.seconds));
         if self.playback_status != status {
             self.playback_status = status;
             self.send(Update::Playback {
+                run: run.map(|run| (run.epoch, run.id.clone(), run.generation)),
                 state: status.0,
                 seconds: status.1,
             });
@@ -123,6 +123,14 @@ impl Service {
         let commands = self.commands.clone();
         let epoch = open.epoch;
         let running = job.clone();
+        let sink = self.sink.clone();
+        self.playback_status = ("playing", seconds);
+        self.send(Update::Started(job.clone()));
+        self.send(Update::Playback {
+            run: Some((epoch, job.id.clone(), job.generation)),
+            state: "playing",
+            seconds,
+        });
         let thread = thread::spawn(move || {
             let changed = || {
                 let _ = commands.send(Command::UpdateChanged {
@@ -139,6 +147,8 @@ impl Service {
                 library: &services.library,
                 media: &*services.media,
             };
+            let posted_step =
+                std::cell::Cell::new(running.checkpoint.as_ref().map(|saved| saved.step));
             let outcome = update::run_foreground_describing(
                 &writer,
                 &viewer,
@@ -149,7 +159,20 @@ impl Service {
                     .ai
                     .is_some()
                     .then_some(&describe as &update::Describe<'_>),
-                |_| changed(),
+                |checkpoint| {
+                    if posted_step.replace(Some(checkpoint.step)) == Some(checkpoint.step) {
+                        // Describe can change call usage without moving the checkpoint.
+                        changed();
+                    } else if let Some(sink) = &*lock(&sink) {
+                        // This notification must not wait for history and report reads.
+                        sink(Update::Checkpoint {
+                            epoch,
+                            id: running.id.clone(),
+                            generation: running.generation,
+                            checkpoint: checkpoint.clone(),
+                        });
+                    }
+                },
             );
             let reason = match outcome {
                 Outcome::Finished => None,
@@ -206,7 +229,6 @@ impl Service {
             library_lost,
             thread,
         });
-        self.send(Update::Started(job));
         self.with_queue(Command::View(id));
         self.with_queue(Command::History(Kind::Update, None));
         Ok(())

@@ -528,6 +528,26 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         prepare: impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync,
         settled: impl Fn(),
     ) -> Option<Outcome> {
+        self.run_observing(claim, prepare, settled, false)
+    }
+
+    /// Deliver each settlement on the calling thread before the group finishes.
+    pub fn run_reporting_each(
+        &self,
+        claim: &Claim,
+        prepare: impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync,
+        settled: impl Fn(),
+    ) -> Option<Outcome> {
+        self.run_observing(claim, prepare, settled, true)
+    }
+
+    fn run_observing(
+        &self,
+        claim: &Claim,
+        prepare: impl Fn(&Lease, Profile) -> Result<Preparation, StoreError> + Sync,
+        settled: impl Fn(),
+        each: bool,
+    ) -> Option<Outcome> {
         let ended = |error| match error {
             StoreError::Unavailable => Some(Outcome::LibraryLost),
             StoreError::Rejected => Some(Outcome::Interrupted(Interruption::NotRunning)),
@@ -547,14 +567,20 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             };
             let failure = Mutex::new(None);
             thread::scope(|scope| {
+                let (completed, settlements) = std::sync::mpsc::channel();
                 for _ in 0..WORKERS {
-                    scope.spawn(|| {
+                    let completed = completed.clone();
+                    let leases = &leases;
+                    let prepare = &prepare;
+                    let waits = &waits;
+                    let failure = &failure;
+                    scope.spawn(move || {
                         loop {
                             // Release the queue before the call, so the other
                             // worker can send at the same time.
                             let next = leases.lock().unwrap().pop_front();
                             let Some(lease) = next else { break };
-                            match self.task(&lease, &prepare) {
+                            match self.task(&lease, prepare) {
                                 Ok(Some(wait)) => waits.lock().unwrap().push(wait),
                                 Ok(None) => {}
                                 Err(error) => {
@@ -562,11 +588,20 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                                     self.cancel.set();
                                 }
                             }
+                            if each {
+                                let _ = completed.send(());
+                            }
                         }
                     });
                 }
+                drop(completed);
+                for () in settlements {
+                    settled();
+                }
             });
-            settled();
+            if !each {
+                settled();
+            }
             if let Some(error) = failure.into_inner().unwrap() {
                 return ended(error);
             }

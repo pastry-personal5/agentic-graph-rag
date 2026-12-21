@@ -395,6 +395,64 @@ fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
 }
 
 #[test]
+fn reports_a_saved_result_while_another_request_is_pending() {
+    use std::sync::mpsc::{self, TryRecvError};
+
+    struct Delayed(Mutex<mpsc::Receiver<()>>);
+    impl Provider for Delayed {
+        fn send(&self, attempt: &Attempt, _: &Call) -> Reply {
+            if attempt.task.contains("|second|") {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap();
+            }
+            Reply::Answer("saved".into())
+        }
+    }
+
+    let store = Memory::new(3, &["first", "second"]);
+    let (resume, waiting) = mpsc::channel();
+    let provider = Delayed(Mutex::new(waiting));
+    let (notify, settled) = mpsc::channel();
+    let resolve = |_| Ok(profile(Kind::Codex));
+    thread::scope(|scope| {
+        let clock = Steps::default();
+        let cancel = Cancel::default();
+        let run = scope.spawn(move || {
+            let dispatcher = Dispatcher {
+                store: &store,
+                provider: &provider,
+                clock: &clock,
+                profile: &resolve,
+                default_limit: 3,
+                throttle: Throttle::Off,
+                cancel: &cancel,
+            };
+            dispatcher.run_reporting_each(
+                &store.claim(),
+                |_, profile| Ok(Preparation::Send(Box::new(Call::Model(profile)))),
+                || {
+                    let published = store
+                        .lock()
+                        .tasks
+                        .values()
+                        .filter(|task| task.state == TaskState::Done)
+                        .count();
+                    notify.send(published).unwrap();
+                },
+            )
+        });
+        assert_eq!(settled.recv_timeout(Duration::from_secs(3)).unwrap(), 1);
+        assert_eq!(settled.try_recv(), Err(TryRecvError::Empty));
+        resume.send(()).unwrap();
+        assert_eq!(settled.recv_timeout(Duration::from_secs(3)).unwrap(), 2);
+        assert_eq!(run.join().unwrap(), None);
+    });
+}
+
+#[test]
 fn concurrent_reservations_stay_within_the_limit_and_local_work_finishes() {
     let store = Memory::new(3, &["a", "b", "c", "d", "e", "f"]);
     let items: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
