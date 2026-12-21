@@ -971,6 +971,8 @@ impl SettingsControllerRust {
             .find(|model| Some(&model.id) == assignment.model.as_ref())
             .map(|model| model.efforts.iter().map(|effort| effort.code()).collect())
             .unwrap_or_default();
+        let effort =
+            candidate(&self.preferences, task).map_or(assignment.effort, |profile| profile.effort);
         let (status, reason) = match self.task_status(task, listing) {
             Ok(Some(true)) => ("supported", ""),
             Ok(Some(false)) => ("checking", ""),
@@ -982,7 +984,7 @@ impl SettingsControllerRust {
             "backend": assignment.backend,
             "type": backend.map(|row| row.kind.code()),
             "model": assignment.model,
-            "effort": assignment.effort.map(Effort::code),
+            "effort": effort.map(Effort::code),
             "pinnedModel": backend.and_then(|row| row.kind.pinned_model()),
             "copyReady": self.assignment_pair(task).is_some(),
             "efforts": efforts,
@@ -1004,7 +1006,13 @@ impl SettingsControllerRust {
         }
         match listing {
             Some(None) => return Ok(None),
-            Some(Some(models)) => listed(&self.preferences.assignment(task), models)?,
+            Some(Some(models)) => {
+                let mut assignment = self.preferences.assignment(task);
+                if let Ok(profile) = &profile {
+                    assignment.effort = profile.effort;
+                }
+                listed(&assignment, models)?;
+            }
             _ => {}
         }
         let profile = profile?;
@@ -1099,6 +1107,60 @@ mod tests {
         assert_eq!(state.task_view(task)["model"], "shared");
         assert_eq!(state.task_view(task)["copyReady"], false);
         assert_eq!(state.view()["catalog"][1]["listing"], "listing");
+    }
+
+    #[test]
+    fn saved_qwen4_assignment_defaults_to_high_and_restores_selected_effort() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let task = Task::Answer;
+        let id = "local";
+        let preset = "Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl";
+        let mut row = backend(id, Kind::Omlx);
+        row.think = true;
+
+        let mut state = SettingsControllerRust {
+            directory: Some(directory.clone()),
+            file: Some(FileState::Ready),
+            ..SettingsControllerRust::default()
+        };
+        state.preferences.put_backend(row.clone());
+        // Preferences saved before oMLX models advertised any effort.
+        state.preferences.assign(task, id);
+        state.preferences.set_model(task, preset, None);
+        state.models.insert(
+            (id.into(), row.revision),
+            Some(Ok(vec![ModelDescriptor {
+                id: preset.into(),
+                display_name: None,
+                efforts: Effort::OMLX_QWEN4.to_vec(),
+                default_effort: Some(Effort::High),
+            }])),
+        );
+        state.support.insert(
+            (
+                id.into(),
+                row.revision,
+                preset.into(),
+                Some(Effort::High),
+                task,
+            ),
+            Some(Support::Supported),
+        );
+        let view = state.task_view(task);
+        assert_eq!(view["efforts"], json!(["low", "high", "xhigh"]));
+        assert_eq!(view["effort"], "high");
+        assert_eq!(view["status"], "supported");
+
+        let previous = state.preferences.clone();
+        state.preferences.set_effort(task, Effort::ExtraHigh);
+        assert!(state.save(previous));
+        (state.preferences, _) = preferences::load(&directory);
+        let profile = candidate(&state.preferences, task).unwrap();
+        assert!(profile.think);
+        assert_eq!(profile.model, preset);
+        assert_eq!(profile.effort, Some(Effort::ExtraHigh));
+        assert_eq!(state.task_view(task)["effort"], "xhigh");
     }
 
     #[test]

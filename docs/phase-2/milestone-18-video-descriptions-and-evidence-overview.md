@@ -12,7 +12,7 @@ Continued from [P1-M16](../archive/phase-1/phase-1.md#p1-m16--video-descriptions
 
 The owner chose up to eight distinct opening frames, one per second starting at `0:00`. Short clips use the frames available in that interval. If no sampled frame is usable, keep the video in Browse, record one item-level Problem and continue.
 
-Use the pinned alt-ai v5.4.0 connector with **oMLX Chat Completions - Local** first. Send one request and receive one response per usable frame. A full opening produces eight requests and eight responses before retries. Keep one Settings assignment and one saved title and description per video. Enable other backends after their frame request is qualified. Show supporting timestamps next to video findings in Browse.
+Use the pinned alt-ai connector with **oMLX Chat Completions - Local** first. Send one request and receive one response per usable frame. A full opening produces eight requests and eight responses before retries. Keep one Settings assignment and one saved title and description per video. Enable other backends after their frame request is qualified. Show supporting timestamps next to video findings in Browse.
 
 Ship Takeout video descriptions in P2-M18 and deliver live **Update library** video descriptions in [P2-M26](milestone-26-live-video-descriptions-overview.md). Describe existing videos when a later Import encounters them again and, once the follow-up ships, when **Update library** encounters them again. [Product behavior](../product-behavior.md#owner-approved-constraints)
 

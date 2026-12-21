@@ -161,6 +161,11 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
     if !backend.grants.covers(task.needs()) {
         return Err(WaitReason::NeedsGrants);
     }
+    let effort = match backend.kind {
+        Kind::Omlx => Effort::omlx_qwen4(&model, assignment.effort).or(assignment.effort),
+        kind if kind.pinned_model().is_none() => assignment.effort,
+        _ => None,
+    };
     Ok(Profile {
         task,
         backend: backend.id.clone(),
@@ -170,12 +175,7 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
         endpoint: backend.endpoint.clone(),
         think: backend.think,
         model,
-        // Only listed models report efforts.
-        effort: if backend.kind.pinned_model().is_none() {
-            assignment.effort
-        } else {
-            None
-        },
+        effort,
         grants: backend.grants,
     })
 }

@@ -11,8 +11,9 @@ use agr_platform::files::private_directory;
 use alt_ai::{
     ClaudeConfig, CliConfig, Client, CodexConfig, CodexOptions, ConnectorConfig, CredentialError,
     CredentialRef, CredentialResolver, FinalStatus, MessageShape, ModelReasoning, OllamaConfig,
-    OllamaLocalOptions, OllamaOptions, OmlxConfig, OmlxOptions, OperationShape, PartShape,
-    ProviderOptions, ReasoningEffort, Request, RequestShape, Role, Secret,
+    OllamaLocalOptions, OllamaOptions, OmlxConfig, OmlxOptions, OmlxReasoningEffort,
+    OperationShape, PartShape, ProviderOptions, ReasoningEffort, Request, RequestShape, Role,
+    Secret,
 };
 use std::{
     collections::BTreeMap,
@@ -182,10 +183,13 @@ pub async fn list_models(
         alt_ai::Error::InvalidProfile => ListError::InvalidProfile,
         _ => ListError::Unavailable,
     })?;
-    Ok(models.into_iter().map(descriptor).collect())
+    Ok(models
+        .into_iter()
+        .map(|model| descriptor(backend.kind, model))
+        .collect())
 }
 
-fn descriptor(model: alt_ai::ModelInfo) -> ModelDescriptor {
+fn descriptor(kind: Kind, model: alt_ai::ModelInfo) -> ModelDescriptor {
     let (efforts, default_effort) = match model.reasoning {
         ModelReasoning::Codex {
             supported, default, ..
@@ -193,6 +197,11 @@ fn descriptor(model: alt_ai::ModelInfo) -> ModelDescriptor {
             supported.into_iter().filter_map(effort_from).collect(),
             default.and_then(effort_from),
         ),
+        _ if kind == Kind::Omlx => {
+            let default = Effort::omlx_qwen4(&model.model, None);
+            let efforts = default.map_or_else(Vec::new, |_| Effort::OMLX_QWEN4.to_vec());
+            (efforts, default)
+        }
         _ => (vec![], None),
     };
     ModelDescriptor {
@@ -223,7 +232,12 @@ fn effort_to(effort: Effort) -> ReasoningEffort {
 }
 
 /// Provider settings for a request on a backend type.
-fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> ProviderOptions {
+fn options(
+    backend: &Backend,
+    model: &str,
+    effort: Option<Effort>,
+    prediction_limit: u32,
+) -> ProviderOptions {
     match backend.kind {
         Kind::Codex => {
             let mut options = CodexOptions::default();
@@ -240,6 +254,12 @@ fn options(backend: &Backend, effort: Option<Effort>, prediction_limit: u32) -> 
         Kind::Omlx => {
             let mut options = OmlxOptions::default();
             options.enable_thinking = Some(backend.think);
+            options.reasoning_effort = match Effort::omlx_qwen4(model, effort) {
+                Some(Effort::Low) => Some(OmlxReasoningEffort::Low),
+                Some(Effort::High) => Some(OmlxReasoningEffort::High),
+                Some(Effort::ExtraHigh) => Some(OmlxReasoningEffort::ExtraHigh),
+                _ => None,
+            };
             ProviderOptions::Omlx(options)
         }
     }
@@ -249,7 +269,12 @@ fn uses_local_ollama(backend: &Backend, task: Task) -> bool {
     backend.kind == Kind::Ollama && matches!(task, Task::PhotoDescription | Task::BuildTriples)
 }
 
-pub fn task_options(backend: &Backend, effort: Option<Effort>, task: Task) -> ProviderOptions {
+pub fn task_options(
+    backend: &Backend,
+    model: &str,
+    effort: Option<Effort>,
+    task: Task,
+) -> ProviderOptions {
     if uses_local_ollama(backend, task) {
         // Ollama counts thinking tokens against the prediction limit.
         let prediction_limit = match (task, backend.think) {
@@ -270,12 +295,13 @@ pub fn task_options(backend: &Backend, effort: Option<Effort>, task: Task) -> Pr
             0.0,
         ))
     } else {
-        options(backend, effort, 1024)
+        options(backend, model, effort, 1024)
     }
 }
 
 fn request_shape(
     backend: &Backend,
+    model: &str,
     shape: Shape,
     effort: Option<Effort>,
     task: Task,
@@ -297,7 +323,7 @@ fn request_shape(
         vec![MessageShape::new(Role::User, parts)],
     );
     request.json_schema = schema;
-    request.options = task_options(backend, effort, task);
+    request.options = task_options(backend, model, effort, task);
     request
 }
 
@@ -315,6 +341,7 @@ pub async fn ask_schema_supported(
     };
     convert(report.support(&request_shape(
         backend,
+        model,
         Shape::Text { schema: true },
         effort,
         Task::Answer,
@@ -406,7 +433,8 @@ pub async fn support_evidence(
             }
         };
         let version = report.check.provider_version.clone();
-        let check = |shape| convert(report.support(&request_shape(backend, shape, effort, task)));
+        let check =
+            |shape| convert(report.support(&request_shape(backend, model, shape, effort, task)));
         let mut support = check(shape);
         let mut formats = Vec::new();
         if task == Task::BuildTriples
@@ -497,7 +525,7 @@ pub async fn test_backend(
 ) -> Result<(), &'static str> {
     let mut request = Request::text(agr_domain::prompts::BACKEND_TEST.template.as_str());
     // Ollama counts thinking against the limit, so a thinking reply needs room.
-    request.options = options(backend, None, if backend.think { 1024 } else { 16 });
+    request.options = options(backend, model, None, if backend.think { 1024 } else { 16 });
     let profile = host.profile(backend, model);
     let trace = CallTrace::inference(host, backend, "test_backend", &request);
     let operation = client.run(profile, request).await.map_err(|error| {
@@ -583,7 +611,7 @@ mod tests {
                 fixture.host.task_profile(&row, model, task).config,
                 ConnectorConfig::OllamaLocal { .. }
             ));
-            let shape = request_shape(&row, task.shape(Kind::Ollama).unwrap(), None, task);
+            let shape = request_shape(&row, model, task.shape(Kind::Ollama).unwrap(), None, task);
             assert_eq!(
                 shape.messages,
                 [MessageShape::new(
@@ -632,7 +660,7 @@ mod tests {
             {
                 let task = Task::PhotoDescription;
                 let effort = (kind == Kind::Codex).then_some(Effort::Low);
-                let shape = request_shape(&row, task.shape(kind).unwrap(), effort, task);
+                let shape = request_shape(&row, "vision", task.shape(kind).unwrap(), effort, task);
                 assert_eq!(shape.operation, OperationShape::OneShot);
                 assert_eq!(
                     shape.messages,
@@ -647,7 +675,7 @@ mod tests {
                     )]
                 );
                 assert_eq!(shape.json_schema, kind == Kind::Codex);
-                assert_eq!(shape.options, task_options(&row, effort, task));
+                assert_eq!(shape.options, task_options(&row, "vision", effort, task));
                 match shape.options {
                     ProviderOptions::Codex(options) => {
                         assert_eq!(options.reasoning_effort, Some(ReasoningEffort::Low));
@@ -731,16 +759,49 @@ done
                 think,
                 ..Backend::new("o".into(), Kind::Ollama)
             };
-            let ProviderOptions::Ollama(sent) = options(&row, None, 16) else {
+            let ProviderOptions::Ollama(sent) = options(&row, "other", None, 16) else {
                 panic!("not Ollama options");
             };
             assert_eq!(sent.think, Some(think));
             let row = row.with_kind(Kind::Omlx);
             let row = Backend { think, ..row };
-            let ProviderOptions::Omlx(sent) = options(&row, None, 16) else {
+            let ProviderOptions::Omlx(sent) = options(&row, "other", None, 16) else {
                 panic!("not oMLX options");
             };
             assert_eq!(sent.enable_thinking, Some(think));
+            assert_eq!(sent.reasoning_effort, None);
+        }
+    }
+
+    #[test]
+    fn qwen4_preset_effort_reaches_every_task_request() {
+        let model = "Qwen4-35B-A3B-oQ6e-mtp:image-analysis-optimized";
+        let mut backend = Backend::new("local".into(), Kind::Omlx);
+        for think in [false, true] {
+            backend.think = think;
+            for task in Task::ALL {
+                for (saved, expected) in [
+                    (None, OmlxReasoningEffort::High),
+                    (Some(Effort::Low), OmlxReasoningEffort::Low),
+                    (Some(Effort::High), OmlxReasoningEffort::High),
+                    (Some(Effort::ExtraHigh), OmlxReasoningEffort::ExtraHigh),
+                ] {
+                    let shape = request_shape(
+                        &backend,
+                        model,
+                        task.shape(Kind::Omlx).unwrap(),
+                        saved,
+                        task,
+                    );
+                    let options = task_options(&backend, model, saved, task);
+                    assert_eq!(shape.options, options);
+                    let ProviderOptions::Omlx(options) = options else {
+                        panic!("expected oMLX options");
+                    };
+                    assert_eq!(options.enable_thinking, Some(think));
+                    assert_eq!(options.reasoning_effort, Some(expected));
+                }
+            }
         }
     }
 

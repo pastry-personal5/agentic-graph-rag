@@ -305,7 +305,8 @@ impl Service {
             };
             let backend = backend(profile);
             let mut request = Request::text(prompt);
-            request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
+            request.options =
+                ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
             if schema {
                 request.output = OutputMode::JsonSchema(evidence::schema());
             }
@@ -370,7 +371,8 @@ impl Service {
         let backend = backend(profile);
         let mut request = Request::text(photo_text::prompt(metadata));
         request.messages[0].parts.push(image);
-        request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
+        request.options =
+            ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
         if schema {
             request.output = OutputMode::JsonSchema(json!({
                 "type": "object",
@@ -431,7 +433,8 @@ impl Service {
             media_type: media_type.into(),
             bytes: png.to_vec(),
         });
-        request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
+        request.options =
+            ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
         let digest = Digest::of(png).to_string();
         self.request(host, profile, request, cancel, 300, capture, |answer| {
             let Some((title, observation)) = video_text::frame_texts(&answer.text) else {
@@ -689,7 +692,8 @@ impl Service {
         };
         let backend = backend(profile);
         let mut request = Request::text(prompt);
-        request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
+        request.options =
+            ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
         let structured = stage == "plan"
             && backend.kind.spec().schema
             && self.runtime.block_on(ai_backends::ask_schema_supported(

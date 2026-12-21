@@ -95,7 +95,7 @@ impl Kind {
                 endpoint: Some(OMLX_ENDPOINT),
                 pinned_model: None,
                 grants: GrantPolicy::None,
-                // alt-ai v5.4.0 qualifies oMLX schema output for text only.
+                // alt-ai v6.0.0 qualifies oMLX schema output for text only.
                 schema: true,
                 metered: false,
             },

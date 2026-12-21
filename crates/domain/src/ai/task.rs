@@ -18,6 +18,18 @@ pub enum Effort {
 
 impl Effort {
     pub const ALL: [Effort; 4] = [Effort::Low, Effort::Medium, Effort::High, Effort::ExtraHigh];
+    pub const OMLX_QWEN4: [Effort; 3] = [Effort::Low, Effort::High, Effort::ExtraHigh];
+
+    /// Resolves the native Qwen4 level for a base model or an oMLX preset ID.
+    pub fn omlx_qwen4(model: &str, saved: Option<Self>) -> Option<Self> {
+        let model = model.split(':').next()?.rsplit('/').next()?;
+        let family = model.split('-').next()?;
+        family.eq_ignore_ascii_case("qwen4").then(|| {
+            saved
+                .filter(|effort| Self::OMLX_QWEN4.contains(effort))
+                .unwrap_or(Self::High)
+        })
+    }
 
     pub fn code(self) -> &'static str {
         match self {
@@ -33,7 +45,7 @@ impl Effort {
     }
 }
 
-/// A model that a Codex installation lists.
+/// A model that a backend lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelDescriptor {
     pub id: String,
@@ -112,7 +124,7 @@ impl Task {
             Task::VideoDescription => None,
             Task::PhotoDescription | Task::ReviewTriples => Some(Shape::Image {
                 media_type: "image/png",
-                // alt-ai v5.4.0 has no qualified oMLX image and schema combination.
+                // alt-ai v6.0.0 has no qualified oMLX image and schema combination.
                 schema: schema && kind != Kind::Omlx,
             }),
             Task::BuildTriples => Some(Shape::Text { schema }),
