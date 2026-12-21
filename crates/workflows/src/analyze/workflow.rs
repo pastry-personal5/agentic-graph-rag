@@ -56,7 +56,7 @@ pub fn analyze(
     };
     Dispatcher {
         store,
-        provider: &service.provider(cancel),
+        provider: &service.provider(&store.0.library_id, cancel),
         clock: &SystemClock,
         profile: &resolver,
         default_limit: preferences.call_limit,
@@ -73,6 +73,8 @@ pub fn analyze(
                 profile,
                 prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref()),
                 signature: input.signature,
+                evidence: input.fields,
+                repair: input.feedback.is_some(),
                 provider_version: resolved
                     .get()
                     .and_then(|result| result.as_ref().ok())

@@ -119,7 +119,7 @@ pub(super) fn stage_photo(
     job: &Job,
     lease: &Lease,
     attempt: &Attempt,
-) -> Result<(), Failure> {
+) -> Result<Option<Value>, Failure> {
     transaction.run(
         "MATCH (t:AGRTask {key: $key})
          SET t.state = 'done', t.lease = null, t.photo_stage = $attempt",
@@ -132,7 +132,7 @@ pub(super) fn stage_photo(
         json!({"job": job.id, "item": lease.task.item, "digest": lease.revision}),
     )?;
     let [row] = rows.as_slice() else {
-        return Ok(());
+        return Ok(None);
     };
     let key = row[0].as_str().ok_or(Failure::Protocol)?;
     let value: Value = serde_json::from_str(row[1].as_str().ok_or(Failure::Protocol)?)
@@ -183,7 +183,9 @@ pub(super) fn stage_photo(
         json!({"job": job.id}),
     )?;
     writes::advance_visible(transaction)?;
-    Ok(())
+    Ok(Some(
+        json!({"texts":texts,"media":lease.task.item,"source_attempts":[attempt.id],"revision":lease.revision}),
+    ))
 }
 
 pub(super) fn photo_superseded(
@@ -445,7 +447,7 @@ pub(super) fn stage_frame(
     job: &Job,
     lease: &Lease,
     attempt: &Attempt,
-) -> Result<(), Failure> {
+) -> Result<Option<Value>, Failure> {
     transaction.run(
         "MATCH (t:AGRTask {key: $key})
          SET t.state = 'done', t.lease = null, t.photo_stage = $attempt",
@@ -464,7 +466,7 @@ pub(super) fn stage_frame(
         json!({"parent": parent, "digest": lease.revision}),
     )?;
     let [row] = rows.as_slice() else {
-        return Ok(());
+        return Ok(None);
     };
     let frames = row[2].as_array().ok_or(Failure::Protocol)?;
     let expected = row[0].as_u64().ok_or(Failure::Protocol)?;
@@ -473,7 +475,7 @@ pub(super) fn stage_frame(
             .iter()
             .all(|frame| frame["done"] == true && frame["result"].is_string())
     {
-        return Ok(());
+        return Ok(None);
     }
     let mut texts = Vec::with_capacity(frames.len());
     let mut results = Vec::with_capacity(frames.len());
@@ -570,5 +572,7 @@ pub(super) fn stage_frame(
         json!({"job": job.id}),
     )?;
     writes::advance_visible(transaction)?;
-    Ok(())
+    Ok(Some(
+        json!({"texts":texts,"observations":observations,"media":lease.task.item,"source_attempts":frames.iter().filter_map(|frame|frame["attempt"].as_str()).collect::<Vec<_>>(),"revision":lease.revision}),
+    ))
 }

@@ -2,6 +2,7 @@
 //! preferences and sends task calls through alt-ai.
 
 pub mod backends;
+pub mod exchanges;
 pub mod execution;
 pub mod preferences;
 

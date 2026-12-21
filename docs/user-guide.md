@@ -209,3 +209,37 @@ With TRACE enabled, find `component=analyze` for item failures, job failures, an
 Find `event=response_rejected` for the specific validation rule, such as `invalid_json` or `unknown_input`. For repairable claim contract errors, find `event=response_validated` with `repair_rule`, `repair_claim`, and, when applicable, `repair_citation`. The trace includes the response source, original and retained byte counts, reply limit, and whether this was a repair. For malformed JSON, it reports the error category and location. For invalid claims, it includes the zero-based claim and citation positions, required-key failures, field types, lengths, controlled predicate/type values, and the referenced input's relative index and field when available.
 
 Find `event=response_validated` for the verified-finding and mismatch counts. Each response event identifies the resulting action (`published`, `repair`, `fallback`, `failed`, or `skipped`). These events contain diagnostic codes and counters only.
+
+## AI exchange history
+
+Describe, Analyze, and Ask record the request and available response content from their AI calls in `~/Library/Application Support/Agentic Graph RAG/ai-exchanges.sqlite3`. Capture runs independently of TRACE logging and uses the actual rendered text and structured output available to the app. Image inputs are described by their format, dimensions, byte count and digest. Each exchange expires 168 hours after capture. The app removes expired private payloads on launch and periodically while running, and excludes them from its supported reader. Removal from the library also clears exchange runs dependent on the removed item.
+
+From the repository root, with the normal library configuration, run the following local commands. The reader uses the bound library and reconciles item-removal receipts before exposing content.
+
+```sh
+cargo run --quiet -- --ai-exchanges health
+cargo run --quiet -- --ai-exchanges list
+cargo run --quiet -- --ai-exchanges list --id JOB_ITEM_TURN_OR_ATTEMPT --payloads
+cargo run --quiet -- --ai-exchanges list --stage analyze_repair --payloads
+cargo run --quiet -- --ai-exchanges examples --id TURN_OR_JOB
+cargo run --quiet -- --ai-exchanges labels --id EXCHANGE_ID
+```
+
+The list shows up to 200 ordered records. Use `--after CAPTURED_UTC_MILLISECONDS,ID` from the last row for the next page. The list also accepts `--kind`, `--backend`, `--outcome`, `--since`, and `--until`. Times are UTC milliseconds. Request IDs begin with `exchange:`. A matching response or rejection has the same ID with `:terminal` appended. The capture state distinguishes a recorded terminal, a missing terminal after known settlement, and a pending or interrupted request. Health is available without a library connection and lists storage size, capture gaps and incomplete requests.
+
+For a recent failed Analyze item, inspect by its job or item ID, then read the request, response, validation, repair and publication entries in order. For Ask, use the turn ID and inspect the question, planner calls, graph retrieval results, synthesis evidence, validation and delivery. A cache or local clarification can have a turn without a backend exchange. If storage fails before an AI call is sent, the job stops and preserves its call allowance. After resolving the storage problem, choose **Resume**.
+
+To record explicit human feedback, pass one JSON object on standard input to the feedback command. The chosen exchange is the target for a preference comparison, and the alternative identifies the other completed reply to the same effective input.
+
+```sh
+printf '%s
+' '{"source":"human","kind":"rating","rating":"positive"}' |
+  cargo run --quiet -- --ai-exchanges feedback --id EXCHANGE_ID
+printf '%s
+' '{"source":"human","kind":"preference","reason":"Better supported answer"}' |
+  cargo run --quiet -- --ai-exchanges feedback --id CHOSEN_ID --alternative REJECTED_ID
+```
+
+Use `kind: "correction"` with the corrected result and optional rationale. To retract feedback, use `kind: "retract"` and `supersedes: "FEEDBACK_ID"` against its original target. Corrections made in **Correct details** can be recorded automatically when the affected claim identifies its original AI attempt. The examples reader exposes recent labeled responses, comparable preference pairs, validation and workflow context, and image-reconstruction flags for future evaluation and learning.
+
+Full-payload inspection and example output contains unredacted private data. Keep it on your Mac and within the exchange retention window. The regular Neo4j backup does not include this database. OS backups and snapshots may independently retain older app files.

@@ -141,6 +141,89 @@ fn disposable_neo4j_analyzes_photos() {
         (State::Done, 2, 0, 2, 2, 2)
     );
     assert_eq!(queue.store().analysis_estimate(None).unwrap()["waiting"], 1);
+    let capture = &library.ai.as_ref().unwrap().exchanges;
+    let trace = capture
+        .inspect(&library.library.library_id, Some("analysis"), None, true)
+        .unwrap();
+    assert_eq!(
+        trace.iter().filter(|row| row["kind"] == "request").count(),
+        2
+    );
+    assert_eq!(
+        trace
+            .iter()
+            .filter(|row| row["kind"] == "fixture_response")
+            .count(),
+        2
+    );
+    assert_eq!(
+        trace
+            .iter()
+            .filter(|row| row["kind"] == "validation")
+            .count(),
+        2
+    );
+    assert!(trace.iter().any(|row| {
+        row["payload"]["provenance"]["evidence"]
+            .as_array()
+            .is_some_and(|fields| fields.iter().any(|field| field["media"] == "second"))
+    }));
+    assert!(trace.iter().any(|row| {
+        row["payload"]["result"]["published_findings"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    }));
+
+    // Simulate a separate capture database whose terminal accounting committed
+    // before its publication notification was lost. Recover from the real receipt.
+    let request_record = trace
+        .iter()
+        .find(|row| row["kind"] == "request" && row["item"] == "first")
+        .unwrap();
+    let attempt = request_record["attempt"].as_str().unwrap();
+    let recovery = Arc::new(agr_ai::exchanges::Store::local(
+        fixture.root.join("recovery-capture"),
+    ));
+    let context = agr_domain::exchanges::Context {
+        library: library.library.library_id.clone(),
+        run: request_record["run"].as_str().unwrap().into(),
+        attempt: Some(attempt.into()),
+        stage: "analyze_extract".into(),
+        job: Some("analysis".into()),
+        item: Some("first".into()),
+        media: vec!["second".into()],
+        binding: json!({}),
+    };
+    recovery
+        .begin(&context, &json!({"synthetic":"replayed capture"}))
+        .unwrap();
+    recovery
+        .record(
+            &context,
+            &format!("settlement:{attempt}"),
+            "settlement",
+            &json!({"state":"used"}),
+        )
+        .unwrap();
+    let recovered = fixture
+        .connection("app")
+        .with_exchanges(recovery.clone())
+        .open_bound_for_browse(1)
+        .unwrap();
+    recovered.with_exchange_removals(|| ()).unwrap();
+    recovered.with_exchange_removals(|| ()).unwrap();
+    let records = recovery
+        .inspect(&context.library, Some(attempt), None, true)
+        .unwrap();
+    assert_eq!(
+        records
+            .iter()
+            .filter(
+                |row| row["kind"] == "recovered_publication" && row["payload"]["state"] == "done"
+            )
+            .count(),
+        1
+    );
     assert_eq!(
         fixture.query(
             "MATCH (:AGRClaim {predicate: 'depicts'})-[e:AGR_CITES]->(:AGRMedia {id: 'first'})
@@ -712,6 +795,8 @@ fn check_analysis_reanalysis(
         profile,
         prompt: agr_domain::evidence::prompt(&input.fields, None),
         signature: input.signature,
+        evidence: Vec::new(),
+        repair: false,
         provider_version: None,
     }) else {
         panic!("expected fixture reply")
@@ -933,6 +1018,28 @@ fn disposable_neo4j_analyzes_with_ollama() {
     queue.start(&request).unwrap();
     queue.run_next().unwrap();
     let seeded = job(&queue, "seeded-analysis");
+    let capture = &library.ai.as_ref().unwrap().exchanges;
+    let trace = capture
+        .inspect(
+            &library.library.library_id,
+            Some("seeded-analysis"),
+            None,
+            true,
+        )
+        .unwrap();
+    let requests = trace.iter().filter(|row| row["kind"] == "request").count();
+    let responses = trace.iter().filter(|row| row["kind"] == "response").count();
+    let validation: Vec<_> = trace
+        .iter()
+        .filter(|row| row["kind"] == "validation")
+        .map(|row| (&row["payload"]["reason"], &row["payload"]["action"]))
+        .collect();
+    eprintln!(
+        "M42 Analyze capture: requests={requests}, responses={responses}, validation={validation:?}"
+    );
+    assert!(requests > 0);
+    assert_eq!(requests, responses);
+
     assert_eq!((seeded.state, seeded.reason), (State::Done, None));
     assert_eq!(
         (
@@ -1146,4 +1253,76 @@ fn disposable_neo4j_analyze_respects_owner_correction_races() {
     assert_eq!(fixture.query(
         "MATCH (c:AGRClaim {media_id:'first',effective:true})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
          RETURN c.origin,v.text"), [[json!("owner"), json!("kayak")]]);
+}
+
+#[test]
+#[ignore = "requires disposable Neo4j and qualified oMLX text inference"]
+fn disposable_neo4j_captures_analyze_omlx() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    seed_analysis(&fixture);
+    let directory = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("fixture-omlx-analysis".into(), ai::Kind::Omlx);
+    backend.alias = "fixture-omlx-analysis".into();
+    backend.endpoint = std::env::var("AGR_FIXTURE_OMLX_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:8196".into());
+    preferences.put_backend(backend.clone());
+    preferences.assign(Task::BuildTriples, &backend.id);
+    preferences.set_model(
+        Task::BuildTriples,
+        &std::env::var("AGR_FIXTURE_OMLX_MODEL")
+            .unwrap_or_else(|_| "Qwen4-35B-A3B-oQ6e-mtp".into()),
+        None,
+    );
+    agr_ai::preferences::save(
+        &directory,
+        &preferences,
+        agr_ai::preferences::FileState::Ready,
+    )
+    .unwrap();
+    let service = agr_ai::Service::new(
+        directory.clone(),
+        directory.join("global_config.yaml"),
+        Default::default(),
+    )
+    .unwrap();
+    let services = crate::tests::services(fixture.open("app").unwrap(), Some(service.clone()));
+    let queue = open(&services, true);
+    let request = queue
+        .store()
+        .analysis_request(None, false, "omlx-capture".into(), 1)
+        .unwrap();
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let result = job(&queue, "omlx-capture");
+    let outcome = result.analysis.unwrap();
+    let trace = service
+        .exchanges
+        .inspect(
+            &services.library.library_id,
+            Some("omlx-capture"),
+            None,
+            true,
+        )
+        .unwrap();
+    let requests = trace.iter().filter(|row| row["kind"] == "request").count();
+    let terminal = trace
+        .iter()
+        .filter(|row| row["kind"] == "response" || row["kind"] == "rejection")
+        .count();
+    let validation: Vec<_> = trace
+        .iter()
+        .filter(|row| row["kind"] == "validation")
+        .map(|row| (&row["payload"]["reason"], &row["payload"]["action"]))
+        .collect();
+    eprintln!(
+        "M42 oMLX Analyze: items={} succeeded={} failed={} triples={} requests={requests} terminal={terminal} validation={validation:?}",
+        outcome.total, outcome.succeeded, outcome.failed, outcome.triples
+    );
+    assert_eq!(result.state, State::Done);
+    assert_eq!(result.calls.used, 0);
+    assert_eq!(outcome.succeeded + outcome.failed, 2);
+    assert!(requests >= 2);
+    assert_eq!(requests, terminal);
 }

@@ -36,6 +36,7 @@ pub struct Writable {
     pub places: Option<std::sync::Arc<agr_places::Service>>,
     /// Profile snapshots frozen into new work; `None` when AI is off.
     pub ai: Option<std::sync::Arc<dyn agr_domain::ai::ProfileSnapshots>>,
+    pub exchanges: Option<std::sync::Arc<dyn agr_domain::exchanges::Sink>>,
 }
 
 impl Connection {
@@ -48,6 +49,7 @@ impl Connection {
         for name in [THUMBNAILS, STAGING] {
             settings::private_directory(&writable.root.join(name))?;
         }
+        let _ = writable.reconcile_exchange_removals();
         Ok(writable)
     }
 
@@ -165,6 +167,7 @@ impl Connection {
                 library_id: binding.library_id,
                 root,
                 ai: None,
+                exchanges: self.exchanges.clone(),
                 places: None,
                 log: std::sync::Weak::new(),
             },

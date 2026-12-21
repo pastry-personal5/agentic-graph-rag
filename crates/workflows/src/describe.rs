@@ -71,7 +71,7 @@ pub fn run(
     };
     Dispatcher {
         store: &store,
-        provider: &service.provider(cancel),
+        provider: &service.provider(&library.library_id, cancel),
         clock: &SystemClock,
         profile: &resolver,
         default_limit: preferences.call_limit,

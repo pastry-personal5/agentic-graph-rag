@@ -19,7 +19,7 @@ pub const PREDICATES: &[(&str, &str)] = &[
     ("has_theme", "theme"),
 ];
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evidence {
     pub media: String,
     pub version: String,

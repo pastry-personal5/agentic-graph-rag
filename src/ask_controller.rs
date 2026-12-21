@@ -133,6 +133,7 @@ pub struct AskControllerRust {
     citation: Option<CitationTarget>,
     pending_citation: Option<CitationTarget>,
     error: String,
+    exchange_store: Option<Arc<agr_ai::exchanges::Store>>,
 }
 
 impl Drop for AskControllerRust {
@@ -244,8 +245,44 @@ impl AskWorker {
                 let deliver = |event| {
                     let session = work.session;
                     let generation = work.generation;
+                    let trace = ai.exchanges.clone();
+                    let context = match &work.command {
+                        Command::Ask { question, .. } => {
+                            let mut context = agr_domain::exchanges::Context::question(&work.library,&question.id);
+                            context.media.extend(question.scope.anchor.iter().cloned());
+                            Some(context)
+                        }
+                        Command::Page {turn,..} => Some(agr_domain::exchanges::Context::question(&work.library,turn)),
+                        _ => None,
+                    };
                     let _ = work.receiver.queue(move |mut controller| {
-                        controller.as_mut().deliver(session, generation, event)
+                        controller.as_mut().rust_mut().exchange_store=Some(trace.clone());
+                        let capture = context.and_then(|mut context| {
+                            let accepted=controller.accepts_delivery(session,generation,&event);
+                            let (kind, data) = match &event {
+                                Delivery::Answer(answer) => {
+                                    context.media.extend(agr_workflows::ask::evidence_media(&answer.evidence));
+                                    ("delivery",serde_json::json!({"accepted":accepted,"answer":answer,"session":session,"generation":generation}))
+                                }
+                                Delivery::Page { result,.. } => {
+                                    context.media.extend(agr_workflows::ask::evidence_media(result));
+                                    ("evidence_page",serde_json::json!({"accepted":accepted,"result":result}))
+                                }
+                                Delivery::Progress(Update::Withdraw) => ("withdrawal",serde_json::json!({"accepted":accepted})),
+                                Delivery::Failed(error) => ("delivery_failure",serde_json::json!({"accepted":accepted,"error":format!("{error:?}")})),
+                                _ => return None,
+                            };
+                            Some((context,kind,data))
+                        });
+                        controller.as_mut().deliver(session, generation, event);
+                        if let Some((context,kind,mut data))=capture {
+                            if kind == "delivery" && data["accepted"] == true
+                                && let Some(turn) = controller.turns.iter().find(|turn| turn.id == context.run)
+                            {
+                                data["displayed_answer"] = serde_json::json!(turn.answer);
+                            }
+                            trace.record_async(context,agr_platform::new_id().unwrap_or_else(|_|format!("{session}:{generation}:{kind}")),kind,data);
+                        }
                     });
                 };
                 let result = (|| {
@@ -633,25 +670,43 @@ impl ffi::AskController {
         }
         let mut state = self.as_mut().rust_mut();
         state.observed = Some(revision);
+        let trace = state.exchange_store.clone();
+        let library = state.library.clone();
         let mut changed = false;
         for turn in &mut state.turns {
             turn.loading_more = false;
-            if turn.pending {
-                if !turn.answer.blocks.is_empty() && turn.answer.revision < revision {
-                    turn.answer.blocks.clear();
-                    changed = true;
-                }
-            } else if turn.answer.revision != revision
-                && (!turn.answer.blocks.is_empty()
-                    || !turn.answer.evidence.rows.is_empty()
-                    || turn.answer.status == "complete")
-            {
-                turn.answer.blocks.clear();
+            let withdrawn = if turn.pending {
+                !turn.answer.blocks.is_empty() && turn.answer.revision < revision
+            } else {
+                turn.answer.revision != revision
+                    && (!turn.answer.blocks.is_empty()
+                        || !turn.answer.evidence.rows.is_empty()
+                        || turn.answer.status == "complete")
+            };
+            if !withdrawn {
+                continue;
+            }
+            if let Some(trace) = &trace {
+                let mut context = agr_domain::exchanges::Context::question(&library, &turn.id);
+                context
+                    .media
+                    .extend(agr_workflows::ask::evidence_media(&turn.answer.evidence));
+                context.media.extend(
+                    turn.answer
+                        .blocks
+                        .iter()
+                        .flat_map(|block| block.citations.iter().map(|cite| cite.media.id.clone())),
+                );
+                trace.record_async(context,format!("revision:{revision}"),"revision_withdrawal",
+                    json!({"prior_revision":turn.answer.revision,"observed_revision":revision,"pending":turn.pending}));
+            }
+            turn.answer.blocks.clear();
+            if !turn.pending {
                 turn.answer.evidence = Default::default();
                 turn.answer.status = "changed".into();
                 turn.answer.text = "The library changed. Run this question again.".into();
-                changed = true;
             }
+            changed = true;
         }
         if changed {
             state.citation = None;

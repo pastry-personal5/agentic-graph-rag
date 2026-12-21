@@ -27,8 +27,70 @@ pub struct Question {
 }
 
 #[derive(Default)]
-struct Calls {
+struct Calls<'a> {
     closed: bool,
+    capture_failed: bool,
+    media: BTreeSet<String>,
+    trace: Option<&'a agr_ai::exchanges::Store>,
+    sequence: usize,
+    revision: Option<u64>,
+    scope: Option<Scope>,
+    plan_calls: u32,
+}
+
+pub fn evidence_media(evidence: &Evidence) -> Vec<String> {
+    let mut ids: BTreeSet<String> = evidence.rows.iter().map(|row| row.id.clone()).collect();
+    for fact in &evidence.facts {
+        ids.insert(fact.owner.clone());
+        ids.extend(fact.subject_media.iter().cloned());
+        ids.extend(fact.citations.iter().map(|cite| cite.media.id.clone()));
+    }
+    ids.into_iter().collect()
+}
+
+impl Calls<'_> {
+    fn context(&self, db: &Browse, question: &Question) -> agr_domain::exchanges::Context {
+        let mut context = agr_domain::exchanges::Context::question(db.library_id(), &question.id);
+        context.media = self.media.iter().cloned().collect();
+        context.media.extend(question.scope.anchor.iter().cloned());
+        context.binding = agr_domain::exchanges::json!({"scope":self.scope.as_ref().unwrap_or(&question.scope),"revision":self.revision});
+        context
+    }
+    fn record(
+        &mut self,
+        db: &Browse,
+        question: &Question,
+        kind: &str,
+        value: agr_domain::exchanges::Value,
+    ) {
+        if let Some(trace) = self.trace {
+            let context = self.context(db, question);
+            let key = format!("step:{:010}", self.sequence);
+            self.sequence += 1;
+            if trace.record(&context, &key, kind, &value).is_err() {
+                trace.gap();
+            }
+        }
+    }
+    fn evidence(
+        &mut self,
+        db: &Browse,
+        question: &Question,
+        kind: &str,
+        plan: &Plan,
+        scope: &Scope,
+        evidence: &Evidence,
+    ) {
+        self.media.extend(evidence_media(evidence));
+        self.revision = Some(evidence.revision);
+        self.scope = Some(scope.clone());
+        self.record(
+            db,
+            question,
+            kind,
+            agr_domain::exchanges::json!({"plan":plan,"scope":scope,"result":evidence}),
+        );
+    }
 }
 
 fn status(status: &str, text: &str) -> Answer {
@@ -182,36 +244,83 @@ fn dispatch(
     question: &Question,
     stage: &str,
     prompt: &str,
-    limits: (&Cancel, Instant, &mut Calls),
-    model: &mut impl FnMut(&str, &str, u64, &mut dyn FnMut(&str)) -> Reply,
+    limits: (&Cancel, Instant, &mut Calls<'_>),
+    model: &mut impl FnMut(
+        &agr_domain::exchanges::Context,
+        &str,
+        &str,
+        u64,
+        &mut dyn FnMut(&str),
+    ) -> Reply,
     stream: &mut dyn FnMut(&str),
 ) -> Result<Option<String>, Failure> {
     let (cancel, deadline, calls) = limits;
-    if calls.closed
-        || cancel.is_set()
-        || Instant::now() >= deadline
-        || prompt.len() > ask::MAX_INPUT_BYTES
-    {
+    let blocked = if calls.closed {
+        Some("closed")
+    } else if cancel.is_set() {
+        Some("cancelled")
+    } else if Instant::now() >= deadline {
+        Some("deadline")
+    } else if prompt.len() > ask::MAX_INPUT_BYTES {
+        Some("input_limit")
+    } else {
+        None
+    };
+    if let Some(reason) = blocked {
+        calls.record(
+            db,
+            question,
+            "dispatch_skipped",
+            agr_domain::exchanges::json!({"stage":stage,"reason":reason,"bytes":prompt.len()}),
+        );
         return Ok(None);
     }
     let id = db.begin_question_attempt(&question.id, stage)?;
     if cancel.is_set() || Instant::now() >= deadline {
         db.settle_question_attempt(&id, "released")?;
+        calls.record(db,question,"dispatch_skipped",agr_domain::exchanges::json!({"stage":stage,"attempt":id,"reason":"cancelled_or_deadline"}));
         return Ok(None);
     }
     let seconds = deadline
         .saturating_duration_since(Instant::now())
         .as_secs()
         .clamp(1, 120);
-    let result = model(stage, prompt, seconds, stream);
+    let mut context = calls.context(db, question);
+    context.attempt = Some(id.clone());
+    context.stage = if stage == "plan" && calls.plan_calls > 0 {
+        "plan_repair"
+    } else {
+        stage
+    }
+    .into();
+    if stage == "plan" {
+        calls.plan_calls += 1;
+    }
+    let result = model(&context, stage, prompt, seconds, stream);
     let settlement = match result {
         Reply::Answer(_) => "answered",
-        Reply::Unsent | Reply::UnsentPermanent => "released",
+        Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => "released",
         Reply::Failed { .. } => "failed",
         Reply::Unknown => "unknown",
     };
     db.settle_question_attempt(&id, settlement)?;
-    calls.closed = matches!(result, Reply::Unknown | Reply::UnsentPermanent);
+    if let Some(trace) = calls.trace
+        && trace
+            .record(
+                &context,
+                &format!("settlement:{id}"),
+                "settlement",
+                &agr_domain::exchanges::json!({"state":settlement}),
+            )
+            .is_err()
+    {
+        trace.gap();
+    }
+    calls.capture_failed = matches!(result, Reply::CaptureUnavailable);
+    calls.closed = matches!(
+        result,
+        Reply::Unknown | Reply::UnsentPermanent | Reply::CaptureUnavailable
+    );
     Ok(match result {
         Reply::Answer(text) if !cancel.is_set() => Some(text),
         _ => None,
@@ -219,6 +328,47 @@ fn dispatch(
 }
 
 pub fn run(
+    db: &Browse,
+    ai: &agr_ai::Service,
+    question: &Question,
+    cancel: &Cancel,
+    update: impl FnMut(Update),
+) -> Result<Answer, Failure> {
+    let mut context = agr_domain::exchanges::Context::question(db.library_id(), &question.id);
+    context.media.extend(question.scope.anchor.iter().cloned());
+    let trace = &ai.exchanges;
+    if db.with_exchange_removals(|| ()).is_err() {
+        trace.gap();
+    }
+    if trace.record(&context, "submitted", "question", &agr_domain::exchanges::json!({
+       "question":question.text,"scope":question.scope,"context":question.context,
+       "prompt_versions":{"plan":ASK_PLAN.version,"investigate":ASK_INVESTIGATE.version,"answer":ASK_ANSWER.version},
+       "schema_version":ask::SCHEMA_VERSION
+    })).is_err() { trace.gap(); }
+    let result = run_inner(db, ai, question, cancel, update);
+    let value = match &result {
+        Ok(answer) => {
+            context.media.extend(evidence_media(&answer.evidence));
+            context.media.extend(
+                answer
+                    .blocks
+                    .iter()
+                    .flat_map(|block| block.citations.iter().map(|cite| cite.media.id.clone())),
+            );
+            agr_domain::exchanges::json!({"answer":answer})
+        }
+        Err(error) => agr_domain::exchanges::json!({"error":format!("{error:?}")}),
+    };
+    if trace
+        .record(&context, "workflow_result", "workflow_result", &value)
+        .is_err()
+    {
+        trace.gap();
+    }
+    result
+}
+
+fn run_inner(
     db: &Browse,
     ai: &agr_ai::Service,
     question: &Question,
@@ -246,8 +396,17 @@ pub fn run(
         question,
         cancel,
         &identity,
-        |stage, prompt, seconds, stream| {
-            ai.question(&profile, prompt, stage, cancel, seconds, stream)
+        Some(&ai.exchanges),
+        |context, stage, prompt, seconds, stream| {
+            ai.question_traced(
+                Some(context),
+                &profile,
+                prompt,
+                stage,
+                cancel,
+                seconds,
+                stream,
+            )
         },
         update,
     )
@@ -258,12 +417,22 @@ fn investigate(
     question: &Question,
     cancel: &Cancel,
     identity: &str,
-    mut model: impl FnMut(&str, &str, u64, &mut dyn FnMut(&str)) -> Reply,
+    trace: Option<&agr_ai::exchanges::Store>,
+    mut model: impl FnMut(
+        &agr_domain::exchanges::Context,
+        &str,
+        &str,
+        u64,
+        &mut dyn FnMut(&str),
+    ) -> Reply,
     mut update: impl FnMut(Update),
 ) -> Result<Answer, Failure> {
     let deadline = Instant::now() + Duration::from_secs(360);
     let investigate_until = deadline - Duration::from_secs(120);
-    let mut calls = Calls::default();
+    let mut calls = Calls {
+        trace,
+        ..Calls::default()
+    };
     if question.text.trim().is_empty() || question.text.len() > ask::MAX_QUESTION_BYTES {
         return Ok(status("clarify", "Enter a question of up to 4,096 bytes."));
     }
@@ -307,6 +476,7 @@ fn investigate(
         }
         scope.account = Some(id.clone());
     }
+    calls.scope = Some(scope.clone());
     let private: Vec<_> = accounts
         .iter()
         .map(|account| account.address.clone())
@@ -330,6 +500,7 @@ fn investigate(
     )
     .to_string();
     let revision = db.revision()?;
+    calls.revision = Some(revision);
     if let Ok(Some(mut cached)) = db.cached_answer(&key, revision)
         && cached.scope.as_ref() == Some(&scope)
         && verify_cached(db, &cached).unwrap_or(false)
@@ -339,6 +510,13 @@ fn investigate(
             &mut cached,
             "Reused the verified answer at the current library revision.",
             &mut update,
+        );
+        calls.media.extend(evidence_media(&cached.evidence));
+        calls.record(
+            db,
+            question,
+            "cache_hit",
+            agr_domain::exchanges::json!({"cache_key":key,"answer":cached}),
         );
         return Ok(cached);
     }
@@ -370,6 +548,12 @@ fn investigate(
         &mut |_| {},
     )?
     else {
+        if calls.capture_failed {
+            return Ok(status(
+                "error",
+                "AI request storage is unavailable. Check local storage and try again.",
+            ));
+        }
         return local_suggestions(
             db,
             question,
@@ -505,6 +689,12 @@ fn investigate(
             "Select a photo or video in Basic Search with Ask about this item, or name the subject.",
         ));
     }
+    calls.record(
+        db,
+        question,
+        "accepted_plan",
+        agr_domain::exchanges::json!({"plan":plan,"scope":scope}),
+    );
     answer.plan = Some(plan.clone());
     if local_count {
         progress(
@@ -544,6 +734,7 @@ fn investigate(
             seeded.answer_predicate = Some("taken_during".into());
         }
         let read = db.ask_page(&seeded, &scope, None)?;
+        calls.evidence(db, question, "retrieval", &seeded, &scope, &read.value);
         if read.started != read.observed || read.value.revision != read.observed {
             if !regenerated {
                 regenerated = true;
@@ -662,6 +853,14 @@ fn investigate(
                             continue;
                         };
                         let found = db.ask_page(&narrowed, &scope, None)?;
+                        calls.evidence(
+                            db,
+                            question,
+                            "narrowed_retrieval",
+                            &narrowed,
+                            &scope,
+                            &found.value,
+                        );
                         if found.started != answer.revision || found.observed != answer.revision {
                             break;
                         }
@@ -727,6 +926,20 @@ fn investigate(
                                 None
                             },
                         )?;
+                        let snapshot = Evidence {
+                            facts: new.clone(),
+                            rows: rows.clone(),
+                            revision: answer.revision,
+                            ..Evidence::default()
+                        };
+                        calls.evidence(
+                            db,
+                            question,
+                            "expanded_retrieval",
+                            &plan,
+                            &scope,
+                            &snapshot,
+                        );
                         if fact.predicate == "taken_during" {
                             new.retain(|item| {
                                 item.predicate != "took_place_at" || item.subject == fact.entity
@@ -746,6 +959,12 @@ fn investigate(
                     Action::Inspect { fact } if fact < handles.len() => {
                         let sources =
                             ask::source_packet(&answer.evidence.facts[handles[fact]], &private);
+                        calls.record(
+                            db,
+                            question,
+                            "source_inspection",
+                            agr_domain::exchanges::json!({"sources":sources,"fact":fact}),
+                        );
                         inspected = Some(sources);
                         progress(
                             &mut answer,
@@ -757,6 +976,14 @@ fn investigate(
                     Action::ContinuePage if answer.evidence.more => {
                         let after = answer.evidence.rows.last().map(|m| m.id.as_str());
                         let next = db.ask_page(&plan, &scope, after)?;
+                        calls.evidence(
+                            db,
+                            question,
+                            "continued_retrieval",
+                            &plan,
+                            &scope,
+                            &next.value,
+                        );
                         if next.observed != answer.revision || next.started != next.observed {
                             break;
                         }
@@ -804,6 +1031,14 @@ fn investigate(
                             ("fact_count", &fact_count),
                         ],
                     );
+                    calls.evidence(
+                        db,
+                        question,
+                        "synthesis_evidence",
+                        &plan,
+                        &scope,
+                        &answer.evidence,
+                    );
                     let mut stream = ask::AnswerStream::default();
                     let revision = answer.revision;
                     let result = dispatch(
@@ -846,6 +1081,7 @@ fn investigate(
                         .as_ref()
                         .zip(blocks.as_ref())
                         .is_some_and(|(indices, blocks)| indices.len() == blocks.len());
+                    calls.record(db,question,"citation_validation",agr_domain::exchanges::json!({"indices":indices,"verified_terminal":verified_terminal,"eligible_handles":handles,"blocks":blocks}));
                     if !verified_terminal || indices.as_ref().is_none_or(|i| !stream.matches(i)) {
                         update(Update::Withdraw);
                     }
@@ -1393,6 +1629,8 @@ mod tests {
             .connection("app")
             .open_for_browse(&fixture.open("app").unwrap().library_id, 1)
             .unwrap();
+        let capture =
+            std::sync::Arc::new(agr_ai::exchanges::Store::local(fixture.root.join("app")));
         let q = question("first", "Where did this outing take place?");
         let mut replies = VecDeque::from([
             r#"{"operation":"describe","use_anchor":true,"answer_predicate":"took_place_at"}"#,
@@ -1404,8 +1642,21 @@ mod tests {
             &q,
             &Cancel::default(),
             "fixture",
-            |_, _, _, delta| {
+            Some(&capture),
+            |context, _, prompt, _, delta| {
                 let answer = replies.pop_front().expect("unexpected dispatch");
+                let exchange = capture
+                    .begin(
+                        context,
+                        &agr_domain::exchanges::json!({"messages":[{"parts":[{"text":prompt}]}]}),
+                    )
+                    .unwrap();
+                capture.append(
+                    &exchange,
+                    "terminal",
+                    "response",
+                    &agr_domain::exchanges::json!({"text":answer,"status":"Completed"}),
+                );
                 delta(answer);
                 Reply::Answer(answer.into())
             },
@@ -1421,6 +1672,21 @@ mod tests {
         assert_eq!(result.blocks[0].citations.len(), 2);
         assert_eq!(streamed, 1);
         assert!(replies.is_empty());
+        let trace = capture
+            .inspect(db.library_id(), Some("first"), None, true)
+            .unwrap();
+        assert_eq!(
+            trace.iter().filter(|row| row["kind"] == "request").count(),
+            2
+        );
+        assert!(trace.iter().any(|row| row["kind"] == "synthesis_evidence"));
+        assert!(trace.iter().any(|row| row["kind"] == "citation_validation"));
+        assert!(
+            trace
+                .iter()
+                .all(|row| row["kind"] != "request" || row["attempt"].as_str().is_some())
+        );
+
         let mut full_seed = Evidence::default();
         let membership = result
             .evidence
@@ -1448,7 +1714,8 @@ mod tests {
             &q,
             &Cancel::default(),
             "fixture",
-            |_, _, _, _| panic!("cached question dispatched"),
+            Some(&capture),
+            |_, _, _, _, _| panic!("cached question dispatched"),
             |_| {},
         )
         .unwrap();
@@ -1460,7 +1727,8 @@ mod tests {
             &q,
             &Cancel::default(),
             "fixture",
-            |stage, _, _, delta| match stage {
+            None,
+            |_, stage, _, _, delta| match stage {
                 "plan" => Reply::Answer(
                     r#"{"operation":"describe","use_anchor":true,"answer_predicate":"took_place_at"}"#.into(),
                 ),
@@ -1492,7 +1760,8 @@ mod tests {
             &adaptive,
             &Cancel::default(),
             "fixture",
-            |stage, _, _, _| {
+            None,
+            |_, stage, _, _, _| {
                 let (expected_stage, reply) = replies.pop_front().unwrap();
                 assert_eq!(stage, expected_stage);
                 Reply::Answer(reply.into())
@@ -1515,7 +1784,8 @@ mod tests {
             &adaptive,
             &Cancel::default(),
             "fixture",
-            |_, _, _, _| Reply::Answer(replies.pop_front().expect("bounded dispatch").into()),
+            None,
+            |_, _, _, _, _| Reply::Answer(replies.pop_front().expect("bounded dispatch").into()),
             |_| {},
         )
         .unwrap();
@@ -1527,7 +1797,8 @@ mod tests {
             &unsupported,
             &Cancel::default(),
             "fixture",
-            |_, _, _, _| Reply::Answer(r#"{"operation":"count","media_kind":"photo"}"#.into()),
+            None,
+            |_, _, _, _, _| Reply::Answer(r#"{"operation":"count","media_kind":"photo"}"#.into()),
             |_| {},
         )
         .unwrap();
@@ -1540,7 +1811,8 @@ mod tests {
             &clarification,
             &Cancel::default(),
             "fixture",
-            |stage, prompt, _, _| {
+            None,
+            |_, stage, prompt, _, _| {
                 assert_eq!(stage, "plan");
                 assert!(prompt.contains("count"));
                 Reply::Answer(
@@ -1563,7 +1835,8 @@ mod tests {
             &multi,
             &Cancel::default(),
             "fixture",
-            |stage, _, _, _| match stage {
+            None,
+            |_, stage, _, _, _| match stage {
                 "plan" => Reply::Answer(r#"{"operation":"describe","use_anchor":true}"#.into()),
                 "investigate" => {
                     repeated += 1;
@@ -1596,7 +1869,8 @@ mod tests {
             &q,
             &Cancel::default(),
             "fixture",
-            |_, _, _, _| Reply::Answer(r#"{"operation":"count","media_kind":"photo"}"#.into()),
+            None,
+            |_, _, _, _, _| Reply::Answer(r#"{"operation":"count","media_kind":"photo"}"#.into()),
             |_| {},
         )
         .unwrap();
@@ -1608,7 +1882,8 @@ mod tests {
             &q,
             &Cancel::default(),
             "fixture",
-            |stage, _, _, _| match stage {
+            None,
+            |_, stage, _, _, _| match stage {
                 "plan" => Reply::Answer(
                     r#"{"operation":"describe","use_anchor":true,"answer_predicate":"took_place_at"}"#.into(),
                 ),
@@ -1631,7 +1906,8 @@ mod tests {
             &q,
             &Cancel::default(),
             "fixture",
-            |_, _, _, _| Reply::Unknown,
+            None,
+            |_, _, _, _, _| Reply::Unknown,
             |_| {},
         )
         .unwrap();
@@ -1652,7 +1928,8 @@ mod tests {
             &question("cancel-planning", "How many videos?"),
             &cancel,
             "fixture",
-            |_, _, _, _| {
+            None,
+            |_, _, _, _, _| {
                 cancel.set();
                 Reply::Unsent
             },
@@ -1665,11 +1942,11 @@ mod tests {
         db.reconcile_questions().unwrap();
         assert_eq!(
             fixture.query("MATCH (a:AGRQuestionAttempt {state:'unknown'}) RETURN count(a)")[0][0],
-            serde_json::json!(2)
+            agr_domain::exchanges::json!(2)
         );
         assert_eq!(
             fixture.query("MATCH (j:AGRJob) RETURN count(j)")[0][0],
-            serde_json::json!(0)
+            agr_domain::exchanges::json!(0)
         );
 
         fixture.query("UNWIND range(1,12) AS i
@@ -1682,7 +1959,8 @@ mod tests {
             &question("growing-count", "How many photos are in the library?"),
             &Cancel::default(),
             "fixture",
-            |_, _, _, _| Reply::Answer(r#"{"operation":"count","media_kind":"photo"}"#.into()),
+            None,
+            |_, _, _, _, _| Reply::Answer(r#"{"operation":"count","media_kind":"photo"}"#.into()),
             |event| {
                 if !inserted
                     && matches!(event, Update::Reasoning(ref line) if line.starts_with("Checked all matching"))
@@ -1706,7 +1984,8 @@ mod tests {
         );
         // Use the real erasure command, including its writer transaction.
         use agr_domain::removal::{RemovalStore, Remove};
-        let writable = fixture.open("app").unwrap();
+        let mut writable = fixture.open("app").unwrap();
+        writable.exchanges = Some(capture.clone());
         assert!(
             fixture.query("MATCH (cache:AGRAnswerCache) RETURN count(cache)")[0][0]
                 .as_u64()
@@ -1723,9 +2002,15 @@ mod tests {
             .unwrap();
         assert_eq!(
             fixture.query("MATCH (cache:AGRAnswerCache) RETURN count(cache)")[0][0],
-            serde_json::json!(0)
+            agr_domain::exchanges::json!(0)
         );
         assert!(!db.ask_anchor(&question("removed", "Where?").scope).unwrap());
+        assert!(
+            capture
+                .inspect(db.library_id(), Some("first"), None, true)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1855,6 +2140,33 @@ mod tests {
             "Ask oMLX: {successful}/5 supported questions, {} ms",
             started.elapsed().as_millis()
         );
+        let captured = ai
+            .exchanges
+            .inspect(db.library_id(), None, None, true)
+            .unwrap();
+        let requests = captured
+            .iter()
+            .filter(|row| row["kind"] == "request")
+            .count();
+        let responses = captured
+            .iter()
+            .filter(|row| row["kind"] == "response")
+            .count();
+        let invalid_citations = captured
+            .iter()
+            .filter(|row| {
+                row["kind"] == "citation_validation" && row["payload"]["verified_terminal"] == false
+            })
+            .count();
+        let retrievals = captured
+            .iter()
+            .filter(|row| row["kind"] == "retrieval")
+            .count();
+        eprintln!(
+            "M42 Ask capture: requests={requests}, responses={responses}, retrievals={retrievals}, invalid_terminal_citations={invalid_citations}"
+        );
+        assert_eq!(requests, attempts.len());
+        assert_eq!(requests, responses);
         assert_eq!(successful, 5);
 
         fixture.query("CREATE (a:AGRAccount {id:'b',key:'b',address:'b@example.invalid'}),

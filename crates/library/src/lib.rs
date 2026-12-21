@@ -188,6 +188,7 @@ pub struct Connection {
     /// settings directory that opens the library.
     libraries: Option<PathBuf>,
     confirmation: Option<Confirmation>,
+    exchanges: Option<std::sync::Arc<dyn agr_domain::exchanges::Sink>>,
 }
 
 impl Connection {
@@ -198,11 +199,20 @@ impl Connection {
             libraries: std::env::home_dir()
                 .map(|home| home.join("Library/Application Support/Agentic Graph RAG Libraries")),
             confirmation: None,
+            exchanges: None,
         }
     }
 
     /// Bind the connection to a separate library asset directory, for an
     /// isolated fixture app and its disposable library.
+    pub fn with_exchanges(
+        mut self,
+        exchanges: std::sync::Arc<dyn agr_domain::exchanges::Sink>,
+    ) -> Self {
+        self.exchanges = Some(exchanges);
+        self
+    }
+
     pub fn with_libraries(mut self, libraries: PathBuf) -> Self {
         self.libraries = Some(libraries);
         self

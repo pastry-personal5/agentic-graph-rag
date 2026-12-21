@@ -1300,6 +1300,8 @@ pub(super) fn merge_viewer_media(
         super::analysis::purge(transaction, media)?;
     }
     for statement in [
+        "UNWIND $changes AS row MATCH (keep:AGRMedia {id:row.keep}), (old:AGRMedia {id:row.from})
+         SET keep.exchange_aliases=coalesce(keep.exchange_aliases,[])+[old.id]+coalesce(old.exchange_aliases,[])",
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id: row.keep}),
              (g:AGRGeneratedText)-[link:AGR_TEXT_OF]->(:AGRMedia {id: row.from})
          MERGE (g)-[:AGR_TEXT_OF]->(keep) DELETE link",

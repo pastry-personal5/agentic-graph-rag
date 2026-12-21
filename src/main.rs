@@ -7,6 +7,8 @@ mod browse_images;
 #[cfg(target_os = "macos")]
 mod browse_worker;
 #[cfg(target_os = "macos")]
+mod exchange_cli;
+#[cfg(target_os = "macos")]
 mod graph_controller;
 #[cfg(target_os = "macos")]
 mod job_controller;
@@ -43,6 +45,26 @@ use search_controller::SearchWorker;
 use synthetic_photos::SyntheticPhotos;
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().is_some_and(|arg| arg == "--ai-exchanges") {
+            let Ok(args) = args
+                .map(|arg| arg.into_string())
+                .collect::<Result<Vec<_>, _>>()
+            else {
+                eprintln!("Invalid exchange command argument");
+                return ExitCode::FAILURE;
+            };
+            return match exchange_cli::run(&args) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         webengine::clear_overrides();
@@ -184,7 +206,8 @@ fn start_workers(
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
     let ai = agr_ai::Service::new(directory.clone(), config.clone(), ai_log)?;
     let places = Arc::new(agr_places::Service::new(directory.clone(), config.clone()));
-    let mut connection = agr_library::Connection::new(directory, config);
+    let mut connection =
+        agr_library::Connection::new(directory, config).with_exchanges(ai.exchanges.clone());
     if let Some(libraries) = libraries {
         connection = connection.with_libraries(libraries);
     }

@@ -90,6 +90,26 @@ impl Writable {
         if row[0] != command.revision {
             return Err(Problem::Stale);
         }
+        let mut exchange_feedback = Vec::new();
+        if self.exchanges.is_some() {
+            for (index, change) in command.changes.iter().enumerate() {
+                let claim = match change {
+                    Change::Replace { claim, .. }
+                    | Change::Reject { claim }
+                    | Change::Rename { claim, .. }
+                    | Change::Separate { claim, .. } => claim,
+                    _ => continue,
+                };
+                let rows=tx.run("MATCH (c:AGRClaim {id:$claim})-[:AGR_CLAIM_OF]->(:AGRMedia {id:$media}) WHERE c.attempt IS NOT NULL RETURN c.attempt",json!({"claim":claim,"media":command.media}))?;
+                if let Some(attempt) = rows.first().and_then(|row| row[0].as_str()) {
+                    exchange_feedback.push((
+                        attempt.to_owned(),
+                        format!("{key}:{index}"),
+                        json!(change),
+                    ));
+                }
+            }
+        }
         // Resolve new findings against the event decisions in this same batch.
         let (additions, edits): (Vec<_>, Vec<_>) = command
             .changes
@@ -115,15 +135,22 @@ impl Writable {
             .and_then(|row| row[0].as_u64())
             .ok_or(Failure::Protocol)?;
         interrupt(Fault::BeforeCommit)?;
-        if tx
+        let committed = if tx
             .commit()
             .and_then(|()| interrupt(Fault::CommitReplyLost))
             .is_err()
         {
-            return receipt(&store.lock(&self.library_id)?, &params)?
-                .ok_or(Problem::Library(Failure::Unavailable));
+            receipt(&store.lock(&self.library_id)?, &params)?
+                .ok_or(Problem::Library(Failure::Unavailable))?
+        } else {
+            revision
+        };
+        if let Some(sink) = &self.exchanges {
+            for (attempt, key, change) in exchange_feedback {
+                sink.correction(&self.library_id, &attempt, &key, &change);
+            }
         }
-        Ok(revision)
+        Ok(committed)
     }
 }
 

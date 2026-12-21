@@ -3,6 +3,7 @@ pub mod ask;
 pub mod browse;
 pub mod corrections;
 pub mod evidence;
+pub mod exchanges;
 pub mod graph;
 pub mod import;
 pub mod jobs;

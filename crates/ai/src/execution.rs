@@ -1,6 +1,7 @@
 //! Qualified AI profiles and the common provider request lifecycle.
 use crate::{
     backends::{self as ai_backends, CallTrace, Host, TaskSupport},
+    exchanges::{self, payload},
     preferences,
 };
 use agr_domain::{
@@ -9,10 +10,11 @@ use agr_domain::{
         Unknown,
     },
     evidence,
+    exchanges::{Context, Sink},
     import::Digest,
     jobs::{
         Cancel,
-        tasks::{Attempt, Call, Provider, Reply},
+        tasks::{Attempt, Call, Lease, Provider, Reply},
     },
     media::PhotoFormat,
     photo_text::{self, PREPARATION_VERSION, PROMPT, SCHEMA_VERSION},
@@ -33,13 +35,15 @@ pub struct Service {
     host: Option<Host>,
     runtime: Runtime,
     client: Client,
+    pub exchanges: Arc<exchanges::Store>,
     #[cfg(any(test, feature = "test-support"))]
     fixture: Option<fn(&Call) -> Reply>,
 }
 
 impl Service {
     pub fn new(directory: PathBuf, config: PathBuf, log: Weak<AppLog>) -> io::Result<Arc<Self>> {
-        let host = Host::capture(&directory, config, log);
+        let host = Host::capture(&directory, config, log.clone());
+        let exchanges = exchanges::Store::start(directory.clone(), log);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -50,6 +54,7 @@ impl Service {
             host,
             runtime,
             client,
+            exchanges,
             #[cfg(any(test, feature = "test-support"))]
             fixture: None,
         }))
@@ -103,9 +108,10 @@ impl Service {
         preferences::load(&self.directory).0
     }
 
-    pub fn provider<'a>(&'a self, cancel: &'a Cancel) -> impl Provider + 'a {
+    pub fn provider<'a>(&'a self, library: &'a str, cancel: &'a Cancel) -> impl Provider + 'a {
         RunProvider {
             service: self,
+            library,
             cancel,
         }
     }
@@ -199,36 +205,99 @@ pub fn decode(value: &str) -> Option<Profile> {
 
 struct RunProvider<'a> {
     service: &'a Service,
+    library: &'a str,
     cancel: &'a Cancel,
+}
+
+impl RunProvider<'_> {
+    fn context(&self, lease: &Lease, attempt: Option<&str>) -> Context {
+        Context {
+            library: self.library.into(),
+            run: lease.task.key(),
+            attempt: attempt.map(str::to_owned),
+            stage: lease.task.category.id().into(),
+            job: Some(lease.task.job_id.clone()),
+            item: Some(lease.task.item.clone()),
+            media: Vec::new(),
+            binding: json!({"revision":lease.revision,"generation":lease.generation}),
+        }
+    }
 }
 
 impl Provider for RunProvider<'_> {
     fn send(&self, attempt: &Attempt, call: &Call) -> Reply {
-        self.send_traced(attempt, call).0
+        let context = Context {
+            library: self.library.into(),
+            run: attempt.task.clone(),
+            attempt: Some(attempt.id.clone()),
+            stage: "task".into(),
+            job: Some(attempt.job_id.clone()),
+            item: attempt.task.split('|').nth(1).map(str::to_owned),
+            media: Vec::new(),
+            binding: json!({"revision":attempt.revision}),
+        };
+        self.service.send(&context, call, self.cancel).0
     }
 
-    fn send_traced(&self, _attempt: &Attempt, call: &Call) -> (Reply, Option<u64>) {
+    fn send_leased(&self, lease: &Lease, attempt: &Attempt, call: &Call) -> (Reply, Option<u64>) {
         if self.cancel.is_set() {
             return (Reply::Unsent, None);
         }
-        self.service.send(call, self.cancel)
+        let mut context = self.context(lease, Some(&attempt.id));
+        if let Call::Analysis {
+            evidence, repair, ..
+        } = call
+        {
+            context.media = evidence.iter().map(|field| field.media.clone()).collect();
+            context.stage = if *repair {
+                "analyze_repair"
+            } else {
+                "analyze_extract"
+            }
+            .into();
+        }
+        self.service.send(&context, call, self.cancel)
+    }
+
+    fn ready(&self) -> bool {
+        self.service.exchanges.ready()
+    }
+    fn decision(&self, lease: &Lease, attempt: Option<&str>, stage: &str) {
+        let context = self.context(lease, attempt);
+        let (key, kind) = match (attempt, stage) {
+            (Some(id), "used" | "used_without_result" | "released") => {
+                (format!("settlement:{id}"), "settlement")
+            }
+            _ => (
+                format!(
+                    "{}:{}:{}",
+                    lease.generation,
+                    attempt.unwrap_or("local"),
+                    stage
+                ),
+                stage,
+            ),
+        };
+        self.service.exchanges.event(
+            &context,
+            &key,
+            kind,
+            &json!({
+                "state":stage,"generation":lease.generation,"revision":lease.revision,"attempt":attempt
+            }),
+        );
     }
 }
 
 impl Service {
-    fn send(&self, call: &Call, cancel: &Cancel) -> (Reply, Option<u64>) {
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some(fixture) = self.fixture {
-            return (fixture(call), None);
-        }
-        let Some(host) = &self.host else {
-            return (Reply::UnsentPermanent, None);
-        };
+    fn send(&self, context: &Context, call: &Call, cancel: &Cancel) -> (Reply, Option<u64>) {
+        let host = self.host.as_ref();
         if let Call::Analysis {
             profile,
             prompt,
             signature,
             provider_version,
+            ..
         } = call
         {
             let Some(Shape::Text { schema }) = profile.task.shape(profile.kind) else {
@@ -240,7 +309,7 @@ impl Service {
             if schema {
                 request.output = OutputMode::JsonSchema(evidence::schema());
             }
-            return self.request(host, profile, request, cancel, 120, |answer| {
+            return self.request(host, profile, request, cancel, 120, (context,call), |answer| {
                 let reply_source = if schema {
                     if answer.structured.is_some() { "structured" } else { "structured_missing" }
                 } else {
@@ -275,6 +344,7 @@ impl Service {
                 *offset,
                 provider_version,
                 cancel,
+                (context, call),
             );
         }
         let Call::Photo {
@@ -308,7 +378,7 @@ impl Service {
                 "required": ["title", "description"], "additionalProperties": false
             }));
         }
-        self.request(host, profile, request, cancel, 300, |answer| {
+        self.request(host, profile, request, cancel, 300, (context,call), |answer| {
             let Some((title, description)) = texts(&answer, schema) else {
                 return Reply::Failed { retry: true };
             };
@@ -338,7 +408,7 @@ impl Service {
     #[allow(clippy::too_many_arguments)]
     fn send_frame(
         &self,
-        host: &Host,
+        host: Option<&Host>,
         profile: &Profile,
         png: &[u8],
         dimensions: [usize; 2],
@@ -346,6 +416,7 @@ impl Service {
         offset: agr_domain::media::Offset,
         provider_version: &Option<String>,
         cancel: &Cancel,
+        capture: (&Context, &Call),
     ) -> (Reply, Option<u64>) {
         let Some(Shape::Image {
             media_type,
@@ -362,7 +433,7 @@ impl Service {
         });
         request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
         let digest = Digest::of(png).to_string();
-        self.request(host, profile, request, cancel, 300, |answer| {
+        self.request(host, profile, request, cancel, 300, capture, |answer| {
             let Some((title, observation)) = video_text::frame_texts(&answer.text) else {
                 return Reply::Failed { retry: true };
             };
@@ -386,25 +457,80 @@ impl Service {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn request(
         &self,
-        host: &Host,
+        host: Option<&Host>,
         profile: &Profile,
         request: Request,
         cancel: &Cancel,
         seconds: u64,
+        capture: (&Context, &Call),
         response: impl FnOnce(alt_ai::Outcome) -> Reply,
     ) -> (Reply, Option<u64>) {
+        let backend = backend(profile);
+        let connector_profile =
+            host.map(|host| host.task_profile(&backend, &profile.model, profile.task));
+        let mut stored = payload::request(profile, &request, Some(capture.1), seconds);
+        stored["connector_limits"] = connector_profile
+            .as_ref()
+            .map(payload::limits)
+            .unwrap_or(Value::Null);
+        let Ok(exchange) = self.exchanges.begin(capture.0, &stored) else {
+            self.exchanges.gap();
+            return (Reply::CaptureUnavailable, None);
+        };
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(fixture) = self.fixture {
+            let reply = fixture(capture.1);
+            let data = match &reply {
+                Reply::Answer(text) => json!({"mapped_reply":text}),
+                other => json!({"mapped_status":format!("{other:?}")}),
+            };
+            self.exchanges
+                .append(&exchange, "terminal", "fixture_response", &data);
+            return (reply, None);
+        }
+        let (Some(host), Some(connector_profile)) = (host, connector_profile) else {
+            self.exchanges.append(
+                &exchange,
+                "terminal",
+                "rejection",
+                &json!({"error":"host_unavailable"}),
+            );
+            return (Reply::UnsentPermanent, None);
+        };
+        if cancel.is_set() {
+            self.exchanges.append(
+                &exchange,
+                "terminal",
+                "rejection",
+                &json!({"error":"cancelled_before_submission"}),
+            );
+            return (Reply::Unsent, None);
+        }
+        if !self.exchanges.append(
+            &exchange,
+            "submission",
+            "submission_intent",
+            &json!({"state":"may_have_sent"}),
+        ) {
+            return (Reply::CaptureUnavailable, None);
+        }
         let mut call_id = None;
         let reply = self.runtime.block_on(async {
-            let backend = backend(profile);
-            let connector_profile = host.task_profile(&backend, &profile.model, profile.task);
             let trace = CallTrace::inference(host, &backend, profile.task.id(), &request);
             call_id = trace.id();
             let operation = match self.client.run(connector_profile, request).await {
                 Ok(operation) => operation,
                 Err(error) => {
                     trace.rejected(&error);
+                    self.exchanges.append(
+                        &exchange,
+                        "terminal",
+                        "rejection",
+                        &json!({"error":format!("{error:?}")}),
+                    );
                     return if error == Error::QueueFull {
                         Reply::Unsent
                     } else {
@@ -412,13 +538,19 @@ impl Service {
                     };
                 }
             };
+            let mut events = operation.events().ok();
+            let mut stream = StreamCapture::new(&self.exchanges, &exchange);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
             let answer = loop {
-                match tokio::time::timeout(
-                    std::time::Duration::from_millis(150),
-                    operation.result(),
-                )
-                .await
+                if let Some(events) = &mut events
+                    && let Ok(Some(event)) =
+                        tokio::time::timeout(std::time::Duration::from_millis(100), events.recv())
+                            .await
+                {
+                    stream.push(&event);
+                }
+                match tokio::time::timeout(std::time::Duration::from_millis(10), operation.result())
+                    .await
                 {
                     Ok(answer) => break answer,
                     Err(_) if cancel.is_set() || std::time::Instant::now() >= deadline => {
@@ -428,6 +560,18 @@ impl Service {
                     Err(_) => {}
                 }
             };
+            if let Some(events) = &mut events {
+                while let Some(event) = events.recv().await {
+                    stream.push(&event);
+                }
+            }
+            stream.flush();
+            self.exchanges.append(
+                &exchange,
+                "terminal",
+                "response",
+                &payload::outcome(&answer),
+            );
             trace.outcome(&answer);
             match answer.status {
                 FinalStatus::Completed => {}
@@ -446,6 +590,47 @@ impl Service {
     }
 }
 
+/// Provisional events share their exchange's expiry and are distinct from the terminal text.
+struct StreamCapture<'a> {
+    store: &'a exchanges::Store,
+    exchange: &'a exchanges::Exchange,
+    sequence: usize,
+    events: Vec<Value>,
+    last_flush: std::time::Instant,
+}
+impl<'a> StreamCapture<'a> {
+    fn new(store: &'a exchanges::Store, exchange: &'a exchanges::Exchange) -> Self {
+        Self {
+            store,
+            exchange,
+            sequence: 0,
+            events: Vec::new(),
+            last_flush: std::time::Instant::now(),
+        }
+    }
+    fn push(&mut self, event: &alt_ai::Event) {
+        self.events.push(payload::event(event));
+        if self.events.len() >= 32 || self.last_flush.elapsed() >= std::time::Duration::from_secs(1)
+        {
+            self.flush();
+        }
+    }
+    fn flush(&mut self) {
+        if self.events.is_empty() {
+            return;
+        }
+        self.store.append(
+            self.exchange,
+            &format!("stream:{:010}", self.sequence),
+            "stream",
+            &json!({"sequence":self.sequence,"events":self.events}),
+        );
+        self.sequence += self.events.len();
+        self.events.clear();
+        self.last_flush = std::time::Instant::now();
+    }
+}
+
 /// The validated title and description of a reply.
 fn texts(answer: &alt_ai::Outcome, schema: bool) -> Option<(String, String)> {
     photo_text::texts(answer.structured.as_ref(), &answer.text, schema)
@@ -454,15 +639,35 @@ fn texts(answer: &alt_ai::Outcome, schema: bool) -> Option<(String, String)> {
 impl Service {
     /// Ask uses the saved answer assignment with a fresh zero-grant invocation.
     pub fn question_profile(&self) -> Option<Profile> {
+        self.question_support().map(|(profile, _)| profile)
+    }
+
+    fn question_support(&self) -> Option<(Profile, TaskSupport)> {
         let mut profile = ai::candidate(&self.preferences(), Task::Answer).ok()?;
         profile.grants = Grants::default();
-        (self.support(&profile).support == ai::Support::Supported).then_some(profile)
+        let support = self.support(&profile);
+        (support.support == ai::Support::Supported).then_some((profile, support))
     }
 
     /// A question call has no job lease. The workflow records its durable
     /// question attempt before calling this method and settles the outcome.
+    #[cfg(test)]
     pub fn question(
         &self,
+        profile: &Profile,
+        prompt: &str,
+        stage: &str,
+        cancel: &Cancel,
+        seconds: u64,
+        delta: impl FnMut(&str),
+    ) -> Reply {
+        self.question_traced(None, profile, prompt, stage, cancel, seconds, delta)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn question_traced(
+        &self,
+        context: Option<&Context>,
         profile: &Profile,
         prompt: &str,
         stage: &str,
@@ -473,7 +678,7 @@ impl Service {
         if cancel.is_set() || prompt.len() > agr_domain::ask::MAX_INPUT_BYTES {
             return Reply::Unsent;
         }
-        let Some(current) = self.question_profile() else {
+        let Some((current, support)) = self.question_support() else {
             return Reply::UnsentPermanent;
         };
         if encode(profile) != encode(&current) || profile.task != Task::Answer {
@@ -500,13 +705,56 @@ impl Service {
         if cancel.is_set() {
             return Reply::Unsent;
         }
+        let connector_profile = host.task_profile(&backend, &profile.model, profile.task);
+        let mut stored = payload::request(profile, &request, None, seconds);
+        stored["connector_limits"] = payload::limits(&connector_profile);
+        stored["provenance"] = json!({"provider_version":support.version,
+            "prompt_version":match stage {"plan"=>agr_domain::prompts::ASK_PLAN.version,"investigate"=>agr_domain::prompts::ASK_INVESTIGATE.version,_=>agr_domain::prompts::ASK_ANSWER.version},
+            "schema_version":agr_domain::ask::SCHEMA_VERSION});
+        let exchange = match context {
+            Some(_) if !self.exchanges.ready() => return Reply::CaptureUnavailable,
+            Some(context) => match self.exchanges.begin(context, &stored) {
+                Ok(exchange) => Some(exchange),
+                Err(_) => {
+                    self.exchanges.gap();
+                    return Reply::CaptureUnavailable;
+                }
+            },
+            None => None,
+        };
+        if let Some(exchange) = &exchange {
+            if cancel.is_set() {
+                self.exchanges.append(
+                    exchange,
+                    "terminal",
+                    "rejection",
+                    &json!({"error":"cancelled_before_submission"}),
+                );
+                return Reply::Unsent;
+            }
+            if !self.exchanges.append(
+                exchange,
+                "submission",
+                "submission_intent",
+                &json!({"state":"may_have_sent"}),
+            ) {
+                return Reply::CaptureUnavailable;
+            }
+        }
         self.runtime.block_on(async {
-            let connector_profile = host.task_profile(&backend, &profile.model, profile.task);
             let trace = CallTrace::inference(host, &backend, profile.task.id(), &request);
             let operation = match self.client.run(connector_profile, request).await {
                 Ok(operation) => operation,
                 Err(error) => {
                     trace.rejected(&error);
+                    if let Some(exchange) = &exchange {
+                        self.exchanges.append(
+                            exchange,
+                            "terminal",
+                            "rejection",
+                            &json!({"error":format!("{error:?}")}),
+                        );
+                    }
                     return if error == Error::QueueFull {
                         Reply::Unsent
                     } else {
@@ -515,6 +763,9 @@ impl Service {
                 }
             };
             let mut events = operation.events().ok();
+            let mut stream_capture = exchange
+                .as_ref()
+                .map(|exchange| StreamCapture::new(&self.exchanges, exchange));
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
             let mut received = 0usize;
             let answer = loop {
@@ -526,10 +777,15 @@ impl Service {
                     match tokio::time::timeout(std::time::Duration::from_millis(100), stream.recv())
                         .await
                     {
-                        Ok(Some(alt_ai::Event::Text(text))) => {
-                            received = received.saturating_add(text.len());
-                            if received <= agr_domain::ask::MAX_REPLY_BYTES {
-                                delta(&text);
+                        Ok(Some(event)) => {
+                            if let Some(capture) = &mut stream_capture {
+                                capture.push(&event);
+                            }
+                            if let alt_ai::Event::Text(text) = event {
+                                received = received.saturating_add(text.len());
+                                if received <= agr_domain::ask::MAX_REPLY_BYTES {
+                                    delta(&text);
+                                }
                             }
                         }
                         Ok(None) => events = None,
@@ -543,6 +799,18 @@ impl Service {
                     break result;
                 }
             };
+            if let Some(capture) = &mut stream_capture {
+                if let Some(events) = &mut events {
+                    while let Some(event) = events.recv().await {
+                        capture.push(&event);
+                    }
+                }
+                capture.flush();
+            }
+            if let Some(exchange) = &exchange {
+                self.exchanges
+                    .append(exchange, "terminal", "response", &payload::outcome(&answer));
+            }
             trace.outcome(&answer);
             match answer.status {
                 FinalStatus::Completed => {

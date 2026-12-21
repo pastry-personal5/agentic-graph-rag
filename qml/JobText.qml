@@ -137,6 +137,7 @@ QtObject {
         case "invalid_profile": return qsTr("Support unknown: the backend's command or profile is unavailable.")
         case "invalid_request": return qsTr("Support unknown: the backend can't select this model or represent this request.")
         case "connector_unavailable": return qsTr("Support unknown: this app has no connector for the backend.")
+        case "capture_unavailable": return qsTr("AI request storage is unavailable. Check free space and folder access.")
         case "not_enabled": return qsTr("This task's workflow is not available yet.")
         default: return qsTr("Support unknown.")
         }

@@ -418,6 +418,8 @@ pub(super) struct ResponseTrace {
     reason: &'static str,
     action: &'static str,
     details: String,
+    captured: Value,
+    media: Vec<String>,
 }
 
 impl ResponseTrace {
@@ -479,15 +481,40 @@ impl ResponseTrace {
                 ("response_rejected", rule)
             }
         };
+        let validation = match checked {
+            Ok(checked) => json!({"findings":checked.findings,"mismatches":checked.mismatches,
+                "rejections":checked.repair_rejections.iter().map(|r|json!({"rule":r.rule,"claim":r.claim,"citation":r.citation,"details":r.details})).collect::<Vec<_>>()}),
+            Err(rejection) => {
+                json!({"rule":rejection.rule,"claim":rejection.claim,"citation":rejection.citation,"details":rejection.details})
+            }
+        };
         Self {
             event,
             reason,
             action: "published",
             details,
+            captured: json!({"signature":input.signature,"validation":validation,"repair":input.feedback,
+                "evidence":input.fields.iter().map(|f|json!({"media":f.media,"version":f.version,"field":f.field,"text":f.text,"offset":f.offset})).collect::<Vec<_>>() }),
+            media: input.fields.iter().map(|f| f.media.clone()).collect(),
         }
     }
 
-    pub(super) fn trace(self, jobs: &Jobs, call_id: Option<u64>) {
+    pub(super) fn trace(self, jobs: &Jobs, lease: &Lease, attempt_id: &str, call_id: Option<u64>) {
+        if let Some(sink) = &jobs.0.exchanges {
+            let context = agr_domain::exchanges::Context {
+                library: jobs.0.library_id.clone(),
+                run: lease.task.key(),
+                attempt: Some(attempt_id.into()),
+                stage: "analyze_validation".into(),
+                job: Some(lease.task.job_id.clone()),
+                item: Some(lease.task.item.clone()),
+                media: self.media,
+                binding: json!({"revision":lease.revision,"generation":lease.generation}),
+            };
+            sink.event(&context,&format!("validation:{attempt_id}"),"validation",&json!({
+                "event":self.event,"reason":self.reason,"action":self.action,"details":self.details,"result":self.captured
+            }));
+        }
         if let Some(log) = jobs.0.log.upgrade() {
             log.record_analysis_response(
                 self.event,
@@ -539,7 +566,7 @@ pub(super) fn dispatch_failed(
         let mut args = params(lease);
         args["receipt"] = tx
             .run(
-                "MATCH (t:AGRTask {key: $key}) RETURN t.key + '#' + toString(t.attempts)",
+                "MATCH (t:AGRTask {key: $key}) RETURN t.key + '#' + toString(coalesce(t.attempt_serial,t.attempts))",
                 args.clone(),
             )?
             .first()
@@ -722,6 +749,8 @@ pub(super) fn publish(
         return Ok(true);
     };
     args["receipt"] = json!(attempt.id);
+    trace.captured["published_findings"] = json!(checked.findings);
+    trace.captured["producing_attempt"] = json!(producing_attempt);
     publish_findings(tx, lease, &input, producing_attempt, answer, checked, args)?;
     if producing_attempt != attempt.id {
         trace.action = "fallback";

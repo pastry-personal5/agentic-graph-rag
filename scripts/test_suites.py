@@ -63,7 +63,7 @@ SUITES = {
     "ai-policy": Suite("core", ("ai::",), ("crates/domain/src/ai",), "Rust only"),
     "rust-desktop": Suite("rust", ("",), ("src/", "build.rs"), "Qt and macOS native tools; local scripted adapters"),
     "preferences": Suite("core", ("preferences::",), ("crates/ai/src/preferences.rs",), "SQLite", "agr-ai"),
-    "ai-adapter": Suite("core", ("backends::", "photo_text::", "prompts::", "evidence::prompt_tests::"), ("crates/ai/", "crates/domain/src/photo_text.rs", "crates/domain/src/prompts.rs", "assets/prompts/"), "scripted provider"),
+    "ai-adapter": Suite("core", ("backends::", "photo_text::", "prompts::", "evidence::prompt_tests::", "exchanges::"), ("crates/ai/", "crates/domain/src/photo_text.rs", "crates/domain/src/prompts.rs", "assets/prompts/"), "scripted provider"),
     "source": Suite("core", ("",), ("crates/takeout/",), "synthetic archives", "agr-takeout"),
     "media": Suite("rust", ("",), ("crates/media/", "tests/fixtures/"), "Native media decoding", "agr-media"),
     "geo": Suite("core", ("",), ("crates/places/",), "SQLite, scripted HTTP, macOS clock", "agr-places"),
@@ -114,8 +114,8 @@ database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restar
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
 database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")
-database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx", "", "live-db")
-database("live-ollama", "disposable_neo4j_checks_ollama_photo_input disposable_neo4j_describes_original_takeout_with_ollama disposable_neo4j_analyzes_with_ollama", "", "live-db")
+database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx disposable_neo4j_captures_analyze_omlx", "", "live-db")
+SUITES["live-ollama"] = Suite("live-db", ("disposable_neo4j_checks_ollama_photo_input", "disposable_neo4j_describes_original_takeout_with_ollama", "disposable_neo4j_analyzes_with_ollama"), (), "fresh disposable Neo4j, live backend (optional in Phases 1 and 2)")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
 SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")
 
@@ -324,7 +324,7 @@ class Run:
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
-                        if name == "live-ask":
+                        if name in ("live-ask", "live-ollama", "live-omlx"):
                             command.append("--show-output")
                         commands.append(command)
                         if suite.level == "live":

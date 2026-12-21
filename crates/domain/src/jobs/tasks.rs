@@ -185,6 +185,9 @@ pub trait TaskStore: Sync {
     ) -> Result<Option<Attempt>, StoreError>;
     /// Release an attempt proven unsent.
     fn release(&self, attempt_id: &str) -> Result<(), StoreError>;
+    fn release_capture(&self, attempt_id: &str) -> Result<(), StoreError> {
+        self.release(attempt_id)
+    }
     /// Settle an attempt in any job state. A repeated settlement returns the
     /// first.
     fn settle(&self, attempt_id: &str, result: Option<&str>) -> Result<Attempt, StoreError>;
@@ -228,6 +231,8 @@ pub enum Call {
         profile: Profile,
         prompt: String,
         signature: String,
+        evidence: Vec<crate::evidence::Evidence>,
+        repair: bool,
         provider_version: Option<String>,
     },
     Photo {
@@ -270,6 +275,7 @@ pub enum Reply {
     /// Proven never to have reached the provider.
     Unsent,
     UnsentPermanent,
+    CaptureUnavailable,
     Answer(String),
     Failed {
         retry: bool,
@@ -284,6 +290,13 @@ pub trait Provider: Sync {
     fn send_traced(&self, attempt: &Attempt, call: &Call) -> (Reply, Option<u64>) {
         (self.send(attempt, call), None)
     }
+    fn send_leased(&self, _lease: &Lease, attempt: &Attempt, call: &Call) -> (Reply, Option<u64>) {
+        self.send_traced(attempt, call)
+    }
+    fn ready(&self) -> bool {
+        true
+    }
+    fn decision(&self, _lease: &Lease, _attempt: Option<&str>, _stage: &str) {}
 }
 
 pub trait Clock: Sync {
@@ -304,6 +317,7 @@ impl Clock for SystemClock {
 pub enum Sent {
     Answer(Attempt),
     AtCapacity,
+    CaptureUnavailable,
     /// Retry with a new attempt if the bound allows.
     Again,
     /// The provider refused for good.
@@ -337,6 +351,9 @@ pub struct Dispatcher<'a, S> {
 impl<S: TaskStore> Dispatcher<'_, S> {
     /// Reserve, send, then release or settle. Every metered call goes here.
     pub fn attempt(&self, lease: &Lease, call: &Call) -> Result<(Sent, Option<u64>), StoreError> {
+        if !self.provider.ready() {
+            return Ok((Sent::CaptureUnavailable, None));
+        }
         let attempt = match self
             .store
             .reserve(lease, call.metered(), self.default_limit)
@@ -347,15 +364,24 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             Err(error) => return Err(error),
         };
         let started = Instant::now();
-        let (reply, call_id) = self.provider.send_traced(&attempt, call);
+        let (reply, call_id) = self.provider.send_leased(lease, &attempt, call);
+        let settlement = match &reply {
+            Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => "released",
+            Reply::Answer(_) => "used",
+            _ => "used_without_result",
+        };
         let pause = match reply {
-            Reply::Unsent | Reply::UnsentPermanent => Duration::ZERO,
+            Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => Duration::ZERO,
             _ => self.throttle.pause(started.elapsed()),
         };
         let sent = match reply {
             Reply::Unsent => {
                 self.store.release(&attempt.id)?;
                 Sent::Again
+            }
+            Reply::CaptureUnavailable => {
+                self.store.release_capture(&attempt.id)?;
+                Sent::CaptureUnavailable
             }
             Reply::UnsentPermanent => {
                 self.store.release(&attempt.id)?;
@@ -380,6 +406,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 Sent::Again
             }
         };
+        self.provider.decision(lease, Some(&attempt.id), settlement);
         // After the settle, so a stop during the pause keeps the answer.
         self.pause(pause);
         Ok((sent, call_id))
@@ -404,12 +431,15 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         if let Some(held) = &lease.held
             && self.store.publish(lease, held)?
         {
+            self.provider
+                .decision(lease, Some(held), "publication_processed");
             return Ok(None);
         }
         let profile = match (self.profile)(lease.task.category) {
             Ok(profile) => profile,
             Err(reason) => {
                 self.store.park(lease, Wait::Reason(reason))?;
+                self.provider.decision(lease, None, "qualification_wait");
                 return Ok(Some(Outcome::Waiting(reason)));
             }
         };
@@ -421,6 +451,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             Preparation::Send(call) => *call,
             Preparation::Fail => {
                 self.store.fail_preparation(lease)?;
+                self.provider.decision(lease, None, "preparation_failed");
                 return Ok(None);
             }
             Preparation::Stop(outcome) => return Ok(Some(outcome)),
@@ -439,8 +470,22 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             match sent {
                 Sent::Answer(attempt) => {
                     // A fenced result stays with its attempt for reuse.
-                    self.store.publish_traced(lease, &attempt.id, call_id)?;
+                    let published = self.store.publish_traced(lease, &attempt.id, call_id)?;
+                    self.provider.decision(
+                        lease,
+                        Some(&attempt.id),
+                        if published {
+                            "publication_processed"
+                        } else {
+                            "publication_fenced"
+                        },
+                    );
                     return Ok(None);
+                }
+                Sent::CaptureUnavailable => {
+                    let reason = WaitReason::CaptureUnavailable;
+                    self.store.park(lease, Wait::Reason(reason))?;
+                    return Ok(Some(Outcome::Waiting(reason)));
                 }
                 Sent::AtCapacity => {
                     self.store.park(lease, Wait::CallLimit)?;
@@ -448,6 +493,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 }
                 Sent::Refused => {
                     self.store.fail_traced(lease, call_id)?;
+                    self.provider.decision(lease, None, "task_failed");
                     return Ok(None);
                 }
                 Sent::Stale => return Ok(None),

@@ -95,12 +95,14 @@ impl RemovalStore for Writable {
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         if let Some(position) = receipt(&transaction, &key, &binding)? {
+            drop(transaction);
+            let _ = self.reconcile_exchange_removals();
             return Ok(position);
         }
         let rows = transaction.run(
             "MATCH (l:AGRLibrary {key: 'library'})
              OPTIONAL MATCH (m:AGRMedia {id: $media})
-             RETURN l.revision, m.id, m.thumbnail, [(m)<-[:AGR_COPY_OF]-(c:AGRCopy) | c.account_id]",
+             RETURN l.revision, m.id, m.thumbnail, [(m)<-[:AGR_COPY_OF]-(c:AGRCopy) | c.account_id], coalesce(m.exchange_aliases,[])",
             json!({"media": request.media_id}),
         )?;
         let row = rows.first().ok_or(Failure::Protocol)?;
@@ -112,6 +114,8 @@ impl RemovalStore for Writable {
         }
         let thumbnail = row[2].as_str();
         let accounts = row[3].as_array().ok_or(Failure::Protocol)?;
+        let mut removed_ids = row[4].as_array().ok_or(Failure::Protocol)?.clone();
+        removed_ids.push(json!(request.media_id));
         let sources = transaction.run(
             "MATCH (m:AGRMedia {id: $media})<-[:AGR_SOURCE_OF]-(s:AGRSource)
              OPTIONAL MATCH (i:AGRImport {id: s.import_id})
@@ -156,7 +160,7 @@ impl RemovalStore for Writable {
         transaction.run(
             "MATCH (l:AGRLibrary {key: 'library'})
              CREATE (g:AGRRemoval {id: $group, removed_ms: $now, accounts: $accounts})
-             CREATE (:AGRReceipt {key: $receipt, operation: 'remove', binding: $binding, group_id: $group, removed_ms: $now})
+             CREATE (:AGRReceipt {key: $receipt, operation: 'remove', binding: $binding, group_id: $group, removed_ms: $now, exchange_media: $removed_ids})
              WITH g, l.suppression_revision + 1 AS revision UNWIND $markers AS row
              MERGE (m:AGRRemovalMarker {key: row.key})
              ON CREATE SET m.account_id = row.account, m.kind = row.kind
@@ -168,7 +172,7 @@ impl RemovalStore for Writable {
              WITH g, m WHERE NOT EXISTS { (m)-[:AGR_MARKED_IN]->(:AGRRemoval) }
              CREATE (m)-[:AGR_MARKED_IN]->(g)",
             json!({"group": position.group_id, "now": position.removed_ms, "accounts": accounts,
-                "receipt": key, "binding": binding, "markers": markers}),
+                "receipt": key, "binding": binding, "markers": markers, "removed_ids":removed_ids}),
         )?;
         super::corrections::purge(&transaction, &request.media_id)?;
         super::analysis::purge(&transaction, &request.media_id)?;
@@ -215,6 +219,11 @@ impl RemovalStore for Writable {
         };
         writes::advance_suppression(&transaction)?;
         settle(self, transaction, &key, &binding)?;
+        if let Some(sink) = &self.exchanges {
+            for item in removed_ids.iter().filter_map(|item| item.as_str()) {
+                sink.remove(&self.library_id, item, position.removed_ms);
+            }
+        }
         // Recovery retries orphan cleanup on reopen, including failed unlinks.
         if interrupt(Fault::StoppedAfterCommit).is_ok()
             && let Some(digest) = orphan
@@ -500,4 +509,51 @@ const RUNNING: &str = "MATCH (j:AGRJob {id: $job, state: 'running', generation: 
 
 fn claim_params(claim: &Claim) -> serde_json::Value {
     json!({"job": claim.job_id, "generation": claim.generation})
+}
+
+impl Writable {
+    /// Reapply durable removal notifications before retained payloads are read.
+    pub fn reconcile_exchange_removals(&self) -> Result<(), Failure> {
+        self.with_exchange_removals(|| ())
+    }
+
+    pub fn with_exchange_removals<T>(&self, read: impl FnOnce() -> T) -> Result<T, Failure> {
+        let Some(sink) = &self.exchanges else {
+            return Ok(read());
+        };
+        let store = self.store();
+        let tx = store.lock(&self.library_id)?;
+        let rows = tx.run("MATCH (r:AGRReceipt {operation:'remove'}) WHERE r.exchange_media IS NOT NULL UNWIND r.exchange_media AS item RETURN item,r.removed_ms",json!({}))?;
+        for row in rows {
+            let item = row[0].as_str().ok_or(Failure::Protocol)?;
+            let time = row[1].as_u64().ok_or(Failure::Protocol)?;
+            if !sink.remove(&self.library_id, item, time) {
+                return Err(Failure::Storage);
+            }
+        }
+        let pending = sink.pending(&self.library_id);
+        if !pending.is_empty() {
+            let rows = tx.run(
+                "UNWIND $ids AS id OPTIONAL MATCH (a:AGRAttempt {id:id})
+                OPTIONAL MATCH (q:AGRQuestionAttempt {id:id})
+                OPTIONAL MATCH (w:AGRAnalysisWork {receipt:id})
+                WITH id,coalesce(a.settled,q.state) AS state,
+                    CASE WHEN w.state IS NOT NULL THEN w.state
+                    WHEN EXISTS { MATCH (:AGRGeneratedText {attempt_id:id}) } THEN 'description_published'
+                    WHEN EXISTS { MATCH (:AGRGeneratedText)-[:AGR_OBSERVES {attempt_id:id}]->(:AGRVideoFrame) } THEN 'video_published'
+                    WHEN EXISTS { MATCH (:AGRTask {photo_stage:id}) } THEN 'description_staged' END AS publication
+                WHERE state IS NOT NULL AND state<>'dispatching' RETURN id,state,publication",
+                json!({"ids":pending}),
+            )?;
+            for row in rows {
+                sink.settled(
+                    &self.library_id,
+                    row[0].as_str().ok_or(Failure::Protocol)?,
+                    row[1].as_str().ok_or(Failure::Protocol)?,
+                    row[2].as_str(),
+                );
+            }
+        }
+        Ok(read())
+    }
 }

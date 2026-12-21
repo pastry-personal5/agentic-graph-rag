@@ -312,7 +312,7 @@ impl TaskStore for Jobs {
             }
             let key = lease.task.key();
             let rows = transaction.run(
-                "MATCH (t:AGRTask {key: $key}) SET t.attempts = t.attempts + 1 RETURN t.attempts",
+                "MATCH (t:AGRTask {key: $key}) SET t.attempt_serial=coalesce(t.attempt_serial,t.attempts)+1, t.attempts = t.attempts + 1 RETURN t.attempt_serial",
                 json!({"key": key}),
             )?;
             let number = rows
@@ -334,20 +334,11 @@ impl TaskStore for Jobs {
     }
 
     fn release(&self, attempt_id: &str) -> Result<(), StoreError> {
-        self.write(|transaction| {
-            let mut attempt = load_attempt(transaction, attempt_id)?;
-            if attempt.settled.is_some() {
-                return Ok(());
-            }
-            attempt.settled = Some(Settlement::Released);
-            save_attempt(transaction, &attempt)?;
-            if attempt.metered {
-                let mut job = load_job(transaction, &attempt.job_id)?;
-                job.calls.settle(false);
-                save_job(transaction, &job)?;
-            }
-            Ok(())
-        })
+        self.release_with_capture(attempt_id, false)
+    }
+
+    fn release_capture(&self, attempt_id: &str) -> Result<(), StoreError> {
+        self.release_with_capture(attempt_id, true)
     }
 
     fn settle(&self, attempt_id: &str, result: Option<&str>) -> Result<Attempt, StoreError> {
@@ -400,6 +391,7 @@ impl TaskStore for Jobs {
     ) -> Result<bool, StoreError> {
         let mut failure = None;
         let mut response = None;
+        let mut described = None;
         let published = self.write(|transaction| {
             let job = load_job(transaction, &lease.task.job_id)?;
             if job.analysis.is_some() && lease.task.category == Task::BuildTriples {
@@ -452,11 +444,11 @@ impl TaskStore for Jobs {
                 return Ok(false);
             }
             if lease.task.frame.is_some() {
-                stage_frame(transaction, &job, lease, &attempt)?;
+                described=stage_frame(transaction, &job, lease, &attempt)?;
                 return Ok(true);
             }
             if photo.is_some() {
-                stage_photo(transaction, &job, lease, &attempt)?;
+                described=stage_photo(transaction, &job, lease, &attempt)?;
                 return Ok(true);
             }
             transaction.run(
@@ -484,7 +476,27 @@ impl TaskStore for Jobs {
             cause.trace(self, call_id);
         }
         if let Some(response) = response {
-            response.trace(self, call_id);
+            response.trace(self, lease, attempt_id, call_id);
+        }
+        if let Some(result) = described
+            && let Some(sink) = &self.0.exchanges
+        {
+            let context = agr_domain::exchanges::Context {
+                library: self.0.library_id.clone(),
+                run: lease.task.key(),
+                attempt: Some(attempt_id.into()),
+                stage: lease.task.category.id().into(),
+                job: Some(lease.task.job_id.clone()),
+                item: Some(lease.task.item.clone()),
+                media: Vec::new(),
+                binding: json!({"source_attempts":result["source_attempts"],"revision":lease.revision}),
+            };
+            sink.event(
+                &context,
+                &format!("described:{attempt_id}"),
+                "description_published",
+                &result,
+            );
         }
         Ok(published)
     }
@@ -519,6 +531,33 @@ impl TaskStore for Jobs {
 }
 
 impl Jobs {
+    fn release_with_capture(
+        &self,
+        attempt_id: &str,
+        failed_capture: bool,
+    ) -> Result<(), StoreError> {
+        self.write(|transaction| {
+            let mut attempt = load_attempt(transaction, attempt_id)?;
+            if attempt.settled.is_some() {
+                return Ok(());
+            }
+            if failed_capture {
+                transaction.run(
+                    "MATCH (t:AGRTask {key:$key}) WHERE t.attempts>0 SET t.attempts=t.attempts-1",
+                    json!({"key":attempt.task}),
+                )?;
+            }
+            attempt.settled = Some(Settlement::Released);
+            save_attempt(transaction, &attempt)?;
+            if attempt.metered {
+                let mut job = load_job(transaction, &attempt.job_id)?;
+                job.calls.settle(false);
+                save_job(transaction, &job)?;
+            }
+            Ok(())
+        })
+    }
+
     fn fail_task(
         &self,
         lease: &Lease,

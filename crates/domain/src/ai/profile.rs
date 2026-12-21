@@ -56,10 +56,11 @@ pub enum WaitReason {
     Unsupported(Unsupported),
     Unknown(Unknown),
     NotEnabled,
+    CaptureUnavailable,
 }
 
 impl WaitReason {
-    pub const ALL: [WaitReason; 25] = [
+    pub const ALL: [WaitReason; 26] = [
         WaitReason::ChooseBackend,
         WaitReason::BackendRemoved,
         WaitReason::ChooseModel,
@@ -85,6 +86,7 @@ impl WaitReason {
         WaitReason::Unknown(Unknown::ConnectorUnavailable),
         WaitReason::Unknown(Unknown::Unrecognized),
         WaitReason::NotEnabled,
+        WaitReason::CaptureUnavailable,
     ];
 
     pub fn from_code(code: &str) -> Option<Self> {
@@ -122,6 +124,7 @@ impl WaitReason {
                 Unknown::Unrecognized => "unrecognized",
             },
             WaitReason::NotEnabled => "not_enabled",
+            WaitReason::CaptureUnavailable => "capture_unavailable",
         }
     }
 }

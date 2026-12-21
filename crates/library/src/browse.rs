@@ -116,8 +116,16 @@ pub struct Observed<T> {
 
 impl Connection {
     pub fn open_for_browse(&self, library: &str, session: u64) -> Result<Browse, Failure> {
+        self.open_browse(Some(library), session)
+    }
+
+    pub fn open_bound_for_browse(&self, session: u64) -> Result<Browse, Failure> {
+        self.open_browse(None, session)
+    }
+
+    fn open_browse(&self, library: Option<&str>, session: u64) -> Result<Browse, Failure> {
         let (binding, opened) = self.attach(false)?;
-        if binding.library_id != library {
+        if library.is_some_and(|library| binding.library_id != library) {
             return Err(Failure::WrongLibrary);
         }
         if opened.upgrade_required || binding.upgrade_intent()?.is_some() {
@@ -133,6 +141,14 @@ impl Connection {
 }
 
 impl Browse {
+    pub fn library_id(&self) -> &str {
+        &self.binding.library_id
+    }
+
+    pub fn with_exchange_removals<T>(&self, read: impl FnOnce() -> T) -> Result<T, Failure> {
+        self.binding.with_exchange_removals(read)
+    }
+
     pub fn root(&self) -> &Path {
         self.binding.browse_assets()
     }

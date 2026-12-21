@@ -21,6 +21,10 @@ impl Services {
         ai: Option<Arc<ai_execution::Service>>,
         media: Arc<dyn MediaDecoder>,
     ) -> Self {
+        library.exchanges = ai
+            .as_ref()
+            .map(|ai| ai.exchanges.clone() as Arc<dyn agr_domain::exchanges::Sink>);
+        let _ = library.reconcile_exchange_removals();
         library.ai = ai.clone().map(|ai| ai as Arc<dyn ProfileSnapshots>);
         Self {
             library: Arc::new(library),
