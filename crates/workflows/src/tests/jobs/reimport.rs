@@ -233,7 +233,11 @@ fn disposable_neo4j_reimports_removed_photos() {
             ),
         ];
         write_folder(&root, &files);
-        fs::write(root.join("account.yaml"), format!("account: {alias_owner}\n")).unwrap();
+        fs::write(
+            root.join("account.yaml"),
+            format!("account: {alias_owner}\n"),
+        )
+        .unwrap();
         root
     };
     let alias_original = alias_export("alias-original", "original.jpg", jpeg(73));

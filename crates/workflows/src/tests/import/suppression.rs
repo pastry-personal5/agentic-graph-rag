@@ -405,9 +405,18 @@ pub(super) fn suppress_removed_takeout_aliases(
     // Another account importing its own copy of the same export is not
     // suppressed by the account-scoped markers.
     let before = media_by_path(library, &account);
-    let outsider_selection =
-        folder(root, "suppression-outsider", "outsider@example.invalid", &files);
-    let mut outsider = begin(library, "isolation", "outsider@example.invalid", &outsider_selection);
+    let outsider_selection = folder(
+        root,
+        "suppression-outsider",
+        "outsider@example.invalid",
+        &files,
+    );
+    let mut outsider = begin(
+        library,
+        "isolation",
+        "outsider@example.invalid",
+        &outsider_selection,
+    );
     let done = run(library, &mut outsider, 10);
     assert_eq!(done.totals.created, 1);
     let outsider_id = media_by_path(library, &outsider.session.account_id)

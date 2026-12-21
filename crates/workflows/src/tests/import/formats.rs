@@ -64,7 +64,12 @@ pub(super) fn identity(library: &Writable, root: &Path) {
         (OWNER, 50),
     ] {
         // Every export names its own account; the identical bytes still group.
-        let selection = folder(root, &format!("identity-{entries}"), owner, &identity_files());
+        let selection = folder(
+            root,
+            &format!("identity-{entries}"),
+            owner,
+            &identity_files(),
+        );
         let mut attempt = begin(library, &format!("identity-{entries}"), owner, &selection);
         let done = run(library, &mut attempt, entries);
         assert_eq!(done.totals.usable(), 7);

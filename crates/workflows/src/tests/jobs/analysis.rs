@@ -1061,7 +1061,11 @@ fn disposable_neo4j_analyzes_with_ollama() {
         export.join(ENGLISH).join("original.heic"),
     )
     .unwrap();
-    fs::write(export.join("account.yaml"), "account: photos@example.invalid\n").unwrap();
+    fs::write(
+        export.join("account.yaml"),
+        "account: photos@example.invalid\n",
+    )
+    .unwrap();
     queue
         .start(&super::request(
             "photo-input",

@@ -46,18 +46,21 @@ pub fn start(
     limits: Limits,
     media: Arc<dyn MediaDecoder>,
 ) -> Result<Opened, ImportError> {
-    let source = Source::open(selection, limits)?;
-    source.check_exporter(account)?;
-    source
-        .check_account_files_detailed(account)
-        .map_err(|error| match error {
+    // The export's structure and account metadata fail during Checking,
+    // before the inventory scan counts the export's photos.
+    agr_takeout::source::check(&selection)?;
+    agr_takeout::source::check_account_files_detailed(&selection, account, &limits).map_err(
+        |error| match error {
             agr_takeout::source::AccountFileCheckError::Interruption(reason) => {
                 ImportError::Interrupted(reason)
             }
             agr_takeout::source::AccountFileCheckError::Conflict(details) => {
                 ImportError::AccountConflict(details)
             }
-        })?;
+        },
+    )?;
+    let source = Source::open(selection, limits)?;
+    source.check_exporter(account)?;
     let session = library.start_import(
         claim,
         account,

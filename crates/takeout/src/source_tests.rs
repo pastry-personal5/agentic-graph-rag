@@ -223,6 +223,8 @@ fn only_a_stated_exporter_can_conflict() {
 fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
     let directory = TempDirectory::new();
     write_folder(&directory.0, &sample());
+    let selection = Selection::Folder(directory.0.clone());
+    let limits = Limits::default();
     let account = Account::new("Owner@example.com").unwrap();
     let nested = directory.0.join("Takeout/Google Photos/Album/account.yaml");
     fs::create_dir_all(nested.parent().unwrap()).unwrap();
@@ -231,37 +233,36 @@ fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
         "  account: \"owner@EXAMPLE.com\"  # export owner\n",
     )
     .unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source.check_account_files(&account).unwrap();
+    check_account_files(&selection, &account, &limits).unwrap();
 
     fs::write(&nested, "account: owner\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source
-        .check_account_files(&Account::new("owner@gmail.com").unwrap())
-        .unwrap();
+    check_account_files(
+        &selection,
+        &Account::new("owner@gmail.com").unwrap(),
+        &limits,
+    )
+    .unwrap();
 
     // The GUI accepts either a Gmail name or a full address. Matching strips
     // the Gmail suffix from both sides, regardless of how account.yaml writes it.
     let gui_account = Account::from_google_input("pastry.personal8").unwrap();
     fs::write(&nested, "account: pastry.personal8@gmail.com\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source.check_account_files(&gui_account).unwrap();
+    check_account_files(&selection, &gui_account, &limits).unwrap();
 
     let gui_account = Account::from_google_input("pastry.personal8@gmail.com").unwrap();
     fs::write(&nested, "account: pastry.personal8\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source.check_account_files(&gui_account).unwrap();
+    check_account_files(&selection, &gui_account, &limits).unwrap();
 
     let gui_account = Account::from_google_input("  pastry.personal8  ").unwrap();
     fs::write(&nested, "account: \" pastry.personal8@gmail.com \"\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source.check_account_files(&gui_account).unwrap();
+    check_account_files(&selection, &gui_account, &limits).unwrap();
 
     fs::write(&nested, "account: another.person@gmail.com\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    let Err(AccountFileCheckError::Conflict(details)) = source
-        .check_account_files_detailed(&Account::from_google_input("pastry.personal8").unwrap())
-    else {
+    let Err(AccountFileCheckError::Conflict(details)) = check_account_files_detailed(
+        &selection,
+        &Account::from_google_input("pastry.personal8").unwrap(),
+        &limits,
+    ) else {
         panic!("expected detailed account conflict");
     };
     assert_eq!(details.gui_input, "pastry.personal8");
@@ -270,9 +271,8 @@ fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
     assert_eq!(details.account_yaml_match, "another.person");
 
     fs::write(&nested, "account: someone-else@example.com\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
     assert_eq!(
-        source.check_account_files(&account),
+        check_account_files(&selection, &account, &limits),
         Err(Interruption::AccountConflict)
     );
 
@@ -280,16 +280,21 @@ fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
     // address that shares its local part.
     let gui_account = Account::from_google_input("Pastry.Personal8@GMAIL.COM").unwrap();
     fs::write(&nested, "account: pastry.personal8@gmail.com\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source.check_account_files(&gui_account).unwrap();
+    check_account_files(&selection, &gui_account, &limits).unwrap();
 
     fs::write(&nested, "account: owner@example.com\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
-    source
-        .check_account_files(&Account::from_google_input("owner@example.com").unwrap())
-        .unwrap();
+    check_account_files(
+        &selection,
+        &Account::from_google_input("owner@example.com").unwrap(),
+        &limits,
+    )
+    .unwrap();
     assert_eq!(
-        source.check_account_files(&Account::from_google_input("owner@gmail.com").unwrap()),
+        check_account_files(
+            &selection,
+            &Account::from_google_input("owner@gmail.com").unwrap(),
+            &limits,
+        ),
         Err(Interruption::AccountConflict)
     );
 }
@@ -298,18 +303,18 @@ fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
 fn extracted_folder_requires_a_readable_account_value() {
     let directory = TempDirectory::new();
     write_folder(&directory.0, &sample());
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    let selection = Selection::Folder(directory.0.clone());
+    let limits = Limits::default();
     let account = Account::new("owner@example.com").unwrap();
     assert_eq!(
-        source.check_account_files(&account),
+        check_account_files(&selection, &account, &limits),
         Err(Interruption::AccountFileMissing)
     );
     let metadata = directory.0.join("Takeout/Google Photos/account.yaml");
     fs::create_dir_all(metadata.parent().unwrap()).unwrap();
     fs::write(metadata, "owner: owner@example.com\n").unwrap();
-    let source = open(Selection::Folder(directory.0.clone())).unwrap();
     assert_eq!(
-        source.check_account_files(&account),
+        check_account_files(&selection, &account, &limits),
         Err(Interruption::AccountFileMissing)
     );
 }

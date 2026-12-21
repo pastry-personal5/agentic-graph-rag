@@ -376,23 +376,6 @@ impl Source {
         account.check_exporter(self.exporter.as_deref())
     }
 
-    pub fn check_account_files(&self, account: &Account) -> Result<(), Interruption> {
-        let Selection::Folder(root) = &self.selection else {
-            return Ok(());
-        };
-        check_account_files(root, account, &self.limits)
-    }
-
-    pub fn check_account_files_detailed(
-        &self,
-        account: &Account,
-    ) -> Result<(), AccountFileCheckError> {
-        let Selection::Folder(root) = &self.selection else {
-            return Ok(());
-        };
-        check_account_files_detailed(root, account, &self.limits)
-    }
-
     pub fn canceled(&self) -> bool {
         self.limits.cancel.is_set()
     }
@@ -497,15 +480,30 @@ impl Source {
     }
 }
 
-fn check_account_files(
-    root: &Path,
+/// Match the account metadata a folder selection declares, before its
+/// inventory is built. Archives expose no readable account file until they
+/// are opened, so they always pass.
+pub fn check_account_files(
+    selection: &Selection,
     expected: &Account,
     limits: &Limits,
 ) -> Result<(), Interruption> {
-    check_account_files_detailed(root, expected, limits).map_err(|error| match error {
+    check_account_files_detailed(selection, expected, limits).map_err(|error| match error {
         AccountFileCheckError::Interruption(reason) => reason,
         AccountFileCheckError::Conflict(_) => Interruption::AccountConflict,
     })
+}
+
+/// As [`check_account_files`], reporting the inputs and match keys that differ.
+pub fn check_account_files_detailed(
+    selection: &Selection,
+    expected: &Account,
+    limits: &Limits,
+) -> Result<(), AccountFileCheckError> {
+    let Selection::Folder(root) = selection else {
+        return Ok(());
+    };
+    account_files(root, expected, limits)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -520,7 +518,7 @@ impl From<Interruption> for AccountFileCheckError {
     }
 }
 
-fn check_account_files_detailed(
+fn account_files(
     root: &Path,
     expected: &Account,
     limits: &Limits,

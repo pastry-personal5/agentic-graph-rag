@@ -60,7 +60,12 @@ fn selection(folder: &Path) -> jobs::Selection {
     jobs::Selection::Folder(folder.to_str().unwrap().into())
 }
 
-fn export(root: &Path, name: &str, account: &str, numbers: std::ops::Range<u64>) -> std::path::PathBuf {
+fn export(
+    root: &Path,
+    name: &str,
+    account: &str,
+    numbers: std::ops::Range<u64>,
+) -> std::path::PathBuf {
     let mut files = vec![];
     for number in numbers {
         pair(&mut files, ENGLISH, &format!("{number}.jpg"), jpeg(number));

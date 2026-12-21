@@ -128,7 +128,11 @@ fn disposable_neo4j_describes_takeout_videos() {
         pair(&mut files, ENGLISH, name, bytes);
     }
     write_folder(&root, &files);
-    fs::write(root.join("account.yaml"), "account: videos@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: videos@example.invalid\n",
+    )
+    .unwrap();
 
     // Stop mid-sequence, then resume.
     STOP_AT_FRAME.store(true, Ordering::SeqCst);
@@ -406,7 +410,11 @@ fn disposable_neo4j_describes_takeout_videos_with_omlx() {
         pair(&mut files, ENGLISH, name, bytes);
     }
     write_folder(&root, &files);
-    fs::write(root.join("account.yaml"), "account: videos@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: videos@example.invalid\n",
+    )
+    .unwrap();
     let queue = open(&services, true);
     queue
         .start(&request("live-videos", "videos@example.invalid", &root))
@@ -501,7 +509,11 @@ fn disposable_neo4j_waits_for_a_video_assignment_without_holding_photos() {
     );
     pair(&mut files, ENGLISH, "photo.jpg", OFFSET_JPEG.to_vec());
     write_folder(&root, &files);
-    fs::write(root.join("account.yaml"), "account: mixed@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: mixed@example.invalid\n",
+    )
+    .unwrap();
     let queue = open(&services, true);
     queue
         .start(&request("mixed", "mixed@example.invalid", &root))
@@ -982,7 +994,11 @@ fn disposable_neo4j_stops_video_work_when_the_export_changes() {
         include_bytes!("../../../../../tests/fixtures/frames/opening.mp4").to_vec(),
     );
     write_folder(&root, &files);
-    fs::write(root.join("account.yaml"), "account: changing@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: changing@example.invalid\n",
+    )
+    .unwrap();
     let queue = open(&services, true);
     queue
         .start(&request("changing", "changing@example.invalid", &root))
@@ -1064,7 +1080,11 @@ fn disposable_neo4j_drops_video_evidence_from_a_superseded_rendition() {
         include_bytes!("../../../../../tests/fixtures/frames/short.mp4").to_vec(),
     );
     write_folder(&root, &files);
-    fs::write(root.join("account.yaml"), "account: stale@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: stale@example.invalid\n",
+    )
+    .unwrap();
     let queue = open(&services, true);
     queue
         .start(&request("stale-import", "stale@example.invalid", &root))
@@ -1176,7 +1196,11 @@ fn disposable_neo4j_reuses_verified_video_findings_after_repair() {
         include_bytes!("../../../../../tests/fixtures/frames/short.mp4").to_vec(),
     );
     write_folder(&root, &files);
-    fs::write(root.join("account.yaml"), "account: repair@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: repair@example.invalid\n",
+    )
+    .unwrap();
     let queue = open(&services, true);
     queue
         .start(&request("repair-import", "repair@example.invalid", &root))

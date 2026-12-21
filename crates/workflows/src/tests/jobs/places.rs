@@ -48,7 +48,11 @@ fn disposable_neo4j_resumes_capture_place() {
         ),
     )
     .unwrap();
-    fs::write(root.join("account.yaml"), "account: places@example.invalid\n").unwrap();
+    fs::write(
+        root.join("account.yaml"),
+        "account: places@example.invalid\n",
+    )
+    .unwrap();
     let prefs = fixture.root.join("app");
     let mut preferences = ai::Preferences::default();
     let mut backend = ai::Backend::new("fixture-place".into(), ai::Kind::Codex);
@@ -860,7 +864,11 @@ fn disposable_neo4j_resolves_sidecar_and_video_places() {
             )
             .unwrap();
         }
-        fs::write(root.join("account.yaml"), "account: places@example.invalid\n").unwrap();
+        fs::write(
+            root.join("account.yaml"),
+            "account: places@example.invalid\n",
+        )
+        .unwrap();
         let services = services();
         let queue = open(&services, true);
         let request = request(id, "places@example.invalid", &root);
@@ -1057,7 +1065,11 @@ fn disposable_neo4j_resolves_sidecar_and_video_places() {
         geo("off.mp4", "geoData", 10.0, 11.0),
     )
     .unwrap();
-    fs::write(off_root.join("account.yaml"), "account: places@example.invalid\n").unwrap();
+    fs::write(
+        off_root.join("account.yaml"),
+        "account: places@example.invalid\n",
+    )
+    .unwrap();
     let off = Request {
         payload: Payload::Import {
             selection: selection(&off_root),
