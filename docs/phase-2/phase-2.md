@@ -36,11 +36,11 @@ Use the order below for delivery. Review the Theme Browser choices, web-provider
 
 ### P2-M17 — SQLite Preferences
 
-Status: Active
+Status: Done
 
-Close the implemented SQLite migration with the target-Mac check in a scratch settings directory. Confirm defaults, legacy JSON cleanup, and restart persistence before the shortcut preferences migration.
+Verified on the target Mac that Settings opens with defaults, removes the legacy JSON, and restores an edited call limit after restart.
 
-[Overview](milestone-17-sqlite-preferences-overview.md) · [Architecture](milestone-17-sqlite-preferences-architecture.md)
+[Overview](milestone-17-sqlite-preferences-overview.md) · [Acceptance evidence](milestone-17-sqlite-preferences-overview.md#acceptance-evidence) · [Architecture](milestone-17-sqlite-preferences-architecture.md)
 
 ### P2-M18 — Video Descriptions and Evidence
 

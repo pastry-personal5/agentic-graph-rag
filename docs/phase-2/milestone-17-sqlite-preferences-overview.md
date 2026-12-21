@@ -1,8 +1,8 @@
 # P2-M17 — SQLite Preferences Overview
 
-Status: Active
+Status: Done
 
-Store Settings preferences in a new private SQLite database with one schema version and ordered migrations. [P1-M12](../archive/phase-1/milestone-12-settings-and-ai-backends-overview.md) saved preferences as `preferences.json`. The owner chose to start fresh: the app reads no JSON preferences, carries nothing over, and deletes the old file.
+Store Settings preferences in a private SQLite database with ordered schema migrations. [P1-M12](../archive/phase-1/milestone-12-settings-and-ai-backends-overview.md) saved preferences as `preferences.json`. The owner chose to start fresh. The app starts from defaults and deletes the old file.
 
 Plan: [Architecture](milestone-17-sqlite-preferences-architecture.md)
 
@@ -32,13 +32,18 @@ Recorded on 2026-12-17.
 
 ## Completion checklist
 
-- [x] `Cargo.toml` lists `rusqlite` with only the `bundled` feature in the macOS dependency table, the core crate has no SQLite dependency, and `Cargo.lock` is updated.
-- [x] Desktop tests cover first launch, a round trip of every field, a failed save that rolls back and leaves the earlier preferences, an unreadable database, a database that breaks a core rule, and a newer `user_version` whose file bytes stay unchanged after load and save.
+- [x] `agr-ai` declares `rusqlite` with only the `bundled` feature, `agr-domain` has no SQLite dependency, and `Cargo.lock` includes `rusqlite`.
+- [x] Preference-store tests cover first launch, a round trip of every field, a failed save that rolls back and leaves the earlier preferences, an unreadable database, a database that breaks a core rule, and a newer `user_version` whose file bytes stay unchanged after load and save.
 - [x] A test shows that loading deletes a leftover `preferences.json` and still starts from defaults, and that a missing file is not an error.
 - [x] A migration test with a two-step list upgrades a version 1 database to version 2, runs each step once and in order, and keeps the saved rows.
 - [x] A test shows that the database file is created owner-only (`0600`).
 - [x] A test shows that a valid save after an unreadable load deletes the bad database and its journal and creates a new one.
 - [x] A test shows that a database locked past the busy timeout loads as busy, refuses saves, and keeps its bytes.
 - [x] No code reads or writes `preferences.json`, and the core has no `from_json`, `to_json`, or `PREFERENCES_VERSION` for preferences.
-- [ ] On the target Mac, run the app with `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` set to a scratch folder that holds a `preferences.json`. Settings opens with defaults, the JSON file is gone, and a change survives a restart.
+- [x] On the target Mac, run the app with `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` set to a scratch folder that holds a `preferences.json`. Settings opens with defaults, the JSON file is gone, and a change survives a restart.
 - [x] Run the [required validation](../contribution-guide.md#required-validation) and update the architecture docs that name `preferences.json`.
+
+## Acceptance evidence
+
+- On 2026-12-21, the native app ran on Apple silicon with macOS 27.2.1 and a scratch settings directory. The legacy JSON specified a call limit of 3. Settings → AI Task displayed the factory default of 10,000, and the app removed the JSON file. Changing the limit to 100,007 created `preferences.sqlite3` with mode `0600`. A read-only query confirmed schema version 5 and the saved value. After quitting and relaunching the app against the same directory, Settings displayed 100,007.
+- `cargo build --bin agentic-graph-rag`, all seven preference tests from `cargo test -p agr-ai preferences`, and `make check` passed. The local suite report is `target/test-runs/run-jo4myfih/report.json`. Neo4j and live provider suites were outside the scope of this Settings check.
