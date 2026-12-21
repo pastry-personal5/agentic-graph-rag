@@ -50,6 +50,14 @@ Enabled opt-in one-shot inference on the implemented backend paths when exact mo
 
 [Overview](milestone-02-relaxed-ai-qualification-overview.md) · [Architecture](milestone-02-relaxed-ai-qualification-architecture.md)
 
+### P2-M3 — Import and Update Progress
+
+Status: Done
+
+Redesigned Import History with progress cards, bitmap information overlays and a live preview, and kept Update history and the slideshow bar current during foreground playback. The owner exempted the native real-Google-Photos playback check on 2026-12-22.
+
+[Overview](milestone-03-import-progress-overview.md) · [Acceptance evidence](milestone-03-import-progress-overview.md#validation-evidence) · [Architecture](milestone-03-import-progress-architecture.md)
+
 ### P2-M17 — SQLite Preferences
 
 Status: Done

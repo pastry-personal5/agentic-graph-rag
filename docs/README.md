@@ -37,6 +37,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M1 architecture](phase-2/milestone-01-ai-task-settings-polish-architecture.md) | Model catalog, atomic selection, bulk copy and validation sequence. |
 | [P2-M2 overview](phase-2/milestone-02-relaxed-ai-qualification-overview.md) | Owner decision and acceptance checks for relaxed AI qualification. |
 | [P2-M2 architecture](phase-2/milestone-02-relaxed-ai-qualification-architecture.md) | Shared connector policy, readiness and dispatch. |
+| [P2-M3 overview](phase-2/milestone-03-import-progress-overview.md) | Import History redesign, foreground Update progress and acceptance checks. |
+| [P2-M3 architecture](phase-2/milestone-03-import-progress-architecture.md) | Import cards, information overlays, live previews and Update checkpoints. |
 | [P2-M17 overview](phase-2/milestone-17-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
 | [P2-M17 architecture](phase-2/milestone-17-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
 | [P2-M18 overview](phase-2/milestone-18-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |

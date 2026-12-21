@@ -6,6 +6,10 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-22 — Completed P2-M3 with the import progress cards, exclusive information overlays, the live recent-activity preview and independently scrollable Problems and Duplicates reports, qualified by a native minimum-size walkthrough. The owner exempted the real Google Photos playback run; the scripted slideshow coverage is its acceptance evidence and the native check stays deferred to P2-M28. [Validation evidence](milestone-03-import-progress-overview.md#validation-evidence)
+
+- 2026-12-21 — P2-M3 groups Import Progress and Recent Activity, makes Problems and Duplicates independently scrollable, and binds Update progress to committed checkpoints from the active slideshow session. Batch receipts record the ordered source keys for the latest-photo preview. Older imports without that metadata can show a photo when their existing Describe task provenance records its entry order. [P2-M3 design](milestone-03-import-progress-architecture.md)
+
 - 2026-12-21 — Added oMLX Qwen4 reasoning effort to the existing backend toggle and per-task settings. [P2-M2 Qwen4 follow-up](milestone-02-relaxed-ai-qualification-overview.md#qwen4-reasoning-effort-follow-up)
 
 - 2026-12-21 — Upgraded the P2-M2 alt-ai pin to v6.0.0 with the owner-approved relaxed qualification branch merge. [Follow-up evidence](milestone-02-relaxed-ai-qualification-overview.md#v600-follow-up)
