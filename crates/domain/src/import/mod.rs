@@ -86,6 +86,7 @@ impl Issue {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interruption {
     AccountConflict,
+    AccountFileMissing,
     BatchKeyConflict,
     InvalidAccount,
     LimitExceeded,
@@ -106,8 +107,9 @@ pub enum Interruption {
 }
 
 impl Interruption {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::AccountConflict,
+        Self::AccountFileMissing,
         Self::BatchKeyConflict,
         Self::InvalidAccount,
         Self::LimitExceeded,
@@ -129,6 +131,7 @@ impl Interruption {
     pub fn code(self) -> &'static str {
         match self {
             Self::AccountConflict => "account_conflict",
+            Self::AccountFileMissing => "account_file_missing",
             Self::BatchKeyConflict => "batch_key_conflict",
             Self::InvalidAccount => "invalid_account",
             Self::LimitExceeded => "limit_exceeded",

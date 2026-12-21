@@ -435,6 +435,7 @@ fn interrupted(reason: Interruption) -> Option<Event> {
         | I::SourceUnavailable
         | I::UnsupportedSource => Event::Interrupt(Reason::Source(reason)),
         I::AccountConflict
+        | I::AccountFileMissing
         | I::InvalidAccount
         | I::LimitExceeded
         | I::SourceDamaged

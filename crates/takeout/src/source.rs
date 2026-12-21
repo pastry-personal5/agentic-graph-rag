@@ -491,6 +491,7 @@ fn check_account_files(
     limits: &Limits,
 ) -> Result<(), Interruption> {
     let mut pending = vec![root.to_path_buf()];
+    let mut found = false;
     while let Some(directory) = pending.pop() {
         if limits.cancel.is_set() {
             return Err(Interruption::NotRunning);
@@ -503,6 +504,7 @@ fn check_account_files(
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if kind.is_file() && entry.file_name() == "account.yaml" {
+                found = true;
                 let contents = fs::read_to_string(entry.path())
                     .map_err(|_| Interruption::SourceUnavailable)?;
                 if let Some(value) = contents.lines().find_map(|line| {
@@ -519,7 +521,7 @@ fn check_account_files(
             }
         }
     }
-    Ok(())
+    found.then_some(()).ok_or(Interruption::AccountFileMissing)
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -54,6 +54,10 @@ pub(super) fn view_row(view: &View) -> Value {
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
         "created": job.created_ms, "started": job.started_ms, "settled": job.settled_ms,
         "folder": matches!(export, Some(Selection::Folder(_))), "names": export.map_or_else(Vec::new, names),
+        "sourcePath": export.and_then(|selection| match selection {
+            Selection::Folder(path) => Some(path),
+            Selection::Archives(_) => None,
+        }),
         "position": position, "phase": phase.map(|phase| phase.code()),
         "progress": job.progress.map(|progress| json!({
             "cursor": progress.cursor, "total": progress.total, "failed": progress.failed,

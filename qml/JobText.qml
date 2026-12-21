@@ -170,6 +170,12 @@ QtObject {
             return qsTr("Choose which owner corrections to keep before merging these records.")
         case "library_changed":
             return qsTr("Other changes to the library kept interrupting the removal. Resume when they finish.")
+        case "account_conflict":
+            return qsTr("The account in this export does not match the Google account selected for the import. No photos or videos were imported. Check account.yaml files in this folder or its child folders, then choose the matching account or correct the file. Export folder: %1")
+                .arg(job.sourcePath || qsTr("unavailable"))
+        case "account_file_missing":
+            return qsTr("No account.yaml file was found in this selected export folder or its child folders. The import did not start. Add the account.yaml file for this export or choose the folder that contains it. Export folder checked: %1")
+                .arg(job.sourcePath || qsTr("unavailable"))
         case "import_incomplete":
             return qsTr("Finish the account’s initial import, then start a new update.")
         case "viewer_account":
