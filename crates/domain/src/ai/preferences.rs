@@ -177,6 +177,36 @@ impl Preferences {
         assignment.model = Some(model.into());
     }
 
+    /// Selects a backend and one of its current models together. A pinned
+    /// model is implicit in its backend and needs no listing.
+    pub fn assign_model(
+        &mut self,
+        task: Task,
+        backend: &str,
+        model: &str,
+        listed: Option<&[ModelDescriptor]>,
+    ) -> bool {
+        let Some(row) = self.backend(backend) else {
+            return false;
+        };
+        if let Some(pinned) = row.kind.pinned_model() {
+            if pinned != model {
+                return false;
+            }
+            self.assign(task, backend);
+            return true;
+        }
+        if !listed.is_some_and(|models| models.iter().any(|entry| entry.id == model)) {
+            return false;
+        }
+        let current = self.assignment(task);
+        if current.backend.as_deref() != Some(backend) || current.model.as_deref() != Some(model) {
+            self.assign(task, backend);
+            self.set_model(task, model, listed);
+        }
+        true
+    }
+
     pub fn set_effort(&mut self, task: Task, effort: Effort) {
         self.assignments.entry(task).or_default().effort = Some(effort);
     }

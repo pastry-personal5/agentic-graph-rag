@@ -119,12 +119,17 @@ mod ffi {
         fn assign(self: Pin<&mut SettingsController>, task: &QString, id: &QString);
 
         #[qinvokable]
-        #[cxx_name = "applyToAll"]
-        fn apply_to_all(self: Pin<&mut SettingsController>, id: &QString);
+        #[cxx_name = "selectModel"]
+        fn select_model(
+            self: Pin<&mut SettingsController>,
+            task: &QString,
+            id: &QString,
+            model: &QString,
+        );
 
         #[qinvokable]
-        #[cxx_name = "setModel"]
-        fn set_model(self: Pin<&mut SettingsController>, task: &QString, model: &QString);
+        #[cxx_name = "copyTaskAssignment"]
+        fn copy_task_assignment(self: Pin<&mut SettingsController>, task: &QString);
 
         #[qinvokable]
         #[cxx_name = "setEffort"]
@@ -555,26 +560,34 @@ impl ffi::SettingsController {
         });
     }
 
-    fn apply_to_all(mut self: Pin<&mut Self>, id: &QString) {
+    fn select_model(mut self: Pin<&mut Self>, task: &QString, id: &QString, model: &QString) {
+        let Some(task) = Task::parse(&task.to_string()) else {
+            return;
+        };
         let id = id.to_string();
+        let model = model.to_string();
         let qt = self.qt_thread();
         let mut state = self.as_mut().rust_mut();
-        if state.preferences.backend(&id).is_none() {
-            return;
-        }
         let previous = state.preferences.clone();
-        state.preferences.assign_all(&id);
-        state.save(previous);
-        state.request_checks(&qt);
+        if state.select_pair(task, &id, &model) && state.preferences != previous {
+            state.save(previous);
+            state.request_checks(&qt);
+        }
         self.view_changed();
     }
 
-    fn set_model(self: Pin<&mut Self>, task: &QString, model: &QString) {
-        let model = model.to_string();
-        let listing = self.rust().listing_for(&task.to_string());
-        self.change_assignments(&task.to_string(), |preferences, task| {
-            preferences.set_model(task, &model, listing.as_deref());
-        });
+    fn copy_task_assignment(mut self: Pin<&mut Self>, task: &QString) {
+        let Some(task) = Task::parse(&task.to_string()) else {
+            return;
+        };
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        let previous = state.preferences.clone();
+        if state.copy_pair(task) && state.preferences != previous {
+            state.save(previous);
+            state.request_checks(&qt);
+        }
+        self.view_changed();
     }
 
     fn set_effort(self: Pin<&mut Self>, task: &QString, effort: &QString) {
@@ -705,10 +718,42 @@ impl SettingsControllerRust {
             .and_then(Option::as_ref)
     }
 
-    fn listing_for(&self, task: &str) -> Option<Vec<ModelDescriptor>> {
-        let id = self.preferences.assignment(Task::parse(task)?).backend?;
+    fn select_pair(&mut self, task: Task, id: &str, model: &str) -> bool {
+        let listing = self
+            .preferences
+            .backend(id)
+            .and_then(|backend| self.listing(backend)?.as_ref().ok().cloned());
+        self.preferences
+            .assign_model(task, id, model, listing.as_deref())
+    }
+
+    /// Resolves a complete, currently selectable pair from saved preferences.
+    fn assignment_pair(&self, task: Task) -> Option<(String, String)> {
+        let assignment = self.preferences.assignment(task);
+        let id = assignment.backend?;
         let backend = self.preferences.backend(&id)?;
-        self.listing(backend)?.as_ref().ok().cloned()
+        let model = match backend.kind.pinned_model() {
+            Some(pinned) => pinned.to_owned(),
+            None => {
+                let model = assignment.model?;
+                let listed = self.listing(backend)?.as_ref().ok()?;
+                listed.iter().find(|entry| entry.id == model)?;
+                model
+            }
+        };
+        Some((id, model))
+    }
+
+    fn copy_pair(&mut self, source: Task) -> bool {
+        let Some((id, model)) = self.assignment_pair(source) else {
+            return false;
+        };
+        for task in Task::ALL {
+            if task != source {
+                self.select_pair(task, &id, &model);
+            }
+        }
+        true
     }
 
     /// The model **Test Backend** uses for a Codex row: the first one a task
@@ -848,6 +893,7 @@ impl SettingsControllerRust {
             "throttle": throttle_text,
             "throttleError": throttle_error,
             "backends": rows,
+            "catalog": self.preferences.backends.iter().map(|backend| self.catalog_view(backend)).collect::<Vec<_>>(),
             "tasks": tasks,
         })
     }
@@ -879,6 +925,27 @@ impl SettingsControllerRust {
             "runCommands": saved.grants.run_commands,
             "listing": listing,
             "test": self.tests.get(&saved.id).copied().unwrap_or(""),
+        })
+    }
+
+    fn catalog_view(&self, backend: &Backend) -> Value {
+        let (listing, models) = match self.listing(backend) {
+            _ if backend.kind.pinned_model().is_some() => ("", &[][..]),
+            None => ("listing", &[][..]),
+            Some(Err(ListError::Unavailable)) => ("list_unavailable", &[][..]),
+            Some(Err(ListError::InvalidProfile)) => ("list_invalid_profile", &[][..]),
+            Some(Ok(models)) => ("", models.as_slice()),
+        };
+        json!({
+            "id": backend.id,
+            "alias": backend.alias,
+            "type": backend.kind.code(),
+            "pinnedModel": backend.kind.pinned_model(),
+            "listing": listing,
+            "models": models.iter().map(|model| json!({
+                "id": model.id,
+                "name": model.display_name.as_deref().unwrap_or(&model.id),
+            })).collect::<Vec<_>>(),
         })
     }
 
@@ -917,10 +984,7 @@ impl SettingsControllerRust {
             "model": assignment.model,
             "effort": assignment.effort.map(Effort::code),
             "pinnedModel": backend.and_then(|row| row.kind.pinned_model()),
-            "models": models.iter().map(|model| json!({
-                "id": model.id,
-                "name": model.display_name.as_deref().unwrap_or(&model.id),
-            })).collect::<Vec<_>>(),
+            "copyReady": self.assignment_pair(task).is_some(),
             "efforts": efforts,
             "status": status,
             "reason": reason,
@@ -966,5 +1030,125 @@ impl ffi::SettingsController {
         let qt = self.qt_thread();
         self.as_mut().rust_mut().request_checks(&qt);
         self.view_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agr_platform::testing::TempDirectory;
+
+    fn backend(id: &str, kind: Kind) -> Backend {
+        Backend {
+            alias: id.into(),
+            profile_home: if kind == Kind::Codex {
+                "/tmp/codex".into()
+            } else {
+                String::new()
+            },
+            ..Backend::new(id.into(), kind)
+        }
+    }
+
+    fn model(id: &str) -> ModelDescriptor {
+        ModelDescriptor {
+            id: id.into(),
+            display_name: Some(format!("Model {id}")),
+            efforts: vec![Effort::Low, Effort::High],
+            default_effort: Some(Effort::High),
+        }
+    }
+
+    fn fixture() -> SettingsControllerRust {
+        let mut state = SettingsControllerRust::default();
+        for id in ["main", "spare"] {
+            let backend = backend(id, Kind::Codex);
+            state.models.insert(
+                (id.into(), backend.revision),
+                Some(Ok(vec![model("shared"), model(id)])),
+            );
+            state.preferences.put_backend(backend);
+        }
+        state
+            .preferences
+            .put_backend(backend("claude", Kind::ClaudeCode));
+        state
+    }
+
+    #[test]
+    fn catalog_includes_unassigned_backends_and_rejects_stale_models() {
+        let mut state = fixture();
+        let view = state.view();
+        assert_eq!(view["catalog"][0]["models"][0]["id"], "shared");
+        assert_eq!(view["catalog"][1]["models"][1]["id"], "spare");
+        assert_eq!(view["catalog"][2]["pinnedModel"], "claude-sonnet-4-6");
+        let task = Task::PhotoDescription;
+        assert!(state.select_pair(task, "main", "shared"));
+        assert!(state.select_pair(task, "spare", "shared"));
+        assert_eq!(
+            state.assignment_pair(task),
+            Some(("spare".into(), "shared".into()))
+        );
+        assert!(!state.select_pair(task, "spare", "main"));
+        assert!(!state.select_pair(task, "missing", "shared"));
+        let mut changed = state.preferences.backend("spare").unwrap().clone();
+        changed.profile_home = "/tmp/different".into();
+        state.preferences.put_backend(changed);
+        assert!(!state.select_pair(task, "spare", "shared"));
+        assert!(!state.copy_pair(task));
+        assert_eq!(state.task_view(task)["model"], "shared");
+        assert_eq!(state.task_view(task)["copyReady"], false);
+        assert_eq!(state.view()["catalog"][1]["listing"], "listing");
+    }
+
+    #[test]
+    fn copies_pairs_with_destination_efforts_and_persists_or_restores_all_tasks() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let mut state = fixture();
+        state.directory = Some(directory.clone());
+        state.file = Some(FileState::Ready);
+        let source = Task::BuildTriples;
+        let destination = Task::Answer;
+        assert!(!state.copy_pair(source));
+        assert!(state.select_pair(source, "main", "shared"));
+        state.preferences.set_effort(source, Effort::Low);
+        assert!(state.select_pair(destination, "main", "main"));
+        state.preferences.set_effort(destination, Effort::Low);
+        assert!(state.select_pair(Task::PhotoDescription, "spare", "shared"));
+        let previous = state.preferences.clone();
+        assert!(state.copy_pair(source));
+        for task in Task::ALL {
+            let assignment = state.preferences.assignment(task);
+            assert_eq!(assignment.backend.as_deref(), Some("main"));
+            assert_eq!(assignment.model.as_deref(), Some("shared"));
+            let expected = if task == source || task == destination {
+                Effort::Low
+            } else {
+                Effort::High
+            };
+            assert_eq!(assignment.effort, Some(expected));
+        }
+        assert!(state.save(previous));
+        let saved = state.preferences.clone();
+        assert_eq!(
+            preferences::load(&directory),
+            (saved.clone(), FileState::Ready)
+        );
+
+        assert!(state.select_pair(source, "claude", "claude-sonnet-4-6"));
+        assert!(!state.select_pair(source, "claude", "unknown"));
+        assert!(state.copy_pair(source));
+        for task in Task::ALL {
+            assert_eq!(
+                state.assignment_pair(task),
+                Some(("claude".into(), "claude-sonnet-4-6".into()))
+            );
+            assert_eq!(state.preferences.assignment(task).model, None);
+        }
+        state.file = Some(FileState::Busy);
+        assert!(!state.save(saved.clone()));
+        assert_eq!(state.preferences, saved);
+        assert_eq!(preferences::load(&directory).0, saved);
     }
 }

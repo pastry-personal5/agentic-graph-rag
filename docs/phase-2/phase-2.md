@@ -34,6 +34,14 @@ The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--li
 
 Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review needs the web evidence, historical filtering, and command routing contracts. Automatic follow-ups need Review's committed-analysis scope.
 
+### P2-M1 — AI Task Settings Polish
+
+Status: Done
+
+Delivered task cards with a wide backend/model tree, reasoning effort and status. Qualified copying a selected pair to every assignment and persisting the result in SQLite.
+
+[Overview](milestone-01-ai-task-settings-polish-overview.md) · [Acceptance evidence](milestone-01-ai-task-settings-polish-overview.md#acceptance-evidence) · [Architecture](milestone-01-ai-task-settings-polish-architecture.md)
+
 ### P2-M17 — SQLite Preferences
 
 Status: Done

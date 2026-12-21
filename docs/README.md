@@ -33,6 +33,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 |-----|----------------|
 | [Phase 2](phase-2/phase-2.md) | Active milestones, Phase 1 handoff, and exit criteria. |
 | [Phase 2 changelog](phase-2/changelog.md) | Phase decisions and plan changes. |
+| [P2-M1 overview](phase-2/milestone-01-ai-task-settings-polish-overview.md) | Per-task cards, wide backend/model trees and the task assignment shortcut. |
+| [P2-M1 architecture](phase-2/milestone-01-ai-task-settings-polish-architecture.md) | Model catalog, atomic selection, bulk copy and validation sequence. |
 | [P2-M17 overview](phase-2/milestone-17-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
 | [P2-M17 architecture](phase-2/milestone-17-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
 | [P2-M18 overview](phase-2/milestone-18-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |

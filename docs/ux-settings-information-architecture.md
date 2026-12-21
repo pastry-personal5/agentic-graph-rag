@@ -24,7 +24,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 | Category | Controls in the settings pane |
 |----------|------------------------------|
 | **Import** | **Look up capture places**, followed by **Geoapify usage** and the next eligible lookup time. |
-| **AI Task** | **Default call limit** and **Task assignments**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
+| **AI Task** | **Default call limit**, **Task assignments**, and **Copy task assignment**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
 | **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
 | **Web search** | Placeholder for independent text and visual provider controls in [P2-M21](phase-2/phase-2.md#p2-m21--web-research). |
 | **Keyboard Shortcuts** | Placeholder for the shortcut table and editor in [P2-M23](phase-2/phase-2.md#p2-m23--keyboard-shortcuts). |
@@ -54,20 +54,9 @@ The **Throttling** card sets the sleep interval after each Describe or Analyze c
 
 ## AI Task layout
 
-Place **Default call limit** above **Task assignments**. Use a single card containing a full-width table with one row per AI task category. Keep the column order stable, let long labels wrap, and use the settings pane's scroll area. Put the text button **Apply backend to all tasks…** in the card header.
+Place the standalone **Default call limit** row above the two assignment sections. Show all task categories in workflow order, including Review. Dispatch becomes available when the workflow is implemented and qualified. Local photo indexing uses the DINOv2 model configured for Index. Web providers belong in the planned **Web search** category.
 
-| Column | Content |
-|--------|---------|
-| **Task** | A read-only task name. Show assignment errors in the same row. |
-| **AI Backend** | A selector for saved backend items, labeled by alias and type. Show **Choose backend** for an unassigned task. |
-| **Model** | For Codex, Ollama, and oMLX, a selector populated from the models the selected backend lists. If the list is unavailable, keep the saved model and show why. For Claude Code, show the model its profile pins. |
-| **Reasoning Effort** | For Codex, a selector with the efforts supported by the selected model. Show a dash when the model has no effort setting or the backend's model is pinned. |
-
-Choosing a different backend clears that row's model and effort selections. Changing a Codex model keeps the selected effort if the new model supports it. Otherwise prompt for an effort when the model offers one. Keep unavailable saved choices visible with a reason and let the owner replace them in the row. Include the task name and column label in each selector's accessible name.
-
-**Apply backend to all tasks…** lets the owner choose a saved backend item and confirm the assignment to all rows. Rows already using that item keep their model and effort selections. Each changed Codex row prompts for its own choices. Show failures or unsupported task capabilities on the affected rows.
-
-The table shows the task catalog in workflow order, including the planned Review and Ask tasks. Dispatch becomes available when the workflow is implemented and qualified. Local photo indexing uses the DINOv2 model configured for Index. Web providers belong in the planned **Web search** category.
+### Task catalog
 
 | Task | Workflow |
 |------|----------|
@@ -76,6 +65,56 @@ The table shows the task catalog in workflow order, including the planned Review
 | Build graph triples from descriptions | Analyze, [P1-M15](archive/phase-1/phase-1.md#p1-m15--analyze) |
 | Review graph triples | Review, [P2-M24](phase-2/phase-2.md#p2-m24--review) |
 | Answer questions about the library | Ask, [P1-M22](archive/phase-1/phase-1.md#p1-m22--ask) |
+
+### P2-M1 AI Task layout
+
+[P2-M1](phase-2/milestone-01-ai-task-settings-polish-overview.md) defines the card layout and copy action.
+
+```text
+AI Task
+Default call limit  [ 10000 ]
+
+Task assignments
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│ Generate photo title and description                                            │
+│                                                                                 │
+│ AI Backend and Model                             Reasoning Effort               │
+│ ┌─────────────────────────────────────────────┐  [ Medium                  ▾ ] │
+│ │ ▾ AI backends                               │                                 │
+│ │   ▾ Personal (Codex App Server - Remote)    │  Task status                    │
+│ │     ● gpt-5.4                               │  Supported.                     │
+│ │       gpt-5.4-mini                          │                                 │
+│ │   ▸ Local (oMLX Chat Completions - Local)   │                                 │
+│ │   ▸ Work (Claude Code print mode - Remote) │                                 │
+│ └─────────────────────────────────────────────┘                                 │
+└─────────────────────────────────────────────────────────────────────────────────┘
+[ Generate video title and description card ]
+[ Build graph triples from descriptions card ]
+[ Review graph triples card ]
+[ Answer questions about the library card ]
+
+Copy task assignment
+[ Apply selected backend and model to all tasks ]
+  ○  Generate photo title and description
+  ○  Generate video title and description
+  ●  Build graph triples from descriptions
+  ○  Review graph triples
+  ○  Answer questions about the library
+```
+
+The model names, backend aliases and effort in the example are illustrative. The actual tree reflects saved backends and discovered model lists.
+
+**Task assignments.** Use a section heading followed by one full-width card per task. Each card begins with the canonical task name. Give about two-thirds of the inner content width to the tree, targeting at least 760 logical pixels at the minimum Settings window size. Place **Reasoning Effort** and **Task status** in a column on the right. Let long labels and status text wrap and grow vertically. Size tree rows to the available width, and provide vertical scrolling for long catalogs while keeping the Settings pane's outer scrolling available. Keep selection legible on the dark palette.
+
+| Tree level | Content and interaction |
+| --- | --- |
+| 1 | **AI backends** root. Expanded by default and collapsible. |
+| 2 | A saved backend's alias and connector type. Expand to see its models. Selecting the backend row changes the assigned backend under the existing rules. |
+| 3 | Model name. Selecting a model chooses its backend and model together. A pinned model is shown as the backend's single model leaf. |
+
+Use standard disclosure indicators, aligned indentation and a visible selected row. Expand the assigned model's ancestor nodes when a card is first shown. Keep expansion state independent for each card. Expose model-list loading or errors and keep saved selections visible when temporarily unavailable. The **Reasoning Effort** dropdown follows the selected model's supported options and shows the selected effort or a dash when it is unavailable. **Task status** uses the current readable task readiness reason.
+
+**Copy task assignment.** Place this section below the last task card. Put **Apply selected backend and model to all tasks** in the second row, directly beneath the heading, followed by a list with a radio button column and a task name column. Use one mutually exclusive radio group for all tasks. The action uses the saved pair from the currently selected source task and updates all cards together. Reasoning effort follows each destination's usual assignment rules. Disable the button until a source with a complete selectable pair is selected. The existing per-task status explains restrictions after copying. The [architecture](phase-2/milestone-01-ai-task-settings-polish-architecture.md#copy-operation) defines atomic persistence and validation.
 
 ## Backend permissions layout
 
@@ -89,7 +128,7 @@ Use a single card with one row per Codex or Claude Code backend, in backend tabl
 | **Read files** | A checkbox, off for a new backend. |
 | **Run commands** | A checkbox, off for a new backend. Turning it on also turns on **Read files**. Turning off **Read files** also turns it off. |
 
-Changing a backend's type or profile home turns off both permissions. A task that needs a permission its backend lacks shows the reason in its **Task assignments** row. Include the backend alias in each checkbox's accessible name.
+Changing a backend's type or profile home turns off both permissions. A task that needs a permission its backend lacks shows the reason in its **Task assignments** card. Include the backend alias in each checkbox's accessible name.
 
 ## Keyboard Shortcuts layout
 

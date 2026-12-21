@@ -16,7 +16,7 @@ ScaffoldWindow {
     /// Opens the folder picker and returns a JSON list of paths.
     property var chooseFolder: () => "[]"
     readonly property var view: controller ? JSON.parse(controller.view)
-        : ({file: "unavailable", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", types: [], backends: [], tasks: []})
+        : ({file: "unavailable", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", types: [], backends: [], catalog: [], tasks: []})
     readonly property var categories: [
         {id: "importSettings", label: qsTr("Import"), icon: "import"},
         {id: "taskSettings", label: qsTr("AI Task"), icon: "analyze"},
@@ -81,6 +81,7 @@ ScaffoldWindow {
         }
 
         ScrollView {
+            objectName: "settingsScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth

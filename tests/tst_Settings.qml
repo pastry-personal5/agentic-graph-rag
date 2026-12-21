@@ -316,34 +316,65 @@ Item {
             compare(stub.state.backends[2].port, "9000")
         }
 
-        function test_assignsTasksAndAppliesOneBackendToAll() {
+        function scrollTo(item) {
+            const flick = named("settingsScroll").contentItem
+            tryVerify(() => flick.contentHeight >= item.mapToItem(flick.contentItem, 0, 0).y + item.height)
+            const y = item.mapToItem(flick.contentItem, 0, 0).y
+            flick.contentY = Math.max(0, Math.min(y - 20, flick.contentHeight - flick.height))
+            tryVerify(() => item.mapToItem(settings.contentItem, 0, 0).y + item.height <= settings.height)
+        }
+
+        function test_assignsModelsAndCopiesSelectedTask() {
             const codex = addSavedBackend("main", "codex")
             const claude = addSavedBackend("claude", "claude_code")
-            compare(count("taskStatus"), 0)
+            stub.state.backends[0].models = [
+                {id: "shared", name: "Model with a longer descriptive name", efforts: ["low", "high"], defaultEffort: "high"}
+            ]
+            stub.publish()
             mouseClick(named("taskSettings"))
             tryCompare(settings, "selectedCategory", "taskSettings")
-            compare(count("addBackendButton"), 0)
             compare(count("taskStatus"), 5)
+            const photo = "photo_description"
+            const video = "video_description"
+            const base = "modelNode:" + photo + ":"
+            const disclosure = "modelDisclosure:" + photo + ":"
+            const calls = stub.calls.length
+            mouseClick(named(disclosure + JSON.stringify([codex])))
+            compare(stub.calls.length, calls)
+            tryCompare(named(base + JSON.stringify([codex, "shared"])), "selected", false)
+            compare(count("modelNode:" + video + ":" + JSON.stringify([codex, "shared"])), 0)
+            mouseClick(named(base + JSON.stringify([codex, "shared"])))
+            tryVerify(() => stub.state.tasks[0].model === "shared")
+            compare(lastCall().args, [photo, codex, "shared"])
+            tryCompare(named("taskEffortBox"), "currentValue", "high")
+            verify(named(base + JSON.stringify([codex, "shared"])).selected)
 
-            stub.assign("photo_description", codex)
+            stub.state.backends[0].listing = "list_unavailable"
+            stub.state.backends[0].models = []
+            stub.publish()
+            tryVerify(() => named(base + JSON.stringify([codex, "shared"])).selected)
+            compare(stub.state.tasks[0].model, "shared")
+            verify(!named("applyAllButton").enabled)
+
+            const radio = named("copyTaskRadio:answer")
             stub.assign("answer", claude)
-            compare(stub.state.tasks[0].type, "codex")
-            verify(named("taskModelBox", 0).visible)
-            compare(count("taskModelBox"), 1)
-            compare(count("taskEffortBox"), 0)
-
-            mouseClick(named("applyAllButton"))
-            const dialog = named("settingsTasks").applyDialog
-            tryCompare(dialog, "opened", true)
-            const box = findChild(dialog.contentItem, "applyAllBox")
-            box.currentIndex = 1
-            dialog.applied()
-            compare(lastCall().name, "applyToAll")
-            compare(lastCall().args, [claude])
-            tryCompare(dialog, "visible", false)
-            for (const task of stub.state.tasks)
+            scrollTo(radio)
+            const beforeRadio = stub.calls.length
+            mouseClick(radio)
+            tryCompare(radio, "checked", true)
+            compare(stub.calls.length, beforeRadio)
+            const apply = named("applyAllButton")
+            tryCompare(apply, "enabled", true)
+            scrollTo(apply)
+            mouseClick(apply)
+            tryVerify(() => stub.state.tasks[0].backend === claude)
+            compare(lastCall().name, "copyTaskAssignment")
+            compare(lastCall().args, ["answer"])
+            for (const task of stub.state.tasks) {
                 compare(task.backend, claude)
-            compare(count("taskModelBox"), 0)
+                compare(task.pinnedModel, "claude-sonnet-4-6")
+            }
+            compare(named("copyTaskRadio:" + photo).checked, false)
         }
 
         function test_localTypesHaveNoPermissions() {

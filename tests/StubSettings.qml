@@ -23,7 +23,7 @@ QtObject {
         const tasks = ["photo_description", "video_description",
             "build_triples", "review_triples", "answer"].map(id => ({
                 id: id, backend: null, type: null, model: null, effort: null, pinnedModel: null,
-                models: [], efforts: [], status: "waiting", reason: "choose_backend"
+                copyReady: false, efforts: [], status: "waiting", reason: "choose_backend"
             }))
         // Mirrors Kind::spec in the core crate.
         const types = [
@@ -46,7 +46,19 @@ QtObject {
         publish()
     }
 
-    function publish(): void { view = JSON.stringify(state) }
+    function publish(): void {
+        state.catalog = state.backends.filter(row => row.saved).map(row => ({
+            id: row.id, alias: row.savedAlias, type: row.type, pinnedModel: row.type === "claude_code" ? "claude-sonnet-4-6" : null,
+            models: row.models ?? [], listing: row.listing ?? ""
+        }))
+        for (const task of state.tasks) {
+            const backend = state.catalog.find(row => row.id === task.backend)
+            const descriptor = backend?.models.find(row => row.id === task.model)
+            task.copyReady = !!(backend?.pinnedModel || descriptor && !backend.listing)
+            task.efforts = descriptor?.efforts ?? []
+        }
+        view = JSON.stringify(state)
+    }
 
     /// Changes a copy of the state and stores it back.
     function update(change: var): void {
@@ -67,6 +79,8 @@ QtObject {
         row.type = backend.type
         row.pinnedModel = {claude_code: "claude-sonnet-4-6"}[backend.type] ?? null
         row.model = row.effort = null
+        row.status = "waiting"
+        row.reason = row.pinnedModel ? "observation_failed" : "choose_model"
     }
 
     function open(): void { call("open", []) }
@@ -149,22 +163,45 @@ QtObject {
     function assign(task: string, id: string): void {
         call("assign", [task, id])
         update(next => {
-            point(next.tasks.find(entry => entry.id === task), find(next, id))
+            const row = next.tasks.find(entry => entry.id === task)
+            if (row.backend !== id)
+                point(row, find(next, id))
         })
     }
 
-    function applyToAll(id: string): void {
-        call("applyToAll", [id])
+    function choosePair(row: var, backend: var, model: string): void {
+        if (row.backend !== backend.id)
+            point(row, backend)
+        if (row.pinnedModel || row.model === model)
+            return
+        const descriptor = backend.models.find(entry => entry.id === model)
+        row.model = model
+        if (!descriptor.efforts.includes(row.effort))
+            row.effort = descriptor.defaultEffort
+        row.status = "supported"
+        row.reason = ""
+    }
+
+    function selectModel(task: string, id: string, model: string): void {
+        call("selectModel", [task, id, model])
+        update(next => choosePair(next.tasks.find(row => row.id === task), find(next, id), model))
+    }
+
+    function copyTaskAssignment(task: string): void {
+        call("copyTaskAssignment", [task])
         update(next => {
+            const source = next.tasks.find(row => row.id === task)
             for (const row of next.tasks) {
-                if (row.backend !== id)
-                    point(row, find(next, id))
+                if (row.id !== task)
+                    choosePair(row, find(next, source.backend), source.pinnedModel ?? source.model)
             }
         })
     }
 
-    function setModel(task: string, model: string): void { call("setModel", [task, model]) }
-    function setEffort(task: string, effort: string): void { call("setEffort", [task, effort]) }
+    function setEffort(task: string, effort: string): void {
+        call("setEffort", [task, effort])
+        update(next => next.tasks.find(row => row.id === task).effort = effort)
+    }
 
     function setReadFiles(id: string, on: bool): void {
         call("setReadFiles", [id, on])

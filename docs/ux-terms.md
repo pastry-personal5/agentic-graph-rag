@@ -64,7 +64,10 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Import settings | Import | `importSettings` | `import_settings` | Category for Takeout capture-place lookups and Geoapify usage. |
 | AI task settings | AI Task | `taskSettings` | `task_settings` | Category for the default call limit and task assignments. |
 | AI backend settings | AI backends | `backendSettings` | `backend_settings` | Category for backend configuration, permissions, and throttling. |
-| Task assignments card | Task assignments | `taskAssignmentsCard` | `task_assignments_card` | Table assigning a saved backend to each AI task category. |
+| Task assignments section | Task assignments | `taskAssignments` | `task_assignments` | Cards assigning a saved backend and model to each AI task category. |
+| Task assignment card | Task name | `taskAssignmentCard` | `task_assignment_card` | Individual card containing backend/model selection, reasoning effort and status. |
+| Backend and model tree | AI Backend and Model | `backendModelTree` | `backend_model_tree` | Root, saved backend and model hierarchy. |
+| Copy task assignment section | Copy task assignment | `copyTaskAssignment` | `copy_task_assignment` | Radio-selected source task and action to copy its backend and model to all tasks. |
 | Web search settings | Web search | `webSettings` | `web_settings` | Placeholder for independent text and visual web search providers. |
 | Keyboard shortcut settings | Keyboard Shortcuts | `shortcutSettings` | `shortcut_settings` | Placeholder for viewing and changing app action shortcuts. |
 | Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |

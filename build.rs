@@ -42,6 +42,8 @@ fn main() {
         "qml/OmlxSettingsSheet.qml",
         "qml/LayoutSettings.qml",
         "qml/SettingsTasks.qml",
+        "qml/SettingsTaskCard.qml",
+        "qml/SettingsModelTree.qml",
         "qml/SettingsPermissions.qml",
         "qml/SettingsThrottling.qml",
         "qml/Workspace.qml",
