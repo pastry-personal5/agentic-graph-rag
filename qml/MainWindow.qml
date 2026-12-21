@@ -538,10 +538,13 @@ ScaffoldWindow {
     }
 
     function openStatusTask(task: string, account: var): void {
-        if (!jobsAvailable || !account || !["ready", "refreshing"].includes(coverageView.state))
+        if (!jobsAvailable || !account || coverageView.actionable !== true)
             return
         account = coverageView.snapshot?.accounts.find(row => row.id === account.id)
         if (!account)
+            return
+        if ((task === "analyze" && !(account.counts.analysis_eligible > 0))
+                || (task === "index" && !(account.counts.index_eligible > 0)))
             return
         if (task === "import") {
             if (importSelection.pendingLimit == null)
@@ -982,7 +985,11 @@ ScaffoldWindow {
                 root.statusDescending = descending
             }
             onTaskRequested: (task, account) => root.openStatusTask(task, account)
-            onProgressRequested: job => root.runJob("view_progress", job)
+            onProgressRequested: job => {
+                const current = root.activeJobs.jobs?.find(entry => entry.id === job.id)
+                if (root.jobsAvailable && current)
+                    root.runJob("view_progress", current)
+            }
         }
     }
 

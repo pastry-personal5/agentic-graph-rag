@@ -52,11 +52,11 @@ Finish the blocked native Takeout Import, Analyze, and Browse walkthrough with a
 
 ### P2-M19 — Status
 
-Status: Active
+Status: Done
 
-Qualify the delivered dashboard's lifecycle counts, native layout, and account-scoped shortcuts. Measure aggregate reads on synthetic libraries. P2-M21 owns the actual web-triple count, and P2-M28 owns full-size live responsiveness.
+Qualified coverage counts through library changes, both native views, and all four account-scoped setup routes. Measured guarded reads at 10,000, 50,000 and 101,000 synthetic items. P2-M21 owns the web-triple count, and P2-M28 owns full-size live responsiveness.
 
-[Overview](milestone-19-status-overview.md) · [Architecture](milestone-19-status-architecture.md)
+[Overview](milestone-19-status-overview.md) · [Closeout evidence](milestone-19-status-overview.md#closeout-qualification) · [Architecture](milestone-19-status-architecture.md)
 
 ### P2-M20 — Theme Browser
 

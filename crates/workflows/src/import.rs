@@ -48,6 +48,7 @@ pub fn start(
 ) -> Result<Opened, ImportError> {
     let source = Source::open(selection, limits)?;
     source.check_exporter(account)?;
+    source.check_account_files(account)?;
     let session = library.start_import(
         claim,
         account,

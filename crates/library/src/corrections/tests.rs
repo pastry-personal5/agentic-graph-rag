@@ -400,6 +400,9 @@ fn disposable_neo4j_resolves_correction_merge() {
         .unwrap();
     fixture.query(
         "MATCH (v:AGRMedia {id:'v'})<-[:AGR_CLAIM_OF]-(owner:AGRClaim {origin:'owner', effective:true})
+         MATCH (m:AGRMedia {id:'m'})
+         SET m.place_input='shared-input',v.place_input='shared-input',v.capture_place_skipped_input='shared-input'
+         REMOVE m.capture_place_revision,m.capture_place
          CREATE (a:AGRClaim {id:'source-alternative', media_id:'v', slot:'uncertain', predicate:'depicts',
                             origin:'ai', effective:false})-[:AGR_CLAIM_OF]->(v),
                 (a)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:'other-board', kind:'thing', text:'Longboard'}),
@@ -425,7 +428,15 @@ fn disposable_neo4j_resolves_correction_merge() {
     library
         .resolve_correction_merge(key, stamp, &json!({"title":"from"}))
         .unwrap();
+    let before = db.consistent(|reader| reader.status_coverage()).unwrap();
     library.fixture_merge_viewer_media("v", "m").unwrap();
+    let after = db.consistent(|reader| reader.status_coverage()).unwrap();
+    assert!(after.observed > before.observed);
+    assert_eq!(after.value.unique.total + 1, before.value.unique.total);
+    assert_eq!(
+        fixture.query("MATCH (m:AGRMedia {id:'m'}) RETURN m.capture_place_skipped_input"),
+        [[json!("shared-input")]]
+    );
     let retained = db.correction("m").unwrap().unwrap();
     assert_eq!(retained.title.as_deref(), Some("From viewer"));
     assert_eq!(retained.place.as_deref(), Some("Inherited Cove"));

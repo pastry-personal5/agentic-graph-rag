@@ -17,7 +17,7 @@ Item {
         saved_place:12,unavailable_place:0,skipped_place:0,pending_place:0,unknown_place:0,
         analysis_eligible:1,zero_triples:1,index_eligible:1,import_only:0,update_only:1,both:0,unknown_source:11
     }} }
-    readonly property var coverageData: { return {state:"ready",updated:1,snapshot:{
+    readonly property var coverageData: { return {state:"ready",actionable:true,updated:1,snapshot:{
         accounts:[accountA,accountB],unique:Object.assign({},accountA.counts,{analysis_triples:21})
     }} }
 
@@ -45,6 +45,11 @@ Item {
     TestCase {
         name: "Status"
         when: windowShown
+
+        function init() {
+            browse.view = JSON.stringify({coverage: host.coverageData})
+            jobs.publish([])
+        }
 
         function test_sortAndAccountRoutes() {
             const shell = createTemporaryObject(fixture, null)
@@ -109,13 +114,148 @@ Item {
             const shell = createTemporaryObject(fixture, null)
             shell.requestActivate()
             tryVerify(() => shell.mainCommandsAvailable)
-            browse.view = JSON.stringify({coverage:Object.assign({},host.coverageData,{state:"stale"})})
+            browse.view = JSON.stringify({coverage:Object.assign({},host.coverageData,{state:"stale",actionable:false})})
             shell.run("open_status", null)
             const button = findChild(shell.contentItem,"status_index_a")
             verify(button)
             compare(button.enabled,false)
             browse.view = JSON.stringify({coverage:host.coverageData})
             tryVerify(() => findChild(shell.contentItem,"status_index_a").enabled)
+            const dashboard = findChild(shell.contentItem, "statusDashboard")
+            const table = findChild(dashboard, "statusOverallTable")
+            dashboard.taskRequested("analyze", host.accountA)
+            verify(shell.statusActive)
+            browse.view = JSON.stringify({coverage:{state:"unavailable", snapshot:null}})
+            verify(!table.visible)
+            browse.view = JSON.stringify({coverage:{state:"loading", snapshot:null}})
+            verify(!table.visible)
+            const zero = {}
+            for (const key of Object.keys(host.accountA.counts))
+                zero[key] = 0
+            browse.view = JSON.stringify({coverage:{state:"ready", snapshot:{
+                accounts: [], unique: Object.assign(zero, {web_search_triples: null})
+            }}})
+            tryVerify(() => table.visible)
+            compare(findChild(table, "statusMetric_total_unique").text, "0")
+            dashboard.viewRequested("account", "")
+            verify(!findChild(dashboard, "statusAccountSelector").visible)
+            verify(!findChild(dashboard, "statusAccountCards").visible)
+        }
+
+        function test_refreshKeepsRowsAndScope() {
+            const moreAccounts = Array.from({length: 30}, (_, i) => Object.assign({}, host.accountB, {
+                id: "extra-" + i, address: "extra-" + i + "@example.invalid"
+            }))
+            const starting = Object.assign({}, host.coverageData.snapshot, {
+                accounts: [host.accountA, host.accountB].concat(moreAccounts)
+            })
+            browse.view = JSON.stringify({coverage: Object.assign({}, host.coverageData, {snapshot: starting})})
+            const shell = createTemporaryObject(fixture, null)
+            shell.requestActivate()
+            tryVerify(() => shell.mainCommandsAvailable)
+            shell.run("open_status", null)
+            const dashboard = findChild(shell.contentItem, "statusDashboard")
+            const table = findChild(dashboard, "statusOverallTable")
+            const action = findChild(dashboard, "status_index_a")
+            verify(action)
+            const flickable = table.contentItem
+            const rows = findChild(dashboard, "statusAccountRows").contentItem
+            const summary = findChild(dashboard, "statusMetric_total_unique")
+            const pinnedY = summary.mapToItem(dashboard, 0, 0).y
+            action.forceActiveFocus()
+            verify(action.activeFocus)
+            rows.contentY = 50
+            compare(summary.mapToItem(dashboard, 0, 0).y, pinnedY)
+            flickable.contentX = 100
+            const refreshed = Object.assign({}, host.coverageData.snapshot, {
+                accounts: [Object.assign({}, host.accountA, {
+                    counts: Object.assign({}, host.accountA.counts, {total: 4})
+                }), host.accountB].concat(moreAccounts)
+            })
+            browse.view = JSON.stringify({coverage: Object.assign({}, host.coverageData, {snapshot: refreshed})})
+            tryCompare(findChild(dashboard, "statusMetric_total_a"), "text", "4")
+            compare(findChild(dashboard, "status_index_a"), action)
+            verify(action.activeFocus)
+            compare(flickable.contentX, 100)
+            compare(rows.contentY, 50)
+            dashboard.viewRequested("account", "b")
+            compare(dashboard.account.id, "b")
+            dashboard.sortRequested("address", true)
+            compare(dashboard.account.id, "b")
+            browse.view = JSON.stringify({coverage: {state: "refreshing", actionable: false, snapshot: refreshed}})
+            compare(dashboard.account.id, "b")
+            jobs.calls = []
+            dashboard.taskRequested("index", host.accountB)
+            verify(shell.statusActive)
+            compare(jobs.calls.length, 0)
+            browse.view = JSON.stringify({coverage:{state:"ready", actionable: true, snapshot: {
+                accounts: [host.accountA, moreAccounts[0]], unique: refreshed.unique
+            }}})
+            tryCompare(dashboard, "accountId", moreAccounts[0].id)
+            dashboard.taskRequested("index", host.accountB)
+            verify(shell.statusActive)
+            compare(jobs.calls.length, 0)
+        }
+
+        function test_scopeHandoffKeepsUnconfirmedStart() {
+            const shell = createTemporaryObject(fixture, null)
+            shell.requestActivate()
+            tryVerify(() => shell.mainCommandsAvailable)
+            const originalAnalysis = jobs.analysisSetup
+            const originalIndex = jobs.indexSetup
+            try {
+                const accounts = [host.accountA, host.accountB]
+                jobs.analysisSetup = JSON.stringify({account: "a", estimate: {accounts: accounts},
+                    pending: {account: "a", all: true, limit: 37}})
+                jobs.indexSetup = JSON.stringify({account: "b", accounts: accounts, pending: {account: "b"}})
+                jobs.calls = []
+                shell.run("open_status", null)
+                findChild(shell.contentItem, "statusDashboard").taskRequested("analyze", host.accountB)
+                tryVerify(() => shell.analysisActive)
+                const analyze = findChild(shell.contentItem, "analyzeSetup")
+                compare(analyze.account, "a")
+                compare(analyze.all, true)
+                compare(findChild(analyze, "callLimitField").text, "37")
+                verify(jobs.calls.includes("estimateAnalysis a"))
+                shell.run("open_status", null)
+                findChild(shell.contentItem, "statusDashboard").taskRequested("index", host.accountA)
+                tryVerify(() => shell.indexActive)
+                compare(findChild(shell.contentItem, "indexSetup").account, "b")
+                verify(jobs.calls.includes("estimateIndex b"))
+                verify(!jobs.calls.some(call => call.startsWith("start")))
+            } finally {
+                jobs.analysisSetup = originalAnalysis
+                jobs.indexSetup = originalIndex
+            }
+        }
+
+        function test_progressUsesSelectedJobId() {
+            const shell = createTemporaryObject(fixture, null)
+            shell.requestActivate()
+            tryVerify(() => shell.mainCommandsAvailable)
+            jobs.publish([
+                jobs.row("paused-index", "stopped", {kind: "index", account: host.accountA.address, reason: "index_model"}),
+                jobs.row("all-analysis", "queued", {kind: "analyze", account: ""}),
+                jobs.row("a-update", "stopped", {kind: "update", account: host.accountA.address}),
+                jobs.row("other-update", "stopped", {kind: "update", account: host.accountB.address})
+            ])
+            shell.run("open_status", null)
+            const dashboard = findChild(shell.contentItem, "statusDashboard")
+            dashboard.viewRequested("account", "a")
+            verify(findChild(dashboard, "statusProgress_paused-index"))
+            verify(findChild(dashboard, "statusProgress_all-analysis"))
+            verify(!findChild(dashboard, "statusProgress_other-update"))
+            verify(findChild(dashboard, "statusJob_paused-index").text.includes("DINOv2 model is unavailable"))
+            compare(findChild(dashboard, "statusJob_all-analysis").text, "Analyze · All accounts · Queued")
+            jobs.calls = []
+            const removed = jobs.row("removed-update", "stopped", {kind: "update", account: host.accountA.address})
+            dashboard.progressRequested(removed)
+            verify(shell.statusActive)
+            verify(!jobs.calls.includes("openUpdate removed-update"))
+            findChild(dashboard, "statusProgress_a-update").clicked()
+            tryVerify(() => shell.updateActive)
+            verify(jobs.calls.includes("openUpdate a-update"))
+            verify(!jobs.calls.some(call => /^(start|resume|stop|cancel)/.test(call)))
         }
     }
 }

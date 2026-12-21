@@ -7,6 +7,12 @@ fn disposable_neo4j_reimports_removed_photos() {
 
     let fixture = FixtureLibrary::new();
     fixture.initialize();
+    let reader = fixture.browse(1);
+    let coverage = || {
+        let snapshot = reader.consistent(|db| db.status_coverage()).unwrap();
+        assert_eq!(snapshot.started, snapshot.observed);
+        (snapshot.observed, snapshot.value)
+    };
     let mut library = Arc::new(fixture.open("app").unwrap());
     let inputs = TempDirectory::new();
     let folder = export(&inputs.0, "reimport", 1..3);
@@ -35,12 +41,20 @@ fn disposable_neo4j_reimports_removed_photos() {
          RETURN s.locator, m.id ORDER BY s.locator",
         )
     };
+    let empty_revision = coverage().0;
     queue.start(&request("original", owner, &folder)).unwrap();
     assert_eq!(run(&queue, "original").created, 2);
+    let (imported_revision, imported) = coverage();
+    assert!(imported_revision > empty_revision);
+    assert_eq!(imported.unique.total, 2);
+    assert_eq!(imported.accounts[0].counts.import_only, 2);
     let original = media();
     let first = original[0][1].as_str().unwrap();
     let second = original[1][1].as_str().unwrap();
     remove(&library, "first-removal", first);
+    let (removed_revision, removed) = coverage();
+    assert!(removed_revision > imported_revision);
+    assert_eq!(removed.unique.total, 1);
 
     queue.start(&request("unchecked", owner, &folder)).unwrap();
     let counts = run(&queue, "unchecked");
@@ -48,6 +62,7 @@ fn disposable_neo4j_reimports_removed_photos() {
         (counts.created, counts.reused, counts.suppressed),
         (0, 1, 1)
     );
+    assert_eq!(coverage().1.unique.total, 1);
 
     let checked = Request {
         payload: Payload::Import {
@@ -91,6 +106,9 @@ fn disposable_neo4j_reimports_removed_photos() {
         Some(checked.limit + 1)
     );
     remove(&library, "late-removal", second);
+    let (cleared_revision, cleared) = coverage();
+    assert!(cleared_revision > removed_revision);
+    assert_eq!(cleared.unique.total, 0);
     drop(queue);
     drop(library);
 
@@ -99,11 +117,16 @@ fn disposable_neo4j_reimports_removed_photos() {
     let stopped = job(&queue, "checked");
     assert!(stopped.payload.reimports_removed_photos());
     queue.resume("checked", stopped.generation).unwrap();
+    assert_eq!(coverage().0, cleared_revision);
     let counts = run(&queue, "checked");
     assert_eq!(
         (counts.created, counts.reused, counts.suppressed),
         (1, 0, 1)
     );
+    let (restored_revision, restored_coverage) = coverage();
+    assert!(restored_revision > cleared_revision);
+    assert_eq!(restored_coverage.unique.total, 1);
+    assert_eq!(restored_coverage.accounts[0].counts.import_only, 1);
     let restored = media();
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0][0], original[0][0]);

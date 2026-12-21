@@ -17,9 +17,7 @@ Pane {
     property bool actionsAvailable: true
     readonly property var snapshot: coverage.snapshot ?? null
     readonly property var accounts: snapshot?.accounts ?? []
-    readonly property bool ready: actionsAvailable && (coverage.state === "ready" || coverage.state === "refreshing")
-    readonly property var account: accounts.find(row => row.id === accountId) ?? accounts[0] ?? null
-    readonly property var counts: account?.counts ?? ({})
+    readonly property bool ready: actionsAvailable && coverage.actionable === true
     readonly property var metricColumns: [
         {key: "total", label: qsTr("Total"), width: 100},
         {key: "waiting", label: qsTr("Waiting"), width: 100},
@@ -42,6 +40,8 @@ Pane {
             return first === second ? a.id.localeCompare(b.id) : first === null ? 1 : -1
         return (root.descending ? second - first : first - second) || a.id.localeCompare(b.id)
     })
+    readonly property var account: accounts.find(row => row.id === accountId) ?? sortedAccounts[0] ?? null
+    readonly property var counts: account?.counts ?? ({})
     signal refreshRequested()
     signal viewRequested(string view, string account)
     signal accountRequested(string account)
@@ -57,10 +57,17 @@ Pane {
 
     padding: 22
 
-    onAccountsChanged: {
-        if (account && account.id !== accountId)
-            accountRequested(account.id)
+    function syncAccounts(): void {
+        accountModel.sync(sortedAccounts)
+        const selected = sortedAccounts.find(row => row.id === accountId)?.id ?? sortedAccounts[0]?.id ?? ""
+        if (selected !== accountId)
+            accountRequested(selected)
     }
+    onSortedAccountsChanged: syncAccounts()
+    Component.onCompleted: syncAccounts()
+
+    JobRows { id: accountModel }
+    JobText { id: jobText }
 
     ColumnLayout {
         anchors.fill: parent
@@ -79,8 +86,12 @@ Pane {
                 text: root.coverage.state === "loading" ? qsTr("Loading coverage…")
                     : root.coverage.state === "refreshing" ? qsTr("Updating coverage…")
                     : root.coverage.state === "stale" ? qsTr("Coverage may be out of date")
-                    : root.coverage.state === "unavailable" ? qsTr("Coverage is unavailable")
-                    : root.coverage.updated ? qsTr("Updated %1").arg(new Date(root.coverage.updated).toLocaleTimeString()) : ""
+                    : root.coverage.state === "unavailable" ? qsTr("Coverage is unavailable") : ""
+                color: palette.placeholderText
+            }
+            Label {
+                visible: root.snapshot !== null && Boolean(root.coverage.updated)
+                text: qsTr("Updated %1").arg(new Date(root.coverage.updated ?? 0).toLocaleTimeString())
                 color: palette.placeholderText
             }
             ShellButton {
@@ -182,6 +193,7 @@ Pane {
 
                 ScrollView {
                     id: accountRows
+                    objectName: "statusAccountRows"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
@@ -192,14 +204,14 @@ Pane {
                         width: accountRows.availableWidth
                         spacing: 2
                         Repeater {
-                            model: root.sortedAccounts
+                            model: accountModel
                             StatusTableRow {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                row: modelData
+                                required property string json
+                                row: JSON.parse(json)
                                 columns: root.metricColumns
                                 metricValue: root.metricValue
                                 ready: root.ready
+                                Layout.fillWidth: true
                                 onDetailsRequested: account => root.viewRequested("account", account)
                                 onTaskRequested: (task, account) => root.taskRequested(task, account)
                             }
@@ -347,11 +359,18 @@ Pane {
                         Layout.columnSpan: details.columns
                         Layout.fillWidth: true
                         Label {
+                            objectName: "statusJob_" + modelData.id
                             Layout.fillWidth: true
-                            text: qsTr("%1 · %2 · %3").arg(modelData.kind).arg(modelData.account || qsTr("All accounts")).arg(modelData.state)
+                            text: {
+                                const summary = qsTr("%1 · %2").arg(jobText.title(modelData)).arg(jobText.status(modelData))
+                                const reason = jobText.reason(modelData)
+                                return reason ? summary + "\n" + reason : summary
+                            }
                             wrapMode: Text.WordWrap
                         }
                         ShellButton {
+                            objectName: "statusProgress_" + modelData.id
+                            enabled: root.actionsAvailable
                             text: qsTr("View progress")
                             onClicked: root.progressRequested(modelData)
                         }

@@ -1,6 +1,6 @@
 # P2-M19 — Status architecture
 
-Status: Active
+Status: Done
 
 Reuse canonical library items and current processing eligibility rules for a revision-bound Status dashboard. Integrate the two views with the desktop shell and account-scoped job setup routes. Deliver after P1-M20 so coverage reflects effective owner corrections and their invalidation rules.
 
@@ -97,7 +97,7 @@ Use the same rules for eligible Update work. A missing provider configuration or
 
 ## Task routing
 
-Extend existing setup/progress routes in `qml/MainWindow.qml` and job/controller interfaces with an explicit optional account target. Resolve the target against the current library binding before applying the handoff. Keep account IDs stable and use validated account addresses for Import's text field. Re-estimate in the destination, bind each estimate reply to the selected scope and wait for confirmation through the normal setup controls. If the account has disappeared or is absent from a setup's eligible-account list, explain that and keep the requested scope invalid until explicitly changed. Avoid silently falling back to All accounts or an unrelated account.
+Extend existing setup/progress routes in `qml/MainWindow.qml` and job/controller interfaces with an explicit optional account target. Enable setup from a successful snapshot at the latest known revision, and clear the snapshot and timestamp as soon as any Browse read detects a different library. Resolve the target and its eligibility against the current snapshot before applying the handoff. Keep account IDs stable and use validated account addresses for Import's text field. Re-estimate in the destination, bind each estimate reply to the selected scope and wait for confirmation through the normal setup controls. If the account has disappeared or is absent from a setup's eligible-account list, explain that and keep the requested scope invalid until explicitly changed. Avoid silently falling back to All accounts or an unrelated account.
 
 | Bitmap button | Destination and scope |
 | --- | --- |
@@ -111,7 +111,7 @@ Extend existing setup/progress routes in `qml/MainWindow.qml` and job/controller
 
 Update setup currently derives its account from the viewer. Carry the intended account through the setup/browser handoff so an already-open different-account photo cannot become the starting item accidentally. Display both the requested and open account when they differ and guide the owner to switch accounts. Keep viewer document verification, explicit confirmation for unclear accounts, imported-account eligibility, foreground writer availability and explicit slideshow start/resume checks in the existing workflow. Clear the target on deliberate departure or explicit selection of another account.
 
-Keep source-maintenance shortcuts available when all known items are processed. For a new account with no completed import, the Update shortcut can open setup to explain the prerequisite. Analyze and Index reflect eligible work, with visible reasons when none is actionable or counts are stale. Offer matching active, queued or stopped job progress with the shared job controls. If several jobs match, identify them in the existing Jobs list or offer individual progress links with kind and status. An all-account job can overlap the selected account; label its actual scope. Never guess a progress target from an account label or modify job state during routing. Review coverage can extend Status when P2-M24 delivers Review.
+Keep source-maintenance shortcuts available when all known items are processed. For a new account with no completed import, the Update shortcut can open setup to explain the prerequisite. Analyze and Index reflect eligible work, with visible reasons when none is actionable or counts are stale. List matching active, queued and stopped jobs with the shared job labels for kind, scope, status and blocker reason. Resolve each progress link by exact job ID against the current queue. Review coverage can extend Status when P2-M24 delivers Review.
 
 ## Delivery sequence
 

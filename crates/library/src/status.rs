@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(snapshot.unique.skipped_place, 1);
         assert_eq!(snapshot.unique.pending_place, 1);
         assert_eq!(snapshot.unique.index_eligible, 1);
-        {
+        let assert_estimates = |snapshot: &Snapshot| {
             let library = std::sync::Arc::new(fixture.open("app").unwrap());
             let jobs = crate::Jobs(library.clone());
             for account in &snapshot.accounts {
@@ -273,7 +273,50 @@ mod tests {
                     account.counts.index_eligible
                 );
             }
-        }
+        };
+        assert_estimates(&snapshot);
+
+        // A revision changes each independent eligibility predicate without
+        // changing membership. A stale video rendition loses its text and
+        // analysis, an edited description reopens Analyze, and an incompatible
+        // thumbnail invalidates a previously current embedding.
+        fixture.query(
+            "MATCH (m:AGRMedia)
+             WHERE m.id IN ['video','pending','bare','old-video']
+             FOREACH (_ IN CASE WHEN m.id = 'video' THEN [1] ELSE [] END |
+                 SET m.photo_input='replacement-video',m.place_input='replacement-place')
+             FOREACH (_ IN CASE WHEN m.id = 'pending' THEN [1] ELSE [] END |
+                 SET m.current_description_id='updated-description',m.owner_place='Owner place')
+             FOREACH (_ IN CASE WHEN m.id = 'bare' THEN [1] ELSE [] END |
+                 REMOVE m.thumbnail_recipe)
+             FOREACH (_ IN CASE WHEN m.id = 'old-video' THEN [1] ELSE [] END |
+                 SET m.capture_place='Legacy place without input evidence')
+             WITH count(m) AS changed
+             MATCH (l:AGRLibrary) SET l.revision=l.revision+1",
+        );
+        let changed = fixture.browse(2).status_coverage().unwrap();
+        assert_eq!(tuple(&changed.unique), (5, 5, 2, 1, 1, 3));
+        assert_eq!(changed.unique.missing_text, 3);
+        assert_eq!(changed.unique.saved_place, 1);
+        assert_eq!(changed.unique.unavailable_place, 1);
+        assert_eq!(changed.unique.unknown_place, 3);
+        assert_eq!(changed.unique.skipped_place, 0);
+        assert_eq!(changed.unique.pending_place, 0);
+        assert_eq!(changed.unique.analysis_eligible, 1);
+        assert_eq!(changed.unique.index_eligible, 1);
+        assert_estimates(&changed);
+        fixture.query(&format!(
+            "MATCH (m:AGRMedia)
+             WHERE m.id IN ['video','pending','bare']
+             FOREACH (_ IN CASE WHEN m.id = 'video' THEN [1] ELSE [] END |
+                 SET m.photo_input=m.id,m.place_input=m.id)
+             FOREACH (_ IN CASE WHEN m.id = 'pending' THEN [1] ELSE [] END |
+                 SET m.current_description_id=m.analyzed_description_id REMOVE m.owner_place)
+             FOREACH (_ IN CASE WHEN m.id = 'bare' THEN [1] ELSE [] END |
+                 SET m.thumbnail_recipe={THUMBNAIL_RECIPE})
+             WITH count(m) AS changed
+             MATCH (l:AGRLibrary) SET l.revision=l.revision+1"
+        ));
         // Several claim records can describe one logical triple. Owner,
         // retired and rejected findings do not contribute to Analyze totals.
         fixture.query(
@@ -321,6 +364,18 @@ mod tests {
         assert!(current.started > current.baseline);
         assert_eq!(tuple(&current.value.unique), (4, 3, 1, 2, 2, 2));
         assert_eq!(current.value.unique.analysis_triples, 2);
+
+        let changed_during_read = std::cell::Cell::new(0);
+        let unsettled = reader
+            .consistent(|db| {
+                let counts = db.status_coverage()?;
+                changed_during_read.set(changed_during_read.get() + 1);
+                fixture.query("MATCH (l:AGRLibrary) SET l.revision=l.revision+1");
+                Ok(counts)
+            })
+            .unwrap();
+        assert_eq!(changed_during_read.get(), 3);
+        assert!(unsettled.observed > unsettled.started);
     }
     #[test]
     #[ignore = "requires a fresh disposable Neo4j instance and target-size synthetic corpus"]
@@ -332,16 +387,21 @@ mod tests {
              CREATE (:AGRAccount {id:toString(i),key:toString(i),address:toString(i)+'@example.invalid'})
              RETURN count(*)"
         );
+        let reader = fixture.browse(1);
         for batch in 0..101 {
             fixture.query(&format!(
                 "UNWIND range({start},{end}) AS i
-                 CREATE (m:AGRMedia {{id:toString(i),kind:CASE WHEN i<100000 THEN 'photo' ELSE 'video' END,
+                 CREATE (m:AGRMedia {{id:toString(i),kind:CASE WHEN i % 101 = 100 THEN 'video' ELSE 'photo' END,
                      photo_input:toString(i),place_input:toString(i)}})
                  FOREACH (_ IN CASE WHEN i % 3 = 0 THEN [1] ELSE [] END |
                     SET m.owner_title='Title',m.owner_description='Description',
                         m.current_description_id=m.id+'-desc',m.capture_place_revision=m.place_input)
                  FOREACH (_ IN CASE WHEN i % 6 = 0 THEN [1] ELSE [] END |
                     SET m.analyzed_description_id=m.current_description_id)
+                 FOREACH (n IN CASE WHEN i % 6 = 0 AND m.kind = 'photo' THEN [0, 1] ELSE [] END |
+                    CREATE (c:AGRClaim {{id:m.id+':'+toString(n),origin:'ai',effective:true,predicate:'depicts'}})
+                        -[:AGR_CLAIM_OF]->(m)
+                    CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key:m.id+':'+toString(n)}}))
                  FOREACH (_ IN CASE WHEN i % 20 = 0 THEN [1] ELSE [] END |
                     CREATE (:AGRPlaceWork {{key:m.id,job_id:'scale',item:m.id,revision:m.place_input}}))
                  WITH m,i
@@ -351,27 +411,55 @@ mod tests {
                         (:AGRSource {{key:m.id+':'+account,account_id:account,kind:'takeout'}})-[:AGR_SOURCE_OF]->(m)
                  RETURN count(*)", start=batch*1000,end=batch*1000+999
             ));
+
+            let items = (batch + 1) * 1_000;
+            if [10_000, 50_000, 101_000].contains(&items) {
+                for label in ["first", "repeat"] {
+                    let start = std::time::Instant::now();
+                    let observed = reader.consistent(|db| db.status_coverage()).unwrap();
+                    assert_eq!(observed.started, observed.observed);
+                    assert_eq!(observed.value.unique.total, items);
+                    assert_eq!(observed.value.unique.photos, items - items / 101);
+                    let memberships: u64 = observed
+                        .value
+                        .accounts
+                        .iter()
+                        .map(|row| row.counts.total)
+                        .sum();
+                    assert_eq!(memberships, items + items / 10);
+                    let triples = observed.value.unique.analysis_triples;
+                    assert!(triples > 0);
+                    eprintln!(
+                        "Status {label}: {} ms, {items} items, {memberships} memberships, {triples} Analyze triples",
+                        start.elapsed().as_millis()
+                    );
+                }
+            }
         }
-        let reader = fixture.browse(1);
-        for label in ["cold", "warm"] {
-            let start = std::time::Instant::now();
-            let observed = reader.consistent(|db| db.status_coverage()).unwrap();
-            assert_eq!(observed.started, observed.observed);
-            assert_eq!(observed.value.unique.total, 101_000);
-            assert_eq!(observed.value.unique.photos, 100_000);
-            assert_eq!(
-                observed
-                    .value
-                    .accounts
-                    .iter()
-                    .map(|row| row.counts.total)
-                    .sum::<u64>(),
-                111_100
-            );
-            eprintln!(
-                "Status {label}: {} ms; 101,000 items, 111,100 account memberships, five accounts",
-                start.elapsed().as_millis()
-            );
-        }
+        // Deliberately commit a visible write within the first read's fence.
+        let begin = std::time::Instant::now();
+        let write_time = std::cell::Cell::new(None);
+        let observed = reader
+            .consistent(|db| {
+                let value = db.status_coverage()?;
+                if write_time.get().is_none() {
+                    let write = std::time::Instant::now();
+                    fixture.query(
+                        "MATCH (m:AGRMedia {id:'0'}) SET m.historical=true
+                    WITH m MATCH (l:AGRLibrary) SET l.revision=l.revision+1",
+                    );
+                    write_time.set(Some(write.elapsed()));
+                }
+                Ok(value)
+            })
+            .unwrap();
+        assert_eq!(observed.started, observed.observed);
+        assert!(observed.started > observed.baseline);
+        assert_eq!(observed.value.unique.total, 100_999);
+        eprintln!(
+            "Status retried read: {} ms including a {} ms write",
+            begin.elapsed().as_millis(),
+            write_time.get().unwrap().as_millis()
+        );
     }
 }

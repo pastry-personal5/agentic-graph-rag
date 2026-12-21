@@ -272,8 +272,20 @@ fn disposable_neo4j_resumes_capture_place() {
     queue.run_next().unwrap();
     let blocked = job(&queue, &canceled.id);
     assert_eq!(blocked.state, State::Stopped);
+    let reader = fixture.browse(1);
+    let before = reader.consistent(|db| db.status_coverage()).unwrap();
+    assert!(before.value.unique.pending_place > 0);
     queue.cancel(&canceled.id, blocked.generation).unwrap();
     assert_eq!(job(&queue, &canceled.id).state, State::Canceled);
+    let after = reader.consistent(|db| db.status_coverage()).unwrap();
+    assert!(after.observed > before.observed);
+    assert_eq!(after.value.unique.total, before.value.unique.total);
+    assert_eq!(after.value.unique.pending_place, 0);
+    assert_eq!(
+        after.value.unique.skipped_place,
+        before.value.unique.skipped_place
+    );
+    assert!(after.value.unique.unknown_place > before.value.unique.unknown_place);
     assert_eq!(
         fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
         [[json!(0)]]
@@ -413,6 +425,12 @@ fn disposable_neo4j_skips_import_capture_places() {
     assert_eq!(stopped.reason, Some(Reason::Place(PlaceBlock::Rejected)));
     assert_eq!(stopped.progress.unwrap().cursor, MAX_BATCH_ENTRIES);
     assert_eq!(REQUESTS.load(Ordering::SeqCst), 2);
+    let reader = fixture.browse(1);
+    let blocked_revision = reader.revision().unwrap();
+    let blocked = reader.status_coverage().unwrap().unique;
+    assert_eq!(blocked.saved_place, 1);
+    assert_eq!(blocked.pending_place, 1);
+    assert_eq!(blocked.skipped_place, 0);
     let published = || {
         fixture.query(
             "MATCH (m:AGRMedia) WHERE m.capture_place IS NOT NULL
@@ -440,6 +458,13 @@ fn disposable_neo4j_skips_import_capture_places() {
         fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
         [[json!(0)]]
     );
+    let settled = reader.consistent(|db| db.status_coverage()).unwrap();
+    assert_eq!(settled.started, settled.observed);
+    assert!(settled.observed > blocked_revision);
+    assert_eq!(settled.value.unique.total, blocked.total);
+    assert_eq!(settled.value.unique.pending_place, 0);
+    assert_eq!(settled.value.unique.skipped_place, 1);
+    assert_eq!(settled.value.unique.saved_place, 1);
     drop(queue);
     drop(library);
 
@@ -456,6 +481,10 @@ fn disposable_neo4j_skips_import_capture_places() {
     assert_eq!(done.calls.described, stopped.calls.described + 1);
     assert_eq!(REQUESTS.load(Ordering::SeqCst), 2);
     assert_eq!(published(), before);
+    let resumed = fixture.browse(2).status_coverage().unwrap().unique;
+    assert_eq!(resumed.total, settled.value.unique.total + 1);
+    assert_eq!(resumed.saved_place, 1);
+    assert_eq!(resumed.skipped_place, 2);
     assert_eq!(
         fixture.query("MATCH (w:AGRPlaceWork) RETURN count(w)"),
         [[json!(0)]]

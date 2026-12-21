@@ -16,19 +16,19 @@ RowLayout {
 
     Repeater {
         model: [
-            {task: "import", label: qsTr("Import Photos"), icon: "import", shown: root.sourceActions, eligible: true},
-            {task: "update", label: qsTr("Update library"), icon: "update", shown: root.sourceActions, eligible: true},
-            {task: "analyze", label: qsTr("Analyze waiting items"), icon: "analyze", shown: root.analyzeAction,
-                eligible: root.account.counts.analysis_eligible > 0},
-            {task: "index", label: qsTr("Index waiting photos"), icon: "browse", shown: root.indexAction,
-                eligible: root.account.counts.index_eligible > 0}
+            {task: "import", label: qsTr("Import Photos"), icon: "import"},
+            {task: "update", label: qsTr("Update library"), icon: "update"},
+            {task: "analyze", label: qsTr("Analyze waiting items"), icon: "analyze"},
+            {task: "index", label: qsTr("Index waiting photos"), icon: "browse"}
         ]
 
         BitmapButton {
             required property var modelData
             objectName: "status_" + modelData.task + "_" + root.account.id
-            visible: modelData.shown
-            enabled: root.ready && modelData.eligible
+            visible: modelData.task === "analyze" ? root.analyzeAction
+                : modelData.task === "index" ? root.indexAction : root.sourceActions
+            enabled: root.ready && (modelData.task === "analyze" ? root.account.counts.analysis_eligible > 0
+                : modelData.task === "index" ? root.account.counts.index_eligible > 0 : true)
             opacity: enabled ? 1 : 0.4
             text: qsTr("%1 for %2").arg(modelData.label).arg(root.account.address)
             icon.source: "icons/" + modelData.icon + ".png"

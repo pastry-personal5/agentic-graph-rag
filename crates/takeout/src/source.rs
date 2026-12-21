@@ -374,6 +374,13 @@ impl Source {
         account.check_exporter(self.exporter.as_deref())
     }
 
+    pub fn check_account_files(&self, account: &Account) -> Result<(), Interruption> {
+        let Selection::Folder(root) = &self.selection else {
+            return Ok(());
+        };
+        check_account_files(root, account, &self.limits)
+    }
+
     pub fn canceled(&self) -> bool {
         self.limits.cancel.is_set()
     }
@@ -476,6 +483,43 @@ impl Source {
             .then_some(())
             .ok_or(Interruption::SourceChanged)
     }
+}
+
+fn check_account_files(
+    root: &Path,
+    expected: &Account,
+    limits: &Limits,
+) -> Result<(), Interruption> {
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        if limits.cancel.is_set() {
+            return Err(Interruption::NotRunning);
+        }
+        for entry in fs::read_dir(&directory).map_err(|_| Interruption::SourceUnavailable)? {
+            let entry = entry.map_err(|_| Interruption::SourceUnavailable)?;
+            let kind = entry
+                .file_type()
+                .map_err(|_| Interruption::SourceUnavailable)?;
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() && entry.file_name() == "account.yaml" {
+                let contents = fs::read_to_string(entry.path())
+                    .map_err(|_| Interruption::SourceUnavailable)?;
+                if let Some(value) = contents.lines().find_map(|line| {
+                    line.strip_prefix("account:")
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                }) {
+                    if let Ok(account) = Account::from_google_input(value)
+                        && account.key != expected.key
+                    {
+                        return Err(Interruption::AccountConflict);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]

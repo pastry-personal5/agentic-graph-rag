@@ -652,17 +652,90 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     });
     let current = receive();
     assert!(matches!(current.action, Action::Status(None)));
-    at_new_revision(
+    deliver_result(
         current,
+        Ok(Reply {
+            root: PathBuf::new(),
+            baseline: 6,
+            started: 6,
+            observed: 6,
+            data: Data::Status(Some(agr_domain::status::Snapshot::default())),
+        }),
+    );
+    let status = |controller: &ffi::BrowseController| -> serde_json::Value {
+        serde_json::from_str(&controller.status_coverage().to_string()).unwrap()
+    };
+    with_controller(&mut |controller| {
+        assert_eq!(controller.status_revision, Some(6));
+        assert!(controller.status_snapshot.is_some());
+        assert_eq!(status(&controller)["actionable"], true);
+        controller.poll();
+    });
+    let foreign = receive();
+    assert!(matches!(foreign.action, Action::Poll(_)));
+    with_controller(&mut |controller| controller.refresh_status(false));
+    deliver_result(foreign, Err(Failure::WrongLibrary));
+    let queued = receive();
+    assert!(matches!(queued.action, Action::Status(Some(6))));
+    with_controller(&mut |controller| {
+        let coverage = status(&controller);
+        assert_eq!(coverage["actionable"], false);
+        assert_eq!(coverage["updated"], 0);
+        assert!(coverage["snapshot"].is_null());
+    });
+    let at_status_revision = |request, data| {
+        deliver_result(
+            request,
+            Ok(Reply {
+                root: PathBuf::new(),
+                baseline: 6,
+                started: 6,
+                observed: 6,
+                data,
+            }),
+        );
+    };
+    at_status_revision(queued, Data::Status(None));
+    with_controller(&mut |controller| {
+        assert_eq!(status(&controller)["state"], "unavailable");
+        controller.refresh_status(false);
+    });
+    let replacement = receive();
+    assert!(matches!(replacement.action, Action::Status(None)));
+    at_status_revision(
+        replacement,
         Data::Status(Some(agr_domain::status::Snapshot::default())),
     );
     with_controller(&mut |controller| {
-        assert_eq!(controller.status_revision, Some(5));
-        assert!(controller.status_snapshot.is_some());
+        assert_eq!(status(&controller)["actionable"], true);
+        controller.refresh_status(true);
+    });
+    let failed = receive();
+    deliver_result(failed, Err(Failure::Unavailable));
+    with_controller(&mut |controller| {
+        let coverage = status(&controller);
+        assert_eq!(coverage["state"], "stale");
+        assert_eq!(coverage["actionable"], false);
+        assert!(!coverage["snapshot"].is_null());
+        controller.refresh_status(false);
+    });
+    let retry = receive();
+    with_controller(&mut |controller| {
+        let coverage = status(&controller);
+        assert_eq!(coverage["state"], "refreshing");
+        assert_eq!(coverage["actionable"], false);
+    });
+    at_new_revision(
+        retry,
+        Data::Status(Some(agr_domain::status::Snapshot::default())),
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(controller.status_revision, Some(6));
+        assert!(controller.status_failed);
         controller.refresh_status(false);
     });
     let old_status = receive();
-    assert!(matches!(old_status.action, Action::Status(Some(5))));
+    assert!(matches!(old_status.action, Action::Status(None)));
     with_controller(&mut |controller| controller.bind_search(&QString::from("")));
     at_new_revision(
         old_status,
