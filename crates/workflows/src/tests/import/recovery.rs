@@ -7,8 +7,8 @@ pub(super) fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: 
         pair(&mut files, ENGLISH, &format!("{number}.jpg"), jpeg(number));
     }
     pair(&mut files, ENGLISH, "90.heic", LOCAL_HEIC.to_vec());
-    let selection = folder(root, "interruptions", &files);
     let owner = "interruptions@example.com";
+    let selection = folder(root, "interruptions", owner, &files);
     let recovered = || {
         let library = fixture.open("app").unwrap();
         library.recover().unwrap();
@@ -127,8 +127,8 @@ pub(super) fn interruptions(fixture: &FixtureLibrary, library: &Writable, root: 
 pub(super) fn thumbnails_repair(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
     let mut files = vec![];
     pair(&mut files, ENGLISH, "r.mov", CLIP_MOV.to_vec());
-    let selection = folder(root, "repair", &files);
     let owner = "repair@example.com";
+    let selection = folder(root, "repair", owner, &files);
     let mut attempt = begin(library, "repair", owner, &selection);
     run(library, &mut attempt, 50);
     let query = format!(

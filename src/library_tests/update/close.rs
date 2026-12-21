@@ -149,6 +149,11 @@ pub(super) fn recovers_when_desktop_worker_closes(
         b"invalid image".to_vec(),
     );
     agr_takeout::testing::write_folder(&directory.0, &export);
+    std::fs::write(
+        directory.0.join("account.yaml"),
+        format!("account: {}\n", account.address),
+    )
+    .unwrap();
     worker
         .commands()
         .send(Command::Start(JobRequest {

@@ -48,7 +48,16 @@ pub fn start(
 ) -> Result<Opened, ImportError> {
     let source = Source::open(selection, limits)?;
     source.check_exporter(account)?;
-    source.check_account_files(account)?;
+    source
+        .check_account_files_detailed(account)
+        .map_err(|error| match error {
+            agr_takeout::source::AccountFileCheckError::Interruption(reason) => {
+                ImportError::Interrupted(reason)
+            }
+            agr_takeout::source::AccountFileCheckError::Conflict(details) => {
+                ImportError::AccountConflict(details)
+            }
+        })?;
     let session = library.start_import(
         claim,
         account,

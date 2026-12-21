@@ -28,10 +28,13 @@ pub(super) fn commits_before_confirmation(
         &url(qualified),
     );
     copy(&mut files, "2026", "plain.jpg", &jpeg(9102), TAKEN, "");
-    let selection = folder(root, "confirmation-first", &files);
+    // Each account imports its own copy of the export; the identical bytes
+    // keep the qualified photo's keys connected across accounts.
+    let first_selection = folder(root, "confirmation-first", owner, &files);
+    let late_selection = folder(root, "confirmation-late", late, &files);
 
     // The owner's import commits the two records the race revolves around.
-    let mut first = begin(library, "confirm-first", owner, &selection);
+    let mut first = begin(library, "confirm-first", owner, &first_selection);
     assert_eq!(run(library, &mut first, 10).totals.created, 2);
     let account = first.session.account_id.clone();
     let held = |id: &str| media_by_path(library, id);
@@ -45,7 +48,7 @@ pub(super) fn commits_before_confirmation(
 
     // The second account attaches its copies through Import: the same records
     // gain its provenance and the revision passes the snapshot.
-    let mut second = begin(library, "confirm-late", late, &selection);
+    let mut second = begin(library, "confirm-late", late, &late_selection);
     let done = run(library, &mut second, 10);
     assert_eq!((done.totals.created, done.totals.reused), (0, 2));
     let other = second.session.account_id.clone();
@@ -130,8 +133,11 @@ pub(super) fn commits_before_confirmation(
 
     // Both accounts' re-imports suppress the removed photo through their own
     // keys and reuse the survivor.
-    for (job, who) in [("confirm-again", owner), ("confirm-again-late", late)] {
-        let mut again = begin(library, job, who, &selection);
+    for (job, who, selection) in [
+        ("confirm-again", owner, &first_selection),
+        ("confirm-again-late", late, &late_selection),
+    ] {
+        let mut again = begin(library, job, who, selection);
         let done = run(library, &mut again, 10);
         assert_eq!(
             (
@@ -200,7 +206,7 @@ pub(super) fn removal_commits_before_takeout(
         "gone.jpg",
         jpeg(9203),
     );
-    let selection = folder(root, "gate-race", &files);
+    let selection = folder(root, "gate-race", owner, &files);
 
     // The owner's first import commits the records the race removes.
     let mut seeded = begin(library, "gate-seed", owner, &selection);
@@ -298,7 +304,7 @@ pub(super) fn removal_commits_before_takeout(
         TAKEN,
         &url("gate-M2"),
     );
-    let all = folder(root, "gate-race-full", &all_files);
+    let all = folder(root, "gate-race-full", owner, &all_files);
     let mut full_seeded = begin(library, "gate-full-seed", owner, &all);
     assert_eq!(run(library, &mut full_seeded, 10).totals.created, 2);
     let first_full = held()[locator_of(&full_seeded, "m1.jpg").as_str()].clone();
@@ -361,7 +367,7 @@ pub(super) fn stale_repair_discards_after_removal(
     let owner = "repair-race@example.invalid";
     let mut files = vec![];
     pair(&mut files, ENGLISH, "race.jpg", jpeg(9301));
-    let selection = folder(root, "repair-race", &files);
+    let selection = folder(root, "repair-race", owner, &files);
     let mut attempt = begin(library, "repair-race", owner, &selection);
     // The job stays running so its claim can serve the repair calls.
     assert_eq!(

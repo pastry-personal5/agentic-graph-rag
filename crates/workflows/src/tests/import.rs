@@ -3,7 +3,7 @@
 use crate::import::*;
 use agr_domain::browse::Located;
 use agr_domain::import::Counts;
-use agr_domain::import::{Account, Hasher, Interruption, Issue, Receipt};
+use agr_domain::import::{Account, AccountConflictDetails, Hasher, Interruption, Issue, Receipt};
 use agr_domain::removal::{AllowReimport, Problem, RemovalStore, Remove};
 use agr_domain::update;
 use agr_library::browse::thumbnail_bytes;
@@ -228,9 +228,10 @@ fn verify_integrity(library: &Writable) {
     }
 }
 
-fn folder(root: &Path, name: &str, files: &Files) -> Selection {
+fn folder(root: &Path, name: &str, account: &str, files: &Files) -> Selection {
     let path = root.join(name);
     write_folder(&path, files);
+    fs::write(path.join("account.yaml"), format!("account: {account}\n")).unwrap();
     Selection::Folder(path)
 }
 
@@ -328,7 +329,7 @@ use private::*;
 fn seed_existing_photo(library: &Writable, root: &Path) {
     let mut files = vec![];
     pair(&mut files, ENGLISH, "existing.heic", LOCAL_HEIC.to_vec());
-    let input = folder(root, "existing", &files);
+    let input = folder(root, "existing", "seed@example.invalid", &files);
     run(
         library,
         &mut begin(library, "existing", "seed@example.invalid", &input),
@@ -339,7 +340,8 @@ fn seed_existing_photo(library: &Writable, root: &Path) {
 fn seed_repair_source(root: &Path) {
     let mut files = vec![];
     pair(&mut files, ENGLISH, "repair.mov", CLIP_MOV.to_vec());
-    folder(root, "formats", &files);
+    // thumbnails_repair imports this folder as folder@example.com.
+    folder(root, "formats", "folder@example.com", &files);
 }
 
 /// One scenario of `disposable_neo4j_imports_and_recovers` on its own fresh

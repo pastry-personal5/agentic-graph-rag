@@ -240,10 +240,56 @@ fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
         .check_account_files(&Account::new("owner@gmail.com").unwrap())
         .unwrap();
 
+    // The GUI accepts either a Gmail name or a full address. Matching strips
+    // the Gmail suffix from both sides, regardless of how account.yaml writes it.
+    let gui_account = Account::from_google_input("pastry.personal8").unwrap();
+    fs::write(&nested, "account: pastry.personal8@gmail.com\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source.check_account_files(&gui_account).unwrap();
+
+    let gui_account = Account::from_google_input("pastry.personal8@gmail.com").unwrap();
+    fs::write(&nested, "account: pastry.personal8\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source.check_account_files(&gui_account).unwrap();
+
+    let gui_account = Account::from_google_input("  pastry.personal8  ").unwrap();
+    fs::write(&nested, "account: \" pastry.personal8@gmail.com \"\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source.check_account_files(&gui_account).unwrap();
+
+    fs::write(&nested, "account: another.person@gmail.com\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    let Err(AccountFileCheckError::Conflict(details)) = source
+        .check_account_files_detailed(&Account::from_google_input("pastry.personal8").unwrap())
+    else {
+        panic!("expected detailed account conflict");
+    };
+    assert_eq!(details.gui_input, "pastry.personal8");
+    assert_eq!(details.account_yaml_input, "another.person@gmail.com");
+    assert_eq!(details.gui_match, "pastry.personal8");
+    assert_eq!(details.account_yaml_match, "another.person");
+
     fs::write(&nested, "account: someone-else@example.com\n").unwrap();
     let source = open(Selection::Folder(directory.0.clone())).unwrap();
     assert_eq!(
         source.check_account_files(&account),
+        Err(Interruption::AccountConflict)
+    );
+
+    // Match keys fold case, and a Gmail name never matches a non-Gmail
+    // address that shares its local part.
+    let gui_account = Account::from_google_input("Pastry.Personal8@GMAIL.COM").unwrap();
+    fs::write(&nested, "account: pastry.personal8@gmail.com\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source.check_account_files(&gui_account).unwrap();
+
+    fs::write(&nested, "account: owner@example.com\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source
+        .check_account_files(&Account::from_google_input("owner@example.com").unwrap())
+        .unwrap();
+    assert_eq!(
+        source.check_account_files(&Account::from_google_input("owner@gmail.com").unwrap()),
         Err(Interruption::AccountConflict)
     );
 }

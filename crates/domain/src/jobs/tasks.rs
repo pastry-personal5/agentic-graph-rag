@@ -578,12 +578,12 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         waits
             .iter()
             .find(|outcome| !matches!(outcome, Outcome::Waiting(_) | Outcome::CallLimit))
-            .copied()
+            .cloned()
             .or_else(|| {
                 waits
                     .iter()
                     .find(|outcome| matches!(outcome, Outcome::CallLimit))
-                    .copied()
+                    .cloned()
             })
             .or_else(|| waits.into_iter().next())
     }

@@ -496,6 +496,7 @@ impl UpdateStore for UpdateWriter<'_> {
         }
         jobs::finish(&transaction, request.claim).map_err(|failure| match failure {
             ImportError::Interrupted(_) => Stop::NotRunning,
+            ImportError::AccountConflict(_) => Stop::NotRunning,
             ImportError::Library(failure) => failure.into(),
             ImportError::Unresolved | ImportError::SuppressionChanged => Stop::LibraryLost,
         })?;

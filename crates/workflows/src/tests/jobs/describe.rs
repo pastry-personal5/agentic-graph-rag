@@ -339,6 +339,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
         ),
     )
     .unwrap();
+    fs::write(export.join("account.yaml"), "account: photos@example.invalid\n").unwrap();
     let live = provider.is_none();
     if check_labels {
         for name in ["readable-brand.jpg", "blurred-brand.jpg"] {
@@ -565,6 +566,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
         )
         .unwrap();
         fs::write(mixed.join(ENGLISH).join("described.jpg"), jpeg(987654)).unwrap();
+        fs::write(mixed.join("account.yaml"), "account: photos@example.invalid\n").unwrap();
         let mixed_job = request("original-with-failure", "photos@example.invalid", &mixed);
         queue.start(&mixed_job).unwrap();
         queue.run_next().unwrap();

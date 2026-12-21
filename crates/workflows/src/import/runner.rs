@@ -19,6 +19,7 @@ pub fn run(services: &Services, job: &Job, cancel: &Cancel, report: Report<'_>) 
         Ok(outcome) => outcome,
         Err(_) if cancel.is_set() => Outcome::Interrupted(Interruption::NotRunning),
         Err(ImportError::Interrupted(reason)) => Outcome::Interrupted(reason),
+        Err(ImportError::AccountConflict(details)) => Outcome::AccountConflict(details),
         Err(ImportError::Library(Failure::Storage)) => Outcome::Storage,
         Err(ImportError::Library(Failure::CorrectionConflict)) => Outcome::CorrectionConflict,
         // Reopening the library settles any commit still unknown.

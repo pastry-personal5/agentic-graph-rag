@@ -42,7 +42,7 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              }} ELSE 0 END,
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
              j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary, j.reimport_through,
-             j.look_up_capture_places, j.index_account, j.index_failed"
+             j.look_up_capture_places, j.index_account, j.index_failed, j.reason_detail"
     )
 });
 
@@ -145,6 +145,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             payload,
             state: State::from_code(row[4].as_str()?)?,
             reason,
+            reason_detail: row.get(47).and_then(Value::as_str).map(str::to_owned),
             sequence: row[6].as_i64()?,
             generation: row[7].as_u64()?,
             created_ms: row[8].as_u64()?,
@@ -309,6 +310,7 @@ pub(super) fn properties(job: &Job) -> Value {
         "folder": folder, "paths": paths, "update_account": account, "update_start": start,
         "look_up_capture_places": job.payload.capture_place_preference(),
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
+        "reason_detail": job.reason_detail,
         "sequence": job.sequence, "generation": job.generation,
         "created_ms": job.created_ms, "started_ms": job.started_ms, "settled_ms": job.settled_ms,
         "calls_limit": job.calls.limit, "calls_used": job.calls.used,

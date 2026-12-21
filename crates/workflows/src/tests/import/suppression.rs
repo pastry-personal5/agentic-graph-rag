@@ -39,7 +39,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         &url(qualified),
     );
-    let selection = folder(root, "suppression", &files);
+    let selection = folder(root, "suppression", owner, &files);
     let mut first = begin(library, "before-removal", owner, &selection);
     assert_eq!(run(library, &mut first, 10).totals.created, 1);
     let account = first.session.account_id.clone();
@@ -107,7 +107,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         &url(qualified),
     );
-    let renamed = folder(root, "suppression-renamed", &renamed);
+    let renamed = folder(root, "suppression-renamed", owner, &renamed);
     let mut renamed_import = begin(library, "alias-export", owner, &renamed);
     let suppressed = run(library, &mut renamed_import, 10);
     assert_eq!(
@@ -132,7 +132,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         &url(qualified),
     );
-    let broken = folder(root, "suppression-broken", &broken);
+    let broken = folder(root, "suppression-broken", owner, &broken);
     let mut broken_import = begin(library, "decode-export", owner, &broken);
     let suppressed = run(library, &mut broken_import, 10);
     assert_eq!(
@@ -156,7 +156,9 @@ pub(super) fn suppress_removed_takeout_aliases(
          CREATE (:AGRRemovalMarker {{key: '{fresh_alias}', account_id: 'fresh-account', kind: 'viewer'}})-[:AGR_MARKED_IN]->(g)
          CREATE (:AGRAccount {{id: 'fresh-account', key: '{fresh_key}', address: '{fresh}', imported: false}})"
     ));
-    let mut fresh_import = begin(library, "fresh-account", fresh, &selection);
+    // The fresh account imports its own copy of the same export.
+    let fresh_selection = folder(root, "suppression-fresh", fresh, &files);
+    let mut fresh_import = begin(library, "fresh-account", fresh, &fresh_selection);
     let done = run(library, &mut fresh_import, 10);
     assert_eq!(
         (done.totals.usable(), done.totals.suppressed, done.failed),
@@ -180,7 +182,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         "",
     );
-    let doomed = folder(root, "suppression-doomed", &doomed_files);
+    let doomed = folder(root, "suppression-doomed", owner, &doomed_files);
     let mut doomed_import = begin(library, "doomed", owner, &doomed);
     assert_eq!(run(library, &mut doomed_import, 10).totals.created, 1);
 
@@ -201,7 +203,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         "",
     );
-    let gate = folder(root, "suppression-gate", &gate_files);
+    let gate = folder(root, "suppression-gate", owner, &gate_files);
     let mut both_files = vec![];
     copy(
         &mut both_files,
@@ -219,7 +221,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         &url(qualified),
     );
-    let both = folder(root, "suppression-both", &both_files);
+    let both = folder(root, "suppression-both", owner, &both_files);
     let mut gate = begin(library, "gate-revision", owner, &gate);
     let mut full = begin(library, "all-marked", owner, &both);
     // Preparation carries the qualified ID independently of the decode.
@@ -400,10 +402,12 @@ pub(super) fn suppress_removed_takeout_aliases(
         [(exact, "takeout".into()), (alias.clone(), "viewer".into())]
     );
 
-    // Another account importing the same export is not suppressed by the
-    // account-scoped markers.
+    // Another account importing its own copy of the same export is not
+    // suppressed by the account-scoped markers.
     let before = media_by_path(library, &account);
-    let mut outsider = begin(library, "isolation", "outsider@example.invalid", &selection);
+    let outsider_selection =
+        folder(root, "suppression-outsider", "outsider@example.invalid", &files);
+    let mut outsider = begin(library, "isolation", "outsider@example.invalid", &outsider_selection);
     let done = run(library, &mut outsider, 10);
     assert_eq!(done.totals.created, 1);
     let outsider_id = media_by_path(library, &outsider.session.account_id)
@@ -433,7 +437,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         TAKEN,
         "",
     );
-    let crossing = folder(root, "suppression-cross", &crossing);
+    let crossing = folder(root, "suppression-cross", owner, &crossing);
     let mut cross = begin(library, "allow-cross", owner, &crossing);
     let cross_items = vec![
         cross.prepare(library, 0).unwrap(),

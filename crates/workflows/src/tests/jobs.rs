@@ -60,13 +60,16 @@ fn selection(folder: &Path) -> jobs::Selection {
     jobs::Selection::Folder(folder.to_str().unwrap().into())
 }
 
-fn export(root: &Path, name: &str, numbers: std::ops::Range<u64>) -> std::path::PathBuf {
+fn export(root: &Path, name: &str, account: &str, numbers: std::ops::Range<u64>) -> std::path::PathBuf {
     let mut files = vec![];
     for number in numbers {
         pair(&mut files, ENGLISH, &format!("{number}.jpg"), jpeg(number));
     }
     let path = root.join(name);
     write_folder(&path, &files);
+    // The account check reads the export root, but the work inventory only
+    // covers the service folders, so this file changes no counts.
+    fs::write(path.join("account.yaml"), format!("account: {account}\n")).unwrap();
     path
 }
 

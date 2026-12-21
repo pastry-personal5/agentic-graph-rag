@@ -8,7 +8,7 @@ pub(super) fn formats_and_accounts(library: &Writable, root: &Path) {
     pair(&mut files, &album, "c.mp4", CLIP_MP4.to_vec());
     pair(&mut files, &album, "d.mov", CLIP_MOV.to_vec());
     file(&mut files, format!("{album}/e.jpg"), jpeg(90));
-    let directory = folder(root, "formats", &files);
+    let directory = folder(root, "formats", "folder@example.com", &files);
     let zip = root.join("formats.zip");
     write_zip(&zip, &files);
     // The sidecar of `c.mp4` starts the second part.
@@ -57,13 +57,14 @@ pub(super) fn formats_and_accounts(library: &Writable, root: &Path) {
 }
 
 pub(super) fn identity(library: &Writable, root: &Path) {
-    let selection = folder(root, "identity", &identity_files());
     let mut groups = vec![];
     for (owner, entries) in [
         ("one@example.com", 1),
         ("three@example.com", 3),
         (OWNER, 50),
     ] {
+        // Every export names its own account; the identical bytes still group.
+        let selection = folder(root, &format!("identity-{entries}"), owner, &identity_files());
         let mut attempt = begin(library, &format!("identity-{entries}"), owner, &selection);
         let done = run(library, &mut attempt, entries);
         assert_eq!(done.totals.usable(), 7);
@@ -106,7 +107,7 @@ pub(super) fn identity(library: &Writable, root: &Path) {
     let mut overlap = vec![];
     copy(&mut overlap, "8", "late.heic", LOCAL_HEIC, TAKEN, "");
     copy(&mut overlap, "8", "new.jpg", &jpeg(2), TAKEN, "");
-    let selection = folder(root, "overlap", &overlap);
+    let selection = folder(root, "overlap", "late@example.com", &overlap);
     let before = revision(library);
     let mut attempt = begin(library, "overlap", "late@example.com", &selection);
     run(library, &mut attempt, 50);
@@ -114,7 +115,7 @@ pub(super) fn identity(library: &Writable, root: &Path) {
     let first = media_by_path(library, &attempt.session.account_id);
     let mut wider = overlap.clone();
     copy(&mut wider, "9", "late.heic", LOCAL_HEIC, TAKEN, "");
-    let selection = folder(root, "wider", &wider);
+    let selection = folder(root, "wider", "late@example.com", &wider);
     let mut attempt = begin(library, "wider", " LATE@example.com ", &selection);
     let done = run(library, &mut attempt, 50);
     assert_eq!(done.totals, counts(0, 3, 0, 1));

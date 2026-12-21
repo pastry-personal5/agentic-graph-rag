@@ -11,6 +11,17 @@ pub use metadata::{
 };
 pub use sidecar::{Attachment, Problem, Sidecar, associate, parse_sidecar};
 
+/// Inputs and normalized keys from an extracted Takeout account mismatch.
+/// QML reads the stored detail directly, so the wire keys are camelCase.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountConflictDetails {
+    pub gui_input: String,
+    pub account_yaml_input: String,
+    pub gui_match: String,
+    pub account_yaml_match: String,
+}
+
 /// File entries found in the selected Takeout inventory before ingestion.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TakeoutFileCounts {

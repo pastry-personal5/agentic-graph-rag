@@ -9,8 +9,8 @@ use agr_domain::import::{AttachedSidecar, PlaceOrigin};
 use agr_domain::media::Media;
 use agr_domain::{
     import::{
-        Account, Counts, Digest, INVENTORY_VERSION, Interruption, Issue, Observation, Place,
-        Receipt, Resolver, Summary,
+        Account, AccountConflictDetails, Counts, Digest, INVENTORY_VERSION, Interruption, Issue,
+        Observation, Place, Receipt, Resolver, Summary,
     },
     jobs::Claim,
     update, viewer,
@@ -18,10 +18,11 @@ use agr_domain::{
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportError {
     /// The session keeps its last committed cursor.
     Interrupted(Interruption),
+    AccountConflict(AccountConflictDetails),
     Library(Failure),
     /// A commit may have succeeded. Repeat the same request to resolve it.
     Unresolved,

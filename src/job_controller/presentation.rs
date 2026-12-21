@@ -52,6 +52,7 @@ pub(super) fn view_row(view: &View) -> Value {
         "id": job.id, "generation": job.generation, "account": job.account.address,
         "kind": job.payload.kind().code(),
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
+        "reasonDetail": job.reason_detail,
         "created": job.created_ms, "started": job.started_ms, "settled": job.settled_ms,
         "folder": matches!(export, Some(Selection::Folder(_))), "names": export.map_or_else(Vec::new, names),
         "sourcePath": export.and_then(|selection| match selection {

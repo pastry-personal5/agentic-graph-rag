@@ -239,6 +239,11 @@ pub(super) fn places_viewer_metadata_on_the_capture_timeline(
         ),
     ];
     agr_takeout::testing::write_folder(&export.0, &files);
+    std::fs::write(
+        export.0.join("account.yaml"),
+        format!("account: {}\n", account.address),
+    )
+    .unwrap();
     let import = jobs
         .add(&JobRequest {
             id: "metadata-takeout".into(),

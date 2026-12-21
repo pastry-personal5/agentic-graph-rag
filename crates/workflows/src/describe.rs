@@ -312,7 +312,7 @@ pub fn describe_slide(
     };
     match outcome {
         None | Some(Outcome::Finished) => Ok(()),
-        Some(Outcome::Interrupted(_)) => Err(Stop::NotRunning),
+        Some(Outcome::Interrupted(_) | Outcome::AccountConflict(_)) => Err(Stop::NotRunning),
         Some(Outcome::UpdateInterrupted(reason)) => Err(Stop::Viewer(reason)),
         // Only a removal job reports a changing library.
         Some(Outcome::Storage | Outcome::LibraryChanged | Outcome::IndexModelUnavailable) => {

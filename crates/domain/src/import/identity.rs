@@ -90,6 +90,12 @@ impl Account {
             .ok_or(Interruption::InvalidAccount)
     }
 
+    /// Key used when comparing a GUI account with Takeout account metadata.
+    /// Gmail's suffix is optional in both inputs, so ignore it on either side.
+    pub fn account_match_key(&self) -> &str {
+        self.key.strip_suffix("@gmail.com").unwrap_or(&self.key)
+    }
+
     /// Only an address that explicitly names the exporting account can conflict.
     pub fn check_exporter(&self, stated: Option<&str>) -> Result<(), Interruption> {
         match stated.map(Self::new) {

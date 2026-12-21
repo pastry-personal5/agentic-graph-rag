@@ -15,8 +15,8 @@ fn disposable_neo4j_reimports_removed_photos() {
     };
     let mut library = Arc::new(fixture.open("app").unwrap());
     let inputs = TempDirectory::new();
-    let folder = export(&inputs.0, "reimport", 1..3);
     let owner = "reimport@example.invalid";
+    let folder = export(&inputs.0, "reimport", owner, 1..3);
     let mut queue = open(&library, true);
     let run = |queue: &Queue, id: &str| {
         assert!(queue.run_next().unwrap());
@@ -204,7 +204,11 @@ fn disposable_neo4j_reimports_removed_photos() {
         .unwrap();
     assert_eq!(run(&queue, "after-old-allow").suppressed, 2);
 
-    let other = request("other-account", "other@example.invalid", &folder);
+    // Every export names its own account, so this account imports its own
+    // copy. The bytes and paths match, keeping the exact keys that connect
+    // these entries to the same removals.
+    let other_folder = export(&inputs.0, "reimport-other", "other@example.invalid", 1..3);
+    let other = request("other-account", "other@example.invalid", &other_folder);
     queue.start(&other).unwrap();
     let counts = run(&queue, "other-account");
     assert_eq!(
@@ -214,6 +218,7 @@ fn disposable_neo4j_reimports_removed_photos() {
 
     // A different export has new exact keys. Only the account-scoped
     // qualified viewer ID connects its entries to the removal.
+    let alias_owner = "alias@example.invalid";
     let alias_export = |name: &str, filename: &str, bytes: Vec<u8>| {
         let root = inputs.0.join(name);
         let files = vec![
@@ -228,10 +233,10 @@ fn disposable_neo4j_reimports_removed_photos() {
             ),
         ];
         write_folder(&root, &files);
+        fs::write(root.join("account.yaml"), format!("account: {alias_owner}\n")).unwrap();
         root
     };
     let alias_original = alias_export("alias-original", "original.jpg", jpeg(73));
-    let alias_owner = "alias@example.invalid";
     queue
         .start(&request("alias-original", alias_owner, &alias_original))
         .unwrap();

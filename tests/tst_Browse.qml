@@ -602,6 +602,33 @@ Item {
                 analysisProgress: {total: 5, succeeded: 2, skipped: 1}}), "Running · Removing from library · 3 of 5 done")
             compare(words.reason({reason: "library_changed"}).length > 0, true)
         }
+
+        function test_accountConflictReasonShowsBothInputsAndMatchedValues() {
+            const words = createTemporaryObject(jobWordsFixture, root)
+            const message = words.reason({
+                reason: "account_conflict",
+                sourcePath: "/exports/takeout",
+                reasonDetail: JSON.stringify({
+                    guiInput: "pastry.personal8",
+                    accountYamlInput: "another.person@gmail.com",
+                    guiMatch: "pastry.personal8",
+                    accountYamlMatch: "another.person"
+                })
+            })
+            verify(message.includes("pastry.personal8"))
+            verify(message.includes("another.person@gmail.com"))
+            verify(message.includes("matched as “another.person”"))
+        }
+
+        function test_accountConflictWithoutDetailsKeepsTheGenericExportMessage() {
+            const words = createTemporaryObject(jobWordsFixture, root)
+            const message = words.reason({
+                reason: "account_conflict",
+                sourcePath: "/exports/takeout.zip"
+            })
+            verify(message.includes("The export names a different Google account"))
+            verify(!message.includes("account.yaml"))
+        }
     }
 
     Component {

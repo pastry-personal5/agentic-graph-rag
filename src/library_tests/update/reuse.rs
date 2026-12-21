@@ -11,6 +11,11 @@ pub(super) fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc
     );
     let jobs = Jobs(library.clone());
     let import = |name: &str, owner: &str| {
+        std::fs::write(
+            directory.0.join("account.yaml"),
+            format!("account: {owner}\n"),
+        )
+        .unwrap();
         let queued = jobs
             .add(&JobRequest {
                 id: name.into(),

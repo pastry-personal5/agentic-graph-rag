@@ -11,8 +11,8 @@ pub(super) fn issues_and_outcomes(library: &Writable, root: &Path) {
     file(&mut files, format!("{ENGLISH}/b.mp4.json"), b"{".to_vec());
     pair(&mut files, &format!("{ENGLISH}/Trash"), "gone.jpg", jpeg(3));
     pair(&mut files, ENGLISH, "z.jpg", jpeg(4));
-    let selection = folder(root, "issues", &files);
     let owner = "issues@example.com";
+    let selection = folder(root, "issues", owner, &files);
     let mut attempt = begin(library, "issues", owner, &selection);
     let scan = attempt
         .session
@@ -51,6 +51,7 @@ pub(super) fn issues_and_outcomes(library: &Writable, root: &Path) {
     let selection = folder(
         root,
         "unusable",
+        "unusable@example.com",
         &vec![(format!("{ENGLISH}/a.jpg"), b"not an image".to_vec())],
     );
     let mut attempt = begin(library, "unusable", "unusable@example.com", &selection);
@@ -65,12 +66,12 @@ pub(super) fn issues_and_outcomes(library: &Writable, root: &Path) {
     assert_eq!(imported(&attempt.session.account_id), false);
 
     // Reused items alone complete the account's first import.
-    let selection = folder(root, "reuse", &{
+    let owner = "reuse@example.com";
+    let selection = folder(root, "reuse", owner, &{
         let mut files = vec![];
         pair(&mut files, ENGLISH, "r.jpg", jpeg(5));
         files
     });
-    let owner = "reuse@example.com";
     let mut unfinished = begin(library, "reuse-1", owner, &selection);
     unfinished.run_batch(library, 0, "b", 50).unwrap();
     assert_eq!(imported(&unfinished.session.account_id), false);
@@ -85,18 +86,32 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
     for number in 10..16 {
         pair(&mut files, ENGLISH, &format!("{number}.jpg"), jpeg(number));
     }
-    let selection = folder(root, "sessions", &files);
     let owner = "sessions@example.com";
+    let selection = folder(root, "sessions", owner, &files);
     let attempt = begin(library, "session", owner, &selection);
     let id = attempt.session.id.clone();
     assert_eq!(begin(library, "session", owner, &selection).session.id, id);
-    let other = folder(root, "sessions-other", &files[2..].to_vec());
-    for (owner, selection) in [("else@example.com", &selection), (owner, &other)] {
-        assert_eq!(
-            interrupted(open(library, "session", owner, selection)),
-            Interruption::RequestConflict
-        );
+    let other = folder(root, "sessions-other", owner, &files[2..].to_vec());
+    // A different account cannot start the import at all: the export's
+    // account metadata conflicts before the request is stored.
+    match open(library, "session", "else@example.com", &selection) {
+        Err(ImportError::AccountConflict(details)) => assert_eq!(
+            details,
+            AccountConflictDetails {
+                gui_input: "else@example.com".into(),
+                account_yaml_input: owner.into(),
+                gui_match: "else@example.com".into(),
+                account_yaml_match: owner.into(),
+            }
+        ),
+        Err(other) => panic!("expected an account conflict, got {other:?}"),
+        Ok(_) => panic!("expected an account conflict"),
     }
+    // The same account with a different selection conflicts on the request.
+    assert_eq!(
+        interrupted(open(library, "session", owner, &other)),
+        Interruption::RequestConflict
+    );
 
     // This ASCII fixture has the same work under version 2. Seed a legacy
     // session and reopen it again after it has committed its first batch.

@@ -322,7 +322,7 @@ fn disposable_neo4j_analyzes_photos() {
     save(&configured);
     // Queue Import first and ensure it keeps its place before the new Analyze job.
     let folder = TempDirectory::new();
-    let photos = export(&folder.0, "mix", 1..2);
+    let photos = export(&folder.0, "mix", "mixed@example.invalid", 1..2);
     let import = super::request("analysis-mixed-import", "mixed@example.invalid", &photos);
     queue.start(&import).unwrap();
     let mixed = store
@@ -1061,6 +1061,7 @@ fn disposable_neo4j_analyzes_with_ollama() {
         export.join(ENGLISH).join("original.heic"),
     )
     .unwrap();
+    fs::write(export.join("account.yaml"), "account: photos@example.invalid\n").unwrap();
     queue
         .start(&super::request(
             "photo-input",

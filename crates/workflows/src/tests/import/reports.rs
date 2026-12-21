@@ -16,11 +16,11 @@ pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Pa
     for album in ["2026", "Album"] {
         copy(&mut files, album, "a.jpg", &jpeg(700), TAKEN, "");
     }
-    let first = folder(root, "copies-a", &files);
+    let first = folder(root, "copies-a", "da@example.com", &files);
     let mut newer = vec![];
     copy(&mut newer, "2026", "a.jpg", &jpeg(700), TAKEN, "");
     copy(&mut newer, "c", "c.jpg", &jpeg(702), TAKEN + 5, "");
-    let newer = folder(root, "copies-newer", &newer);
+    let newer = folder(root, "copies-newer", "da@example.com", &newer);
     let found = |job: &str| library.duplicates(job, None, 100).unwrap();
     let total = |job: &str| found(job).unwrap().total;
 
@@ -41,7 +41,7 @@ pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Pa
     }
 
     // Another account's unfinished import adds only what it has committed.
-    let second = folder(root, "copies-b", &shared("Two"));
+    let second = folder(root, "copies-b", "db@example.com", &shared("Two"));
     let mut other = begin(library, "copies-b", "db@example.com", &second);
     other.run_batch(library, 0, "one", 1).unwrap();
     assert_eq!(total("copies-a"), 1);
@@ -51,7 +51,7 @@ pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Pa
     run(library, &mut other, 50);
     let mut third = vec![];
     copy(&mut third, "c", "c.jpg", &jpeg(702), TAKEN + 5, "");
-    let third = folder(root, "copies-c", &third);
+    let third = folder(root, "copies-c", "dc@example.com", &third);
     run(
         library,
         &mut begin(library, "copies-c", "dc@example.com", &third),
@@ -130,15 +130,17 @@ pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Pa
             &caption,
         );
     }
-    let long = folder(root, "copies-long", &long);
+    // Each account imports its own copy; the identical bytes keep the list.
+    let long_a = folder(root, "copies-long-a", "la@example.com", &long);
+    let long_b = folder(root, "copies-long-b", "lb@example.com", &long);
     run(
         library,
-        &mut begin(library, "long-a", "la@example.com", &long),
+        &mut begin(library, "long-a", "la@example.com", &long_a),
         50,
     );
     run(
         library,
-        &mut begin(library, "long-b", "lb@example.com", &long),
+        &mut begin(library, "long-b", "lb@example.com", &long_b),
         50,
     );
     let page = found("long-a").unwrap();

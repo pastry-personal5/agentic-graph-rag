@@ -473,6 +473,40 @@ fn every_interruption_has_one_outcome() {
 }
 
 #[test]
+fn account_conflict_details_stay_with_the_failed_job() {
+    let store = Memory::default();
+    let details = crate::import::AccountConflictDetails {
+        gui_input: "pastry.personal8".into(),
+        account_yaml_input: "another.person@gmail.com".into(),
+        gui_match: "pastry.personal8".into(),
+        account_yaml_match: "another.person".into(),
+    };
+    let script = Script::new(
+        &store,
+        [Step::End(Outcome::AccountConflict(details.clone()))],
+    );
+    let queue = open(&store, &script, true);
+    queue.start(&request("account-conflict")).unwrap();
+    assert!(queue.run_next().unwrap());
+    let job = (&store).job("account-conflict").unwrap().unwrap();
+    assert_eq!(
+        job.reason,
+        Some(Reason::Source(Interruption::AccountConflict))
+    );
+    assert_eq!(
+        job.reason_detail.as_deref(),
+        Some(serde_json::to_string(&details).unwrap().as_str())
+    );
+    // Stopped, not Failed: the owner can correct the file, choose the export
+    // again, and resume this job.
+    assert_eq!(job.state, State::Stopped);
+    // QML reads camelCase keys from the stored detail.
+    let detail = job.reason_detail.unwrap();
+    assert!(detail.contains("\"guiInput\""), "{detail}");
+    assert!(detail.contains("\"accountYamlInput\""), "{detail}");
+}
+
+#[test]
 fn a_source_problem_blocks_resume_until_the_source_opens() {
     let store = Memory::default();
     let missing = Outcome::Interrupted(Interruption::SourceUnavailable);

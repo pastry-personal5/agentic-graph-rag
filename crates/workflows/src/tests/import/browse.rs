@@ -8,8 +8,8 @@ pub(super) fn browse_committed_batches(fixture: &FixtureLibrary, library: &Writa
     file(&mut files, format!("{ENGLISH}/1/late.heic"), late.clone());
     copy(&mut files, "2", "late.heic", &late, TAKEN, "");
     copy(&mut files, "3", "clip.mov", &clip, TAKEN, "");
-    let selection = folder(root, "browse-batches", &files);
     let owner = "browse-batches@example.com";
+    let selection = folder(root, "browse-batches", owner, &files);
     let mut attempt = begin(library, "browse-batches", owner, &selection);
     let account_id = attempt.session.account_id.clone();
     let scope = Some(account_id.as_str());

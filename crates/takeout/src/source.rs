@@ -4,8 +4,9 @@
 use crate::compose::composed;
 use agr_domain::{
     import::{
-        Account, AttachedSidecar, Digest, Hasher, INVENTORY_VERSION, Interruption, Issue, PartName,
-        Problem, Sidecar, TakeoutFileCounts, associate, check_parts, fingerprint, parse_sidecar,
+        Account, AccountConflictDetails, AttachedSidecar, Digest, Hasher, INVENTORY_VERSION,
+        Interruption, Issue, PartName, Problem, Sidecar, TakeoutFileCounts, associate, check_parts,
+        fingerprint, parse_sidecar,
     },
     jobs::{self, Cancel},
 };
@@ -382,6 +383,16 @@ impl Source {
         check_account_files(root, account, &self.limits)
     }
 
+    pub fn check_account_files_detailed(
+        &self,
+        account: &Account,
+    ) -> Result<(), AccountFileCheckError> {
+        let Selection::Folder(root) = &self.selection else {
+            return Ok(());
+        };
+        check_account_files_detailed(root, account, &self.limits)
+    }
+
     pub fn canceled(&self) -> bool {
         self.limits.cancel.is_set()
     }
@@ -491,17 +502,40 @@ fn check_account_files(
     expected: &Account,
     limits: &Limits,
 ) -> Result<(), Interruption> {
+    check_account_files_detailed(root, expected, limits).map_err(|error| match error {
+        AccountFileCheckError::Interruption(reason) => reason,
+        AccountFileCheckError::Conflict(_) => Interruption::AccountConflict,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccountFileCheckError {
+    Interruption(Interruption),
+    Conflict(AccountConflictDetails),
+}
+
+impl From<Interruption> for AccountFileCheckError {
+    fn from(reason: Interruption) -> Self {
+        Self::Interruption(reason)
+    }
+}
+
+fn check_account_files_detailed(
+    root: &Path,
+    expected: &Account,
+    limits: &Limits,
+) -> Result<(), AccountFileCheckError> {
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut visited = 0usize;
     let mut found = 0usize;
     while let Some((directory, depth)) = pending.pop() {
         if limits.cancel.is_set() {
-            return Err(Interruption::NotRunning);
+            return Err(Interruption::NotRunning.into());
         }
         for entry in fs::read_dir(&directory).map_err(|_| Interruption::SourceUnavailable)? {
             visited += 1;
             if visited > limits.entries {
-                return Err(Interruption::LimitExceeded);
+                return Err(Interruption::LimitExceeded.into());
             }
             let entry = entry.map_err(|_| Interruption::SourceUnavailable)?;
             let kind = entry
@@ -510,7 +544,7 @@ fn check_account_files(
             if kind.is_dir() {
                 let child_depth = depth + 1;
                 if child_depth > limits.depth {
-                    return Err(Interruption::LimitExceeded);
+                    return Err(Interruption::LimitExceeded.into());
                 }
                 pending.push((entry.path(), child_depth));
             } else if kind.is_file() && entry.file_name() == "account.yaml" {
@@ -519,23 +553,34 @@ fn check_account_files(
                     .metadata()
                     .map_err(|_| Interruption::SourceUnavailable)?;
                 if metadata.len() > limits.sidecar_bytes {
-                    return Err(Interruption::LimitExceeded);
+                    return Err(Interruption::LimitExceeded.into());
                 }
                 let contents = fs::read_to_string(entry.path())
                     .map_err(|_| Interruption::SourceUnavailable)?;
                 let account_file: AccountFile = serde_saphyr::from_str(&contents)
                     .map_err(|_| Interruption::AccountFileMissing)?;
-                let account = Account::from_google_input(&account_file.account)
-                    .map_err(|_| Interruption::AccountFileMissing)?;
-                if account.key != expected.key {
-                    return Err(Interruption::AccountConflict);
+                let account = Account::from_google_input(&account_file.account).map_err(|_| {
+                    AccountFileCheckError::Interruption(Interruption::AccountFileMissing)
+                })?;
+                if account.account_match_key() != expected.account_match_key() {
+                    let submitted = expected.address.trim();
+                    let gui_input = submitted
+                        .strip_suffix("@gmail.com")
+                        .unwrap_or(submitted)
+                        .to_owned();
+                    return Err(AccountFileCheckError::Conflict(AccountConflictDetails {
+                        gui_input,
+                        account_yaml_input: account_file.account,
+                        gui_match: expected.account_match_key().to_owned(),
+                        account_yaml_match: account.account_match_key().to_owned(),
+                    }));
                 }
             }
         }
     }
     (found > 0)
         .then_some(())
-        .ok_or(Interruption::AccountFileMissing)
+        .ok_or(Interruption::AccountFileMissing.into())
 }
 
 #[derive(Deserialize)]

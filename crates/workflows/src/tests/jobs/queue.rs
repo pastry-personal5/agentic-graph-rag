@@ -116,7 +116,7 @@ fn lost_replies(library: &Arc<Writable>, root: &Path) {
 fn fenced_writes(library: &Arc<Writable>, root: &Path) {
     let queue = open(library, true);
     let store = queue.store();
-    let folder = export(root, "fenced", 100..104);
+    let folder = export(root, "fenced", "fenced@example.com", 100..104);
     let request = request("fenced", "fenced@example.com", &folder);
     store.add(&request).unwrap();
     let first = store.claim().unwrap().unwrap();
@@ -198,8 +198,8 @@ fn commands_during_a_run(library: &Arc<Writable>, root: &Path) {
             }
         }),
     );
-    let long = export(root, "long", 1000..1150);
-    let short = export(root, "short", 1200..1202);
+    let long = export(root, "long", "long@example.com", 1000..1150);
+    let short = export(root, "short", "short@example.com", 1200..1202);
     queue
         .start(&request("long", "long@example.com", &long))
         .unwrap();
@@ -254,9 +254,9 @@ fn commands_during_a_run(library: &Arc<Writable>, root: &Path) {
 
 fn sources(library: &Arc<Writable>, root: &Path) {
     let queue = open(library, true);
-    let folder = export(root, "source", 200..202);
+    let folder = export(root, "source", "source@example.com", 200..202);
     let moved = root.join("source-moved");
-    let other = export(root, "source-other", 200..203);
+    let other = export(root, "source-other", "source@example.com", 200..203);
     let run = || while queue.run_next().unwrap() {};
     let stopped = |reason| (State::Stopped, Some(Reason::Source(reason)));
 
@@ -315,6 +315,7 @@ fn sources(library: &Arc<Writable>, root: &Path) {
     // An export with no media finishes without any batch.
     let empty = root.join("empty");
     fs::create_dir_all(empty.join(ENGLISH)).unwrap();
+    fs::write(empty.join("account.yaml"), "account: empty@example.com\n").unwrap();
     queue
         .start(&request("empty", "empty@example.com", &empty))
         .unwrap();
@@ -332,7 +333,7 @@ fn sources(library: &Arc<Writable>, root: &Path) {
 }
 
 fn lost_library(library: &Arc<Writable>, root: &Path) {
-    let folder = export(root, "lost", 300..302);
+    let folder = export(root, "lost", "lost@example.com", 300..302);
     let queue = watch(
         library,
         true,
@@ -377,7 +378,7 @@ fn lost_library(library: &Arc<Writable>, root: &Path) {
 }
 
 fn closed_app(fixture: &FixtureLibrary, library: &Arc<Writable>, root: &Path) {
-    let folder = export(root, "closed", 400..402);
+    let folder = export(root, "closed", "closed@example.com", 400..402);
     let queue = open(library, true);
     for id in ["closed", "closed-next"] {
         queue
@@ -438,7 +439,7 @@ fn problems(library: &Arc<Writable>, root: &Path) {
             }
         }),
     );
-    let folder = export(root, "problems", 500..501);
+    let folder = export(root, "problems", "problems@example.com", 500..501);
     fs::write(folder.join(ENGLISH).join("broken.jpg"), b"not an image").unwrap();
     let run = |id: &str| {
         queue

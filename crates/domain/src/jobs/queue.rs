@@ -49,11 +49,12 @@ pub trait JobStore {
 }
 
 /// How a run ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// The runner's last commit also marked the job Done.
     Finished,
     Interrupted(Interruption),
+    AccountConflict(crate::import::AccountConflictDetails),
     UpdateInterrupted(UpdateReason),
     Storage,
     LibraryLost,
@@ -289,6 +290,10 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
             Outcome::Interrupted(reason) => match interrupted(reason) {
                 Some(event) => event,
                 None => return Ok(None),
+            },
+            Outcome::AccountConflict(details) => Event::InterruptDetailed {
+                reason: Reason::Source(Interruption::AccountConflict),
+                detail: serde_json::to_string(&details).unwrap_or_default(),
             },
         };
         match self.store.apply(&job.id, job.generation, &event) {

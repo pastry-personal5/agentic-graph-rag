@@ -1855,9 +1855,16 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         assert_eq!(parse(controller.setup())["pendingLimit"], Value::Null);
     });
 
-    // Rows hold names, never the paths behind them.
+    // Rows hold names, never the paths behind them. The export folder is
+    // exposed on purpose as sourcePath so account messages can name it.
     with_controller(&mut |controller| {
-        assert!(!controller.history().to_string().contains("/private"));
+        let history = parse(controller.history());
+        let rows = history["rows"].as_array().unwrap();
+        for row in rows {
+            for name in row["names"].as_array().unwrap() {
+                assert!(!name.as_str().unwrap().contains('/'));
+            }
+        }
     });
     // A repeated readiness check keeps the upgrade explanation.
     let explained = |controller: Pin<&mut ffi::JobController>| {

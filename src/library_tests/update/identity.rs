@@ -43,6 +43,11 @@ pub(super) fn reconciles_a_qualified_id_during_reimport(
         );
     }
     agr_takeout::testing::write_folder(&export.0, &files);
+    std::fs::write(
+        export.0.join("account.yaml"),
+        format!("account: {}\n", account.address),
+    )
+    .unwrap();
     let cancel = Cancel::default();
     let import = |id: &str| {
         let queued = jobs

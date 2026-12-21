@@ -387,6 +387,8 @@ pub struct Job {
     pub payload: Payload,
     pub state: State,
     pub reason: Option<Reason>,
+    /// Structured details for the latest reason, when it has useful context.
+    pub reason_detail: Option<String>,
     /// The lowest queued sequence runs next.
     pub sequence: i64,
     /// Advances whenever the job leaves Running, which fences its old work.
@@ -413,6 +415,10 @@ pub enum Event {
     Claim,
     /// Stop, or a condition that the owner must resolve.
     Interrupt(Reason),
+    InterruptDetailed {
+        reason: Reason,
+        detail: String,
+    },
     Resume,
     ContinueWithoutCapturePlaces,
     Cancel,
@@ -439,6 +445,7 @@ impl Job {
             payload: request.payload,
             state: State::Queued,
             reason: None,
+            reason_detail: None,
             sequence: queued.map_or(0, |(_, last)| last + 1),
             generation: 0,
             created_ms: now_ms,
@@ -475,6 +482,9 @@ impl Job {
         let (state, reason) = match (self.state, event) {
             (State::Queued, Event::Claim) => (State::Running, None),
             (State::Running, Event::Interrupt(reason)) => (State::Stopped, Some(*reason)),
+            (State::Running, Event::InterruptDetailed { reason, .. }) => {
+                (State::Stopped, Some(*reason))
+            }
             (State::Queued, Event::Interrupt(Reason::AppClosed)) => {
                 (State::Stopped, Some(Reason::AppClosed))
             }
@@ -523,6 +533,10 @@ impl Job {
             _ => self.settled_ms = Some(now_ms),
         }
         (self.state, self.reason) = (state, reason);
+        self.reason_detail = match event {
+            Event::InterruptDetailed { detail, .. } => Some(detail.clone()),
+            _ => None,
+        };
         Ok(())
     }
 

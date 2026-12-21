@@ -7,9 +7,12 @@ fn disposable_neo4j_deletes_import_history_entries() {
     fixture.initialize();
     let library = Arc::new(fixture.open("app").unwrap());
     let inputs = TempDirectory::new();
-    let folder = export(&inputs.0, "history", 1..2);
+    // Each export names its own account; the metadata check stops an account
+    // from importing an export that belongs to another.
+    let folder = export(&inputs.0, "history", "first@gmail.com", 1..2);
+    let second_folder = export(&inputs.0, "history-second", "second@example.invalid", 1..2);
     let first = request("history-first", "first@gmail.com", &folder);
-    let second = request("history-second", "second@example.invalid", &folder);
+    let second = request("history-second", "second@example.invalid", &second_folder);
     let queue = open(&library, true);
     let store = queue.store();
     let queued = queue.start(&first).unwrap();

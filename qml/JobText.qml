@@ -171,8 +171,25 @@ QtObject {
         case "library_changed":
             return qsTr("Other changes to the library kept interrupting the removal. Resume when they finish.")
         case "account_conflict":
-            return qsTr("The account in this export does not match the Google account selected for the import. No photos or videos were imported. Check account.yaml files in this folder or its child folders, then choose the matching account or correct the file. Export folder: %1")
+            // Details accompany only the account.yaml check. Without them the
+            // export's stated account conflicts, and a new import must match it.
+            if (!job.reasonDetail)
+                return exportProblem(job.reason)
+            let conflict = {}
+            try {
+                conflict = JSON.parse(job.reasonDetail)
+            } catch (error) {
+                conflict = {}
+            }
+            const summary = qsTr("The account in this export does not match the Google account selected for the import. No photos or videos were imported. Check account.yaml files in this folder or its child folders, then choose the matching account or correct the file. Export folder: %1")
                 .arg(job.sourcePath || qsTr("unavailable"))
+            if (conflict.guiInput === undefined || conflict.accountYamlInput === undefined)
+                return summary
+            return summary + "\n" + qsTr("Textbox input: “%1” (matched as “%2”). account.yaml input: “%3” (matched as “%4”).")
+                .arg(conflict.guiInput)
+                .arg(conflict.guiMatch)
+                .arg(conflict.accountYamlInput)
+                .arg(conflict.accountYamlMatch)
         case "account_file_missing":
             return qsTr("No account.yaml file was found in this selected export folder or its child folders. The import did not start. Add the account.yaml file for this export or choose the folder that contains it. Export folder checked: %1")
                 .arg(job.sourcePath || qsTr("unavailable"))

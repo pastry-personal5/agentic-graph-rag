@@ -1,6 +1,7 @@
 //! Foreground Update library execution and session settlement.
 use super::{Command, Service, Update};
 use agr_domain::{
+    import::Interruption,
     jobs::{Claim, JobStore, Kind, Notice, Outcome, Reason, Request},
     update::{self, Playback},
 };
@@ -166,6 +167,9 @@ impl Service {
                 Outcome::Waiting(reason) => Some(Reason::Wait(reason)),
                 Outcome::IndexModelUnavailable => Some(Reason::IndexModel),
                 Outcome::Place(reason) => Some(Reason::Place(reason)),
+                // Updates never check account files; mirror the queue's mapping
+                // so a future path that reaches here still reports one reason.
+                Outcome::AccountConflict(_) => Some(Reason::Source(Interruption::AccountConflict)),
             };
             let unsettled = reason.and_then(|reason| {
                 // Keep playback ownership until Stop settles. On quit, the next open
