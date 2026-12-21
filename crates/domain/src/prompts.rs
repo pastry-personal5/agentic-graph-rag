@@ -22,6 +22,13 @@ pub struct Section {
     pub template: String,
 }
 
+pub static ASK_PLAN: LazyLock<Prompt> =
+    LazyLock::new(|| parse(include_str!("../../../assets/prompts/ask_plan.yaml")));
+pub static ASK_ANSWER: LazyLock<Prompt> =
+    LazyLock::new(|| parse(include_str!("../../../assets/prompts/ask_answer.yaml")));
+pub static ASK_INVESTIGATE: LazyLock<Prompt> =
+    LazyLock::new(|| parse(include_str!("../../../assets/prompts/ask_investigate.yaml")));
+
 pub static BACKEND_TEST: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/backend_test.yaml")));
 pub static GRAPH_CLAIMS: LazyLock<Prompt> =
@@ -65,7 +72,15 @@ mod tests {
 
     #[test]
     fn every_prompt_parses_and_uses_its_declared_variables() {
-        for prompt in [&*BACKEND_TEST, &*GRAPH_CLAIMS, &*PHOTO_TEXT, &*VIDEO_FRAME] {
+        for prompt in [
+            &*BACKEND_TEST,
+            &*GRAPH_CLAIMS,
+            &*PHOTO_TEXT,
+            &*VIDEO_FRAME,
+            &*ASK_PLAN,
+            &*ASK_INVESTIGATE,
+            &*ASK_ANSWER,
+        ] {
             let parts = std::iter::once((&prompt.variables, &prompt.template)).chain(
                 prompt
                     .sections

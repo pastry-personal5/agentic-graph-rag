@@ -44,7 +44,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 63] = [
+const DEFINITIONS: [Definition; 65] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -186,6 +186,8 @@ const DEFINITIONS: [Definition; 63] = [
     unique("agr_owner_edit_id", "AGROwnerEdit", &["id"]),
     index("agr_owner_edit_media", "AGROwnerEdit", &["media_id"]),
     unique("agr_correction_merge_key", "AGRCorrectionMerge", &["key"]),
+    unique("agr_question_attempt_id", "AGRQuestionAttempt", &["id"]),
+    unique("agr_answer_cache_key", "AGRAnswerCache", &["key"]),
 ];
 
 // Installed on library open so development libraries already at schema 7 can

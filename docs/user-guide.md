@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG is designed to combine photos and videos from multiple Google accounts, use AI to build a graph you can correct, and answer questions with links to supporting photos. The macOS app opens a local Neo4j library, queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. You can browse imported items by capture time and each account’s verified Google Photos order. Search uses saved library text, and Traverse shows saved relationships and their evidence. Index computes vectors from retained thumbnails for visual similarity in Search and Traverse. Use Correct details to edit metadata and graph findings. Ask and Review are planned workflows. [Roadmap](roadmap.md)
+Agentic Graph RAG combines photos and videos from multiple Google accounts in a local Neo4j library. The macOS app queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. Browse imported items by capture time or verified Google Photos order. Use Basic Search for saved text, Ask for questions with citations, and Traverse to explore saved relationships. Index computes vectors from retained thumbnails for visual similarity. Use Correct details to edit metadata and graph findings. Review is planned. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -144,9 +144,17 @@ Select a photo in Browse or Search and choose **Find similar photos**. The accou
 
 ## Find and explore photos
 
-Open **Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
+Open **Search → Basic Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
 
 Choose **All accounts** or one account above the results. Select an item to see its preview and available detail cards, such as **Findings**, **Captured on**, **Shows**, and **Other metadata**. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](phase-1/milestone-17-photo-search-overview.md)
+
+## Ask about your library
+
+In **Settings → AI Task → Task assignments**, choose a supported backend for **Answer questions about the library**. Open **Search → Ask**, choose an account or **All accounts**, and type a question. Press Return to send or Shift–Return for a new line. For a question about a particular photo or video, select it in Basic Search and choose **Ask about this item**.
+
+Open **Reasoning** to see how Ask interpreted your question and checked saved evidence. Select a citation or a supporting item to inspect its saved excerpt and video timestamp when available. **Back to Chat** returns to the conversation. Counts describe matching records in the selected scope. A **Tentative finding** label indicates that the answer relies on a provisional relationship.
+
+**Stop** ends delivery for the current turn. **New Chat** clears the conversation after confirmation. A question uses its own account scope and uses no job allowance. Closing the library clears the chat. Ask reads saved library evidence without making web lookups. [Ask workspace](ux-ask-information-architecture.md)
 
 ## Explore the graph
 

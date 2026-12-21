@@ -8,9 +8,9 @@ fn seed_analysis(fixture: &FixtureLibrary) {
                             capture_ms: 10000}),
                 (n:AGRMedia {id: 'second', digest: 'second', kind: 'photo', current_description_id: 'second-text',
                             capture_ms: 10100}),
-                (:AGRGeneratedText {id: 'first-text', text: '물가의 a red kayak', original_capture_date: '2026-05-04'})
+                (:AGRGeneratedText {id: 'first-text', kind:'photo_description', text: '물가의 a red kayak', original_capture_date: '2026-05-04'})
                     -[:AGR_TEXT_OF]->(m),
-                (:AGRGeneratedText {id: 'second-text', text: 'Another photo of a red kayak',
+                (:AGRGeneratedText {id: 'second-text', kind:'photo_description', text: 'Another photo of a red kayak',
                     source_key: 'older-photo', source_digest: 'second'})-[:AGR_TEXT_OF]->(n),
                 (source:AGRSource {key: 'older-photo', account_id: 'a', digest: 'second'})-[:AGR_SOURCE_OF]->(n),
                 (:AGRObservation {key: 'older-photo:embedded', origin: 'embedded',
@@ -158,6 +158,31 @@ fn disposable_neo4j_analyzes_photos() {
             "MATCH (:AGRClaim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue {shared: true}) RETURN count(v)"
         ),
         [[json!(1)]]
+    );
+    // Read the actual published Analyze claims through Ask's scoped executor.
+    let db = fixture.browse(1);
+    let plan = agr_domain::ask::Plan::parse(r#"{"operation":"count","claims":[{"predicate":"depicts","kind":"thing","value":"kayak"}]}"#).unwrap();
+    let scope = agr_domain::ask::Scope {
+        account: Some("a".into()),
+        anchor: None,
+        zone: "UTC".into(),
+        reference_date: "2026-12-21".into(),
+    };
+    let page = db.ask_page(&plan, &scope, None).unwrap().value;
+    assert_eq!(page.coverage.total, 1);
+    assert_eq!(page.rows[0].id, "first");
+    assert_eq!(page.facts[0].citations[0].quote, "a red kayak");
+    let other = agr_domain::ask::Scope {
+        account: Some("b".into()),
+        ..scope
+    };
+    assert_eq!(
+        db.ask_page(&plan, &other, None)
+            .unwrap()
+            .value
+            .coverage
+            .total,
+        0
     );
     assert_eq!(
         fixture

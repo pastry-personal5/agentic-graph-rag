@@ -14,9 +14,11 @@ MainWindow {
     searchController: search
     similarityController: similarity
     graphController: graph
+    askController: ask
     openPanel: panel
     viewerController: viewer
     settingsController: settingsController
+    onBrowseViewChanged: ask.observe(browseView.revision ?? "")
     readonly property string browseAccounts: JSON.stringify(JSON.parse(browse.view).accounts)
     onBrowseAccountsChanged: viewer.setLibrary(browseLibrary, browseAccounts)
     readonly property string browseLibrary: controller.browseLibrary
@@ -26,6 +28,14 @@ MainWindow {
         similarity.bindSearch(browseLibrary)
         similarityActive = false
         graph.bind(browseLibrary)
+        ask.bind(browseLibrary)
+        askDraft = ""
+        askReference = null
+        askAccount = ""
+        askScroll = 0
+        askDisclosures = ({})
+        basicSearchScroll = 0
+        searchMode = "basic"
         searchDraft = ""
         viewer.setLibrary(browseLibrary, browseAccounts)
     }
@@ -55,6 +65,10 @@ MainWindow {
     BrowseController {
         id: similarity
         onRecoveryRequested: controller.checkReady()
+    }
+
+    AskController {
+        id: ask
     }
 
     GraphController {
@@ -93,9 +107,10 @@ MainWindow {
         interval: 1500
         repeat: true
         triggeredOnStart: true
-        running: (root.browseActive || root.graphActive || root.updateActive || root.browserOpen) && root.browseLibrary !== "" && !root.shuttingDown
+        running: (root.browseActive || root.graphActive || root.updateActive || root.browserOpen || root.askController !== null) && root.browseLibrary !== "" && !root.shuttingDown
         onTriggered: {
             browse.poll()
+            ask.observe(root.browseView.revision ?? "")
             if (root.graphActive && root.graphAvailable)
                 graph.enter(root.browseView.revision ?? "")
         }
@@ -119,6 +134,7 @@ MainWindow {
             search.bindSearch("")
             similarity.bindSearch("")
             graph.bind("")
+            ask.bind("")
             controller.close()
             jobs.close()
         }

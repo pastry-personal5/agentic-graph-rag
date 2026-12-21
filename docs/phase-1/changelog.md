@@ -6,6 +6,16 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-21 — Reviewed P1-M22 and tightened calendar-bound validation, fallback scope and cancellation, retention of expanded graph facts, and similarity coverage. Ask also refreshes account choices when the library changes and keeps the submitted account label on each turn. [P1-M22 implementation evidence](milestone-22-ask-overview.md#implementation-evidence)
+
+- 2026-12-21 — Completed P1-M22 after the final scripted and disposable suites, live oMLX qualification, serial automated validation and native video citation, return and stale-source withdrawal walkthrough. Larger measurements remain with M27 and full-size live acceptance with M64. [P1-M22 acceptance](milestone-22-ask-overview.md#implementation-evidence)
+
+- 2026-12-21 — Hardened Ask claim-source validity before aggregation, cross-page event-name ambiguity, scoped local fallback, version-bound cache reuse and citation delivery. Corrected transcript scroll anchoring and the composer reading width. [P1-M22 implementation evidence](milestone-22-ask-overview.md#implementation-evidence)
+
+- 2026-12-21 — Added the Ask view, scoped Neo4j retrieval and evidence, revision-bound answer reuse, question accounting, and the schema-15 upgrade. [P1-M22 implementation evidence](milestone-22-ask-overview.md#implementation-evidence)
+
+- 2026-12-20 — Reviewed P1-M22 against the delivered Analyze, Search, Traverse and connector contracts. Restored grounded answer composition and version-bound answer reuse, specified qualified provisional answers and scoped evidence eligibility, and added an implementation and qualification sequence. [P1-M22 execution plan](milestone-22-ask-execution-plan.md)
+
 - 2026-12-20 — Completed P1-M41 after automated, disposable Neo4j, build, QML lint, and native Peekaboo harness verification at wide and compact widths. [Verification evidence](milestone-41-gui-polish-for-analyze-overview.md#verification-evidence)
 
 - 2026-12-20 — Reviewed P1-M41 and preserved the Problems scroll position during paging and live updates. Failure details keep the generated title from the failed run. TRACE entries follow committed outcomes and can correlate with the AI request. [P1-M41 architecture](milestone-41-gui-polish-for-analyze-architecture.md)

@@ -1,4 +1,6 @@
 #[cfg(target_os = "macos")]
+mod ask_controller;
+#[cfg(target_os = "macos")]
 mod browse_controller;
 #[cfg(target_os = "macos")]
 mod browse_images;
@@ -171,6 +173,7 @@ fn start_workers(
     job_worker::JobWorker,
     browse_worker::BrowseWorker,
     graph_controller::GraphWorker,
+    ask_controller::AskWorker,
     Option<webengine::BrowserHome>,
 )> {
     // The library works without the browser, which reports its own failure.
@@ -190,13 +193,14 @@ fn start_workers(
         connection.clone(),
         log.clone(),
         viewer,
-        Some(ai),
+        Some(ai.clone()),
         Some(places),
         Arc::new(agr_media::NativeMedia),
     )?;
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;
     let graph = graph_controller::GraphWorker::start(connection.clone())?;
+    let ask = ask_controller::AskWorker::start(connection.clone(), ai)?;
     let library = library_controller::LibraryWorker::start(connection, jobs.commands(), log)?;
-    Ok((library, jobs, browse, graph, home))
+    Ok((library, jobs, browse, graph, ask, home))
 }

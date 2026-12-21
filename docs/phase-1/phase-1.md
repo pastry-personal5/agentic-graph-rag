@@ -350,11 +350,13 @@ Notes: Research and document the text and visual search providers before impleme
 
 ### P1-M22 — Ask
 
-Status: Planned
+Status: Done
 
 Goal: Answer natural-language questions over saved graph triples and media evidence, with citations to the supporting items.
 
-Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md) · [Ask information architecture](../ux-ask-information-architecture.md) · [Ask GUI](../ux-ask-gui.md) · [Research](milestone-22-ask-research.md)
+Plan: [Overview](milestone-22-ask-overview.md) · [Architecture](milestone-22-ask-architecture.md) · [Execution plan](milestone-22-ask-execution-plan.md) · [Ask information architecture](../ux-ask-information-architecture.md) · [Ask GUI](../ux-ask-gui.md) · [Research](milestone-22-ask-research.md)
+
+Notes: Scoped graph answers, citation validation, durable question accounting, revision-safe chat and the schema-15 upgrade are complete. The short oMLX qualification, disposable fixtures and native video-citation walkthrough passed. Larger retrieval measurements are part of M27 and full-size live qualification is part of M64. [Implementation evidence](milestone-22-ask-overview.md#implementation-evidence)
 
 ### P1-M23 — Confirm Moves and Copies
 
@@ -416,4 +418,5 @@ Notes: Run the tests [deferred to this milestone](../contribution-guide.md#test-
 - Full-size live photo indexing and visual similarity timing deferred from P1-M18.
 - Full-size live graph exploration deferred from P1-M19.
 - Full-size live Status responsiveness during processing deferred from P1-M40.
+- Full-size live Ask retrieval, evidence responsiveness and sustained chat qualification deferred from P1-M22.
 - The owner’s [three-query Google Photos comparison](milestone-17-photo-search-overview.md#google-photos-comparison) deferred from P1-M17.

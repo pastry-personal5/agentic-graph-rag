@@ -114,6 +114,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P1-M21 provider research](phase-1/milestone-21-web-search-providers-research.md) | Current text and visual candidates, terms and retention gaps, costs, and qualification criteria. |
 | [P1-M22 overview](phase-1/milestone-22-ask-overview.md) | Ask mode, citations, abstention and acceptance checks. |
 | [P1-M22 architecture](phase-1/milestone-22-ask-architecture.md) | Typed queries, multi-turn graph retrieval, citation verification and answer refresh. |
+| [P1-M22 execution plan](phase-1/milestone-22-ask-execution-plan.md) | Ordered retrieval, grounded synthesis, cache, streaming and qualification stages. |
 | [P1-M22 research](phase-1/milestone-22-ask-research.md) | Agentic GraphRAG over Analyze triples, citation support and qualification experiments. |
 | [P1-M23 overview](phase-1/milestone-23-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |
 | [P1-M23 architecture](phase-1/milestone-23-confirm-moves-and-copies-architecture.md) | Candidates, confirmation commits and the historical filter. |

@@ -450,3 +450,169 @@ impl Service {
 fn texts(answer: &alt_ai::Outcome, schema: bool) -> Option<(String, String)> {
     photo_text::texts(answer.structured.as_ref(), &answer.text, schema)
 }
+
+impl Service {
+    /// Ask uses the saved answer assignment with a fresh zero-grant invocation.
+    pub fn question_profile(&self) -> Option<Profile> {
+        let mut profile = ai::candidate(&self.preferences(), Task::Answer).ok()?;
+        profile.grants = Grants::default();
+        (self.support(&profile).support == ai::Support::Supported).then_some(profile)
+    }
+
+    /// A question call has no job lease. The workflow records its durable
+    /// question attempt before calling this method and settles the outcome.
+    pub fn question(
+        &self,
+        profile: &Profile,
+        prompt: &str,
+        stage: &str,
+        cancel: &Cancel,
+        seconds: u64,
+        mut delta: impl FnMut(&str),
+    ) -> Reply {
+        if cancel.is_set() || prompt.len() > agr_domain::ask::MAX_INPUT_BYTES {
+            return Reply::Unsent;
+        }
+        let Some(current) = self.question_profile() else {
+            return Reply::UnsentPermanent;
+        };
+        if encode(profile) != encode(&current) || profile.task != Task::Answer {
+            return Reply::UnsentPermanent;
+        }
+        let Some(host) = &self.host else {
+            return Reply::UnsentPermanent;
+        };
+        let backend = backend(profile);
+        let mut request = Request::text(prompt);
+        request.options = ai_backends::task_options(&backend, profile.effort, profile.task);
+        let structured = stage == "plan"
+            && backend.kind.spec().schema
+            && self.runtime.block_on(ai_backends::ask_schema_supported(
+                &self.client,
+                host,
+                &backend,
+                &profile.model,
+                profile.effort,
+            ));
+        if structured {
+            request.output = OutputMode::JsonSchema(agr_domain::ask::plan_schema());
+        }
+        if cancel.is_set() {
+            return Reply::Unsent;
+        }
+        self.runtime.block_on(async {
+            let connector_profile = host.task_profile(&backend, &profile.model, profile.task);
+            let trace = CallTrace::inference(host, &backend, profile.task.id(), &request);
+            let operation = match self.client.run(connector_profile, request).await {
+                Ok(operation) => operation,
+                Err(error) => {
+                    trace.rejected(&error);
+                    return if error == Error::QueueFull {
+                        Reply::Unsent
+                    } else {
+                        Reply::UnsentPermanent
+                    };
+                }
+            };
+            let mut events = operation.events().ok();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+            let mut received = 0usize;
+            let answer = loop {
+                if cancel.is_set() || std::time::Instant::now() >= deadline {
+                    operation.cancel().await;
+                    break operation.result().await;
+                }
+                if let Some(stream) = &mut events {
+                    match tokio::time::timeout(std::time::Duration::from_millis(100), stream.recv())
+                        .await
+                    {
+                        Ok(Some(alt_ai::Event::Text(text))) => {
+                            received = received.saturating_add(text.len());
+                            if received <= agr_domain::ask::MAX_REPLY_BYTES {
+                                delta(&text);
+                            }
+                        }
+                        Ok(None) => events = None,
+                        _ => {}
+                    }
+                }
+                if let Ok(result) =
+                    tokio::time::timeout(std::time::Duration::from_millis(10), operation.result())
+                        .await
+                {
+                    break result;
+                }
+            };
+            trace.outcome(&answer);
+            match answer.status {
+                FinalStatus::Completed => {
+                    let text = if structured {
+                        answer
+                            .structured
+                            .map(|value| value.to_string())
+                            .unwrap_or_default()
+                    } else {
+                        answer.text
+                    };
+                    if text.len() <= agr_domain::ask::MAX_REPLY_BYTES {
+                        Reply::Answer(text)
+                    } else {
+                        Reply::Failed { retry: false }
+                    }
+                }
+                FinalStatus::Rejected
+                    if answer.diagnostics.contains(&Diagnostic::QueueDeadline) =>
+                {
+                    Reply::Unsent
+                }
+                FinalStatus::Rejected => Reply::UnsentPermanent,
+                FinalStatus::Refused => Reply::Failed { retry: false },
+                _ => Reply::Unknown,
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod ask_tests {
+    use super::*;
+    use agr_platform::testing::TempDirectory;
+
+    #[test]
+    fn answer_assignment_is_tools_off_and_removed_assignment_cannot_dispatch() {
+        let directory = TempDirectory::new();
+        let mut saved = Preferences::default();
+        let mut backend = Backend::new("ask-fixture".into(), Kind::Codex);
+        backend.alias = "ask-fixture".into();
+        backend.grants = Grants::default().with_run_commands(true);
+        saved.put_backend(backend.clone());
+        saved.assign(Task::Answer, &backend.id);
+        saved.set_model(Task::Answer, "fixture-model", None);
+        preferences::save(&directory.0, &saved, preferences::FileState::Ready).unwrap();
+        let service = Service::with_fixture(
+            directory.0.clone(),
+            directory.0.join("global_config.yaml"),
+            |_| panic!("no model dispatch expected"),
+        );
+        let profile = service.question_profile().unwrap();
+        assert_eq!(profile.grants, Grants::default());
+        assert_eq!(
+            service.preferences().backend(&backend.id).unwrap().grants,
+            backend.grants
+        );
+        saved.remove_backend(&backend.id);
+        preferences::save(&directory.0, &saved, preferences::FileState::Ready).unwrap();
+        assert!(service.question_profile().is_none());
+        assert!(matches!(
+            service.question(
+                &profile,
+                "fixture question",
+                "plan",
+                &Cancel::default(),
+                1,
+                |_| {}
+            ),
+            Reply::UnsentPermanent
+        ));
+    }
+}

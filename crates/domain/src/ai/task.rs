@@ -5,6 +5,7 @@ pub const ENABLED_TASKS: &[Task] = &[
     Task::PhotoDescription,
     Task::VideoDescription,
     Task::BuildTriples,
+    Task::Answer,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -114,7 +115,8 @@ impl Task {
                 // alt-ai v5.4.0 has no qualified oMLX image and schema combination.
                 schema: schema && kind != Kind::Omlx,
             }),
-            Task::BuildTriples | Task::Answer => Some(Shape::Text { schema }),
+            Task::BuildTriples => Some(Shape::Text { schema }),
+            Task::Answer => Some(Shape::Text { schema: false }),
         }
     }
 }

@@ -301,6 +301,26 @@ fn request_shape(
     request
 }
 
+/// Qualify the planning schema on the actual tools-off Ask profile.
+pub async fn ask_schema_supported(
+    client: &Client,
+    host: &Host,
+    backend: &Backend,
+    model: &str,
+    effort: Option<Effort>,
+) -> bool {
+    let profile = host.task_profile(backend, model, Task::Answer);
+    let Ok(report) = client.capabilities(&profile, None).await else {
+        return false;
+    };
+    convert(report.support(&request_shape(
+        backend,
+        Shape::Text { schema: true },
+        effort,
+        Task::Answer,
+    ))) == Support::Supported
+}
+
 /// Asks alt-ai once for a backend and model, then answers each task's shape.
 /// Video tasks have no shape and are left out.
 pub async fn support(
@@ -953,7 +973,12 @@ done
             &tasks,
         ));
         for (task, answer) in answers {
-            assert_ne!(answer, Support::Supported, "{task:?}");
+            if task == Task::Answer {
+                // Ask uses the baseline text shape, with locally validated framed replies.
+                assert_eq!(answer, Support::Supported);
+            } else {
+                assert_ne!(answer, Support::Supported, "{task:?}");
+            }
         }
     }
 

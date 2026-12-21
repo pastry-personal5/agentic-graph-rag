@@ -156,6 +156,41 @@ Item {
             tryCompare(retry, "text", "Retry")
         }
 
+        function test_askReferenceRoutesPhotoAndVideoAndRestoresBasicSearch() {
+            const search = createTemporaryObject(searchStub, host)
+            const ask = createTemporaryObject(searchStub, host)
+            const shell = createTemporaryObject(shellFixture, null, {
+                searchController: search, askController: ask, searchDraft: "Tea"
+            })
+            verify(shell)
+            shell.requestActivate()
+            for (const kind of ["photo", "video"]) {
+                const row = {id:kind, title:"Tea " + kind, accounts:[{id:"a",address:"alpha@example.invalid"}],
+                    kind:kind, image:"", localTime:null, instant:null}
+                search.rows = JSON.stringify([row])
+                search.update({search:{status:"ready"}, account:"a", count:1, current:kind,
+                    details:{row:row,findings:[]}})
+                const action = findChild(shell.contentItem, "askAboutItem")
+                tryVerify(() => action && action.visible && action.enabled)
+                action.click()
+                tryCompare(shell, "searchMode", "ask")
+                compare(shell.askReference.id, kind)
+                compare(shell.askReference.accounts, ["a"])
+                shell.askDraft = "Where was it taken?"
+                shell.askAccount = "b"
+                tryCompare(findChild(shell.contentItem,"askSend"), "enabled", false)
+                shell.chooseSearchMode("basic")
+                tryCompare(findChild(shell.contentItem,"searchField"), "text", "Tea")
+                tryCompare(findChild(shell.contentItem,"liveSearchResults"), "count", 1)
+                compare(search.state.account, "a")
+                shell.chooseSearchMode("ask")
+                tryCompare(findChild(shell.contentItem,"questionField"), "text", "Where was it taken?")
+                compare(shell.askReference.id, kind)
+                shell.chooseSearchMode("basic")
+                tryCompare(shell,"searchMode","basic")
+            }
+        }
+
         function test_bulkRemovalOpensTheSharedConfirmation() {
             const search = createTemporaryObject(searchStub, host)
             const shell = createTemporaryObject(shellFixture, null, {searchController: search})

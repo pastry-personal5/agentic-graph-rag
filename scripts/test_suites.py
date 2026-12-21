@@ -70,6 +70,8 @@ SUITES = {
     "viewer": Suite("rust", ("viewer_controller::", "viewer_playback::", "webengine::"), ("src/viewer", "src/webengine.rs"), "Qt build"),
     "qml-corrections": Suite("qml", ("tst_CorrectionSheet.qml",), ("qml/Correction", "tests/tst_CorrectionSheet.qml"), "Qt Quick"),
     "qml-graph": Suite("qml", ("tst_Graph.qml",), ("qml/Graph", "qml/graph-labels.js", "tests/tst_Graph.qml"), "Qt Quick"),
+    "qml-ask": Suite("qml", ("tst_Ask.qml",), ("qml/Ask", "tests/tst_Ask.qml"), "Qt Quick"),
+    "ask": Suite("core", ("ask::", "execution::ask_tests::"), ("crates/domain/src/ask.rs", "crates/workflows/src/ask.rs", "crates/library/src/ask.rs", "crates/ai/src/execution.rs"), "Rust only"),
     "qml-search": Suite("qml", ("tst_LibrarySearch.qml",), ("qml/Search", "qml/BulkRemovalSheet", "tests/tst_LibrarySearch.qml"), "Qt Quick"),
     "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
     "qml-import": Suite("qml", ("tst_ImportJobs.qml",), ("qml/Import", "qml/Job", "qml/GoogleAccountField", "qml/CapturePlaceSheet", "tests/tst_ImportJobs.qml"), "Qt Quick"),
@@ -103,6 +105,7 @@ database("similarity-scale", "disposable_neo4j_scales_similarity_reader", "", "e
 database("db-corrections", "disposable_neo4j_applies_owner_corrections disposable_neo4j_resolves_correction_merge disposable_neo4j_preserves_choices_for_rolled_back_merge_target disposable_neo4j_analyze_respects_owner_correction_races", "crates/library/src/corrections crates/domain/src/corrections.rs")
 database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/library/src/graph crates/domain/src/graph.rs")
 database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
+database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
 database("search-scale", "disposable_neo4j_measures_photo_search", "", "expensive-db")
 database("db-browse", "disposable_neo4j_browses_capture_time", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
@@ -110,6 +113,7 @@ database("db-update", "disposable_neo4j_updates_the_library", "crates/library/sr
 database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
+database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")
 database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx", "", "live-db")
 database("live-ollama", "disposable_neo4j_checks_ollama_photo_input disposable_neo4j_describes_original_takeout_with_ollama disposable_neo4j_analyzes_with_ollama", "", "live-db")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
@@ -320,6 +324,8 @@ class Run:
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
+                        if name == "live-ask":
+                            command.append("--show-output")
                         commands.append(command)
                         if suite.level == "live":
                             result = self.execute(command, log, failures)
@@ -328,7 +334,7 @@ class Run:
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "13-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "14-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

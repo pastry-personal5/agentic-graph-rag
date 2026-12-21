@@ -136,6 +136,26 @@ fn disposable_neo4j_applies_owner_corrections() {
         ),
         vec![vec![json!(false), json!("Canoe")]]
     );
+    let scope = agr_domain::ask::Scope {
+        account: Some("a".into()),
+        anchor: None,
+        zone: "UTC".into(),
+        reference_date: "2026-12-21".into(),
+    };
+    let mut plan = agr_domain::ask::Plan::parse(r#"{"operation":"count","claims":[{"predicate":"depicts","kind":"thing","value":"Canoe"}]}"#).unwrap();
+    let corrected = db.ask_page(&plan, &scope, None).unwrap().value;
+    assert_eq!(corrected.coverage.total, 1);
+    assert_eq!(corrected.rows[0].id, "m");
+    assert_eq!(corrected.facts[0].citations[0].field, "owner");
+    plan.claims[0].value = "Kayak".into();
+    assert_eq!(
+        db.ask_page(&plan, &scope, None)
+            .unwrap()
+            .value
+            .coverage
+            .total,
+        0
+    );
     let writable = library.store();
     let tx = writable.lock(&library.library_id).unwrap();
     let mut findings = vec![

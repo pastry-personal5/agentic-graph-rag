@@ -23,7 +23,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 
 ## Action catalog
 
-**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, the Review setup and undo commands, and **Confirm moves and copies** describe planned workflows. **Open Review** already opens the placeholder.
+**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, **Ask about this item**, the Review setup and undo commands, and **Confirm moves and copies** describe planned workflows. **Open Review** already opens the placeholder.
 
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|
@@ -31,6 +31,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Search | `open_search` | Main window | None | Open the Search destination. |
 | Find photos | `find_photos` | Main window | ⌘F | Open Basic Search in the Search destination and focus the search field. |
 | Ask a question | `ask_a_question` | Main window | None | Open the Ask view in the Search destination and focus the chat composer. |
+| Ask about this item | `ask_about_item` | Basic Search item details | None | Open Ask with the selected photo or video as a visible composer reference, subject to the Ask account scope. [P1-M22](phase-1/phase-1.md#p1-m22--ask) |
 | Open Browse | `open_browse` | Main window | None | Open the library timeline. |
 | Open Traverse | `open_graph` | Main window | None | Open the graph destination. |
 | Show in Graph | `show_in_graph` | Item details | None | Focus the selected photo or video in Traverse. |

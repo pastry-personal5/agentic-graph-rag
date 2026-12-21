@@ -383,7 +383,7 @@ mod tests {
         );
         assert_eq!(
             Task::Answer.shape(Kind::ClaudeCode),
-            Some(Shape::Text { schema: true })
+            Some(Shape::Text { schema: false })
         );
         assert_eq!(
             Task::BuildTriples.shape(Kind::Ollama),
@@ -445,14 +445,14 @@ mod tests {
         assert_eq!(title.effort, Some(Effort::Low));
         assert_eq!(title.revision, 1);
 
-        assert_eq!(
+        assert!(
             resolve(
                 &preferences,
                 Task::Answer,
                 Support::Supported,
                 ENABLED_TASKS
-            ),
-            Err(WaitReason::NotEnabled)
+            )
+            .is_ok()
         );
         assert_eq!(
             resolve(

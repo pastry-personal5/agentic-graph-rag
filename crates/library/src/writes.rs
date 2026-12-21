@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 pub(super) fn advance_visible(transaction: &Transaction<'_>) -> Result<(), Failure> {
     transaction
         .run(
-            "MATCH (l:AGRLibrary {key: 'library'}) SET l.revision = l.revision + 1",
+            "MATCH (l:AGRLibrary {key: 'library'}) SET l.revision = l.revision + 1
+             WITH l MATCH (cache:AGRAnswerCache) DELETE cache",
             json!({}),
         )
         .map(|_| ())
@@ -22,7 +23,8 @@ pub(super) fn advance_suppression(transaction: &Transaction<'_>) -> Result<(), F
     transaction
         .run(
             "MATCH (l:AGRLibrary {key: 'library'})
-             SET l.revision = l.revision + 1, l.suppression_revision = l.suppression_revision + 1",
+             SET l.revision = l.revision + 1, l.suppression_revision = l.suppression_revision + 1
+             WITH l MATCH (cache:AGRAnswerCache) DELETE cache",
             json!({}),
         )
         .map(|_| ())

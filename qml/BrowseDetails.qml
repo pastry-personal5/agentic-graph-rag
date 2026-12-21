@@ -12,6 +12,8 @@ Item {
     required property bool upgradeRequired
     readonly property var view: JSON.parse(controller.view)
     property bool searchMode: false
+    property bool askAvailable: false
+    signal askRequested(var media)
     property bool graphAvailable: false
     property bool similarityAvailable: false
     signal findSimilar(string media, string account)
@@ -328,6 +330,17 @@ Item {
                         icon.source: "icons/search.png"
                         text: qsTr("Find similar photos")
                         onClicked: root.findSimilar(root.photo.id, root.view.account ?? "")
+                    }
+
+                    ShellButton {
+                        objectName: "askAboutItem"
+                        visible: root.askAvailable && Boolean(root.photo) && !root.view.bulkSelection
+                        quiet: true
+                        compact: true
+                        icon.source: "icons/ask.png"
+                        text: qsTr("Ask about this item")
+                        onClicked: root.askRequested({id:root.photo.id, title:root.photo.title || root.photo.localTime, image:root.photo.image,
+                            accounts:(root.photo.accounts ?? []).map(a => a.id)})
                     }
 
                     ShellButton {

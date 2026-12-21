@@ -170,6 +170,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "11-populated" => (11, true),
         "12-populated" => (12, true),
         "13-populated" => (13, true),
+        "14-populated" => (14, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -279,6 +280,14 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                 values:[i IN range(0,383) | CASE WHEN i = 0 THEN 1.0 ELSE 0.0 END]})",
             );
         }
+        if from >= 14 {
+            fixture.query(
+                "MATCH (m:AGRMedia {id:'m'})
+                 SET m.owner_title = 'Owner title'
+                 CREATE (:AGROwnerEdit {id:'prior-owner-title', media_id:m.id,
+                     kind:'title', value:m.owner_title, created_ms:1})-[:AGR_EDIT_OF]->(m)",
+            );
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
@@ -305,6 +314,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             9 | 10 => 534,
             11 | 12 => 535,
             13 => 536,
+            14 => 537,
             _ if populated => 5,
             _ => 0,
         }
@@ -361,6 +371,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_owner_edit_id",
             "DROP CONSTRAINT agr_owner_edit_id",
             "AGROwnerEdit",
+        ),
+        14 => (
+            "agr_question_attempt_id",
+            "DROP CONSTRAINT agr_question_attempt_id",
+            "AGRQuestionAttempt",
         ),
         _ => (
             "agr_media_unknown",
@@ -596,7 +611,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=13 => 521,
+            3 | 5..=14 => 521,
             _ => 1,
         };
         assert_eq!(

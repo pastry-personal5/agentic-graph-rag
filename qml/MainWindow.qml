@@ -14,6 +14,15 @@ ScaffoldWindow {
     required property var openPanel
     property var browseController: null
     property var searchController: null
+    property var askController: null
+    property string searchMode: "basic"
+    property string askDraft: ""
+    property string askAccount: ""
+    property var askReference: null
+    property real askScroll: 0
+    property real basicSearchScroll: 0
+    property var askDisclosures: ({})
+    readonly property bool askActive: searchActive && searchMode === "ask" && askController !== null
     property var similarityController: null
     property bool similarityActive: false
     property real textSearchScroll: 0
@@ -32,7 +41,7 @@ ScaffoldWindow {
     readonly property bool searchActive: destinations[selectedDestination].id === "open_search"
     readonly property bool findAvailable: mainCommandsAvailable && libraryState === "ready"
         && searchController !== null && !importUpgrade
-    readonly property bool searchHasFocus: mainCommandsAvailable && searchActive && !browserOpen
+    readonly property bool searchHasFocus: mainCommandsAvailable && searchActive && !askActive && !browserOpen
         && (workspace.listItem as SearchResults)?.resultsHaveFocus === true
     readonly property bool correctionsAvailable: libraryState === "ready" && !importUpgrade
         && typeof browseController?.openCorrection === "function"
@@ -247,11 +256,13 @@ ScaffoldWindow {
             textSearchScroll = (workspace.listItem as SearchResults)?.scrollPosition() ?? 0
         browserOpen = false
         similarityActive = true
+        searchMode = "basic"
         selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
         similarityController.findSimilar(media, account)
     }
 
     function returnToTextSearch(focusQuery: bool): void {
+        chooseSearchMode("basic")
         const wasSimilar = similarityActive
         similarityActive = false
         Qt.callLater(() => {
@@ -260,6 +271,26 @@ ScaffoldWindow {
             if (focusQuery)
                 focusSearch()
         })
+    }
+
+    function chooseSearchMode(mode: string): void {
+        if (mode === searchMode)
+            return
+        if (mode === "ask") {
+            basicSearchScroll = (workspace.listItem as SearchResults)?.scrollPosition() ?? 0
+            searchMode = "ask"
+            Qt.callLater(() => (workspace.contentItem as AskChat)?.focusComposer())
+        } else {
+            searchMode = "basic"
+            Qt.callLater(() => (workspace.listItem as SearchResults)?.restoreScroll(basicSearchScroll))
+        }
+    }
+
+    function askAboutItem(media: var): void {
+        if (!askController || !media?.id)
+            return
+        askReference = media
+        chooseSearchMode("ask")
     }
 
     function focusSearch(): void {
@@ -283,6 +314,11 @@ ScaffoldWindow {
                 }
                 selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
                 returnToTextSearch(true)
+            } else if (command === "ask_a_question" && findAvailable && askController) {
+                browserOpen = false
+                selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
+                chooseSearchMode("ask")
+                Qt.callLater(() => (workspace.contentItem as AskChat)?.focusComposer())
             } else if (command === "open_google_photos") {
                 openBrowser()
             } else if (command === "close_google_photos") {
@@ -734,6 +770,41 @@ ScaffoldWindow {
     }
 
     Component {
+        id: searchViewBarPane
+        WorkspaceViewBar {
+            objectName: "searchViewBar"
+            selectedView: root.searchMode
+            views: [
+                {id: "basic", name: "basicSearchMode", label: qsTr("Basic Search"), icon: "icons/search.png"},
+                {id: "ask", name: "askMode", label: qsTr("Ask"), icon: "icons/ask.png"}
+            ]
+            enabledViews: !root.importUpgrade
+            onChosen: mode => root.chooseSearchMode(mode)
+        }
+    }
+
+    Component {
+        id: askPane
+        AskChat {
+            controller: root.askController
+            draft: root.askDraft
+            account: root.askAccount
+            reference: root.askReference
+            savedScroll: root.askScroll
+            disclosureState: root.askDisclosures
+            onDraftEdited: value => root.askDraft = value
+            onAccountEdited: value => root.askAccount = value
+            onReferenceRemoved: root.askReference = null
+            onScrollSaved: value => root.askScroll = value
+            onDisclosureEdited: states => root.askDisclosures = states
+            onSettingsRequested: {
+                settings.selectedCategory = "taskSettings"
+                root.run("open_settings", null)
+            }
+        }
+    }
+
+    Component {
         id: searchResultsPane
         SearchResults {
             controller: root.activeSearchController
@@ -751,6 +822,8 @@ ScaffoldWindow {
             canRemove: root.jobsAvailable && !root.importUpgrade
             onDraftEdited: value => root.searchDraft = value
             similarityAvailable: root.similarityController !== null
+            askAvailable: root.askController !== null && !root.importUpgrade
+            onAskRequested: media => root.askAboutItem(media)
             onFindSimilar: (media, account) => root.showSimilar(media, account)
             onBackToSearch: root.returnToTextSearch(true)
             onGoToIndex: root.run("open_index", null)
@@ -1149,10 +1222,12 @@ ScaffoldWindow {
                             : root.importActive ? importPanes.importViewBarPane
                             : root.analysisActive ? analyzePanes.analysisViewBarPane
                             : root.updateActive ? updatePanes.updateViewBarPane
-                            : root.statusActive ? statusViewBarPane : null
+                            : root.statusActive ? statusViewBarPane
+                            : root.searchActive && root.askController ? searchViewBarPane : null
                         sidePanel: visible && root.browseActive && root.browseController
                             && !browsePanes.showingRemoved && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
                         listContent: !visible ? null
+                            : root.askActive ? null
                             : root.searchActive && root.searchController ? searchResultsPane
                             : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? null : browsePanes.browseListPane)
                             : root.updateActive ? (root.jobsAvailable && root.updateView === "history" ? updatePanes.updateListPane : null)
@@ -1160,7 +1235,8 @@ ScaffoldWindow {
                             : root.analysisActive ? (root.jobsAvailable && root.analysisView === "history" ? analyzePanes.analysisListPane : null)
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
                             : root.graphActive || root.statusActive ? null : root.destinationList
-                        destinationContent: root.searchActive && root.searchController ? searchContentPane
+                        destinationContent: root.askActive ? askPane
+                            : root.searchActive && root.searchController ? searchContentPane
                             : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane : browsePanes.browseDetailsPane)
                             : root.graphActive && root.graphAvailable ? graphPane
                             : root.statusActive ? statusContentPane

@@ -100,6 +100,7 @@ This section covers current and planned components. Use these names and labels i
 | Question mode | Ask | `askMode` | `ask_mode` | Opens the chat for asking questions about the library. |
 | Search field | Search photos | `searchField` | `search_field` | Input for a photo search query. |
 | Question field | Ask a question | `questionField` | `question_field` | Multiline composer fixed below the chat transcript. |
+| Ask media reference | — | `askMediaReference` | `ask_media_reference` | Optional selected photo or video attached to a question. |
 | Ask transcript | — | `askTranscript` | `ask_transcript` | Scrollable messages, answers, and their evidence. |
 | Reasoning disclosure | Reasoning | `askReasoning` | `ask_reasoning` | The current activity and a summary of the verified investigation for one reply. |
 | Search results | Search results | `liveSearchResults` | `live_search_results` | Photos and videos that match the saved-text query. The synthetic preview uses `searchResults`. |

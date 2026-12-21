@@ -9,6 +9,9 @@ fn main() {
         "qml/LibraryConfirmation.qml",
         "qml/FindPhotos.qml",
         "qml/SearchContent.qml",
+        "qml/AskChat.qml",
+        "qml/AskTurn.qml",
+        "qml/AskCitation.qml",
         "qml/SearchResults.qml",
         "qml/GraphWorkspace.qml",
         "qml/GraphToolbar.qml",
@@ -98,6 +101,7 @@ fn main() {
     .qrc_resources(
         [
             "search",
+            "ask",
             "browse",
             "graph",
             "import",
@@ -145,6 +149,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         builder = builder
             .file("src/browse_controller.rs")
+            .file("src/ask_controller.rs")
             .file("src/graph_controller.rs")
             .file("src/browse_images.rs")
             .cpp_file("src/browse_images.cpp")

@@ -142,6 +142,13 @@ Native.MenuBar {
         }
 
         Native.MenuItem {
+            text: qsTr("Ask a question")
+            role: Native.MenuItem.NoRole
+            enabled: root.shell.findAvailable && root.shell.askController !== null
+            onTriggered: root.shell.run("ask_a_question", null)
+        }
+
+        Native.MenuItem {
             text: qsTr("Open Google Photos")
             role: Native.MenuItem.NoRole
             enabled: root.shell.openBrowserAvailable

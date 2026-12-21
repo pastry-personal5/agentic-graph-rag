@@ -2,6 +2,7 @@
 //! combine the library, Takeout source, AI and media ports, and link no Qt.
 
 pub mod analyze;
+pub mod ask;
 pub mod describe;
 pub mod import;
 mod index;

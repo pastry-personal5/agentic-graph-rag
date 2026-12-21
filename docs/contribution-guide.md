@@ -107,13 +107,14 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-browse` | Capture order, account filters, date tree, snapshot isolation and query plans. |
 | `db-graph`, `graph-scale` | Graph projection, filters, provenance, bounded paging, observed account order, and the explicit 100,000-item synthetic Traverse benchmark. |
 | `db-search`, `search-scale` | Saved-text matching, ranked paging, and the explicit 100,000-item synthetic Search benchmark. |
+| `db-ask` | Account-scoped matching and citations, scripted Ask investigation, revision refresh, answer reuse and question attempts. |
 
 | `db-update`, `db-restart` | Viewer reconciliation, timeline edges, foreground worker and service restart. |
 | `db-removal` | Item and bulk removal, suppression, reimport, and private asset cleanup. |
-| `live-ollama`, `live-omlx`, `live-geoapify` | Explicit live connector/provider qualification. |
+| `live-ollama`, `live-omlx`, `live-ask`, `live-geoapify` | Explicit live connector/provider qualification. |
 | `scale` | 100,000-item synthetic viewer chain measurement, run explicitly when applicable. |
 
-For example, `make test-focused SUITES=db-describe,db-analysis` verifies both AI workflows with deterministic replies. `make test-focused SUITES=db-upgrade` verifies a `13-populated` library through an offline backup and upgrade. Set `AGR_FIXTURE_FROM` to another supported fixture version (`1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, `6-populated`, `7-populated`, `8-populated`, `9-populated`, `10-populated`, `11-populated`, or `12-populated`) to test that upgrade. The supported current library schema is 14.
+For example, `make test-focused SUITES=db-describe,db-analysis` verifies both AI workflows with deterministic replies. `make test-focused SUITES=db-upgrade` verifies a `14-populated` library through an offline backup and upgrade to schema 15. Set `AGR_FIXTURE_FROM` to another supported fixture version (`1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, `6-populated`, `7-populated`, `8-populated`, `9-populated`, `10-populated`, `11-populated`, `12-populated`, or `13-populated`) to test that upgrade.
 
 Live backend suites need a running qualified loopback model. The Ollama default is `http://127.0.0.1:8186`, overridden by `AGR_FIXTURE_OLLAMA_ENDPOINT`. `AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT` selects an additional loopback fixture with an unqualified digest. The oMLX defaults are `http://127.0.0.1:8196` and `Qwen4-35B-A3B-oQ6e-mtp`, overridden by `AGR_FIXTURE_OMLX_ENDPOINT` and `AGR_FIXTURE_OMLX_MODEL`. Set `OMLX_API_KEY` when the isolated oMLX fixture requires authentication. Local inference calls are unmetered by the app. [Backend qualification](phase-1/milestone-15-analyze-architecture.md#ollama-validation)
 

@@ -13,6 +13,8 @@ ColumnLayout {
     required property bool upgradeRequired
     property bool graphAvailable: false
     property bool similarityAvailable: false
+    property bool askAvailable: false
+    signal askRequested(var media)
     readonly property var similarity: view.search?.similar ?? null
     signal findSimilar(string media, string account)
     signal backToSearch()
@@ -167,6 +169,8 @@ ColumnLayout {
         searchMode: true
         graphAvailable: root.graphAvailable
         similarityAvailable: root.similarityAvailable
+        askAvailable: root.askAvailable
+        onAskRequested: media => root.askRequested(media)
         onFindSimilar: (id, account) => root.findSimilar(id, account)
         correctionsAvailable: root.correctionsAvailable
         onCorrectRequested: (media, source) => root.correctRequested(media, source)
