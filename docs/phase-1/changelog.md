@@ -6,6 +6,8 @@ History of Phase 1 changes. Current owner decisions and deferred choices are rec
 
 ## Entries
 
+- 2026-12-21 — Completed P1-M33 at the owner's request. Native relaunches with a disposable library restored the window position and size, bottom pane height and selected tab, and Search and Browse list widths from the scratch `layout.ini`. [Closeout validation](milestone-33-gui-polish-overview.md#closeout-validation)
+
 - 2026-12-21 — Completed P1-M42 after automated, disposable Neo4j, and live oMLX validation. The desktop CLI verified seven-day retention and the feedback lifecycle. The recovery fixture reconstructed a missing Analyze publication event exactly once without another inference call. [Implementation evidence](milestone-42-ai-request-response-storage-overview.md#implementation-evidence)
 
 - 2026-12-21 — The owner exempted live Ollama tests throughout Phases 1 and 2, including P1-M64, after M42 captured a pre-existing incomplete Describe result at the local model's prediction limit. [Validation scope](../contribution-guide.md#test-scope-by-milestone)

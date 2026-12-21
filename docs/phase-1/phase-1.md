@@ -170,13 +170,13 @@ Notes: Completed on alt-ai v5.1.0 (`251ea0d`). An oMLX row listed its model, ans
 
 ### P1-M33 — GUI Polish
 
-Status: In progress
+Status: Done
 
 Goal: Fix small main window issues the owner reports, starting with centered bottom pane tab titles and a layout restored across sessions.
 
 Plan: [Overview](milestone-33-gui-polish-overview.md) · [Architecture](milestone-33-gui-polish-architecture.md)
 
-Notes: Stays open for more owner requests. Runs before P1-M13. [Owner decisions](milestone-33-gui-polish-overview.md#owner-decisions)
+Notes: Closed at the owner's request after the native relaunch verified window geometry, bottom pane state, and Search and Browse list widths with a disposable library. [Acceptance evidence](milestone-33-gui-polish-overview.md#closeout-validation)
 
 ### P1-M13 — Recoverable AI Tasks and Call Limits
 

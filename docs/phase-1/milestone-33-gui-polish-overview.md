@@ -1,8 +1,8 @@
 # P1-M33 — GUI Polish Overview
 
-Status: In progress
+Status: Done
 
-Small fixes the owner asks for while using the main window. The milestone stays open for more requests, and only the owner closes it.
+Polish the main window's bottom pane, restore the layout across launches, and add deletion controls to Import History.
 
 Plan: [Architecture](milestone-33-gui-polish-architecture.md)
 
@@ -15,7 +15,7 @@ Recorded on 2026-12-17.
 - Save the bottom pane height as its distance from the window bottom, so it holds when the window size changes.
 - Save the layout with Qt's `Settings` type in `layout.ini`, in the private settings folder next to `preferences.sqlite3`. No new dependency and no database migration.
 - Keep the hover box of a bottom pane tab inside the strip, below its top line. Before the centering fix it reached above the strip, and after it the box still covered the line.
-- Keep the milestone open after these items.
+- Keep the milestone open after these items. On 2026-12-21, the owner requested completion.
 
 ## Scope
 
@@ -31,7 +31,7 @@ Out of scope: restoring full screen or a zoomed window, the Settings window's la
 - [x] A hover capture with the pane collapsed shows the strip's top line above the hovered tab's box.
 - [x] A Qt Quick test saves a layout to a temporary `layout.ini`, opens a new window with it, and finds the bottom pane height, expanded state, tab, list widths, and window size restored, and an off-screen position ignored.
 - [x] On the target Mac, Retina Peekaboo crops show the tab titles centered between the strip's top edge and the selection line.
-- [ ] On the target Mac, with a scratch settings folder, change all four parts of the layout, quit, and relaunch. The layout returns, `layout.ini` is in the scratch folder, and nothing new appears in `~/Library/Preferences`.
+- [x] On the target Mac, with a scratch settings folder, change all four parts of the layout, quit, and relaunch. The layout returns, `layout.ini` is in the scratch folder, and nothing new appears in `~/Library/Preferences`.
 - [x] Run the [required validation](../contribution-guide.md#required-validation) and update the GUI and user guide docs.
 - [x] In **Import history**, verify the renamed sidebar entry, the bitmap trash button, and the confirmation dialog on macOS. Cancel keeps the entry and Delete removes it from the list.
 - [x] Verify against disposable Neo4j that deletion persists across queue reopen and an unfinished import can still complete.
@@ -52,3 +52,9 @@ Recorded on 2026-12-17.
 - **Hover box.** A display capture of a hovered **Jobs** tab with the pane collapsed showed the box painting over the strip's 1-pixel top line. With a 1-pixel top padding on the tab bar, the line stays visible and the box starts below it. Expanded, the box starts below the divider.
 - **Saved layout.** With a scratch settings folder, the app wrote `layout.ini` there. After moving and resizing the window, opening **Jobs**, and dragging the divider up 100 points, `bottomHeight` became 322. A relaunch restored the position, size, expanded pane, **Jobs** tab and height. `~/Library/Preferences` gained no file.
 - **Not checked live.** List pane widths, because the scratch folder had no library and no destination showed a list pane. The Qt Quick test covers the round trip. The off-screen position fallback and the rule that full screen keeps the last windowed frame are also covered only by tests or code review.
+
+### Closeout validation
+
+On 2026-12-21, all 20 tests in `tst_MainWindow.qml` passed, including tab-strip geometry, per-destination list widths, and restoring the saved layout. `make check` passed with 429 tests and 76 skips (`target/test-runs/run-j3i6gqec/report.json`). The disposable `db-history` scenario passed after allowing the fixture to open its isolated loopback ports (`target/test-runs/run-e1uy4xwj/report.json`).
+
+On the target Mac with a seeded disposable Neo4j library, Peekaboo verified the Search and Browse list panes restored to 364 points and the bottom pane reopened at 246 points with Jobs selected. A subsequent relaunch restored the resized native window at x = −1800, y = 73 with a frame of 1600 × 980 points. The app saved `layout.ini` in the scratch settings folder and created no app preference file in `~/Library/Preferences`. The fixture app and Neo4j service were stopped afterward.

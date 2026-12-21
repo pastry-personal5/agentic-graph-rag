@@ -1,6 +1,6 @@
 # P1-M33 — GUI Polish Architecture
 
-Status: In progress
+Status: Done
 
 How the tab centering fix and the saved layout reach QML and the settings controller. Decisions are in the [overview](milestone-33-gui-polish-overview.md#owner-decisions).
 
