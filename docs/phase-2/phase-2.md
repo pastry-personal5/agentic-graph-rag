@@ -42,6 +42,14 @@ Delivered task cards with a wide backend/model tree, reasoning effort and status
 
 [Overview](milestone-01-ai-task-settings-polish-overview.md) · [Acceptance evidence](milestone-01-ai-task-settings-polish-overview.md#acceptance-evidence) · [Architecture](milestone-01-ai-task-settings-polish-architecture.md)
 
+### P2-M2 — Relaxed AI Qualification
+
+Status: Done
+
+Enabled opt-in one-shot inference on the implemented backend paths when exact model-specific qualification is missing, and verified both oMLX preset IDs through disposable live workflows.
+
+[Overview](milestone-02-relaxed-ai-qualification-overview.md) · [Architecture](milestone-02-relaxed-ai-qualification-architecture.md)
+
 ### P2-M17 — SQLite Preferences
 
 Status: Done

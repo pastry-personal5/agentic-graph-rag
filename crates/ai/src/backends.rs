@@ -98,7 +98,7 @@ impl Host {
 
     /// The app's one alt-ai client, with the oMLX key resolver.
     pub fn client(&self) -> Client {
-        Client::with_credentials(Arc::new(Keys(self.config.clone())))
+        Client::with_credentials(Arc::new(Keys(self.config.clone()))).allow_unqualified_one_shot()
     }
 
     /// Checks a typed or picked profile home, including the filesystem.
@@ -455,13 +455,13 @@ pub async fn support_evidence(
     results
 }
 
-/// The owner chose to treat a baseline or verified answer as supported
-/// whatever the readiness stages say, because a capability check sends no
-/// content and leaves inference unknown. **Test Backend** shows readiness.
+/// Treat baseline, verified and explicitly admitted unqualified answers as
+/// supported. A capability check sends no content and leaves inference unknown.
+/// **Test Backend** shows readiness.
 pub fn convert(answer: Result<alt_ai::Support, alt_ai::Error>) -> Support {
     use alt_ai::{Support as S, UnknownReason as U, UnsupportedReason as N};
     match answer {
-        Ok(S::Baseline | S::Verified) => Support::Supported,
+        Ok(S::Baseline | S::Verified | S::AllowedUnqualified) => Support::Supported,
         Ok(S::Unsupported(reason)) => Support::Unsupported(match reason {
             N::NoConnectorPath => Unsupported::NoConnectorPath,
             N::ProfilePolicy => Unsupported::ProfilePolicy,
@@ -477,6 +477,10 @@ pub fn convert(answer: Result<alt_ai::Support, alt_ai::Error>) -> Support {
             U::Ambiguous(_) => Unknown::Ambiguous,
             _ => Unknown::Unrecognized,
         }),
+        Err(
+            alt_ai::Error::CapabilityUnavailable(_)
+            | alt_ai::Error::CapabilityCombinationUnavailable(_),
+        ) => Support::Unknown(Unknown::Unqualified),
         Err(alt_ai::Error::InvalidProfile) => Support::Unknown(Unknown::InvalidProfile),
         Err(alt_ai::Error::InvalidRequest) => Support::Unknown(Unknown::InvalidRequest),
         Err(alt_ai::Error::ConnectorUnavailable) => Support::Unknown(Unknown::ConnectorUnavailable),
@@ -788,6 +792,7 @@ done
         let cases = [
             (Ok(S::Baseline), Support::Supported),
             (Ok(S::Verified), Support::Supported),
+            (Ok(S::AllowedUnqualified), Support::Supported),
             (
                 Ok(S::Unsupported(N::NoConnectorPath)),
                 Support::Unsupported(Unsupported::NoConnectorPath),
@@ -924,7 +929,7 @@ done
     }
 
     #[test]
-    fn answers_task_support_across_qualified_codex_versions() {
+    fn allows_unqualified_codex_models_efforts_and_versions() {
         let fixture = fixture();
         let client = fixture.host.client();
         let row = codex_row(&fixture);
@@ -951,17 +956,14 @@ done
                 answers,
                 [
                     (Task::PhotoDescription, Support::Supported),
-                    (
-                        Task::PhotoDescription,
-                        Support::Unknown(Unknown::Unqualified)
-                    ),
+                    (Task::PhotoDescription, Support::Supported),
                     (Task::Answer, Support::Supported),
                 ],
                 "{version}"
             );
         }
         let other = block_on(support(&client, &fixture.host, &row, "plain", &tasks));
-        assert_eq!(other[0].1, Support::Unknown(Unknown::Unqualified));
+        assert_eq!(other[0].1, Support::Supported);
 
         fake_codex(&fixture, "1.0.0");
         let unqualified = Backend { revision: 3, ..row };
@@ -973,12 +975,7 @@ done
             &tasks,
         ));
         for (task, answer) in answers {
-            if task == Task::Answer {
-                // Ask uses the baseline text shape, with locally validated framed replies.
-                assert_eq!(answer, Support::Supported);
-            } else {
-                assert_ne!(answer, Support::Supported, "{task:?}");
-            }
+            assert_eq!(answer, Support::Supported, "{task:?}");
         }
     }
 

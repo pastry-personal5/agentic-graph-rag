@@ -359,20 +359,18 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
     let mut backend = ai::Backend::new("synthetic-local".into(), kind);
     backend.alias = format!("fixture-{}", kind.code());
     backend.think = check_labels;
-    let (endpoint_variable, default_endpoint, unqualified_variable) = match kind {
-        ai::Kind::Omlx => ("AGR_FIXTURE_OMLX_ENDPOINT", "http://127.0.0.1:8196", None),
-        _ => (
-            "AGR_FIXTURE_OLLAMA_ENDPOINT",
-            "http://127.0.0.1:8186",
-            Some("AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT"),
-        ),
+    let (endpoint_variable, default_endpoint) = match kind {
+        ai::Kind::Omlx => ("AGR_FIXTURE_OMLX_ENDPOINT", "http://127.0.0.1:8196"),
+        _ => ("AGR_FIXTURE_OLLAMA_ENDPOINT", "http://127.0.0.1:8186"),
     };
-    let qualified_endpoint =
+    backend.endpoint =
         std::env::var(endpoint_variable).unwrap_or_else(|_| default_endpoint.to_owned());
-    let unqualified = live
-        .then(|| unqualified_variable.and_then(|name| std::env::var(name).ok()))
-        .flatten();
-    backend.endpoint = unqualified.as_ref().unwrap_or(&qualified_endpoint).clone();
+    if live
+        && kind == ai::Kind::Ollama
+        && let Ok(alternate) = std::env::var("AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT")
+    {
+        backend.endpoint = alternate;
+    }
     preferences.put_backend(backend.clone());
     if live {
         preferences.assign(Task::PhotoDescription, &backend.id);
@@ -421,24 +419,7 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
     }
     queue.start(&job).unwrap();
     queue.run_next().unwrap();
-    if unqualified.is_some() {
-        let waiting = queue.store().job(&job.id).unwrap().unwrap();
-        assert_eq!(waiting.state, State::Stopped);
-        assert!(
-            matches!(waiting.reason, Some(Reason::Wait(_))),
-            "{waiting:?}"
-        );
-        assert_eq!(
-            fixture.query("MATCH (a:AGRAttempt) RETURN count(a)"),
-            [[json!(0)]]
-        );
-        backend.endpoint = qualified_endpoint;
-        preferences.put_backend(backend);
-        agr_ai::preferences::save(&prefs, &preferences, agr_ai::preferences::FileState::Ready)
-            .unwrap();
-        queue.resume(&job.id, waiting.generation).unwrap();
-        queue.run_next().unwrap();
-    } else if !live {
+    if !live {
         let stopped = queue.store().job(&job.id).unwrap().unwrap();
         assert_eq!(
             (stopped.state, stopped.reason),

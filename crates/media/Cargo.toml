@@ -13,8 +13,8 @@ serde_json = "1"
 [dev-dependencies]
 agr-domain = { path = "../domain", features = ["test-support"] }
 agr-platform = { path = "../platform", features = ["test-support"] }
-# alt-ai v5.4.0, used only to mirror the connector's acceptance in tests.
-alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "9c9c14115852b591e95dca3f53d2654811230868" }
+# alt-ai v5.4.0 with relaxed one-shot qualification, used only to mirror the connector's acceptance in tests.
+alt-ai = { git = "https://github.com/pastry-personal5/alt-ai", rev = "c25e9439b1b8ac07646709d2e2caab5ee1536bb2" }
 
 [build-dependencies]
 cc = "1.2"

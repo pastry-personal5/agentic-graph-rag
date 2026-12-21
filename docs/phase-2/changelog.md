@@ -6,6 +6,10 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-21 — Completed P2-M2 with the relaxed one-shot alt-ai pin, passing adapter and aggregate checks, 15 disposable scenarios, and five live oMLX scenarios using the owner's two preset IDs. [Validation evidence](milestone-02-relaxed-ai-qualification-overview.md#validation-evidence)
+
+- 2026-12-21 — Planned P2-M2 at the owner's request. Relax one-shot model qualification across all four AI backend types and publish the updated alt-ai dependency revision. [Owner decision](milestone-02-relaxed-ai-qualification-overview.md#owner-decision)
+
 - 2026-12-21 — Completed P2-M1 with atomic backend/model selection, the radio-selected copy action, SQLite round-trip coverage and native Settings qualification at minimum and wider window sizes. [Acceptance evidence](milestone-01-ai-task-settings-polish-overview.md#acceptance-evidence)
 
 - 2026-12-21 — Planned P2-M1 at the owner’s request. Redesign AI Task settings with per-task cards, a three-level backend and model tree, and a radio-selected source task for copying its backend and model to every task. [Owner decisions](milestone-01-ai-task-settings-polish-overview.md#owner-decisions)

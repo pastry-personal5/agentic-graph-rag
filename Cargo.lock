@@ -158,7 +158,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 [[package]]
 name = "alt-ai"
 version = "5.4.0"
-source = "git+https://github.com/pastry-personal5/alt-ai?rev=9c9c14115852b591e95dca3f53d2654811230868#9c9c14115852b591e95dca3f53d2654811230868"
+source = "git+https://github.com/pastry-personal5/alt-ai?rev=c25e9439b1b8ac07646709d2e2caab5ee1536bb2#c25e9439b1b8ac07646709d2e2caab5ee1536bb2"
 dependencies = [
  "jsonschema",
  "libc",
