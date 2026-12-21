@@ -11,6 +11,7 @@ use agr_domain::{
 };
 mod archives;
 use archives::{BlockFile, EntryKind, PartState, TarStream};
+use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use std::{
     borrow::Cow,
@@ -490,38 +491,56 @@ fn check_account_files(
     expected: &Account,
     limits: &Limits,
 ) -> Result<(), Interruption> {
-    let mut pending = vec![root.to_path_buf()];
-    let mut found = false;
-    while let Some(directory) = pending.pop() {
+    let mut pending = vec![(root.to_path_buf(), 0usize)];
+    let mut visited = 0usize;
+    let mut found = 0usize;
+    while let Some((directory, depth)) = pending.pop() {
         if limits.cancel.is_set() {
             return Err(Interruption::NotRunning);
         }
         for entry in fs::read_dir(&directory).map_err(|_| Interruption::SourceUnavailable)? {
+            visited += 1;
+            if visited > limits.entries {
+                return Err(Interruption::LimitExceeded);
+            }
             let entry = entry.map_err(|_| Interruption::SourceUnavailable)?;
             let kind = entry
                 .file_type()
                 .map_err(|_| Interruption::SourceUnavailable)?;
             if kind.is_dir() {
-                pending.push(entry.path());
+                let child_depth = depth + 1;
+                if child_depth > limits.depth {
+                    return Err(Interruption::LimitExceeded);
+                }
+                pending.push((entry.path(), child_depth));
             } else if kind.is_file() && entry.file_name() == "account.yaml" {
-                found = true;
+                found += 1;
+                let metadata = entry
+                    .metadata()
+                    .map_err(|_| Interruption::SourceUnavailable)?;
+                if metadata.len() > limits.sidecar_bytes {
+                    return Err(Interruption::LimitExceeded);
+                }
                 let contents = fs::read_to_string(entry.path())
                     .map_err(|_| Interruption::SourceUnavailable)?;
-                if let Some(value) = contents.lines().find_map(|line| {
-                    line.strip_prefix("account:")
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                }) {
-                    if let Ok(account) = Account::from_google_input(value)
-                        && account.key != expected.key
-                    {
-                        return Err(Interruption::AccountConflict);
-                    }
+                let account_file: AccountFile = serde_saphyr::from_str(&contents)
+                    .map_err(|_| Interruption::AccountFileMissing)?;
+                let account = Account::from_google_input(&account_file.account)
+                    .map_err(|_| Interruption::AccountFileMissing)?;
+                if account.key != expected.key {
+                    return Err(Interruption::AccountConflict);
                 }
             }
         }
     }
-    found.then_some(()).ok_or(Interruption::AccountFileMissing)
+    (found > 0)
+        .then_some(())
+        .ok_or(Interruption::AccountFileMissing)
+}
+
+#[derive(Deserialize)]
+struct AccountFile {
+    account: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]

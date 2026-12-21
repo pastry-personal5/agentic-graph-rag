@@ -219,6 +219,55 @@ fn only_a_stated_exporter_can_conflict() {
     }
 }
 
+#[test]
+fn extracted_folder_account_metadata_is_found_and_matched_recursively() {
+    let directory = TempDirectory::new();
+    write_folder(&directory.0, &sample());
+    let account = Account::new("Owner@example.com").unwrap();
+    let nested = directory.0.join("Takeout/Google Photos/Album/account.yaml");
+    fs::create_dir_all(nested.parent().unwrap()).unwrap();
+    fs::write(
+        &nested,
+        "  account: \"owner@EXAMPLE.com\"  # export owner\n",
+    )
+    .unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source.check_account_files(&account).unwrap();
+
+    fs::write(&nested, "account: owner\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    source
+        .check_account_files(&Account::new("owner@gmail.com").unwrap())
+        .unwrap();
+
+    fs::write(&nested, "account: someone-else@example.com\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    assert_eq!(
+        source.check_account_files(&account),
+        Err(Interruption::AccountConflict)
+    );
+}
+
+#[test]
+fn extracted_folder_requires_a_readable_account_value() {
+    let directory = TempDirectory::new();
+    write_folder(&directory.0, &sample());
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    let account = Account::new("owner@example.com").unwrap();
+    assert_eq!(
+        source.check_account_files(&account),
+        Err(Interruption::AccountFileMissing)
+    );
+    let metadata = directory.0.join("Takeout/Google Photos/account.yaml");
+    fs::create_dir_all(metadata.parent().unwrap()).unwrap();
+    fs::write(metadata, "owner: owner@example.com\n").unwrap();
+    let source = open(Selection::Folder(directory.0.clone())).unwrap();
+    assert_eq!(
+        source.check_account_files(&account),
+        Err(Interruption::AccountFileMissing)
+    );
+}
+
 /// Replace bytes while keeping the path, size and modification time.
 fn tamper(path: &Path, change: impl FnOnce(&mut Vec<u8>)) {
     let modified = fs::metadata(path).unwrap().modified().unwrap();

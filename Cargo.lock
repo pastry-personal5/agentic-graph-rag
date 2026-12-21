@@ -105,6 +105,8 @@ dependencies = [
  "agr-platform",
  "cc",
  "flate2",
+ "serde",
+ "serde-saphyr",
  "sha2",
  "tar",
  "zip",
