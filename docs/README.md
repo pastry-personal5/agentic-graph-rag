@@ -8,6 +8,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 |-----|----------------|
 | [user-guide.md](user-guide.md) | App setup, library workflows, and diagnostics. |
 | [roadmap.md](roadmap.md) | Active phase and links to phase documents. |
+| [v1.0.0 release notes](releases/v1.0.0.md) | Draft GitHub release notes, setup, and remaining qualification. |
 | [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, and where plans live. |
 | [contribution-guide.md](contribution-guide.md) | Development setup, direct Qt Quick tests, live Peekaboo checks, and documentation conventions. |
 | [Project skill usage](../AGENTS.md#required-skill-usage) | Project-local skills, when to use them, and the lockfile. |
