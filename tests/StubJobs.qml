@@ -50,6 +50,19 @@ QtObject {
     function call(...args): void { calls = [...calls, args.join(" ")] }
     function validAccount(address: string): bool { return /^[^\s@]+(?:@[^\s@]+)?$/.test(address.trim()) }
     function chooseExport(paths: string): void { call("chooseExport", paths) }
+    function removeRecentAccount(address: string): void {
+        call("removeRecentAccount", address)
+        const value = JSON.parse(setup)
+        value.accountHistory = address === "" ? [] : value.accountHistory.filter(entry => entry !== address)
+        setup = JSON.stringify(value)
+    }
+    function removeRecentFolder(path: string): void {
+        call("removeRecentFolder", path)
+        const value = JSON.parse(setup)
+        value.folderHistory = path === "" ? [] : value.folderHistory.filter(entry => entry !== path)
+        setup = JSON.stringify(value)
+    }
+    function refreshRecentFolders(): void { call("refreshRecentFolders") }
     function replaceExport(id: string, generation: int, paths: string): void { call("replaceExport", id, generation, paths) }
     function start(address: string, limit: string, reimport: bool): void {
         call("start", address.includes("@") ? address : address + "@gmail.com", limit, reimport)

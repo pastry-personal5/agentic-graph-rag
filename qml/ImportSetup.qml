@@ -21,6 +21,17 @@ ScrollView {
     readonly property bool canStart: available && accountValid && exportValid && limit.valid
     readonly property bool startPending: (setup.pendingLimit ?? null) !== null
     signal exportRequested()
+    signal recentFolderChosen(string path)
+    signal recentAccountRemoved(string address)
+    signal recentFolderRemoved(string path)
+    signal recentFoldersRefreshRequested()
+
+    function closeOtherHelp(button): void {
+        for (const candidate of [accountHelpButton, exportHelpButton, optionsHelpButton, budgetHelpButton]) {
+            if (candidate !== button)
+                candidate.popup.close()
+        }
+    }
     signal startRequested(string account, string limit, bool reimport)
     signal limitEdited(var value)
     signal reimportEdited(bool value)
@@ -101,54 +112,19 @@ ScrollView {
                                 objectName: "googleAccountHelp"
                                 text: qsTr("About Google accounts")
                                 helpText: qsTr("Enter the Gmail name or full email address of the account that created the export. Choose a previous account from Recent accounts or press Tab or Right Arrow to accept a suggestion.")
-                                onOpening: exportHelpButton.popup.close()
+                                onOpening: root.closeOtherHelp(accountHelpButton)
                             }
                             Item { Layout.fillWidth: true }
                         }
 
-                        RowLayout {
+                        GoogleAccountField {
+                            id: accountField
+                            objectName: "importAccountField"
                             Layout.fillWidth: true
-
-                            GoogleAccountField {
-                                id: accountField
-                                objectName: "importAccountField"
-                                Layout.fillWidth: true
-                                history: root.setup.accountHistory ?? []
-                                readOnly: root.startPending
-                                Accessible.name: qsTr("Google account")
-                                onAccepted: root.start()
-                            }
-
-                            ComboBox {
-                                id: recentAccounts
-                                objectName: "recentImportAccounts"
-                                Layout.preferredWidth: 154
-                                Layout.preferredHeight: accountField.implicitHeight
-                                visible: count > 0
-                                enabled: root.available && !root.startPending
-                                model: accountField.history.map(address => GoogleAccounts.display(address))
-                                displayText: qsTr("Recent accounts")
-                                currentIndex: -1
-                                popup.width: Math.min(320, accountCard.availableWidth)
-                                popup.x: width - popup.width
-                                popup.y: height + 4
-                                Accessible.name: displayText
-                                onActivated: index => {
-                                    accountField.text = model[index]
-                                    accountField.forceActiveFocus()
-                                    accountField.cursorPosition = accountField.text.length
-                                    currentIndex = -1
-                                }
-
-                                background: Rectangle {
-                                    radius: 8
-                                    color: recentAccounts.down || recentAccounts.hovered
-                                        ? recentAccounts.palette.dark : recentAccounts.palette.button
-                                    border.width: recentAccounts.activeFocus ? 2 : 1
-                                    border.color: recentAccounts.activeFocus
-                                        ? recentAccounts.palette.accent : recentAccounts.palette.mid
-                                }
-                            }
+                            history: root.setup.accountHistory ?? []
+                            readOnly: root.startPending
+                            Accessible.name: qsTr("Google account")
+                            onAccepted: root.start()
                         }
 
                         Label {
@@ -161,6 +137,24 @@ ScrollView {
                             color: root.account !== "" && !root.accountValid ? "#f0cb93" : palette.placeholderText
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
+                        }
+
+                        RecentImportList {
+                            objectName: "recentImportAccounts"
+                            Layout.fillWidth: true
+                            title: qsTr("Recent accounts")
+                            emptyText: qsTr("No recent accounts")
+                            clearPrompt: qsTr("Clear all recent accounts? Your import history and current account will be kept.")
+                            entries: accountField.history.map(address => ({key: address, label: GoogleAccounts.display(address)}))
+                            available: root.available && !root.startPending
+                            busy: root.setup.accountHistoryPending ?? false
+                            errorText: root.setup.accountHistoryError ? qsTr("Could not update recent accounts. Try again.") : ""
+                            onChosen: address => {
+                                accountField.text = GoogleAccounts.display(address)
+                                accountField.forceActiveFocus()
+                                accountField.cursorPosition = accountField.text.length
+                            }
+                            onRemoveRequested: address => root.recentAccountRemoved(address)
                         }
                     }
                 }
@@ -186,8 +180,8 @@ ScrollView {
                                 id: exportHelpButton
                                 objectName: "takeoutExportHelp"
                                 text: qsTr("About Takeout exports")
-                                helpText: qsTr("Choose the extracted Google Takeout folder, or select every ZIP or TGZ part of one export. Keep the selected export available until the import finishes.")
-                                onOpening: accountHelpButton.popup.close()
+                                helpText: qsTr("Choose the extracted Google Takeout folder, select every ZIP or TGZ part of one export, or choose a previous folder from Recent folders. Keep the selected export available until the import finishes.")
+                                onOpening: root.closeOtherHelp(exportHelpButton)
                             }
                             Item { Layout.fillWidth: true }
                         }
@@ -234,6 +228,30 @@ ScrollView {
                             color: palette.placeholderText
                             font.pixelSize: 12
                         }
+
+                        RecentImportList {
+                            objectName: "recentImportFolders"
+                            Layout.fillWidth: true
+                            title: qsTr("Recent folders")
+                            emptyText: qsTr("No recent folders")
+                            clearPrompt: qsTr("Clear all recent folders? Your current selection and files will be kept.")
+                            entries: (root.setup.folderHistory ?? []).map(path => ({
+                                key: path, label: path.split("/").filter(part => part !== "").pop() ?? path,
+                                detail: path
+                            }))
+                            available: root.available && !root.startPending
+                            busy: root.setup.folderHistoryPending ?? false
+                            errorText: root.setup.folderHistoryError ? qsTr("Could not update recent folders. Try again.") : ""
+                            onChosen: path => root.recentFolderChosen(path)
+                            onRemoveRequested: path => root.recentFolderRemoved(path)
+                        }
+
+                        ShellButton {
+                            visible: root.setup.folderHistoryError ?? false
+                            text: qsTr("Refresh recent folders")
+                            enabled: root.available && !root.startPending && !root.setup.folderHistoryPending
+                            onClicked: root.recentFoldersRefreshRequested()
+                        }
                     }
                 }
 
@@ -245,10 +263,23 @@ ScrollView {
                         width: optionsCard.availableWidth
                         spacing: 12
 
-                        Label {
-                            text: qsTr("Import options")
-                            font.weight: Font.DemiBold
-                            Accessible.role: Accessible.Heading
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 5
+
+                            Label {
+                                text: qsTr("Import options")
+                                font.weight: Font.DemiBold
+                                Accessible.role: Accessible.Heading
+                            }
+                            InfoHelpButton {
+                                id: optionsHelpButton
+                                objectName: "importOptionsHelp"
+                                text: qsTr("About import options")
+                                helpText: qsTr("Applies to photos removed before this import is queued.")
+                                onOpening: root.closeOtherHelp(optionsHelpButton)
+                            }
+                            Item { Layout.fillWidth: true }
                         }
 
                         ShellCheckBox {
@@ -259,14 +290,6 @@ ScrollView {
                             checked: root.setup.pendingReimport ?? root.reimportDraft
                             enabled: root.available && !root.startPending
                             onToggled: root.reimportEdited(checked)
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: qsTr("Applies to photos removed before this import is queued.")
-                            color: palette.placeholderText
-                            font.pixelSize: 12
-                            wrapMode: Text.WordWrap
                         }
                     }
                 }
@@ -279,10 +302,23 @@ ScrollView {
                         width: budgetCard.availableWidth
                         spacing: 12
 
-                        Label {
-                            text: qsTr("AI call budget")
-                            font.weight: Font.DemiBold
-                            Accessible.role: Accessible.Heading
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 5
+
+                            Label {
+                                text: qsTr("AI call budget")
+                                font.weight: Font.DemiBold
+                                Accessible.role: Accessible.Heading
+                            }
+                            InfoHelpButton {
+                                id: budgetHelpButton
+                                objectName: "importBudgetHelp"
+                                text: qsTr("About AI call budget")
+                                helpText: qsTr("Remote AI calls count toward this limit. Local AI calls are unmetered.")
+                                onOpening: root.closeOtherHelp(budgetHelpButton)
+                            }
+                            Item { Layout.fillWidth: true }
                         }
 
                         CallLimitField {
@@ -300,14 +336,6 @@ ScrollView {
                                 when: limit.locked
                                 value: String(root.setup.pendingLimit)
                             }
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: qsTr("Remote AI calls count toward this limit. Local AI calls are unmetered.")
-                            color: palette.placeholderText
-                            font.pixelSize: 12
-                            wrapMode: Text.WordWrap
                         }
                     }
                 }

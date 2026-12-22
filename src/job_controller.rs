@@ -5,6 +5,7 @@ use crate::{
     browse_images,
     job_worker::{Act, Command, DUPLICATE_PAGE, HISTORY_PAGE, ISSUE_PAGE, Update},
 };
+use agr_ai::preferences::RecentFolderChange;
 use agr_domain::{
     ai,
     browse::{Duplicates, Position},
@@ -125,6 +126,15 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "chooseExport"]
         fn choose_export(self: Pin<&mut JobController>, paths: &QString);
+        #[qinvokable]
+        #[cxx_name = "removeRecentAccount"]
+        fn remove_recent_account(self: Pin<&mut JobController>, address: &QString);
+        #[qinvokable]
+        #[cxx_name = "removeRecentFolder"]
+        fn remove_recent_folder(self: Pin<&mut JobController>, path: &QString);
+        #[qinvokable]
+        #[cxx_name = "refreshRecentFolders"]
+        fn refresh_recent_folders(self: Pin<&mut JobController>);
         /// Check it for a stopped job, then store it on that job.
         #[qinvokable]
         #[cxx_name = "replaceExport"]
@@ -410,6 +420,11 @@ pub struct JobControllerRust {
     history: Vec<Job>,
     more_history: bool,
     import_accounts: Vec<String>,
+    recent_accounts_pending: bool,
+    recent_accounts_error: bool,
+    recent_folders: Vec<String>,
+    recent_folders_pending: usize,
+    recent_folders_error: bool,
     slideshow: (&'static str, u32),
     active_update: Option<Job>,
     update_history: Vec<Job>,
@@ -450,6 +465,8 @@ pub struct JobControllerRust {
     /// Why the export chosen for the open job was not stored.
     replace_error: Option<Interruption>,
     request: u64,
+    checked_paths: Vec<String>,
+    remember_folder: bool,
     replacing: Option<Target>,
     /// Sent but not confirmed. Repeating it finds the job it may have created.
     pending: Option<Request>,
@@ -1007,6 +1024,11 @@ impl ffi::JobController {
             "pendingLimit": self.pending.as_ref().map(|request| request.limit),
             "pendingReimport": self.pending.as_ref().map(|request| request.payload.reimports_removed_photos()),
             "accountHistory": self.import_accounts,
+            "accountHistoryPending": self.recent_accounts_pending,
+            "accountHistoryError": self.recent_accounts_error,
+            "folderHistory": self.recent_folders,
+            "folderHistoryPending": self.recent_folders_pending > 0,
+            "folderHistoryError": self.recent_folders_error,
         }))
     }
 
@@ -1045,6 +1067,8 @@ impl ffi::JobController {
         let request = {
             let mut state = self.as_mut().rust_mut();
             state.request += 1;
+            state.remember_folder = target.is_none();
+            state.checked_paths = paths.clone();
             state.replacing = target;
             state.request
         };
@@ -1055,6 +1079,58 @@ impl ffi::JobController {
         if self.pending.is_none() && self.as_mut().check(paths, None) {
             self.as_mut().rust_mut().checking = true;
             self.setup_changed();
+        }
+    }
+
+    fn remove_recent_account(mut self: Pin<&mut Self>, address: &QString) {
+        if self.pending.is_some() || self.recent_accounts_pending || self.state != "ready" {
+            return;
+        }
+        let address = address.to_string();
+        let key = if address.is_empty() {
+            None
+        } else {
+            let Ok(account) = Account::new(&address) else {
+                return;
+            };
+            Some(account.key)
+        };
+        let sent = self.send(Command::RemoveRecentAccount {
+            epoch: self.epoch,
+            key,
+        });
+        let mut state = self.as_mut().rust_mut();
+        state.recent_accounts_pending = sent;
+        state.recent_accounts_error = !sent;
+        self.setup_changed();
+    }
+
+    fn update_recent_folders(mut self: Pin<&mut Self>, change: RecentFolderChange) {
+        let sent = self.send(Command::RecentFolders(change));
+        let mut state = self.as_mut().rust_mut();
+        state.recent_folders_pending += usize::from(sent);
+        state.recent_folders_error = !sent;
+        self.setup_changed();
+    }
+
+    fn remove_recent_folder(mut self: Pin<&mut Self>, path: &QString) {
+        if self.pending.is_some() || self.recent_folders_pending > 0 || self.state != "ready" {
+            return;
+        }
+        let path = path.to_string();
+        if path.is_empty() || self.checked_paths.contains(&path) {
+            self.as_mut().rust_mut().remember_folder = false;
+        }
+        self.update_recent_folders(if path.is_empty() {
+            RecentFolderChange::Clear
+        } else {
+            RecentFolderChange::Remove(path)
+        });
+    }
+
+    fn refresh_recent_folders(self: Pin<&mut Self>) {
+        if self.pending.is_none() && self.recent_folders_pending == 0 {
+            self.update_recent_folders(RecentFolderChange::Read);
         }
     }
 
@@ -1331,6 +1407,24 @@ impl ffi::JobController {
             }
             Update::ImportAccounts { epoch, addresses } if epoch == current => {
                 self.as_mut().rust_mut().import_accounts = addresses;
+                self.setup_changed();
+            }
+            Update::RecentAccountChanged { epoch, addresses } if epoch == current => {
+                let mut state = self.as_mut().rust_mut();
+                state.recent_accounts_pending = false;
+                state.recent_accounts_error = addresses.is_none();
+                if let Some(addresses) = addresses {
+                    state.import_accounts = addresses;
+                }
+                self.setup_changed();
+            }
+            Update::RecentFolders(folders) => {
+                let mut state = self.as_mut().rust_mut();
+                state.recent_folders_pending = state.recent_folders_pending.saturating_sub(1);
+                state.recent_folders_error = folders.is_none();
+                if let Some(folders) = folders {
+                    state.recent_folders = folders;
+                }
                 self.setup_changed();
             }
             Update::History {
@@ -1733,6 +1827,8 @@ impl ffi::JobController {
                 current.active_update = None;
                 current.slideshow = ("", 0);
                 current.clear_activity();
+                current.recent_accounts_pending = false;
+                current.recent_accounts_error = false;
             }
             current.epoch = epoch;
             // Readiness checks repeat the state and keep its explanation.
@@ -2037,6 +2133,10 @@ impl ffi::JobController {
             }
             return;
         }
+        let remember = match &result {
+            Ok(Selection::Folder(path)) if self.remember_folder => Some(path.clone()),
+            _ => None,
+        };
         {
             let mut state = self.as_mut().rust_mut();
             state.checking = false;
@@ -2051,7 +2151,11 @@ impl ffi::JobController {
                 }
             }
         }
-        self.setup_changed();
+        if let Some(path) = remember {
+            self.update_recent_folders(RecentFolderChange::Remember(path));
+        } else {
+            self.setup_changed();
+        }
     }
 }
 
@@ -2149,6 +2253,50 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             json!(["owner@gmail.com", "other@example.com"])
         );
     });
+    with_controller(&mut |controller| {
+        controller.remove_recent_account(&QString::from("OWNER@GMAIL.COM"));
+    });
+    let Command::RemoveRecentAccount { epoch, key } = receive() else {
+        panic!("expected recent account removal");
+    };
+    assert_eq!(epoch, 1);
+    assert_eq!(key.as_deref(), Some("owner@gmail.com"));
+    deliver(Update::RecentAccountChanged {
+        epoch: 0,
+        addresses: Some(vec![]),
+    });
+    with_controller(&mut |controller| {
+        assert_eq!(parse(controller.setup())["accountHistoryPending"], true);
+    });
+    deliver(Update::RecentAccountChanged {
+        epoch: 1,
+        addresses: None,
+    });
+    with_controller(&mut |mut controller| {
+        let setup = parse(controller.setup());
+        assert_eq!(
+            setup["accountHistory"],
+            json!(["owner@gmail.com", "other@example.com"])
+        );
+        assert_eq!(setup["accountHistoryError"], true);
+        controller
+            .as_mut()
+            .remove_recent_account(&QString::from("OWNER@GMAIL.COM"));
+    });
+    assert!(matches!(
+        receive(),
+        Command::RemoveRecentAccount { epoch: 1, .. }
+    ));
+    deliver(Update::RecentAccountChanged {
+        epoch: 1,
+        addresses: Some(vec!["other@example.com".into()]),
+    });
+    with_controller(&mut |controller| {
+        assert_eq!(
+            parse(controller.setup())["accountHistory"],
+            json!(["other@example.com"])
+        );
+    });
     deliver(Update::History {
         kind: Kind::Import,
         epoch: 1,
@@ -2184,10 +2332,44 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         request: requests[0],
         result: Err(Interruption::MissingPart),
     });
+    let Command::RecentFolders(RecentFolderChange::Remember(folder)) = receive() else {
+        panic!("expected a recent folder write");
+    };
+    assert_eq!(folder, "/private/new");
+    deliver(Update::RecentFolders(Some(vec![folder])));
+    with_controller(&mut |controller| {
+        controller.remove_recent_folder(&QString::from("/private/new"));
+    });
+    assert!(matches!(
+        receive(),
+        Command::RecentFolders(RecentFolderChange::Remove(_))
+    ));
+    deliver(Update::RecentFolders(None));
+    with_controller(&mut |mut controller| {
+        let setup = parse(controller.setup());
+        assert_eq!(setup["folderHistory"], json!(["/private/new"]));
+        assert_eq!(setup["folderHistoryError"], true);
+        controller.as_mut().choose_export(&paths("/private/new"));
+        controller.remove_recent_folder(&QString::default());
+    });
+    let Command::Check { request, .. } = receive() else {
+        panic!("expected selection check");
+    };
+    assert!(matches!(
+        receive(),
+        Command::RecentFolders(RecentFolderChange::Clear)
+    ));
+    deliver(Update::Checked {
+        request,
+        result: Ok(Selection::Folder("/private/new".into())),
+    });
+    deliver(Update::RecentFolders(Some(vec![])));
+    assert!(commands.try_recv().is_err());
     let owner = QString::from("owner");
     with_controller(&mut |mut controller| {
         let setup = parse(controller.setup());
         assert_eq!(setup["names"], json!(["new"]));
+        assert_eq!(setup["folderHistory"], json!([]));
         assert_eq!(setup["error"], Value::Null);
         // No AI task is enabled yet, so a job needs no calls.
         assert_eq!(setup["callLimit"], json!(10_000));

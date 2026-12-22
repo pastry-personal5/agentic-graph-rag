@@ -82,6 +82,10 @@ QtObject {
             limitDraft: panes.limitDraft
             reimportDraft: panes.reimportDraft
             onExportRequested: panes.exportRequested()
+            onRecentFolderChosen: path => panes.controller.chooseExport(JSON.stringify([path]))
+            onRecentAccountRemoved: address => panes.controller.removeRecentAccount(address)
+            onRecentFolderRemoved: path => panes.controller.removeRecentFolder(path)
+            onRecentFoldersRefreshRequested: panes.controller.refreshRecentFolders()
             onStartRequested: (account, limit, reimport) => panes.controller.start(account, limit, reimport)
             onLimitEdited: value => panes.draftLimitEdited(value)
             onReimportEdited: value => panes.draftReimportEdited(value)

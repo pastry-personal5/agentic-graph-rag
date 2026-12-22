@@ -53,7 +53,7 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Browse · Removed items | Side bar: Browse view bar. List pane: hidden. | Removed items with **Allow reimport**. |
 | Traverse | Hidden | A media-centered Graph view with a local toolbar and viewport controls, beside one resizable Graph details inspector with **Relationships** and **Evidence** tabs. [Traverse workspace](ux-graph-information-architecture.md#traverse-workspace) |
-| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account**, **Takeout export**, **Import options**, and **AI call budget** cards, followed by **Start Import**. |
+| Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account** with a full-width entry field and **Recent accounts**, **Takeout export** with **Recent folders**, **Import options**, and **AI call budget** cards, followed by **Start Import**. Recent lists start collapsed. |
 | Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
 | Update · New update | Side bar: Update view bar. List pane: hidden. | Update setup and access to Google Photos. |
 | Update · Update history | Side bar: Update view bar. List pane: update history. | Progress for the selected update. |

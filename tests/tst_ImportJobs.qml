@@ -229,6 +229,19 @@ Item {
             tryCompare(exportPopup, "visible", true);
             tryCompare(accountPopup, "visible", false);
             verify(exportPopup.contentItem.text.includes("every ZIP or TGZ part"));
+            const optionsHelp = control("importOptionsHelp");
+            click(optionsHelp);
+            tryCompare(optionsHelp.popup, "visible", true);
+            tryCompare(exportPopup, "visible", false);
+            compare(optionsHelp.popup.contentItem.text, "Applies to photos removed before this import is queued.");
+            const budgetHelp = control("importBudgetHelp");
+            click(budgetHelp);
+            tryCompare(budgetHelp.popup, "visible", true);
+            tryCompare(optionsHelp.popup, "visible", false);
+            compare(budgetHelp.popup.contentItem.text, "Remote AI calls count toward this limit. Local AI calls are unmetered.");
+            click(budgetHelp);
+            click(exportHelp);
+            tryCompare(exportPopup, "visible", true);
             click(exportHelp);
             tryCompare(exportPopup, "visible", false);
             const field = control("importAccountField");
@@ -279,6 +292,78 @@ Item {
             verify(control("reimportRemovedPhotos").checked);
         }
 
+        function test_recentListsSelectRemoveAndClearIndependently() {
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
+                names: ["Current export"], folder: true,
+                accountHistory: ["owner@gmail.com", "other@example.invalid"],
+                folderHistory: ["/first/Takeout", "/second/Takeout", "/third/Export"]
+            }));
+            shell.run("open_import", null);
+            const accountList = control("recentImportAccounts");
+            const folderList = control("recentImportFolders");
+            compare(accountList.expanded, false);
+            compare(folderList.expanded, false);
+            control("importAccountField").text = "owner";
+            click(control("recentImportAccountsDisclosure"));
+            click(control("recentImportFoldersDisclosure"));
+            tryCompare(accountList, "expanded", true);
+            tryCompare(folderList, "expanded", true);
+
+            const folderRows = control("recentImportFoldersRows");
+            tryVerify(() => folderRows.itemAtIndex(1) !== null);
+            click(within(folderRows.itemAtIndex(1), "recentImportFoldersSelect:1"));
+            compare(lastCall(), 'chooseExport ["/second/Takeout"]');
+            const accountRows = control("recentImportAccountsRows");
+            tryVerify(() => accountRows.itemAtIndex(0) !== null);
+            click(within(accountRows.itemAtIndex(0), "recentImportAccountsRemove:0"));
+            tryCompare(accountRows, "count", 1);
+            compare(control("importAccountField").text, "owner");
+            compare(folderRows.count, 3);
+            click(within(folderRows.itemAtIndex(1), "recentImportFoldersRemove:1"));
+            tryCompare(folderRows, "count", 2);
+            compare(control("exportSummary").text, "Current export");
+            compare(accountRows.count, 1);
+
+            for (const [list, rows] of [[accountList, accountRows], [folderList, folderRows]]) {
+                const name = list.objectName;
+                const count = rows.count;
+                click(control(name + "Clear"));
+                const dialog = findChild(shell, name + "ClearDialog");
+                verify(!!dialog, "Object exists");
+                tryCompare(dialog, "opened", true);
+                click(within(dialog.footer, name + "CancelClear"));
+                tryCompare(dialog, "visible", false);
+                compare(rows.count, count);
+                click(control(name + "Clear"));
+                tryCompare(dialog, "opened", true);
+                click(within(dialog.footer, name + "ConfirmClear"));
+                tryCompare(rows, "count", 0);
+                tryCompare(control(name + "Clear"), "enabled", false);
+            }
+            compare(control("importAccountField").text, "owner");
+            compare(control("exportSummary").text, "Current export");
+        }
+
+        function test_recentFoldersScrollWithinTheirCard() {
+            const folders = Array.from({length: 10}, (_, index) =>
+                "/exports/" + "Long export folder name ".repeat(3) + index + "/Takeout");
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
+                folderHistory: folders, accountHistory: ["owner@gmail.com"]
+            }));
+            shell.run("open_import", null);
+            click(control("recentImportAccountsDisclosure"));
+            click(control("recentImportFoldersDisclosure"));
+            const rows = control("recentImportFoldersRows");
+            const accountRows = control("recentImportAccountsRows");
+            tryVerify(() => rows.height === 192 && rows.contentHeight > rows.height);
+            rows.forceLayout();
+            rows.positionViewAtIndex(folders.length - 1, ListView.End);
+            tryVerify(() => rows.contentY > rows.originY && rows.itemAtIndex(folders.length - 1) !== null);
+            compare(accountRows.contentY, 0);
+            click(within(rows.itemAtIndex(folders.length - 1), "recentImportFoldersSelect:9"));
+            compare(lastCall(), "chooseExport " + JSON.stringify([folders[9]]));
+        }
+
         function test_importAccountHistoryCompletesAndKeepsFullAddressesInternally() {
             jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
                 names: ["export"], accountHistory: ["Alice@gmail.com", "alicia@gmail.com", "owner@example.invalid"]
@@ -286,7 +371,9 @@ Item {
             shell.run("open_import", null);
             const field = control("importAccountField");
             const recent = control("recentImportAccounts");
-            compare(recent.model, ["Alice", "alicia", "owner@example.invalid"]);
+            compare(recent.entries.map(entry => entry.label), ["Alice", "alicia", "owner@example.invalid"]);
+            compare(recent.expanded, false);
+            compare(field.width, recent.width);
             click(field);
             for (const key of "ali")
                 keyClick(key);
@@ -306,10 +393,11 @@ Item {
             tryCompare(field, "completion", "owner@example.invalid");
             keyClick(Qt.Key_Tab);
             compare(field.text, "owner@example.invalid");
-            click(recent);
-            tryCompare(recent.popup, "visible", true);
-            tryVerify(() => recent.popup.contentItem.itemAtIndex(1) !== null);
-            click(recent.popup.contentItem.itemAtIndex(1));
+            click(control("recentImportAccountsDisclosure"));
+            tryCompare(recent, "expanded", true);
+            const rows = control("recentImportAccountsRows");
+            tryVerify(() => rows.itemAtIndex(1) !== null);
+            click(within(rows.itemAtIndex(1), "recentImportAccountsSelect:1"));
             tryCompare(field, "text", "alicia");
             field.selectAll();
             for (const key of "Alice@GMAIL.COM")

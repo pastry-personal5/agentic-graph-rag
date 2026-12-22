@@ -148,7 +148,9 @@ This section covers current and planned components. Use these names and labels i
 | Import setup | Import Photos | `importSetup` | `import_setup` | Selection of a source account and its Google Takeout export. |
 | Reimport checkbox | Reimport previously removed photos | `reimportRemovedPhotos` | — | Lets the selected Takeout job import eligible photos removed before the job was accepted. |
 | Import account field | Google account | `importAccountField` | `import_account_field` | Gmail name or full email address of the export's Google account, with prefix completion. |
-| Recent accounts | Recent accounts | `recentImportAccounts` | `recent_import_accounts` | Selector for accounts from accepted imports in visible history. |
+| Recent accounts | Recent accounts | `recentImportAccounts` | `recent_import_accounts` | Collapsible, editable list of accounts from accepted imports in visible history. |
+| Recent folders | Recent folders | `recentImportFolders` | `recent_import_folders` | Collapsible, editable list of checked extracted Takeout folder paths, saved across sessions. |
+| Clear recent entries | Clear all | `recentImportAccountsClear`, `recentImportFoldersClear` | — | Clears the corresponding recent list after confirmation. |
 | Selected export field | Selected Takeout export | `exportSummary` | `export_summary` | Read-only field showing the selected export or empty state. |
 | Takeout export button | Choose Export… | `chooseTakeoutExportButton` | `choose_takeout_export_button` | Opens the system picker for one Takeout export as an extracted folder or archive parts. |
 | Replace export button | Choose Export… | `replaceExportButton` | `replace_export_button` | Opens the same picker for a job that stopped because of its export. |

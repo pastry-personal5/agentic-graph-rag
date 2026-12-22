@@ -6,6 +6,10 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-22 — Implemented P2-M4 with independent account suggestion removal, SQLite schema version 6 for ordered recent folders, matching disclosure controls and both information overlays. Aggregate validation and disposable history passed. The locked macOS session blocked the remaining native GUI checks after app restart. [Validation evidence](milestone-04-import-setup-polish-overview.md#validation-evidence)
+
+- 2026-12-22 — Planned P2-M4 at the owner's request. Give Google account entry the full card width, add collapsible recent accounts and persistent recent folders with bitmap removal actions, and move the two lower-card explanations into information overlays. [Overview](milestone-04-import-setup-polish-overview.md)
+
 - 2026-12-22 — Reviewed P2-M29. Advanced the prompt and output schema versions, recovered unusable numeric quotation offsets, tightened event-subject validation and evidence boundaries, and added regression coverage for ambiguous event links. [Review evidence](milestone-29-analyze-response-repair-overview.md#review-and-follow-up-validation)
 
 - 2026-12-22 — Completed P2-M29. The replay of the original eight Analyze replies recovered sixteen verified findings and the live oMLX Analyze qualification published both items. [Validation evidence](milestone-29-analyze-response-repair-overview.md#validation-evidence)

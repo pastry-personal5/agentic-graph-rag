@@ -57,6 +57,10 @@ DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
 ",
     "ALTER TABLE settings ADD COLUMN look_up_capture_places INTEGER NOT NULL DEFAULT 1
         CHECK (look_up_capture_places IN (0, 1));",
+    "CREATE TABLE recent_folders (
+        path TEXT PRIMARY KEY,
+        position INTEGER NOT NULL
+    ) STRICT;",
 ];
 
 /// What the app found in `preferences.sqlite3`.
@@ -221,19 +225,7 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
 }
 
 fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<(), FileState> {
-    // Create the file first, so SQLite never creates it with the process umask.
-    match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-    {
-        Err(error) if error.kind() != ErrorKind::AlreadyExists => {
-            return Err(FileState::Unreadable);
-        }
-        _ if !private_file(path) => return Err(FileState::Unreadable),
-        _ => {}
-    }
+    create_private_database(path)?;
     let mut connection = open(path, migrations)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     migrate(&transaction, migrations)?;
@@ -275,6 +267,85 @@ fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<
     Ok(transaction.commit()?)
 }
 
+fn create_private_database(path: &Path) -> Result<(), FileState> {
+    // Create the file first, so SQLite never creates it with the process umask.
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => {
+            return Err(FileState::Unreadable);
+        }
+        _ if !private_file(path) => return Err(FileState::Unreadable),
+        _ => {}
+    }
+    Ok(())
+}
+
+pub enum RecentFolderChange {
+    Read,
+    Remember(String),
+    Remove(String),
+    Clear,
+}
+
+/// Change only folder recents, returning the committed list in most-recent order.
+pub fn recent_folders(
+    directory: &Path,
+    change: RecentFolderChange,
+) -> Result<Vec<String>, FileState> {
+    let path = directory.join(FILE);
+    if matches!(change, RecentFolderChange::Read)
+        && fs::symlink_metadata(&path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+    {
+        return Ok(Vec::new());
+    }
+    private_directory(directory).map_err(|_| FileState::Unreadable)?;
+    create_private_database(&path)?;
+    let mut connection = open(&path, MIGRATIONS)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let fresh = version(&transaction)? == 0;
+    migrate(&transaction, MIGRATIONS)?;
+    if fresh {
+        let defaults = Preferences::default();
+        transaction.execute(
+            "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places) VALUES (1, ?1, ?2, ?3)",
+            params![defaults.call_limit, defaults.throttle.code(), defaults.look_up_capture_places],
+        )?;
+    }
+    match change {
+        RecentFolderChange::Read => {}
+        RecentFolderChange::Remember(folder) => {
+            if !Path::new(&folder).is_absolute() {
+                return Err(FileState::Unreadable);
+            }
+            transaction.execute(
+                "INSERT INTO recent_folders (path, position)
+                 VALUES (?1, (SELECT coalesce(max(position), 0) + 1 FROM recent_folders))
+                 ON CONFLICT(path) DO UPDATE SET position = excluded.position",
+                params![folder],
+            )?;
+        }
+        RecentFolderChange::Remove(folder) => {
+            transaction.execute(
+                "DELETE FROM recent_folders WHERE path = ?1",
+                params![folder],
+            )?;
+        }
+        RecentFolderChange::Clear => {
+            transaction.execute("DELETE FROM recent_folders", [])?;
+        }
+    }
+    let folders = transaction
+        .prepare("SELECT path FROM recent_folders ORDER BY position DESC")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    transaction.commit()?;
+    Ok(folders)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,6 +384,33 @@ mod tests {
             .unwrap()
             .execute_batch(script)
             .unwrap();
+    }
+
+    #[test]
+    fn recent_folders_survive_settings_saves_and_reopen() {
+        use RecentFolderChange::{Clear, Read, Remember, Remove};
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let change = |operation| recent_folders(&directory, operation).unwrap();
+        assert!(change(Read).is_empty());
+        assert_eq!(change(Remember("/one/Takeout".into())), ["/one/Takeout"]);
+        assert_eq!(load(&directory), (Preferences::default(), FileState::Ready));
+        assert_eq!(
+            change(Remember("/two/Takeout".into())),
+            ["/two/Takeout", "/one/Takeout"]
+        );
+        assert_eq!(
+            change(Remember("/one/Takeout".into())),
+            ["/one/Takeout", "/two/Takeout"]
+        );
+        let saved = full_preferences(&root.0);
+        save(&directory, &saved, FileState::Ready).unwrap();
+        assert_eq!(change(Read), ["/one/Takeout", "/two/Takeout"]);
+        assert_eq!(change(Remove("/one/Takeout".into())), ["/two/Takeout"]);
+        assert_eq!(change(Read), ["/two/Takeout"]);
+        assert!(change(Clear).is_empty());
+        assert!(change(Read).is_empty());
+        assert_eq!(load(&directory), (saved, FileState::Ready));
     }
 
     #[test]
@@ -404,6 +502,10 @@ mod tests {
         assert!(save(&directory, &changed, state).is_err());
         assert!(save(&directory, &changed, FileState::Unreadable).is_err());
         assert!(save(&directory, &changed, FileState::Ready).is_err());
+        assert_eq!(
+            recent_folders(&directory, RecentFolderChange::Clear),
+            Err(FileState::Newer)
+        );
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 
@@ -468,7 +570,8 @@ mod tests {
         // Back to version 1, which had no throttle.
         sql(
             &path,
-            "ALTER TABLE settings DROP COLUMN look_up_capture_places;
+            "DROP TABLE recent_folders;
+             ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN throttle;
              INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
              INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');
@@ -499,7 +602,8 @@ mod tests {
         // Version 3 kept separate title rows. The description row wins.
         sql(
             &path,
-            "ALTER TABLE settings DROP COLUMN look_up_capture_places;
+            "DROP TABLE recent_folders;
+             ALTER TABLE settings DROP COLUMN look_up_capture_places;
              UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
              INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
              INSERT INTO assignments VALUES ('video_description', 'o', 'y', NULL);

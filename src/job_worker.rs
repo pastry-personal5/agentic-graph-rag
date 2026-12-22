@@ -1,6 +1,7 @@
 //! Threads and library access for the job queue. The queue itself decides what
 //! runs. Nothing here depends on Qt or on an open window.
 
+use agr_ai::preferences::{self, RecentFolderChange};
 use agr_domain::media::MediaDecoder;
 use agr_domain::{
     browse::{Duplicates, Position},
@@ -102,6 +103,11 @@ pub enum Command {
     RefreshPlaceJobs,
     History(Kind, Option<(u64, String)>),
     DeleteImportHistory(String),
+    RemoveRecentAccount {
+        epoch: u64,
+        key: Option<String>,
+    },
+    RecentFolders(RecentFolderChange),
     Issues {
         id: String,
         request: u64,
@@ -172,6 +178,11 @@ pub enum Update {
         epoch: u64,
         addresses: Vec<String>,
     },
+    RecentAccountChanged {
+        epoch: u64,
+        addresses: Option<Vec<String>>,
+    },
+    RecentFolders(Option<Vec<String>>),
     View {
         epoch: u64,
         id: String,
@@ -271,6 +282,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 struct Service {
+    preferences_directory: Option<PathBuf>,
     ai: Option<Arc<agr_ai::execution::Service>>,
     places: Option<Arc<agr_places::Service>>,
     media: Arc<dyn MediaDecoder>,
@@ -319,6 +331,19 @@ impl Service {
                     if let Some(open) = self.current() {
                         self.publish_import_accounts(&open);
                     }
+                    self.recent_folders(RecentFolderChange::Read);
+                }
+                Command::RecentFolders(change) => self.recent_folders(change),
+                Command::RemoveRecentAccount { epoch, key } => {
+                    let addresses =
+                        self.current()
+                            .filter(|open| open.epoch == epoch)
+                            .and_then(|open| {
+                                let store = open.queue.store();
+                                store.remove_recent_import_accounts(key.as_deref()).ok()?;
+                                store.import_accounts().ok()
+                            });
+                    self.send(Update::RecentAccountChanged { epoch, addresses });
                 }
                 Command::Library(ready) => self.library(ready),
                 Command::Idle { epoch, lost } => self.idle(epoch, lost),
@@ -390,6 +415,14 @@ impl Service {
                 addresses,
             });
         }
+    }
+
+    fn recent_folders(&self, change: RecentFolderChange) {
+        let folders = self
+            .preferences_directory
+            .as_ref()
+            .and_then(|directory| preferences::recent_folders(directory, change).ok());
+        self.send(Update::RecentFolders(folders));
     }
 
     fn set_state(&mut self, state: &'static str) {
@@ -903,6 +936,7 @@ impl JobWorker {
             None,
             None,
             Arc::new(agr_media::NativeMedia),
+            None,
         )
     }
 
@@ -913,12 +947,14 @@ impl JobWorker {
         ai: Option<Arc<agr_ai::execution::Service>>,
         places: Option<Arc<agr_places::Service>>,
         media: Arc<dyn MediaDecoder>,
+        preferences_directory: Option<PathBuf>,
     ) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
         // One pending wake covers all starts and checks during a long job.
         let (wake, waiting) = mpsc::sync_channel(1);
         let open = Shared::default();
         let service = Service {
+            preferences_directory,
             ai,
             places,
             media,

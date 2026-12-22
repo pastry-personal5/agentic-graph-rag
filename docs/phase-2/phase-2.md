@@ -58,6 +58,14 @@ Redesigned Import History with progress cards, bitmap information overlays and a
 
 [Overview](milestone-03-import-progress-overview.md) · [Acceptance evidence](milestone-03-import-progress-overview.md#validation-evidence) · [Architecture](milestone-03-import-progress-architecture.md)
 
+### P2-M4 — Import Photos GUI Polish
+
+Status: Active
+
+Implemented full-width Google account entry, collapsible recent accounts and persistent recent folders with bitmap removal actions, and both lower-card information overlays. Aggregate and disposable history checks passed. Finish the native Clear all, scrolling, and post-restart display walkthrough when the macOS GUI session is available.
+
+[Overview](milestone-04-import-setup-polish-overview.md) · [Validation evidence](milestone-04-import-setup-polish-overview.md#validation-evidence) · [Architecture](milestone-04-import-setup-polish-architecture.md)
+
 ### P2-M17 — SQLite Preferences
 
 Status: Done

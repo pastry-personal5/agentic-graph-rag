@@ -60,9 +60,9 @@ CREATE TABLE assignments (
 - `position` keeps the order of the Settings rows. Codes are the stored codes that `Kind::parse`, `Task::parse`, and `Effort::parse` already read.
 - The tables check only types. Alias rules, grants per type, thinking only for Ollama - Local, and the call limit range stay in the core.
 
-### Versions 2–5
+### Versions 2–6
 
-The [current migration list](../../crates/ai/src/preferences.rs) removes Qwen Code ACP backends and clears their backend and model assignments in version 2, adds throttling in version 3, merges title task rows into the corresponding description tasks in version 4, and adds the capture-place lookup preference in version 5.
+The [current migration list](../../crates/ai/src/preferences.rs) removes Qwen Code ACP backends and clears their backend and model assignments in version 2, adds throttling in version 3, merges title task rows into the corresponding description tasks in version 4, adds the capture-place lookup preference in version 5, and adds the ordered recent Takeout folder table in version 6. [P2-M4](milestone-04-import-setup-polish-architecture.md#recent-folders)
 
 ## Core
 

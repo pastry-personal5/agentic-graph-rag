@@ -376,7 +376,8 @@ impl Jobs {
         self.0.store().select(
             "MATCH (j:AGRJob)
              WHERE coalesce(j.kind, 'import') = 'import'
-                 AND NOT coalesce(j.import_history_hidden, false) AND j.address IS NOT NULL
+                 AND NOT coalesce(j.import_history_hidden, false)
+                 AND NOT coalesce(j.import_recent_hidden, false) AND j.address IS NOT NULL
              WITH j ORDER BY j.created_ms DESC, j.id DESC
              WITH coalesce(j.account_key, toLower(trim(j.address))) AS key, head(collect(j)) AS latest
              RETURN latest.address ORDER BY latest.created_ms DESC, latest.id DESC",
@@ -384,6 +385,28 @@ impl Jobs {
         )?.iter().map(|row| {
             row.first().and_then(Value::as_str).map(str::to_owned).ok_or(Failure::Protocol)
         }).collect()
+    }
+
+    /// Omit existing import records from account suggestions, independently of history.
+    pub fn remove_recent_import_accounts(&self, key: Option<&str>) -> Result<(), StoreError> {
+        let store = self.0.store();
+        let transaction = store.lock(&self.0.library_id)?;
+        transaction.run(
+            "MATCH (j:AGRJob)
+             WHERE coalesce(j.kind, 'import') = 'import' AND j.address IS NOT NULL
+                 AND ($key IS NULL OR coalesce(j.account_key, toLower(trim(j.address))) = $key)
+             SET j.import_recent_hidden = true",
+            json!({"key": key}),
+        )?;
+        if transaction.commit().is_err() {
+            let remaining = self.import_accounts()?;
+            if remaining.iter().any(|address| {
+                key.is_none_or(|key| Account::new(address).is_ok_and(|account| account.key == key))
+            }) {
+                return Err(StoreError::Unavailable);
+            }
+        }
+        Ok(())
     }
 
     pub fn hidden_import_ids(&self) -> Result<HashSet<String>, Failure> {

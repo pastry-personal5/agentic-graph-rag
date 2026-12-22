@@ -56,4 +56,23 @@ fn disposable_neo4j_deletes_import_history_entries() {
         queue.store().hidden_import_ids().unwrap(),
         [first.id, repeated.id].into()
     );
+
+    let store = queue.store();
+    store
+        .remove_recent_import_accounts(Some("second@example.invalid"))
+        .unwrap();
+    assert!(store.import_accounts().unwrap().is_empty());
+    assert_eq!(queue.history(Kind::Import, None, 10).unwrap().len(), 1);
+    queue.start(&second).unwrap();
+    assert!(store.import_accounts().unwrap().is_empty());
+
+    let newest = request("history-fourth", "Second@example.invalid", &second_folder);
+    queue.start(&newest).unwrap();
+    assert_eq!(store.import_accounts().unwrap(), ["Second@example.invalid"]);
+    store.remove_recent_import_accounts(None).unwrap();
+    drop(queue);
+
+    let queue = open(&library, true);
+    assert!(queue.store().import_accounts().unwrap().is_empty());
+    assert_eq!(queue.history(Kind::Import, None, 10).unwrap().len(), 2);
 }

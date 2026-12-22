@@ -79,6 +79,7 @@ fn main() {
         "qml/ProgressReportCard.qml",
         "qml/ImportRecentActivity.qml",
         "qml/ImportSetup.qml",
+        "qml/RecentImportList.qml",
         "qml/GoogleAccountField.qml",
         "qml/BitmapButton.qml",
         "qml/InfoHelpButton.qml",

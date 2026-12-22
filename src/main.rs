@@ -206,8 +206,8 @@ fn start_workers(
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
     let ai = agr_ai::Service::new(directory.clone(), config.clone(), ai_log)?;
     let places = Arc::new(agr_places::Service::new(directory.clone(), config.clone()));
-    let mut connection =
-        agr_library::Connection::new(directory, config).with_exchanges(ai.exchanges.clone());
+    let mut connection = agr_library::Connection::new(directory.clone(), config)
+        .with_exchanges(ai.exchanges.clone());
     if let Some(libraries) = libraries {
         connection = connection.with_libraries(libraries);
     }
@@ -219,6 +219,7 @@ fn start_workers(
         Some(ai.clone()),
         Some(places),
         Arc::new(agr_media::NativeMedia),
+        Some(directory),
     )?;
     job_controller::connect(Some(jobs.commands()));
     let browse = browse_worker::BrowseWorker::start(connection.clone())?;
