@@ -45,6 +45,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M18 architecture](phase-2/milestone-18-video-descriptions-and-evidence-architecture.md) | Opening frame sampling, recoverable Describe, and timestamped Analyze evidence. |
 | [P2-M19 overview](phase-2/milestone-19-status-overview.md) | Overall and Per-account coverage, owner decisions and acceptance checks. |
 | [P2-M19 architecture](phase-2/milestone-19-status-architecture.md) | Canonical item counts, revision-bound refresh, table, cards and task setup routing. |
+| [P2-M29 overview](phase-2/milestone-29-analyze-response-repair-overview.md) | Analyze event claims, citation repair and acceptance checks. |
+| [P2-M29 architecture](phase-2/milestone-29-analyze-response-repair-architecture.md) | Claim validation, structured output and deterministic quotation spans. |
 | [P2-M20 overview](phase-2/milestone-20-theme-browser-overview.md) | Shared theme browsing and owner decisions to resolve. |
 | [P2-M20 architecture](phase-2/milestone-20-theme-browser-architecture.md) | Proposed theme retrieval and evidence boundaries. |
 | [P2-M21 overview](phase-2/milestone-21-web-research-overview.md) | Web search ownership rules, provider research task and acceptance checks. |

@@ -82,6 +82,14 @@ Qualified coverage counts through library changes, both native views, and all fo
 
 [Overview](milestone-19-status-overview.md) · [Closeout evidence](milestone-19-status-overview.md#closeout-qualification) · [Architecture](milestone-19-status-architecture.md)
 
+### P2-M29 — Analyze Response Repair
+
+Status: Done
+
+Repaired invalid event claims, enforced event subjects in structured output, and resolved unique citation offsets locally. Replaying eight original replies recovered sixteen verified findings, including eight from the failed item. Live oMLX Analyze published both synthetic items without repair.
+
+[Overview](milestone-29-analyze-response-repair-overview.md) · [Architecture](milestone-29-analyze-response-repair-architecture.md)
+
 ### P2-M20 — Theme Browser
 
 Status: Planned

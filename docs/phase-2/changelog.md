@@ -6,6 +6,12 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-22 — Reviewed P2-M29. Advanced the prompt and output schema versions, recovered unusable numeric quotation offsets, tightened event-subject validation and evidence boundaries, and added regression coverage for ambiguous event links. [Review evidence](milestone-29-analyze-response-repair-overview.md#review-and-follow-up-validation)
+
+- 2026-12-22 — Completed P2-M29. The replay of the original eight Analyze replies recovered sixteen verified findings and the live oMLX Analyze qualification published both items. [Validation evidence](milestone-29-analyze-response-repair-overview.md#validation-evidence)
+
+- 2026-12-22 — The owner requested P2-M29 after an Analyze failure caused by a missing event subject and recurring incorrect citation offsets. [Overview](milestone-29-analyze-response-repair-overview.md)
+
 - 2026-12-22 — Completed P2-M3 with the import progress cards, exclusive information overlays, the live recent-activity preview and independently scrollable Problems and Duplicates reports, qualified by a native minimum-size walkthrough. The owner exempted the real Google Photos playback run; the scripted slideshow coverage is its acceptance evidence and the native check stays deferred to P2-M28. [Validation evidence](milestone-03-import-progress-overview.md#validation-evidence)
 
 - 2026-12-21 — P2-M3 groups Import Progress and Recent Activity, makes Problems and Duplicates independently scrollable, and binds Update progress to committed checkpoints from the active slideshow session. Batch receipts record the ordered source keys for the latest-photo preview. Older imports without that metadata can show a photo when their existing Describe task provenance records its entry order. [P2-M3 design](milestone-03-import-progress-architecture.md)
