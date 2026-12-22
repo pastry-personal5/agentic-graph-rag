@@ -1,6 +1,6 @@
-# Text-only graph extraction for Analyze (src/analysis.rs).
+# Text-only graph extraction for Analyze (crates/domain/src/evidence.rs).
 # Raise version when the rendered prompt changes: it is part of each claim's signature.
-version: 13
+version: 15
 variables: [max_claims, max_evidence, pairs, data]
 template: >-
   Extract up to {max_claims} media item claims as one JSON object with only a claims key.
@@ -30,9 +30,11 @@ template: >-
   For captured_on, use only the primary capture_date input, copying its entire text
   as both value and quote. Omit captured_on if no capture_date input exists.
   Do not cite capture_date for any other predicate.
-  Use up to {max_evidence} supporting passages per claim. Prefer a short quote that
-  occurs exactly once in its numbered input. If it repeats, extend the quote with
-  surrounding text or add its zero-based UTF-8 byte start.
+  Use up to {max_evidence} supporting passages per claim. Copy a short quote that
+  occurs exactly once in its numbered input. Omit start for unique quotes; the
+  application locates them. If a quote repeats, extend it with source text until
+  unique. Supply a zero-based UTF-8 byte start only if needed to disambiguate a
+  repeated quote.
   When a complete term appears next to other letters without a space, add value_prefix,
   the exact text in the quote before the term. Use an empty string if the term starts
   the quote. For example, use value "เรือ" with quote "เห็นเรือในแม่น้ำ" and
@@ -44,8 +46,17 @@ template: >-
   different word or language, keep the claim supported by the primary photo alone.
   Use candidate concepts as hints only. Never cite a candidate as evidence.
   Shared activities, things and themes are concepts. Associations with a particular
-  event or place remain provisional. For took_place_at add a subject string that equals
-  the value of a taken_during claim in this reply. Quote the sentence or phrase where
+  event or place remain provisional. Use taken_at for where the item was captured.
+  Use took_place_at only for a specific supported event explicitly located at a place.
+  Every took_place_at claim MUST include a subject string exactly equal to the value
+  of one supported taken_during claim in this reply. Other predicates must omit subject.
+  If distinct events have the same literal value, omit an ambiguous took_place_at link.
+  For example, from "A kayak trip at Lake Blue" in input 0, the event and its place are
+  {"claims":[{"predicate":"taken_during","type":"event","value":"kayak trip","evidence":[{"input":0,"quote":"A kayak trip"}]},{"predicate":"took_place_at","type":"place","subject":"kayak trip","value":"Lake Blue","evidence":[{"input":0,"quote":"A kayak trip at Lake Blue"}]}]}.
+  For an item described as "a panda at the zoo" with no specific event, use taken_at
+  with value "zoo" and quote "at the zoo". Daytime alone is not a specific event.
+  Omit an event-place link if its subject or explicit location evidence is uncertain.
+  Quote the sentence or phrase where
   the source explicitly says the event happened at the place. For an English phrase
   'event at place', 'event in place', or 'event took place at place', omit value_prefix.
   For other wording, add value_prefix to mark the place inside the same quote that
@@ -59,7 +70,7 @@ template: >-
   For insufficient evidence return {"claims":[]}. Evidence: {data}
 sections:
   # Appended on a new line when the last reply had claims whose value or quote
-  # did not match the cited text (src/local_library/analysis.rs).
+  # did not match the cited text (crates/library/src/analysis.rs).
   repair:
     variables: [reply, problems]
     template: >-
@@ -73,8 +84,13 @@ sections:
       use the entire primary capture_date field; omit the claim if it is absent.
       Use only the allowed predicate and type pairs. Each corrected claim must have
       at least one supporting primary:true citation.
+      Omit start for unique exact quotes, and extend repeated quotes with source context.
       If a person's identity lacks corroboration, use generic people.
       Drop a video people claim if no cited frame explicitly describes a person present.
-      If you rename an event, update its place claim's subject to the same value.
+      Every took_place_at claim must have a subject matching exactly one supported
+      taken_during claim. If you rename the event, update its place claim's subject.
+      Preserve distinct event occurrences and drop links with ambiguous subjects.
+      Use taken_at for supported item locations without an evidenced event, or drop the link.
+      Omit subject from all other predicates.
       Drop unsupported claims and return the full corrected JSON object.
       Reply: {reply}. Problems: {problems}.

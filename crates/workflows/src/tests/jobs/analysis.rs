@@ -418,7 +418,7 @@ fn disposable_neo4j_repairs_mismatched_claims() {
             panic!("expected analysis")
         };
         let date = json!({"predicate": "captured_on", "type": "date", "value": "2026-05-04",
-            "evidence": [{"input": 1, "quote": "2026-05-04"}]});
+            "evidence": [{"input": 1, "quote": "2026-05-04", "start": -1}]});
         let kayak = |value| {
             json!({"predicate": "depicts", "type": "thing", "value": value,
                 "evidence": [{"input": 0, "quote": "a red kayak"}]})
@@ -439,6 +439,9 @@ fn disposable_neo4j_repairs_mismatched_claims() {
             assert!(prompt.contains("cite at least one primary-item input"));
             assert!(prompt.contains("captured_on must cite the primary capture_date"));
             assert!(prompt.contains("choose an allowed predicate and type pair"));
+            assert!(
+                prompt.contains("supply a subject string equal to an evidenced taken_during claim")
+            );
         }
         let primary = prompt.contains("\"primary\":true,\"text\":\"물가의 a red kayak\"");
         if primary && repair && mode == 4 {
@@ -462,6 +465,8 @@ fn disposable_neo4j_repairs_mismatched_claims() {
                 {"predicate": "captured_on", "type": "date", "value": "2026-05-04",
                     "evidence": [{"input": 0, "quote": "2026-05-04"}]},
                 {"predicate": "depicts", "type": "place", "value": "private fixture place",
+                    "evidence": [{"input": 0, "quote": "a red kayak"}]},
+                {"predicate": "took_place_at", "type": "place", "value": "kayak",
                     "evidence": [{"input": 0, "quote": "a red kayak"}]},
             ]})
             .to_string()
@@ -685,6 +690,7 @@ fn disposable_neo4j_repairs_mismatched_claims() {
         trace.contains("repair_rule=capture_date_input_mismatch repair_claim=3 repair_citation=0")
     );
     assert!(trace.contains("repair_rule=unsupported_predicate_type repair_claim=4"));
+    assert!(trace.contains("repair_rule=missing_event_subject repair_claim=5"));
     assert!(trace.contains("json_category=Eof"));
     assert!(trace.contains("stage=evidence reason=evidence_rejected"));
     assert_eq!(
@@ -1322,12 +1328,19 @@ fn disposable_neo4j_captures_analyze_omlx() {
         .map(|row| (&row["payload"]["reason"], &row["payload"]["action"]))
         .collect();
     eprintln!(
-        "M42 oMLX Analyze: items={} succeeded={} failed={} triples={} requests={requests} terminal={terminal} validation={validation:?}",
-        outcome.total, outcome.succeeded, outcome.failed, outcome.triples
+        "oMLX Analyze: state={:?} reason={:?} items={} succeeded={} failed={} triples={} requests={requests} terminal={terminal} validation={validation:?}",
+        result.state,
+        result.reason,
+        outcome.total,
+        outcome.succeeded,
+        outcome.failed,
+        outcome.triples
     );
     assert_eq!(result.state, State::Done);
     assert_eq!(result.calls.used, 0);
-    assert_eq!(outcome.succeeded + outcome.failed, 2);
+    assert_eq!(outcome.succeeded, 2);
+    assert_eq!(outcome.failed, 0);
+    assert!(outcome.triples > 0);
     assert!(requests >= 2);
     assert_eq!(requests, terminal);
 }

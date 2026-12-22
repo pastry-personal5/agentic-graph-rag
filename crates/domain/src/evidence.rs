@@ -135,6 +135,10 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
                     "missing_primary_citation" => {
                         "cite at least one primary-item input that supports the value, or drop the claim"
                     }
+                    "missing_event_subject" | "subject_type" | "invalid_event_subject" => {
+                        "supply a subject string equal to an evidenced taken_during claim, use taken_at for a supported item location, or drop the claim"
+                    }
+                    "unexpected_subject" => "omit subject for predicates other than took_place_at",
                     _ => return Err(rejection),
                 };
                 mismatches.push(label(problem.into()));
@@ -162,36 +166,36 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
         if let Some(subject) = finding["subject"].as_str()
             && events(subject, &findings) != 1
         {
-            // Only a place whose event was left out above can be repaired.
-            if events(subject, claims) == 0 {
-                return Err(Rejection {
-                    claim: Some(number),
-                    details: format!(
-                        "matching_events_in_reply=0 verified_events={}{}",
-                        events(subject, &findings),
-                        claim_diagnostics(&claims[number], inputs, None)
-                    ),
-                    ..rejected("missing_event_claim")
-                });
-            }
-            if events(subject, &findings) > 1 {
-                return Err(Rejection {
-                    claim: Some(number),
-                    details: format!(
-                        "matching_events_in_reply={} verified_events={}{}",
-                        events(subject, claims),
-                        events(subject, &findings),
-                        claim_diagnostics(&claims[number], inputs, None)
-                    ),
-                    ..rejected("ambiguous_event_claim")
-                });
-            }
+            let matching_events = events(subject, claims);
+            let verified_events = events(subject, &findings);
+            let value = finding["value"].as_str().unwrap_or_default();
+            let (rule, problem) = if matching_events == 0 {
+                (
+                    "missing_event_claim",
+                    "supply a matching, evidenced taken_during claim or drop this place link",
+                )
+            } else if verified_events > 1 {
+                (
+                    "ambiguous_event_claim",
+                    "supply an unambiguous matching, evidenced taken_during claim or drop this place link",
+                )
+            } else {
+                (
+                    "rejected_event_claim",
+                    "repair the rejected taken_during claim or drop this place link",
+                )
+            };
             mismatches.push(format!(
-                "took_place_at \"{}\": its taken_during claim \"{subject}\" was rejected",
-                finding["value"]
-                    .as_str()
-                    .ok_or_else(|| rejected("claim_value_type"))?
+                "claim {number} (took_place_at \"{value}\"): {problem}; subject is \"{subject}\""
             ));
+            repair_rejections.push(Rejection {
+                claim: Some(number),
+                details: format!(
+                    "matching_events_in_reply={matching_events} verified_events={verified_events}{}",
+                    claim_diagnostics(&claims[number], inputs, None)
+                ),
+                ..rejected(rule)
+            });
             continue;
         }
         kept.push(finding.clone());
@@ -253,6 +257,14 @@ fn finding(
         (_, Some(_)) => return Err("unexpected_subject".into()),
         (_, None) => None,
     };
+    if subject.is_some_and(|subject| {
+        subject.is_empty()
+            || subject.trim() != subject
+            || subject.len() > 120
+            || subject.chars().any(char::is_control)
+    }) {
+        return Err("invalid_event_subject".into());
+    }
     let cites = claim["evidence"].as_array().ok_or("evidence_type")?;
     if cites.is_empty() || cites.len() > MAX_EVIDENCE {
         return Err("evidence_count".into());
@@ -314,13 +326,23 @@ fn finding(
             }
         };
         cites_primary |= input.media == primary;
-        let start = if let Some(start) = cite.get("start") {
-            usize::try_from(
-                start
-                    .as_u64()
-                    .ok_or_else(|| rejected("citation_start_type"))?,
-            )
-            .map_err(|_| rejected("citation_start_range"))?
+        let supplied_start = if let Some(start) = cite.get("start") {
+            if !start.is_number() {
+                return Err(rejected("citation_start_type"));
+            }
+            // A number that is not a representable unsigned integer cannot select a span.
+            // Resolve it in the same way as any other incorrect numeric offset.
+            start.as_u64().and_then(|start| usize::try_from(start).ok())
+        } else {
+            None
+        };
+        let start = if let Some(start) = supplied_start.filter(|&start| {
+            input
+                .text
+                .get(start..)
+                .is_some_and(|tail| tail.starts_with(quote))
+        }) {
+            start
         } else {
             let Some(start) = input.text.find(quote) else {
                 mismatch.get_or_insert_with(|| {
@@ -346,15 +368,8 @@ fn finding(
             }
             start
         };
-        let end = start
-            .checked_add(quote.len())
-            .ok_or_else(|| rejected("citation_end_overflow"))?;
-        if input.text.get(start..end) != Some(quote) {
-            mismatch.get_or_insert_with(|| {
-                format!("quote \"{quote}\" is not at byte {start} of input {number}")
-            });
-            continue;
-        }
+        // Both paths above locate an exact quote within the source text.
+        let end = start + quote.len();
         if kind == "people"
             && input.field == "observation"
             && denies_people(&input.text, start, end)
@@ -400,14 +415,24 @@ fn finding(
                 prefix
                     .match_indices(subject)
                     .filter(|(from, _)| {
-                        prefix[from + subject.len()..].contains(char::is_alphabetic)
+                        ascii_word_boundaries(
+                            &input.text,
+                            start + from,
+                            start + from + subject.len(),
+                        ) && prefix[from + subject.len()..].contains(char::is_alphabetic)
                     })
                     .map(|(from, _)| (from, value_end))
                     .chain(
                         quote[value_end..]
                             .match_indices(subject)
                             .filter(|(from, _)| {
-                                quote[value_end..value_end + from].contains(char::is_alphabetic)
+                                let subject_start = start + value_end + from;
+                                ascii_word_boundaries(
+                                    &input.text,
+                                    subject_start,
+                                    subject_start + subject.len(),
+                                ) && quote[value_end..value_end + from]
+                                    .contains(char::is_alphabetic)
                             })
                             .map(|(from, _)| (prefix.len(), value_end + from + subject.len())),
                     )
@@ -932,13 +957,128 @@ mod tests {
             "evidence": [{"input": 0, "quote": "kayak trip"}]});
         let place = json!({"predicate": "took_place_at", "type": "place", "subject": "kayak trip", "value": "Lake Blue",
             "evidence": [{"input": 0, "quote": "kayak trip at Lake Blue"}]});
-        assert!(validated(&json!({"claims": [place]}).to_string(), &fields).is_none());
+        let checked = validate(&json!({"claims": [place]}).to_string(), &fields).unwrap();
+        assert!(checked.findings.is_empty());
+        assert_eq!(checked.repair_rejections[0].rule, "missing_event_claim");
         let claims = validated(&json!({"claims": [event, place]}).to_string(), &fields)
             .unwrap()
             .findings;
         assert_eq!(claims[1]["subject"], "kayak trip");
         assert_eq!(claims[1]["provisional"], true);
         assert_eq!(claims[1]["shared"], false);
+    }
+
+    #[test]
+    fn repairs_ambiguous_event_links_but_preserves_distinct_event_occurrences() {
+        let fields = [field("A trip at Lake Blue. Another trip at Lake Red.")];
+        let event = |quote| {
+            json!({"predicate": "taken_during", "type": "event", "value": "trip",
+            "evidence": [{"input": 0, "quote": quote}]})
+        };
+        let place = json!({"predicate": "took_place_at", "type": "place", "subject": "trip", "value": "Lake Blue",
+            "evidence": [{"input": 0, "quote": "trip at Lake Blue"}]});
+        let first = event("A trip at Lake Blue");
+        let second = event("Another trip at Lake Red");
+        let checked = validate(
+            &json!({"claims": [place, first, second]}).to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 2);
+        assert_ne!(checked.findings[0]["slot"], checked.findings[1]["slot"]);
+        assert_eq!(checked.mismatches.len(), 1);
+        assert_eq!(checked.repair_rejections[0].rule, "ambiguous_event_claim");
+        assert_eq!(checked.repair_rejections[0].claim, Some(0));
+
+        let checked = validate(
+            &json!({"claims": [place, first, first]}).to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 2);
+        assert!(checked.mismatches.is_empty());
+    }
+
+    #[test]
+    fn repairs_missing_or_invalid_event_subjects_without_discarding_independent_claims() {
+        let fields = [field("A panda at the zoo. A kayak trip at Lake Blue.")];
+        let panda = json!({"predicate": "depicts", "type": "thing", "value": "panda",
+            "evidence": [{"input": 0, "quote": "A panda"}]});
+        let missing = json!({"predicate": "took_place_at", "type": "place", "value": "zoo",
+            "evidence": [{"input": 0, "quote": "at the zoo"}]});
+        let mut malformed = missing.clone();
+        malformed["subject"] = json!(42);
+        let mut empty = missing.clone();
+        empty["subject"] = json!("");
+        let mut unexpected = panda.clone();
+        unexpected["subject"] = json!("kayak trip");
+        let checked = validate(
+            &json!({"claims": [panda, missing, malformed, unexpected, empty]}).to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(checked.findings[0]["value"], "panda");
+        assert_eq!(checked.mismatches.len(), 4);
+        assert_eq!(
+            checked
+                .repair_rejections
+                .iter()
+                .map(|r| (r.claim, r.rule))
+                .collect::<Vec<_>>(),
+            [
+                (Some(1), "missing_event_subject"),
+                (Some(2), "subject_type"),
+                (Some(3), "unexpected_subject"),
+                (Some(4), "invalid_event_subject"),
+            ]
+        );
+    }
+
+    #[test]
+    fn recovers_unique_quote_offsets_and_preserves_repeated_quote_disambiguation() {
+        let fields = [field("카약 옆 panda at the zoo. kayak and kayak. boat.")];
+        let claim = |value, quote, start: Value| {
+            json!({"predicate":"depicts", "type":"thing", "value":value,
+            "evidence":[{"input":0,"quote":quote,"start":start}]})
+        };
+        let checked = validate(
+            &json!({"claims":[
+                claim("panda", "panda", json!(5)),
+                claim("kayak", "kayak", json!(1)),
+                claim("kayak", "kayak", json!(fields[0].text.rfind("kayak").unwrap())),
+                claim("zoo", "at the zoo", json!(-1)),
+                claim("kayak", "kayak", json!(-1)),
+                claim("boat", "boat", json!(3.5)),
+                claim("kayak", "kayak", json!(3.5)),
+                claim("zoo", "at a zoo", json!(1))
+            ]})
+            .to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.findings.len(), 4);
+        assert_eq!(
+            checked.findings[0]["evidence"][0]["start"],
+            fields[0].text.find("panda").unwrap()
+        );
+        assert_eq!(
+            checked.findings[1]["evidence"][0]["start"],
+            fields[0].text.rfind("kayak").unwrap()
+        );
+        assert_eq!(
+            checked.findings[2]["evidence"][0]["start"],
+            fields[0].text.find("at the zoo").unwrap()
+        );
+        assert_eq!(
+            checked.findings[3]["evidence"][0]["start"],
+            fields[0].text.find("boat").unwrap()
+        );
+        assert_eq!(checked.mismatches.len(), 4);
+        assert!(checked.mismatches[0].contains("occurs more than once"));
+        assert!(checked.mismatches[1].contains("occurs more than once"));
+        assert!(checked.mismatches[2].contains("occurs more than once"));
+        assert!(checked.mismatches[3].contains("not copied word for word"));
     }
 
     #[test]
@@ -972,7 +1112,8 @@ mod tests {
         assert!(checked.mismatches[0].contains("\"tea leaves\""));
         assert!(checked.mismatches[0].contains("not in quote"));
         assert!(checked.mismatches[1].contains("not copied word for word"));
-        assert!(checked.mismatches[3].starts_with("took_place_at \"Lake Blue\""));
+        assert!(checked.mismatches[3].starts_with("claim 3 (took_place_at \"Lake Blue\")"));
+        assert_eq!(checked.repair_rejections[0].rule, "rejected_event_claim");
     }
 
     #[test]
@@ -1243,11 +1384,38 @@ mod tests {
         assert_eq!(checked.mismatches.len(), 1);
         assert_eq!(checked.findings[1]["provisional"], true);
     }
+
+    #[test]
+    fn event_place_prefix_cannot_select_part_of_an_event_word() {
+        let fields = [field(
+            "A trip. A triplet happens at Lake Blue. Lake Blue hosts a roadtrip. Lake Red hosts a trip.",
+        )];
+        let event = json!({"predicate": "taken_during", "type": "event", "value": "trip",
+            "evidence": [{"input": 0, "quote": "A trip."}]});
+        let place = |value, quote, prefix| {
+            json!({"predicate": "took_place_at", "type": "place", "subject": "trip",
+            "value": value, "evidence": [{"input": 0, "quote": quote, "value_prefix": prefix}]})
+        };
+        let checked = validate(
+            &json!({"claims": [
+                event,
+                place("Lake Blue", "A triplet happens at Lake Blue", "A triplet happens at "),
+                place("Lake Blue", "Lake Blue hosts a roadtrip", ""),
+                place("Lake Red", "Lake Red hosts a trip", ""),
+            ]})
+            .to_string(),
+            &fields,
+        )
+        .unwrap();
+        assert_eq!(checked.mismatches.len(), 2);
+        assert_eq!(checked.findings.len(), 2);
+        assert_eq!(checked.findings[1]["value"], "Lake Red");
+    }
 }
 
 /// The graph extraction prompt that every Analyze request sends.
 pub use crate::prompts::GRAPH_CLAIMS as PROMPT;
-pub const SCHEMA_VERSION: u64 = 4;
+pub const SCHEMA_VERSION: u64 = 5;
 /// `feedback` is the rejected reply and its problems, when the model is asked to repair it.
 pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>) -> String {
     let data: Vec<_> = inputs.iter().enumerate().map(|(i, evidence)| {
@@ -1277,14 +1445,13 @@ pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>) -> String {
 }
 
 pub fn schema() -> Value {
-    json!({
-        "type": "object", "additionalProperties": false, "required": ["claims"],
-        "properties": {"claims": {"type": "array", "items": {
+    let claims: Vec<Value> = PREDICATES.iter().map(|&(predicate, kind)| {
+        let mut claim = json!({
             "type": "object", "additionalProperties": false,
             "required": ["predicate", "type", "value", "evidence"],
             "properties": {
-                "predicate": {"type": "string"}, "type": {"type": "string"},
-                "subject": {"type": "string"},
+                "predicate": {"type": "string", "enum": [predicate]},
+                "type": {"type": "string", "enum": [kind]},
                 "value": {"type": "string"},
                 "identity_context": {"type": "string"},
                 "evidence": {"type": "array", "items": {
@@ -1293,7 +1460,16 @@ pub fn schema() -> Value {
                         "start": {"type": "integer"}, "value_prefix": {"type": "string"}}
                 }}
             }
-        }}}
+        });
+        if predicate == "took_place_at" {
+            claim["required"].as_array_mut().expect("claim required keys").push(json!("subject"));
+            claim["properties"]["subject"] = json!({"type": "string"});
+        }
+        claim
+    }).collect();
+    json!({
+        "type": "object", "additionalProperties": false, "required": ["claims"],
+        "properties": {"claims": {"type": "array", "items": {"anyOf": claims}}}
     })
 }
 
@@ -1311,5 +1487,31 @@ mod prompt_tests {
             offset: 0,
         };
         assert!(prompt(&[evidence], None).contains("Extract up to 24 media item claims"));
+    }
+
+    #[test]
+    fn schema_requires_subject_only_for_event_place_claims() {
+        let schema = schema();
+        let alternatives = schema["properties"]["claims"]["items"]["anyOf"]
+            .as_array()
+            .unwrap();
+        assert_eq!(alternatives.len(), PREDICATES.len());
+        for (alternative, &(predicate, kind)) in alternatives.iter().zip(PREDICATES) {
+            let properties = &alternative["properties"];
+            assert_eq!(properties["predicate"]["enum"], json!([predicate]));
+            assert_eq!(properties["type"]["enum"], json!([kind]));
+            assert_eq!(alternative["additionalProperties"], false);
+            assert_eq!(
+                properties.get("subject").is_some(),
+                predicate == "took_place_at"
+            );
+            assert_eq!(
+                alternative["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("subject")),
+                predicate == "took_place_at"
+            );
+        }
     }
 }
