@@ -205,6 +205,7 @@ pub enum Kind {
     Analyze,
     Index,
     Remove,
+    Review,
 }
 
 impl Kind {
@@ -215,6 +216,7 @@ impl Kind {
             Self::Analyze => "analyze",
             Self::Index => "index",
             Self::Remove => "remove",
+            Self::Review => "review",
         }
     }
 }
@@ -246,6 +248,36 @@ pub enum Payload {
         /// task for each, so a loaded job has none here.
         media_ids: Vec<String>,
     },
+    Review {
+        scope: ReviewScope,
+        /// What setup showed the owner.
+        estimated_items: u64,
+        estimated_calls: u64,
+    },
+}
+
+/// Which analyzed items a review checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewScope {
+    Filter {
+        account_id: Option<String>,
+        /// Also items whose current analysis was already reviewed.
+        all: bool,
+        /// Inclusive days as `YYYY-MM-DD`, read in `zone`.
+        from: Option<String>,
+        to: Option<String>,
+        zone: String,
+    },
+    /// Exact items. Only a request carries them: the store keeps one row for
+    /// each, so a loaded job has none here.
+    Selected(Vec<ReviewItem>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewItem {
+    pub media_id: String,
+    /// The one analysis to review. The item is skipped once it has another.
+    pub analysis: Option<String>,
 }
 
 impl Payload {
@@ -278,6 +310,7 @@ impl Payload {
             Self::Analyze { .. } => Kind::Analyze,
             Self::Index { .. } => Kind::Index,
             Self::Remove { .. } => Kind::Remove,
+            Self::Review { .. } => Kind::Review,
         }
     }
 
@@ -287,7 +320,8 @@ impl Payload {
             Self::Update { .. }
             | Self::Analyze { .. }
             | Self::Index { .. }
-            | Self::Remove { .. } => None,
+            | Self::Remove { .. }
+            | Self::Review { .. } => None,
         }
     }
 }
@@ -320,7 +354,10 @@ pub struct AnalysisProgress {
     pub succeeded: u64,
     pub skipped: u64,
     pub failed: u64,
+    /// Triples that Analyze saved, or changes that Review made.
     pub triples: u64,
+    /// Owner corrections that Review disagreed with and left in place.
+    pub kept: u64,
 }
 
 impl AnalysisProgress {
@@ -577,6 +614,7 @@ pub enum Phase {
     Analyzing,
     Indexing,
     Removing,
+    Reviewing,
 }
 
 impl Phase {
@@ -590,6 +628,7 @@ impl Phase {
             Self::Analyzing => "analyzing",
             Self::Indexing => "indexing",
             Self::Removing => "removing",
+            Self::Reviewing => "reviewing",
         }
     }
 }

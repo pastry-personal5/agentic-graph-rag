@@ -7,11 +7,12 @@ use super::{
     describe::{describe_problem, photo_superseded, retire_photo, stage_frame, stage_photo},
     jobs::{self, Jobs},
     neo4j::Transaction,
+    review,
 };
 use agr_domain::{
     ai::Task,
     jobs::{
-        Claim, Job, Reason, State, StoreError,
+        Claim, Job, Kind, Reason, State, StoreError,
         tasks::{AiTask, Attempt, Lease, Settlement, TaskState, TaskStore, Wait, abandon, fence},
     },
 };
@@ -161,6 +162,7 @@ impl Jobs {
                 Task::PhotoDescription => "photo_description_profile",
                 Task::VideoDescription => "video_description_profile",
                 Task::BuildTriples => "analysis_profile",
+                Task::ReviewTriples => "review_profile",
                 _ => return Err(StoreError::Rejected),
             };
             let rows = transaction.run(
@@ -207,9 +209,14 @@ impl TaskStore for Jobs {
 
     fn lease(&self, claim: &Claim, limit: usize) -> Result<Vec<Lease>, StoreError> {
         loop {
+            let mut failures = vec![];
             let (leases, skipped) = self.write(|transaction| {
                 let job = running(transaction, &claim.job_id, claim.generation)?;
-                if job.analysis.is_some() {
+                let reviewing = job.payload.kind() == Kind::Review;
+                let mut planned = false;
+                if reviewing {
+                    planned = review::plan_page(transaction, claim, &mut failures)?;
+                } else if job.analysis.is_some() {
                     analysis::plan_page(transaction, claim)?;
                 } else {
                 transaction.run(
@@ -262,11 +269,20 @@ impl TaskStore for Jobs {
                 .collect::<Option<Vec<_>>>()
                 .ok_or(Failure::Protocol)?;
                 if job.analysis.is_none() || leases.is_empty() {
-                    return Ok((leases, false));
+                    return Ok((leases, planned));
                 }
                 let mut ready = Vec::with_capacity(leases.len());
                 for lease in leases {
-                    if analysis::current(transaction, &lease)? {
+                    if reviewing {
+                        let item = &lease.task.item;
+                        if review::freshness(transaction, &claim.job_id, item)?
+                            == review::Freshness::Current
+                        {
+                            ready.push(lease);
+                        } else {
+                            failures.extend(review::changed(transaction, &lease)?);
+                        }
+                    } else if analysis::current(transaction, &lease)? {
                         ready.push(lease);
                     } else {
                         analysis::skip(transaction, &lease)?;
@@ -274,6 +290,9 @@ impl TaskStore for Jobs {
                 }
                 Ok((ready, true))
             })?;
+            for cause in failures {
+                cause.trace(self, None);
+            }
             if !skipped || !leases.is_empty() {
                 return Ok(leases);
             }
@@ -296,6 +315,13 @@ impl TaskStore for Jobs {
                 && !analysis::current(transaction, lease)?
             {
                 analysis::skip(transaction, lease)?;
+                return Ok(Err(StoreError::Rejected));
+            }
+            if lease.task.category == Task::ReviewTriples
+                && review::freshness(transaction, &lease.task.job_id, &lease.task.item)?
+                    != review::Freshness::Current
+            {
+                review::changed(transaction, lease)?;
                 return Ok(Err(StoreError::Rejected));
             }
             if photo_superseded(transaction, lease)? {
@@ -366,7 +392,11 @@ impl TaskStore for Jobs {
                 && !attempt.task.is_empty()
                 && let Some(result) = result
             {
-                keep = analysis::retain(transaction, &attempt, result)?;
+                keep = if job.payload.kind() == Kind::Review {
+                    review::retain(transaction, &attempt, result)?
+                } else {
+                    analysis::retain(transaction, &attempt, result)?
+                };
             }
             if attempt.settle(result, keep) {
                 save_attempt(transaction, &attempt)?;
@@ -405,6 +435,18 @@ impl TaskStore for Jobs {
                 }
                 let attempt = load_attempt(transaction, attempt_id)?;
                 return Ok(analysis::publish(transaction, &job, lease, &attempt, &mut failure, &mut response)?);
+            }
+            if lease.task.category == Task::ReviewTriples {
+                if review::receipt(transaction, lease, attempt_id)? {
+                    return Ok(true);
+                }
+                if job.state != State::Running || job.generation != lease.generation
+                    || !holds(transaction, lease)?
+                {
+                    return Ok(false);
+                }
+                let attempt = load_attempt(transaction, attempt_id)?;
+                return Ok(review::publish(transaction, &job, lease, &attempt, &mut failure)?);
             }
             let attempt = load_attempt(transaction, attempt_id)?;
             let rows = transaction.run(
@@ -461,10 +503,19 @@ impl TaskStore for Jobs {
             super::interrupt(super::Fault::CommitReplyLost)?;
             Ok(published)
         });
-        let published = if published.is_err() && lease.task.category == Task::BuildTriples {
+        let published = if published.is_err()
+            && matches!(
+                lease.task.category,
+                Task::BuildTriples | Task::ReviewTriples
+            ) {
             let store = self.0.store();
             let transaction = store.lock(&self.0.library_id)?;
-            if analysis::receipt(&transaction, lease, attempt_id)? {
+            let receipt = if lease.task.category == Task::ReviewTriples {
+                review::receipt
+            } else {
+                analysis::receipt
+            };
+            if receipt(&transaction, lease, attempt_id)? {
                 Ok(true)
             } else {
                 published
@@ -570,6 +621,12 @@ impl Jobs {
             if lease.task.category == Task::BuildTriples && job.analysis.is_some() {
                 if holds(transaction, lease)? {
                     analysis::dispatch_failed(transaction, lease, cause, &mut failure)?;
+                }
+                return Ok(());
+            }
+            if lease.task.category == Task::ReviewTriples {
+                if holds(transaction, lease)? {
+                    failure = review::dispatch_failed(transaction, lease, cause)?;
                 }
                 return Ok(());
             }

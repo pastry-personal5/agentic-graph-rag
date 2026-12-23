@@ -1463,7 +1463,7 @@ impl ffi::JobController {
                             state.more_index_history = rows.len() == HISTORY_PAGE;
                             &mut state.index_history
                         }
-                        Kind::Analyze | Kind::Remove => {
+                        Kind::Analyze | Kind::Remove | Kind::Review => {
                             state.more_analysis_history = rows.len() == HISTORY_PAGE;
                             &mut state.analysis_history
                         }
@@ -1483,7 +1483,7 @@ impl ffi::JobController {
                     Kind::Import => self.history_changed(),
                     Kind::Update => self.update_history_changed(),
                     Kind::Index => self.index_history_changed(),
-                    Kind::Analyze | Kind::Remove => self.analysis_history_changed(),
+                    Kind::Analyze | Kind::Remove | Kind::Review => self.analysis_history_changed(),
                 }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
@@ -1940,7 +1940,7 @@ impl ffi::JobController {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
                         Kind::Index => &mut state.index_history,
-                        Kind::Analyze | Kind::Remove => &mut state.analysis_history,
+                        Kind::Analyze | Kind::Remove | Kind::Review => &mut state.analysis_history,
                     };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
@@ -1955,7 +1955,9 @@ impl ffi::JobController {
                         Kind::Import => self.as_mut().history_changed(),
                         Kind::Update => self.as_mut().update_history_changed(),
                         Kind::Index => self.as_mut().index_history_changed(),
-                        Kind::Analyze | Kind::Remove => self.as_mut().analysis_history_changed(),
+                        Kind::Analyze | Kind::Remove | Kind::Review => {
+                            self.as_mut().analysis_history_changed()
+                        }
                     }
                 }
                 if kind == Kind::Analyze && job.state == State::Done {

@@ -1290,7 +1290,7 @@ mod tests {
         );
         for (task, status, reason) in [
             (Task::VideoDescription, "supported", ""),
-            (Task::ReviewTriples, "waiting", "not_enabled"),
+            (Task::ReviewTriples, "supported", ""),
         ] {
             state.preferences.assign(task, "local");
             state.preferences.set_model(task, model, None);

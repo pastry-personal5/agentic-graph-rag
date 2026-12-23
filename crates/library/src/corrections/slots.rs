@@ -1,6 +1,7 @@
-//! Resolve transient extraction slots against durable owner decisions.
+//! Resolve transient extraction slots against durable owner decisions, and
+//! against review fixes while the item they checked is unchanged.
 
-use crate::{Failure, neo4j::Transaction};
+use crate::{Failure, analysis::REVISION, neo4j::Transaction};
 use agr_domain::import::Digest;
 use serde_json::{Value, json};
 
@@ -10,22 +11,27 @@ pub(crate) fn reconcile(
     findings: &mut [Value],
 ) -> Result<(), Failure> {
     let rows = tx.run(
-        "MATCH (m:AGRMedia {id:$media})<-[:AGR_CLAIM_OF]-(c:AGRClaim {origin:'owner', effective:true})
-         OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(s:AGRClaimValue)
-         RETURN {slot:c.slot, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name,v.text),
-                 subject:s.key,
-                 anchors:COLLECT {
-                     MATCH (c)-[:AGR_SUPERSEDES*1..]->(prior:AGRClaim {origin:'ai'})
-                           -[cite:AGR_CITES]->(m)
-                     RETURN DISTINCT cite {.version, .field, .start, .end, .quote}
-                 }}",
+        &format!(
+            "MATCH (m:AGRMedia {{id:$media}})<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})
+             WHERE c.origin = 'owner' OR (c.origin = 'review' AND c.source_revision = {REVISION}
+                 AND c.description = m.current_description_id)
+             OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+             OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(s:AGRClaimValue)
+             RETURN {{slot:c.slot, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name,v.text),
+                     subject:s.key, key:v.key, review:c.origin = 'review', rejected:coalesce(c.rejected,false),
+                     anchors:COLLECT {{
+                         MATCH (c)-[:AGR_SUPERSEDES*1..]->(prior:AGRClaim {{origin:'ai'}})
+                               -[cite:AGR_CITES]->(m)
+                         RETURN DISTINCT cite {{.version, .field, .start, .end, .quote}}
+                     }}}}"
+        ),
         json!({"media":media}),
     )?;
     if rows.is_empty() {
         return Ok(());
     }
     let controls: Vec<_> = rows.iter().map(|row| &row[0]).collect();
+    let removed = follow_events(&controls, media, findings);
     let mut matches: Vec<_> = findings
         .iter()
         .map(|finding| classify(&controls, media, finding))
@@ -76,7 +82,46 @@ pub(crate) fn reconcile(
         }
         finding["unresolved"] = json!(result.unresolved);
     }
+    for (index, slot) in removed {
+        let unresolved = findings[index]["unresolved"].as_array_mut();
+        unresolved.ok_or(Failure::Protocol)?.push(slot);
+    }
     Ok(())
+}
+
+/// Point new locations at the event that a review corrected or merged. Returns
+/// those of a removed event, with its slot: they cannot be effective.
+fn follow_events(
+    controls: &[&Value],
+    media: &Value,
+    findings: &mut [Value],
+) -> Vec<(usize, Value)> {
+    let events: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding["predicate"] == "taken_during")
+        .filter_map(|finding| {
+            let slot = classify(controls, media, finding).matched?;
+            let fix = controls
+                .iter()
+                .find(|control| control["slot"] == slot && control["review"] == true)?;
+            Some((finding["value_key"].clone(), *fix))
+        })
+        .collect();
+    let mut removed = Vec::new();
+    for (index, finding) in findings.iter_mut().enumerate() {
+        let Some((_, fix)) = events
+            .iter()
+            .find(|(key, _)| !key.is_null() && finding["subject_key"] == *key)
+        else {
+            continue;
+        };
+        if fix["rejected"] == true {
+            removed.push((index, fix["slot"].clone()));
+        } else {
+            finding["subject_key"] = fix["key"].clone();
+        }
+    }
+    removed
 }
 
 /// Two citations can distinguish occurrences once the corrected one is found

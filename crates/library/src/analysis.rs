@@ -13,7 +13,7 @@ use agr_domain::{
 use serde_json::{Value, json};
 
 /// What Analyze works on. It never includes historical records.
-const SCOPE: &str = "NOT coalesce(m.historical,false) AND m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
+pub(super) const SCOPE: &str = "NOT coalesce(m.historical,false) AND m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
     MATCH (c:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m) WHERE NOT coalesce(c.historical,false)
 })";
 pub(super) const WAITING: &str = "m.current_description_id IS NOT NULL
@@ -28,7 +28,7 @@ pub(super) const DESCRIBED: &str = "m.current_description_id IS NOT NULL AND (m.
             MATCH (d)-[:AGR_OBSERVES]->(:AGRVideoFrame {media_id: m.id, rendition: m.photo_input})
         }
     }))";
-const REVISION: &str = "coalesce(m.photo_input, m.digest, '')";
+pub(super) const REVISION: &str = "coalesce(m.photo_input, m.digest, '')";
 const PAGE: usize = 64;
 
 pub(super) fn freeze(transaction: &Transaction<'_>, job: &mut Job) -> Result<(), Failure> {
@@ -62,6 +62,19 @@ pub(super) fn freeze(transaction: &Transaction<'_>, job: &mut Job) -> Result<(),
     Ok(())
 }
 
+/// The accounts that setup offers as a scope.
+pub(super) fn accounts(store: &super::neo4j::Store<'_>) -> Result<Value, Failure> {
+    let rows = store.select(
+        "MATCH (a:AGRAccount) WHERE EXISTS { MATCH (:AGRCopy {account_id: a.id}) }
+         RETURN a.id, a.address ORDER BY a.address, a.id",
+        json!({}),
+    )?;
+    Ok(rows
+        .into_iter()
+        .map(|row| json!({"id": row[0], "address": row[1]}))
+        .collect())
+}
+
 fn number(rows: &[Vec<Value>]) -> Result<u64, Failure> {
     rows.first()
         .and_then(|row| row.first()?.as_u64())
@@ -80,13 +93,8 @@ impl Jobs {
             json!({"account": account}),
         )?;
         let row = rows.first().ok_or(Failure::Protocol)?;
-        let accounts = store.select(
-            "MATCH (a:AGRAccount) WHERE EXISTS { MATCH (:AGRCopy {account_id: a.id}) }
-             RETURN a.id, a.address ORDER BY a.address, a.id",
-            json!({}),
-        )?;
         Ok(json!({"photos": row[0], "all": row[1], "waiting": row[2],
-            "accounts": accounts.into_iter().map(|row| json!({"id": row[0], "address": row[1]})).collect::<Vec<_>>(),
+            "accounts": accounts(&store)?,
             "metered": self.0.ai.as_ref().and_then(|service| service.analysis_metered())}))
     }
 
@@ -217,6 +225,52 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
     if !current(tx, lease)? {
         return Ok(None);
     }
+    let Some((fields, row)) = gather(tx, params(lease), &lease.task.item)? else {
+        return Ok(None);
+    };
+    let profile = row[7].as_str().unwrap_or_default().to_owned();
+    let content = fields
+        .iter()
+        .map(|e| json!([e.media, e.version, e.field, e.text, e.offset]))
+        .collect::<Vec<_>>();
+    let signature = Digest::of(
+        json!([
+            analysis::PROMPT.version,
+            analysis::SCHEMA_VERSION,
+            profile,
+            content,
+            row[11]
+        ])
+        .to_string()
+        .as_bytes(),
+    )
+    .to_string();
+    let feedback = row[9]
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(|feedback| feedback["signature"].as_str() == Some(signature.as_str()));
+    Ok(Some(Input {
+        fields,
+        signature,
+        profile,
+        feedback,
+    }))
+}
+
+/// The saved texts, dates and nearby photos that describe an item.
+pub(super) fn saved_fields(
+    tx: &Transaction<'_>,
+    job: &str,
+    item: &str,
+) -> Result<Option<Vec<Evidence>>, Failure> {
+    let args = json!({"job": job, "item": item, "key": null});
+    Ok(gather(tx, args, item)?.map(|(fields, _)| fields))
+}
+
+type Gathered = (Vec<Evidence>, Vec<Value>);
+
+/// The fields of `primary`, with the row they came from.
+fn gather(tx: &Transaction<'_>, args: Value, primary: &str) -> Result<Option<Gathered>, Failure> {
     let rows = tx.run(
         "MATCH (j:AGRJob {id: $job}), (m:AGRMedia {id: $item}),
                (d:AGRGeneratedText {id: m.current_description_id})
@@ -247,9 +301,9 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                     RETURN [seen.start, seen.end, f.key, f.ordinal, f.offset_value, f.offset_timescale]
                     ORDER BY seen.start, f.key
                 }",
-        params(lease),
+        args,
     )?;
-    let Some(row) = rows.first() else {
+    let Some(row) = rows.into_iter().next() else {
         return Ok(None);
     };
     let mut fields = Vec::new();
@@ -271,7 +325,6 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
             });
         }
     };
-    let primary = &lease.task.item;
     if row[10] == "video" {
         // Each frame's observation is its own citable input, and the title is context.
         let description = row[1].as_str().ok_or(Failure::Protocol)?;
@@ -313,36 +366,10 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
             add(media, &candidate[0], "candidate", &candidate[1], 0);
         }
     }
-    if fields.first().is_none_or(|field| field.media != *primary) {
+    if fields.first().is_none_or(|field| field.media != primary) {
         return Ok(None);
     }
-    let profile = row[7].as_str().unwrap_or_default().to_owned();
-    let content = fields
-        .iter()
-        .map(|e| json!([e.media, e.version, e.field, e.text, e.offset]))
-        .collect::<Vec<_>>();
-    let signature = Digest::of(
-        json!([
-            analysis::PROMPT.version,
-            analysis::SCHEMA_VERSION,
-            profile,
-            content,
-            row[11]
-        ])
-        .to_string()
-        .as_bytes(),
-    )
-    .to_string();
-    let feedback = row[9]
-        .as_str()
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .filter(|feedback| feedback["signature"].as_str() == Some(signature.as_str()));
-    Ok(Some(Input {
-        fields,
-        signature,
-        profile,
-        feedback,
-    }))
+    Ok(Some((fields, row)))
 }
 
 fn valid_date(date: &str) -> bool {
@@ -392,15 +419,19 @@ fn retire_task(tx: &Transaction<'_>, lease: &Lease, state: &str) -> Result<(), F
 #[derive(Clone, Copy)]
 pub(super) enum FailureCause {
     InputUnavailable,
+    ImageUnavailable,
+    InputChanged,
     InvalidResponse,
     EvidenceRejected,
     RequestFailed,
 }
 
 impl FailureCause {
-    fn codes(self) -> (&'static str, &'static str) {
+    pub(super) fn codes(self) -> (&'static str, &'static str) {
         match self {
             Self::InputUnavailable => ("input", "input_unavailable"),
+            Self::ImageUnavailable => ("input", "image_unavailable"),
+            Self::InputChanged => ("input", "input_changed"),
             Self::InvalidResponse => ("response", "invalid_response"),
             Self::EvidenceRejected => ("evidence", "evidence_rejected"),
             Self::RequestFailed => ("request", "request_failed"),
@@ -762,6 +793,27 @@ pub(super) fn publish(
     Ok(true)
 }
 
+/// The value node of a finding: shared by corroborated concepts, and otherwise
+/// its own under the claim's ID.
+pub(super) fn value_key(finding: &Value, id: &str) -> String {
+    if finding["shared"] != true {
+        return id.to_owned();
+    }
+    let mut value = json!([
+        finding["kind"],
+        finding["value"].as_str().unwrap_or_default().to_lowercase()
+    ]);
+    if !finding["identity_context"].is_null() {
+        // A provisional person value is scoped to its corroborating photos.
+        value = json!([
+            value,
+            finding["identity_context"],
+            finding["identity_media"]
+        ]);
+    }
+    Digest::of(value.to_string().as_bytes()).to_string()
+}
+
 fn publish_findings(
     tx: &Transaction<'_>,
     lease: &Lease,
@@ -778,19 +830,7 @@ fn publish_findings(
         .enumerate()
         .map(|(i, mut claim)| {
             claim["id"] = json!(format!("{producing_attempt}:{i}"));
-            claim["value_key"] = if claim["shared"] == true {
-                let mut value = json!([
-                    claim["kind"],
-                    claim["value"].as_str().unwrap_or_default().to_lowercase()
-                ]);
-                if !claim["identity_context"].is_null() {
-                    // A provisional person value is scoped to its corroborating photos.
-                    value = json!([value, claim["identity_context"], claim["identity_media"]]);
-                }
-                json!(Digest::of(value.to_string().as_bytes()).to_string())
-            } else {
-                claim["id"].clone()
-            };
+            claim["value_key"] = json!(value_key(&claim, claim["id"].as_str().unwrap_or_default()));
             claim
         })
         .collect();
@@ -904,7 +944,8 @@ fn publish_findings(
     tx.run(
         "UNWIND $findings AS finding UNWIND coalesce(finding.unresolved, []) AS slot
          MATCH (derived:AGRClaim {id:finding.id})-[:AGR_CLAIM_OF]->(m:AGRMedia {id:$item})
-         MATCH (m)<-[:AGR_CLAIM_OF]-(owner:AGRClaim {slot:slot, origin:'owner', effective:true})
+         MATCH (m)<-[:AGR_CLAIM_OF]-(owner:AGRClaim {slot:slot, effective:true})
+         WHERE owner.origin IN ['owner', 'review']
          MERGE (derived)-[:AGR_UNRESOLVED_WITH]->(owner)",
         args.clone(),
     )?;
@@ -941,7 +982,8 @@ pub(super) fn invalidate(tx: &Transaction<'_>, media: &str) -> Result<(), Failur
                -[:AGR_CLAIM_OF]->(m:AGRMedia)
          WHERE c.origin <> 'owner'
          OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {kind: 'event'})
-               <-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim {effective: true, origin: 'ai'})
+               <-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim {effective: true})
+         WHERE related.origin <> 'owner'
          SET c.effective = false, related.effective = false
          REMOVE m.analyzed_description_id",
         json!({"media": media}),
@@ -964,12 +1006,13 @@ pub(super) fn transfer(tx: &Transaction<'_>, from: &str, keep: &str) -> Result<(
              t.state = 'ready', t.attempts = old.attempts, t.analysis_revision = w.description"),
         json!({"from": from, "keep": keep}),
     )?;
-    Ok(())
+    super::review::transfer(tx, from, keep)
 }
 
 /// Purge private material while preserving job totals and unrelated claims.
 pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
     invalidate(tx, media)?;
+    super::review::purge(tx, media)?;
     let args = json!({"media": media});
     tx.run(
         "MATCH (a:AGRAttempt) WHERE $media IN a.analysis_inputs
@@ -987,7 +1030,7 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
         args.clone(),
     )?;
     tx.run(
-        "MATCH (t:AGRTask {item: $media, category: 'build_triples'})
+        "MATCH (t:AGRTask {item: $media}) WHERE t.category IN ['build_triples', 'review_triples']
          OPTIONAL MATCH (a:AGRAttempt {task: t.key})
          SET a.revision = '' REMOVE a.result, a.analysis_inputs DELETE t",
         args.clone(),
@@ -996,7 +1039,8 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
         "MATCH (source:AGRMedia {id: $media})
          MATCH (c:AGRClaim)-[:AGR_CITES|AGR_CLAIM_OF]->(source)
          OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {kind: 'event'})
-               <-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim {origin: 'ai'})
+               <-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim)
+             WHERE related.origin <> 'owner'
          UNWIND [c, related] AS removed
          WITH DISTINCT removed WHERE removed IS NOT NULL
          OPTIONAL MATCH (removed)-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]->(value:AGRClaimValue)

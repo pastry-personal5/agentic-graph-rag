@@ -154,6 +154,16 @@ impl ProfileSnapshots for Service {
         self.qualified(Task::BuildTriples)
             .map(|profile| profile.kind.spec().metered)
     }
+
+    fn review_snapshot(&self) -> Option<String> {
+        self.qualified(Task::ReviewTriples)
+            .map(|profile| encode(&profile))
+    }
+
+    fn review_metered(&self) -> Option<bool> {
+        self.qualified(Task::ReviewTriples)
+            .map(|profile| profile.kind.spec().metered)
+    }
 }
 
 /// Normalize an encoded photo to a container the connector accepts.

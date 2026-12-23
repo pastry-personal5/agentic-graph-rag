@@ -174,4 +174,5 @@ mod history;
 mod places;
 mod queue;
 mod reimport;
+mod review;
 mod videos;

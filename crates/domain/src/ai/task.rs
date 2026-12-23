@@ -5,6 +5,7 @@ pub const ENABLED_TASKS: &[Task] = &[
     Task::PhotoDescription,
     Task::VideoDescription,
     Task::BuildTriples,
+    Task::ReviewTriples,
     Task::Answer,
 ];
 

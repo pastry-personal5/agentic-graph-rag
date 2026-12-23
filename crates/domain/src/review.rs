@@ -31,6 +31,12 @@ pub struct Claim {
     pub provisional: bool,
     /// The passages it cites.
     pub evidence: Vec<String>,
+    /// Rests only on saved metadata, which an image cannot contradict.
+    pub saved_only: bool,
+    /// The distinguishing detail of a named person.
+    pub identity_context: Option<String>,
+    /// The requested images whose observations it cites.
+    pub frames: Vec<usize>,
 }
 
 /// One image to check.
@@ -51,9 +57,11 @@ pub enum Verdict {
     NotShown,
     /// The checked replacement, in the form that Analyze publishes.
     Correct(Value),
-    Remove,
+    /// The checked citations against it.
+    Remove(Vec<Value>),
     Uncertain,
-    ConfirmIdentity,
+    /// The checked citations for it.
+    ConfirmIdentity(Vec<Value>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,9 +128,13 @@ pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String 
         .iter()
         .enumerate()
         .map(|(i, claim)| {
-            json!({"claim": handle(i), "predicate": claim.predicate, "type": claim.kind,
+            let mut row = json!({"claim": handle(i), "predicate": claim.predicate, "type": claim.kind,
                    "value": claim.value, "subject": claim.subject,
-                   "provisional": claim.provisional, "evidence": claim.evidence})
+                   "provisional": claim.provisional, "evidence": claim.evidence});
+            if let Some(context) = &claim.identity_context {
+                row["identity_context"] = json!(context);
+            }
+            row
         })
         .collect();
     let primary = request.inputs.first().map(|input| &input.media);
@@ -323,11 +335,25 @@ fn verdict(
             )
             .map(Verdict::Correct)
         }
-        "remove" => cited(cites, inputs).map(|()| Verdict::Remove),
+        "remove" => cited(cites, inputs).map(Verdict::Remove),
         "confirm_identity"
             if claim.kind == "people" && claim.value != "people" && claim.provisional =>
         {
-            cited(cites, inputs).map(|()| Verdict::ConfirmIdentity)
+            let evidence = cited(cites, inputs)?;
+            // Both the name and the separate detail must be visible here.
+            // Appearance alone never confirms who someone is.
+            let seen = |text: &str| {
+                evidence.iter().any(|cite| {
+                    cite["field"] == OBSERVATION
+                        && cite["quote"].as_str().is_some_and(|quote| {
+                            quote.to_lowercase().contains(&text.to_lowercase())
+                        })
+                })
+            };
+            if !seen(&claim.value) || !claim.identity_context.as_deref().is_some_and(seen) {
+                return Ok(Verdict::Uncertain);
+            }
+            Ok(Verdict::ConfirmIdentity(evidence))
         }
         "confirm_identity" => Err("only a provisional named person can be confirmed".into()),
         _ => Err("use one of the listed verdicts".into()),
@@ -335,21 +361,166 @@ fn verdict(
 }
 
 /// At least one exact quote from the model's own observation of the image.
-fn cited(cites: &[Value], inputs: &[Evidence]) -> Result<(), String> {
+fn cited(cites: &[Value], inputs: &[Evidence]) -> Result<Vec<Value>, String> {
     let exact = |cite: &Value| {
-        let input = cite["input"]
-            .as_u64()
-            .and_then(|i| inputs.get(usize::try_from(i).ok()?));
-        let quote = cite["quote"].as_str().unwrap_or_default().trim();
-        input.is_some_and(|input| !quote.is_empty() && input.text.contains(quote))
+        let input = inputs.get(usize::try_from(cite["input"].as_u64()?).ok()?)?;
+        let quote = cite["quote"].as_str()?.trim();
+        let start = input.text.find(quote).filter(|_| !quote.is_empty())?;
+        Some(
+            json!({"media": input.media, "version": input.version, "field": input.field,
+            "start": input.offset + start, "end": input.offset + start + quote.len(), "quote": quote}),
+        )
     };
-    if cites.len() > MAX_EVIDENCE || !cites.iter().all(exact) {
-        return Err("copy each quote word for word from its input".into());
-    }
+    let evidence = cites
+        .iter()
+        .map(exact)
+        .collect::<Option<Vec<_>>>()
+        .filter(|_| cites.len() <= MAX_EVIDENCE)
+        .ok_or("copy each quote word for word from its input")?;
     if !cites.iter().any(|cite| cite["input"] == 0) {
         return Err("quote your observation, input 0".into());
     }
-    Ok(())
+    Ok(evidence)
+}
+
+/// What every image of an item says together. `image` is the position of the
+/// reply that a change came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    pub verdict: Verdict,
+    pub reason: String,
+    pub image: usize,
+    /// An image positively supports the claim.
+    pub supported: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Combined {
+    pub outcomes: Vec<Outcome>,
+    pub additions: Vec<(Value, String, usize)>,
+    pub merges: Vec<(usize, usize, String, usize)>,
+}
+
+/// Combine the checked replies, one per image. A photo has one.
+pub fn combine(claims: &[Claim], replies: &[Checked]) -> Combined {
+    let outcomes: Vec<_> = claims
+        .iter()
+        .enumerate()
+        .map(|(position, claim)| outcome(claim, position, replies))
+        .collect();
+    let lower = |value: &Value| value.as_str().unwrap_or_default().to_lowercase();
+    let mut additions: Vec<(Value, String, usize)> = Vec::new();
+    let mut merges: Vec<(usize, usize, String, usize)> = Vec::new();
+    for (image, reply) in replies.iter().enumerate() {
+        for (finding, reason) in &reply.additions {
+            let same = |other: &Value| {
+                other["predicate"] == finding["predicate"]
+                    && lower(&other["value"]) == lower(&finding["value"])
+            };
+            let corrected = outcomes
+                .iter()
+                .any(|outcome| matches!(&outcome.verdict, Verdict::Correct(value) if same(value)));
+            if !corrected && !additions.iter().any(|(other, ..)| same(other)) {
+                additions.push((finding.clone(), reason.clone(), image));
+            }
+        }
+        for (from, into, reason) in &reply.merges {
+            let used = |i: &usize| {
+                merges
+                    .iter()
+                    .any(|(other, kept, ..)| other == i || kept == i)
+            };
+            // Both findings must be visible somewhere, and no image may
+            // contradict either.
+            let agreed = [*from, *into].iter().all(|&i| {
+                outcomes[i].supported
+                    && replies.iter().all(|reply| {
+                        !matches!(
+                            reply.verdicts[i].0,
+                            Verdict::Correct(_) | Verdict::Remove(_)
+                        )
+                    })
+            });
+            if agreed && !used(from) && !used(into) {
+                merges.push((*from, *into, reason.clone(), image));
+            }
+        }
+    }
+    Combined {
+        outcomes,
+        additions,
+        merges,
+    }
+}
+
+fn outcome(claim: &Claim, position: usize, replies: &[Checked]) -> Outcome {
+    let answer = |image: usize| &replies[image].verdicts[position];
+    let all: Vec<_> = (0..replies.len()).collect();
+    // A claim that cites no image is judged against all of them.
+    let cited = if claim.frames.is_empty() {
+        &all
+    } else {
+        &claim.frames
+    };
+    let first =
+        |matches: &dyn Fn(&Verdict) -> bool| all.iter().copied().find(|&i| matches(&answer(i).0));
+    let result = |image: usize, verdict: Verdict| Outcome {
+        supported: verdict == Verdict::Keep,
+        verdict,
+        reason: answer(image).1.clone(),
+        image,
+    };
+    let kept = |supported| Outcome {
+        verdict: Verdict::Keep,
+        reason: String::new(),
+        image: 0,
+        supported,
+    };
+    // An image alone cannot contradict saved metadata.
+    let counts = |verdict: &Verdict| {
+        let evidence = match verdict {
+            Verdict::Correct(finding) => finding["evidence"].as_array(),
+            Verdict::Remove(evidence) => Some(evidence),
+            _ => return true,
+        };
+        !claim.saved_only
+            || evidence.is_some_and(|cites| cites.iter().any(|cite| cite["field"] != OBSERVATION))
+    };
+    let corrected = |verdict: &Verdict| matches!(verdict, Verdict::Correct(_)) && counts(verdict);
+    let removed = |verdict: &Verdict| matches!(verdict, Verdict::Remove(_)) && counts(verdict);
+    if let Some(image) = first(&|verdict| matches!(verdict, Verdict::ConfirmIdentity(_)))
+        && first(&|verdict| corrected(verdict) || removed(verdict)).is_none()
+    {
+        return result(image, answer(image).0.clone());
+    }
+    if first(&|verdict| matches!(verdict, Verdict::Keep | Verdict::ConfirmIdentity(_))).is_some() {
+        return kept(true);
+    }
+    if all.iter().all(|&i| answer(i).0 == Verdict::NotShown) {
+        return kept(false);
+    }
+    let values: std::collections::BTreeSet<_> = all
+        .iter()
+        .filter_map(|&i| match &answer(i).0 {
+            verdict @ Verdict::Correct(finding) if corrected(verdict) => {
+                Some(finding["value"].as_str().unwrap_or_default().to_lowercase())
+            }
+            _ => None,
+        })
+        .collect();
+    if let Some(&image) = cited.iter().find(|&&i| corrected(&answer(i).0))
+        && values.len() == 1
+    {
+        return result(image, answer(image).0.clone());
+    }
+    if cited.iter().all(|&i| removed(&answer(i).0)) {
+        return result(cited[0], answer(cited[0]).0.clone());
+    }
+    if claim.saved_only {
+        return kept(false);
+    }
+    let image = first(&|verdict| *verdict != Verdict::NotShown).unwrap_or_default();
+    result(image, Verdict::Uncertain)
 }
 
 fn finding(
@@ -412,6 +583,9 @@ mod tests {
             subject: None,
             provisional: false,
             evidence: vec![format!("A {value}.")],
+            saved_only: false,
+            identity_context: None,
+            frames: vec![],
         };
         Request {
             dimensions: [512, 384],
@@ -465,7 +639,10 @@ mod tests {
         assert_eq!(finding["value"], "bicycle");
         assert_eq!(finding["evidence"][0]["field"], OBSERVATION);
         assert_eq!(checked.verdicts[1].0, Verdict::Keep);
-        assert_eq!(checked.verdicts[2].0, Verdict::Remove);
+        let Verdict::Remove(evidence) = &checked.verdicts[2].0 else {
+            panic!("expected a removal")
+        };
+        assert_eq!(evidence[0]["quote"], "leans on a wall");
         assert_eq!(checked.additions[0].0["value"], "dog");
     }
 
@@ -603,6 +780,118 @@ mod tests {
         .unwrap();
         assert_eq!(checked.additions.len(), 1);
         assert_eq!(checked.additions[0].0["value"], "dog");
+    }
+
+    #[test]
+    fn confirming_a_person_needs_the_name_and_the_detail_in_view() {
+        let mut request = request();
+        request.claims[0] = Claim {
+            kind: "people".into(),
+            value: "Alex".into(),
+            provisional: true,
+            identity_context: Some("Harbor Rowing".into()),
+            ..request.claims[0].clone()
+        };
+        let confirm = |quote: &str| {
+            let text = json!({"observation": "A person whose badge reads Alex, Harbor Rowing.",
+                "verdicts": [{"claim": "c1", "verdict": "confirm_identity", "reason": "badge",
+                    "evidence": [{"input": 0, "quote": quote}]}, keep("c2"), keep("c3")]});
+            validate(&text.to_string(), &request).unwrap().verdicts[0]
+                .0
+                .clone()
+        };
+        assert!(matches!(
+            confirm("badge reads Alex, Harbor Rowing"),
+            Verdict::ConfirmIdentity(_)
+        ));
+        assert_eq!(confirm("badge reads Alex"), Verdict::Uncertain);
+        assert_eq!(confirm("A person"), Verdict::Uncertain);
+    }
+
+    #[test]
+    fn frames_combine_by_the_cited_images() {
+        let correct = |value: &str| {
+            Verdict::Correct(
+                json!({"predicate": "depicts", "value": value, "evidence": [{"field": OBSERVATION}]}),
+            )
+        };
+        let remove = || Verdict::Remove(vec![json!({"field": OBSERVATION})]);
+        let run = |cites: &[usize], saved_only: bool, frames: Vec<Verdict>| {
+            let claim = Claim {
+                frames: cites.to_vec(),
+                saved_only,
+                ..request().claims[0].clone()
+            };
+            let replies: Vec<_> = frames
+                .into_iter()
+                .map(|verdict| Checked {
+                    observation: "o".into(),
+                    verdicts: vec![(verdict, "r".into())],
+                    additions: vec![],
+                    merges: vec![],
+                })
+                .collect();
+            combine(&[claim], &replies).outcomes.remove(0)
+        };
+        use Verdict::{Keep, NotShown, Uncertain};
+        for (cites, frames, expected) in [
+            (vec![0], vec![remove(), Keep], Keep),
+            (vec![0], vec![NotShown, NotShown], Keep),
+            (vec![0], vec![correct("dog"), NotShown], correct("dog")),
+            (
+                vec![0, 1],
+                vec![correct("dog"), correct("Dog")],
+                correct("dog"),
+            ),
+            (vec![0, 1], vec![correct("dog"), correct("cat")], Uncertain),
+            // Only an image that the claim cites can correct it.
+            (vec![1], vec![correct("dog"), NotShown], Uncertain),
+            (vec![0], vec![remove(), NotShown], remove()),
+            (vec![0, 1], vec![remove(), NotShown], Uncertain),
+            (vec![], vec![remove(), remove()], remove()),
+            (vec![], vec![Uncertain, NotShown], Uncertain),
+        ] {
+            assert_eq!(
+                run(&cites, false, frames.clone()).verdict,
+                expected,
+                "{cites:?} {frames:?}"
+            );
+        }
+        assert!(!run(&[0], false, vec![NotShown]).supported);
+        // A capture date outlives an image that seems to disagree.
+        assert_eq!(run(&[], true, vec![remove(), Uncertain]).verdict, Keep);
+        assert_eq!(
+            run(
+                &[],
+                true,
+                vec![Verdict::Remove(vec![json!({"field": "capture_date"})])]
+            )
+            .verdict,
+            Verdict::Remove(vec![json!({"field": "capture_date"})])
+        );
+    }
+
+    #[test]
+    fn a_merge_needs_both_findings_in_view_and_no_contradiction() {
+        let claims = &request().claims[..2];
+        let frame = |a: Verdict, b: Verdict, merges: Vec<(usize, usize, String)>| Checked {
+            observation: "o".into(),
+            verdicts: vec![(a, "r".into()), (b, "r".into())],
+            additions: vec![],
+            merges,
+        };
+        let proposal = || vec![(0, 1, "same".to_owned())];
+        let merged = |frames: &[Checked]| combine(claims, frames).merges.len();
+        use Verdict::{Keep, NotShown};
+        assert_eq!(merged(&[frame(Keep, Keep, proposal())]), 1);
+        assert_eq!(merged(&[frame(Keep, NotShown, proposal())]), 0);
+        assert_eq!(
+            merged(&[
+                frame(Keep, Keep, proposal()),
+                frame(Verdict::Remove(vec![]), Keep, vec![])
+            ]),
+            0
+        );
     }
 
     #[test]

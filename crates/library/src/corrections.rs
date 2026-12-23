@@ -344,8 +344,15 @@ fn edit_claim(tx: &Transaction<'_>, change: &Change, mut args: Value) -> Result<
     create_claim(tx, args)
 }
 
-fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
-    for parameter in ["prior", "entity", "subject"] {
+pub(crate) fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
+    for parameter in [
+        "prior",
+        "entity",
+        "subject",
+        "provisional",
+        "rejected",
+        "restores",
+    ] {
         if args.get(parameter).is_none() {
             args[parameter] = Value::Null;
         }
@@ -365,7 +372,8 @@ fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
          ON CREATE SET v.kind = $kind, v.text = $value, v.shared = false
          CREATE (e:AGROwnerEdit {id:$edit, media_id:$media, kind:$action, value:$value, created_ms:$now})
          CREATE (c:AGRClaim {id:$edit, media_id:$media, predicate:$predicate, slot:$slot,
-             origin:'owner', effective:true, provisional:false, rejected:$action = 'reject',
+             origin:'owner', effective:true, provisional:coalesce($provisional, false),
+             rejected:coalesce($rejected, $action = 'reject'), restores:$restores,
              separated:($action = 'separate' OR coalesce(previous.separated,false)),
              created_ms:$now})
          CREATE (e)-[:AGR_EDIT_OF]->(m), (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(v),
@@ -394,7 +402,7 @@ fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), Problem> {
 }
 
 /// Keep saved alternatives reachable when a new decision takes over a slot.
-fn carry_alternatives(tx: &Transaction<'_>, versions: Value) -> Result<(), Failure> {
+pub(crate) fn carry_alternatives(tx: &Transaction<'_>, versions: Value) -> Result<(), Failure> {
     tx.run(
         "UNWIND $versions AS pair
          MATCH (:AGRClaim {id:pair[0]})<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(candidate:AGRClaim)

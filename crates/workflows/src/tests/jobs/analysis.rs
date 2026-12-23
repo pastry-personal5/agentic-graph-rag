@@ -22,7 +22,10 @@ fn seed_analysis(fixture: &FixtureLibrary) {
     );
 }
 
-fn configured_analysis(fixture: &FixtureLibrary, mock: Option<fn(&Call) -> Reply>) -> Services {
+pub(super) fn configured_analysis(
+    fixture: &FixtureLibrary,
+    mock: Option<fn(&Call) -> Reply>,
+) -> Services {
     let directory = fixture.root.join("app");
     let config = directory.join("global_config.yaml");
     let mut preferences = ai::Preferences::default();
@@ -41,7 +44,11 @@ fn configured_analysis(fixture: &FixtureLibrary, mock: Option<fn(&Call) -> Reply
             .unwrap_or_else(|_| "http://127.0.0.1:8186".into());
     }
     preferences.put_backend(backend.clone());
-    for task in [Task::BuildTriples, Task::PhotoDescription] {
+    for task in [
+        Task::BuildTriples,
+        Task::PhotoDescription,
+        Task::ReviewTriples,
+    ] {
         preferences.assign(task, &backend.id);
         preferences.set_model(
             task,

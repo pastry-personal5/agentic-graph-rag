@@ -1,10 +1,10 @@
 //! Recoverable Analyze work and profile resolution.
 use agr_ai::{Service, decode, encode};
 use agr_domain::{
-    ai::{self, Unknown, WaitReason},
+    ai::{self, Profile, Unknown, WaitReason},
     jobs::{
-        Cancel, Claim, Outcome,
-        tasks::{Call, Dispatcher, Preparation, SystemClock},
+        Cancel, Claim, Outcome, StoreError,
+        tasks::{Call, Dispatcher, Lease, Preparation, SystemClock},
     },
 };
 use agr_library::Jobs;
@@ -14,6 +14,37 @@ pub fn analyze(
     store: &Jobs,
     claim: &Claim,
     cancel: &Cancel,
+    settled: impl Fn(),
+) -> Option<Outcome> {
+    dispatch(
+        service,
+        store,
+        claim,
+        cancel,
+        |lease, profile, provider_version| {
+            let Some(input) = store.analysis_input(lease)? else {
+                return Ok(Preparation::Fail);
+            };
+            Ok(Preparation::Send(Box::new(Call::Analysis {
+                profile,
+                prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref()),
+                signature: input.signature,
+                evidence: input.fields,
+                repair: input.feedback.is_some(),
+                provider_version,
+            })))
+        },
+        settled,
+    )
+}
+
+/// Run a job's planned items with the one profile its first run froze.
+pub(crate) fn dispatch(
+    service: &Service,
+    store: &Jobs,
+    claim: &Claim,
+    cancel: &Cancel,
+    prepare: impl Fn(&Lease, Profile, Option<String>) -> Result<Preparation, StoreError> + Sync,
     settled: impl Fn(),
 ) -> Option<Outcome> {
     let preferences = service.preferences();
@@ -66,20 +97,11 @@ pub fn analyze(
     .run_reporting(
         claim,
         |lease, profile| {
-            let Some(input) = store.analysis_input(lease)? else {
-                return Ok(Preparation::Fail);
-            };
-            Ok(Preparation::Send(Box::new(Call::Analysis {
-                profile,
-                prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref()),
-                signature: input.signature,
-                evidence: input.fields,
-                repair: input.feedback.is_some(),
-                provider_version: resolved
-                    .get()
-                    .and_then(|result| result.as_ref().ok())
-                    .and_then(|(_, version)| version.clone()),
-            })))
+            let version = resolved
+                .get()
+                .and_then(|result| result.as_ref().ok())
+                .and_then(|(_, version)| version.clone());
+            prepare(lease, profile, version)
         },
         settled,
     )

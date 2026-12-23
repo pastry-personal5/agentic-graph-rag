@@ -6,7 +6,7 @@ use agr_domain::{
     import::{Account, Hasher, Interruption, Issue},
     jobs::{
         AnalysisProgress, Calls, Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued,
-        Reason, Request, Selection, State, StoreError, UpdateCheckpoint,
+        Reason, Request, ReviewScope, Selection, State, StoreError, UpdateCheckpoint,
     },
 };
 use serde_json::{Value, json};
@@ -42,7 +42,8 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              }} ELSE 0 END,
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
              j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary, j.reimport_through,
-             j.look_up_capture_places, j.index_account, j.index_failed, j.reason_detail"
+             j.look_up_capture_places, j.index_account, j.index_failed, j.reason_detail,
+             j.review_from, j.review_to, j.review_zone, j.review_selected, j.review_calls, j.review_kept"
     )
 });
 
@@ -67,6 +68,21 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 account_id: text(35),
                 all: row[36].as_bool()?,
                 estimated_items: row[41].as_u64()?,
+            },
+            "review" => Payload::Review {
+                scope: if row.get(51)?.as_bool()? {
+                    ReviewScope::Selected(vec![])
+                } else {
+                    ReviewScope::Filter {
+                        account_id: text(35),
+                        all: row[36].as_bool()?,
+                        from: text(48),
+                        to: text(49),
+                        zone: text(50)?,
+                    }
+                },
+                estimated_items: row[41].as_u64()?,
+                estimated_calls: row.get(52)?.as_u64()?,
             },
             "remove" => Payload::Remove {
                 summary: text(42)?,
@@ -134,6 +150,14 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                     ..
                 } | Payload::Index { account_id: None }
                     | Payload::Remove { .. }
+                    | Payload::Review {
+                        scope: ReviewScope::Selected(_)
+                            | ReviewScope::Filter {
+                                account_id: None,
+                                ..
+                            },
+                        ..
+                    }
             ) {
                 Account {
                     key: String::new(),
@@ -162,6 +186,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                     .or_else(|| row[32].as_u64())
                     .unwrap_or_default(),
                 triples: row[40].as_u64().unwrap_or_default(),
+                kept: row[53].as_u64().unwrap_or_default(),
             }),
             // Jobs from schema 7 have no counts.
             calls: Calls {
@@ -230,6 +255,7 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
             json!({"id": job.id, "account": account_id, "all": all, "estimate": estimated_items}),
         )?;
     }
+    super::review::create(transaction, job)?;
     if let Payload::Index { account_id } = &job.payload {
         transaction.run(
             "MATCH (j:AGRJob {id:$id}) SET j.index_account = $account",
@@ -251,8 +277,13 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The submitted import's identity survives later edits to its export and limit.
+/// The identity of a submitted import or review survives later edits to its
+/// export and limit.
 fn import_start_binding(request: &Request) -> Option<String> {
+    if let Payload::Review { scope, .. } = &request.payload {
+        let identity = json!([super::review::binding(scope), request.limit]);
+        return Some(agr_domain::import::Digest::of(identity.to_string().as_bytes()).to_string());
+    }
     let selection = match request.payload.export()? {
         Selection::Folder(path) => json!(["folder", path]),
         Selection::Archives(paths) => json!(["archives", paths]),
@@ -301,9 +332,10 @@ pub(super) fn properties(job: &Job) -> Value {
             account_id,
             start_item,
         } => (None, None, Some(account_id), Some(start_item)),
-        Payload::Analyze { .. } | Payload::Index { .. } | Payload::Remove { .. } => {
-            (None, None, None, None)
-        }
+        Payload::Analyze { .. }
+        | Payload::Index { .. }
+        | Payload::Remove { .. }
+        | Payload::Review { .. } => (None, None, None, None),
     };
     json!({
         "kind": job.payload.kind().code(), "address": job.account.address, "account_key": job.account.key,
@@ -562,6 +594,9 @@ impl JobStore for Jobs {
         let extraction = (request.payload.kind() == Kind::Analyze)
             .then(|| photos.and_then(|service| service.analysis_snapshot()))
             .flatten();
+        let review = (request.payload.kind() == Kind::Review)
+            .then(|| photos.and_then(|service| service.review_snapshot()))
+            .flatten();
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
         if let Some(job) = load(&transaction, &request.id)? {
@@ -615,6 +650,12 @@ impl JobStore for Jobs {
         if let Some(profile) = extraction {
             transaction.run(
                 "MATCH (j:AGRJob {id: $id}) SET j.analysis_profile = $profile",
+                json!({"id": job.id, "profile": profile}),
+            )?;
+        }
+        if let Some(profile) = review {
+            transaction.run(
+                "MATCH (j:AGRJob {id: $id}) SET j.review_profile = $profile",
                 json!({"id": job.id, "profile": profile}),
             )?;
         }
@@ -718,6 +759,7 @@ impl JobStore for Jobs {
         let mut job = before.clone();
         job.apply(job.generation, &Event::Claim, None, now_ms())?;
         super::analysis::freeze(&transaction, &mut job)?;
+        super::review::freeze(&transaction, &mut job)?;
         super::similarity::freeze(&transaction, &mut job)?;
         save(&transaction, &job)?;
         let job = self.commit(transaction, Some(&before), job)?;

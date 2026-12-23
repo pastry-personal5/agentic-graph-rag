@@ -1,0 +1,1162 @@
+//! Review jobs against scripted replies. Analyze makes the findings, so their
+//! slots and citations are the ones that production saves.
+
+use super::{analysis::configured_analysis, *};
+use agr_domain::{
+    jobs::{ReviewItem, ReviewScope},
+    removal::{RemovalStore as _, Remove},
+};
+use agr_library::testing::publish_thumbnail;
+use serde_json::Value;
+use std::collections::{HashMap, VecDeque};
+
+/// Replies by item, or by item and frame offset. The last one repeats.
+static SCRIPT: Mutex<Option<HashMap<String, VecDeque<Value>>>> = Mutex::new(None);
+static SENT: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+fn script(key: &str, replies: impl IntoIterator<Item = Value>) {
+    SCRIPT
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(key.into(), replies.into_iter().collect());
+}
+
+fn next(key: &str) -> Option<Value> {
+    let mut scripts = SCRIPT.lock().unwrap();
+    let replies = scripts.as_mut()?.get_mut(key)?;
+    if replies.len() > 1 {
+        replies.pop_front()
+    } else {
+        replies.front().cloned()
+    }
+}
+
+fn sent(key: &str) -> usize {
+    SENT.lock()
+        .unwrap()
+        .iter()
+        .filter(|sent| *sent == key)
+        .count()
+}
+
+/// Analyze scripts list claims. Review scripts name findings by value, and
+/// every finding that a script leaves out is kept.
+fn mock(call: &Call) -> Reply {
+    let (signature, reply) = match call {
+        Call::Analysis {
+            signature,
+            evidence,
+            ..
+        } => {
+            let claims = next(&format!("analyze:{}", evidence[0].media)).unwrap_or(json!([]));
+            (signature, json!({"claims": claims}).to_string())
+        }
+        Call::Review {
+            signature, request, ..
+        } => {
+            let mut key = request.inputs[0].media.clone();
+            if let Some(offset) = request.offset {
+                key = format!("{key}@{}", offset.value);
+            }
+            SENT.lock().unwrap().push(key.clone());
+            let script = next(&key).unwrap_or(json!({}));
+            if let Some(raw) = script["raw"].as_str() {
+                (signature, raw.to_owned())
+            } else {
+                (signature, reviewed(&script, request))
+            }
+        }
+        _ => panic!("unexpected call"),
+    };
+    Reply::Answer(
+        json!({"signature": signature, "reply": reply, "model": "fixture-model", "backend": "fixture",
+            "prompt_version": 3, "schema_version": 1, "connector_version": "fixture"})
+        .to_string(),
+    )
+}
+
+fn reviewed(script: &Value, request: &agr_domain::review::Request) -> String {
+    let handle = |value: &Value| {
+        let at = request
+            .claims
+            .iter()
+            .position(|claim| json!(claim.value) == *value);
+        format!(
+            "c{}",
+            at.unwrap_or_else(|| panic!("no finding {value}: {:?}", request.claims)) + 1
+        )
+    };
+    let default = if script["unseen"] == true {
+        "not_shown"
+    } else {
+        "keep"
+    };
+    let verdicts: Vec<_> = request
+        .claims
+        .iter()
+        .enumerate()
+        .map(|(i, claim)| {
+            let mut verdict =
+                json!({"claim": format!("c{}", i + 1), "verdict": default, "reason": "Checked."});
+            for (key, value) in script["verdicts"][&claim.value]
+                .as_object()
+                .into_iter()
+                .flatten()
+            {
+                verdict[key] = value.clone();
+            }
+            verdict
+        })
+        .collect();
+    let merges: Vec<_> = script["merges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|pair| json!({"from": handle(&pair[0]), "into": handle(&pair[1]), "reason": "One thing."}))
+        .collect();
+    json!({"observation": script["observation"].as_str().unwrap_or("A calm lake."),
+        "verdicts": verdicts, "merges": merges, "additions": script["additions"].as_array().cloned().unwrap_or_default()})
+    .to_string()
+}
+
+fn claim(predicate: &str, kind: &str, value: &str, quote: &str) -> Value {
+    let mut claim = json!({"predicate": predicate, "type": kind, "value": value,
+        "evidence": [{"input": 0, "quote": quote}]});
+    if predicate == "took_place_at" {
+        claim["subject"] = json!(quote.split(" at ").next().unwrap());
+    }
+    claim
+}
+
+fn thing(value: &str, quote: &str) -> Value {
+    claim("depicts", "thing", value, quote)
+}
+
+fn correct(value: &str, quote: &str) -> Value {
+    json!({"verdict": "correct", "value": value, "clear": true, "reason": "It shows something else.",
+        "evidence": [{"input": 0, "quote": quote}]})
+}
+
+fn remove(quote: &str) -> Value {
+    json!({"verdict": "remove", "clear": true, "reason": "Contradicted.",
+        "evidence": [{"input": 0, "quote": quote}]})
+}
+
+struct World {
+    fixture: FixtureLibrary,
+    services: Services,
+}
+
+impl World {
+    fn new() -> Self {
+        let fixture = FixtureLibrary::new();
+        fixture.initialize();
+        fixture.query(
+            "CREATE (:AGRAccount {id: 'a', address: 'one@example.invalid', key: 'one@example.invalid'}),
+                    (:AGRAccount {id: 'b', address: 'two@example.invalid', key: 'two@example.invalid'})",
+        );
+        let services = configured_analysis(&fixture, Some(mock));
+        Self { fixture, services }
+    }
+
+    fn preview(&self, seed: &str) -> (String, usize) {
+        let bytes = format!("jpeg {seed}").into_bytes();
+        let digest = Digest::of(&bytes).to_string();
+        publish_thumbnail(&self.services.library, &digest, &bytes).unwrap();
+        (digest, bytes.len())
+    }
+
+    /// A described photo, captured on a day of June 2026.
+    fn photo(&self, id: &str, day: Option<u32>, text: &str, findings: Vec<Value>) {
+        let (digest, bytes) = self.preview(id);
+        let captured = day.map_or(String::new(), |day| {
+            format!(
+                ", local_time: '2026-06-{day:02}T12:00:00', capture_ms: {}",
+                day * 86_400_000
+            )
+        });
+        self.fixture.query(&format!(
+            "MATCH (a:AGRAccount {{id: 'a'}})
+             CREATE (m:AGRMedia {{id: '{id}', digest: '{id}', photo_input: '{id}', kind: 'photo',
+                 filename: '{id}.jpg', viewer_capture: 'x', viewer_local: 'x',
+                 current_description_id: '{id}-text', described_input: '{id}', thumbnail: '{digest}',
+                 thumbnail_recipe: 1, thumbnail_bytes: {bytes}{captured}}}),
+                 (:AGRGeneratedText {{id: '{id}-text', kind: 'photo_description', text: '{text}'}})-[:AGR_TEXT_OF]->(m),
+                 (:AGRCopy {{key: '{id}:a', media_id: '{id}', account_id: 'a'}})-[:AGR_COPY_OF]->(m)"
+        ));
+        script(&format!("analyze:{id}"), [json!(findings)]);
+    }
+
+    fn analyze(&self, id: &str, all: bool) {
+        let queue = open(&self.services, true);
+        let request = queue
+            .store()
+            .analysis_request(None, all, id.into(), 100)
+            .unwrap();
+        queue.start(&request).unwrap();
+        queue.run_next().unwrap();
+        assert_eq!(job(&queue, id).state, State::Done);
+    }
+
+    fn start(&self, id: &str, scope: ReviewScope, limit: u32) -> (Queue, Job) {
+        let queue = open(&self.services, true);
+        let request = queue
+            .store()
+            .review_request(scope, id.into(), limit)
+            .unwrap();
+        queue.start(&request).unwrap();
+        queue.run_next().unwrap();
+        let job = job(&queue, id);
+        (queue, job)
+    }
+
+    /// Review exact items to the end.
+    fn review(&self, id: &str, items: &[&str]) -> Job {
+        let (_, job) = self.start(id, selected(items), 100);
+        assert_eq!(job.state, State::Done, "{:?}", job.reason);
+        job
+    }
+
+    /// Effective findings as `value`, with a mark for each property.
+    fn findings(&self, id: &str) -> Vec<String> {
+        self.fixture
+            .query(&format!(
+                "MATCH (:AGRMedia {{id: '{id}'}})<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v)
+                 OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(s)
+                 RETURN v.text + CASE WHEN s IS NULL THEN '' ELSE ' of ' + s.text END
+                     + CASE WHEN c.rejected THEN ' removed' ELSE '' END
+                     + CASE WHEN c.provisional THEN '?' ELSE '' END + ' ' + c.origin AS text ORDER BY text"
+            ))
+            .iter()
+            .map(|row| row[0].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn changes(&self, job: &str) -> Vec<Value> {
+        self.fixture
+            .browse(1)
+            .review_changes(job, None)
+            .unwrap()
+            .value
+    }
+
+    fn change(&self, job: &str, kind: &str) -> Value {
+        let changes = self.changes(job);
+        changes
+            .iter()
+            .find(|change| change["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} in {changes:?}"))
+            .clone()
+    }
+
+    fn undo(&self, key: &str, change: &Value) -> agr_library::Undone {
+        self.services
+            .library
+            .undo_review_change(key, change["id"].as_str().unwrap())
+            .unwrap()
+    }
+
+    fn number(&self, statement: &str) -> u64 {
+        self.fixture.query(statement)[0][0].as_u64().unwrap()
+    }
+}
+
+fn selected(items: &[&str]) -> ReviewScope {
+    ReviewScope::Selected(
+        items
+            .iter()
+            .map(|id| ReviewItem {
+                media_id: (*id).into(),
+                analysis: None,
+            })
+            .collect(),
+    )
+}
+
+fn filter(account: Option<&str>, all: bool, days: Option<(&str, &str)>) -> ReviewScope {
+    ReviewScope::Filter {
+        account_id: account.map(str::to_owned),
+        all,
+        from: days.map(|(from, _)| from.to_owned()),
+        to: days.map(|(_, to)| to.to_owned()),
+        zone: "UTC".into(),
+    }
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_reviews_photos() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    let text = "A red kayak. A canoe. A paddle. Regatta at Lake Blue.";
+    world.photo(
+        "p1",
+        Some(1),
+        text,
+        vec![
+            thing("kayak", "red kayak"),
+            thing("canoe", "A canoe"),
+            thing("paddle", "A paddle"),
+            claim("taken_during", "event", "Regatta", "Regatta at"),
+            claim(
+                "took_place_at",
+                "place",
+                "Lake Blue",
+                "Regatta at Lake Blue",
+            ),
+        ],
+    );
+    world.photo("p2", Some(2), "A quiet room.", vec![]);
+    world.photo(
+        "p3",
+        None,
+        "A green door.",
+        vec![thing("door", "green door")],
+    );
+    world.photo("p4", Some(4), "A lamp.", vec![thing("lamp", "A lamp")]);
+    world.photo("p5", Some(5), "A clock.", vec![thing("clock", "A clock")]);
+    world.photo("p6", Some(6), "Not analyzed.", vec![]);
+    fixture.query("MATCH (m:AGRMedia {id: 'p6'}) SET m.current_description_id = null");
+    world.analyze("seed", false);
+    fixture.query("MATCH (m:AGRMedia {id: 'p6'}) SET m.current_description_id = 'p6-text'");
+    // p4 lost its thumbnail, p5 left the library with a confirmed move, and a
+    // second account shares p1.
+    fixture.query("MATCH (m:AGRMedia {id: 'p4'}) REMOVE m.thumbnail");
+    fixture.query("MATCH (m:AGRMedia {id: 'p5'}) SET m.historical = true");
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'p1'}) CREATE (:AGRCopy {key: 'p1:b', media_id: 'p1', account_id: 'b'})-[:AGR_COPY_OF]->(m)",
+    );
+
+    let store = open(&world.services, true).store().0.clone();
+    let store = Jobs(store);
+    let estimate = |scope: ReviewScope| {
+        let e = store.review_estimate(&scope).unwrap();
+        [
+            "items",
+            "eligible",
+            "waiting",
+            "reviewed",
+            "imageless",
+            "undated",
+            "calls",
+        ]
+        .map(|key| e[key].as_u64().unwrap())
+    };
+    assert_eq!(estimate(filter(None, false, None)), [5, 4, 1, 0, 1, 1, 3]);
+    assert_eq!(
+        estimate(filter(Some("b"), false, None)),
+        [1, 1, 0, 0, 0, 0, 1]
+    );
+    // Day bounds are inclusive and leave out the undated photo.
+    let days = Some(("2026-06-01", "2026-06-02"));
+    assert_eq!(estimate(filter(None, false, days)), [2, 2, 0, 0, 0, 1, 2]);
+    assert_eq!(estimate(selected(&["p1", "p5"])), [1, 1, 0, 0, 0, 0, 1]);
+
+    script(
+        "p1",
+        [
+            json!({"raw": "{}"}),
+            json!({"observation": "A red bicycle leans by a bench. A dog sits at a harbor festival.",
+                "verdicts": {
+                    "kayak": correct("bicycle", "A red bicycle"),
+                    "canoe": remove("leans by a bench"),
+                    "paddle": {"verdict": "remove", "clear": false, "reason": "Too small to see."},
+                    "Regatta": correct("harbor festival", "harbor festival"),
+                },
+                "additions": [{"predicate": "depicts", "type": "thing", "value": "dog", "reason": "Visible.",
+                    "evidence": [{"input": 0, "quote": "A dog"}]}]}),
+        ],
+    );
+    // The call limit stops the job between items, and a changed scope cannot
+    // reuse its ID.
+    let (queue, stopped) = world.start("review", filter(None, false, None), 2);
+    assert_eq!(
+        (stopped.state, stopped.reason, stopped.calls.used),
+        (State::Stopped, Some(Reason::CallLimit), 2)
+    );
+    assert_eq!(stopped.analysis.unwrap().total, 4);
+    let same = store
+        .review_request(filter(None, false, None), "review".into(), 2)
+        .unwrap();
+    assert_eq!(store.add(&same).unwrap().id, "review");
+    let other = store
+        .review_request(filter(None, true, None), "review".into(), 2)
+        .unwrap();
+    assert_eq!(store.add(&other), Err(StoreError::Rejected));
+    // p3 left the scope while the job was stopped.
+    fixture.query("MATCH (m:AGRMedia {id: 'p3'}) SET m.historical = true");
+    queue.limit("review", stopped.generation, 9).unwrap();
+    queue.resume("review", stopped.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, "review");
+    let p = done.analysis.unwrap();
+    assert_eq!(
+        (
+            done.state,
+            p.total,
+            p.succeeded,
+            p.skipped,
+            p.failed,
+            p.triples
+        ),
+        (State::Done, 4, 2, 1, 1, 5)
+    );
+    assert_eq!(
+        world.findings("p1"),
+        [
+            "Lake Blue of harbor festival? review",
+            "bicycle review",
+            "canoe removed review",
+            "dog review",
+            "harbor festival? review",
+            "paddle? review",
+        ]
+    );
+    let kinds: Vec<_> = world
+        .changes("review")
+        .iter()
+        .map(|change| change["kind"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["added", "uncertain", "removed", "corrected", "corrected"]
+    );
+    let fix = world.change("review", "removed");
+    assert_eq!(
+        (
+            &fix["from"],
+            &fix["reason"],
+            &fix["current"],
+            &fix["replaced"]
+        ),
+        (
+            &json!("canoe"),
+            &json!("Contradicted."),
+            &json!(1),
+            &Value::Null
+        )
+    );
+    // Browse and Traverse tell a removed finding from a current one, and lead to
+    // its change.
+    let db = fixture.browse(1);
+    let agr_domain::browse::Located::Found(details) = db.details(None, "p1").unwrap() else {
+        panic!("p1 is visible")
+    };
+    let removed = details
+        .findings
+        .iter()
+        .find(|finding| finding.value == "canoe")
+        .unwrap();
+    assert!(removed.rejected && !removed.owner);
+    assert_eq!(removed.change.as_deref(), fix["id"].as_str());
+    assert_eq!(
+        db.review_change(fix["id"].as_str().unwrap())
+            .unwrap()
+            .unwrap(),
+        fix
+    );
+    let known = db
+        .graph_availability(
+            agr_domain::graph::NodeId::Media("p1".into()),
+            Default::default(),
+            None,
+        )
+        .unwrap()
+        .value
+        .unwrap();
+    assert_eq!(known.rejected_decisions.len(), 1);
+    assert_eq!(
+        known.rejected_decisions[0].change.as_deref(),
+        fix["id"].as_str()
+    );
+    let added = fixture.query(
+        "MATCH (c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->({text: 'dog'}) RETURN c.id",
+    )[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let evidence = db
+        .graph_evidence(
+            &agr_domain::graph::RelationId::Claim(added),
+            agr_domain::graph::EvidenceGroup::Citations,
+            None,
+        )
+        .unwrap()
+        .value
+        .unwrap()
+        .unwrap();
+    let agr_domain::graph::EvidenceItems::Citations(citations) = evidence.items else {
+        panic!("citations")
+    };
+    assert_eq!(
+        (citations[0].field.as_str(), citations[0].quote.as_str()),
+        ("review_observation", "A dog")
+    );
+    assert!(citations[0].context.is_some());
+
+    // An item with no findings is reviewed too, and one without its image is not.
+    assert_eq!(
+        fixture.query(
+            "MATCH (m:AGRMedia) WHERE m.reviewed_analysis_task = m.analysis_task RETURN m.id ORDER BY m.id"
+        ),
+        [[json!("p1")], [json!("p2")]]
+    );
+    assert_eq!(
+        fixture.query(
+            "MATCH (i:AGRIssue {code: 'review_failed'}) RETURN i.media_id, i.analysis_cause"
+        ),
+        [[json!("p4"), json!("image_unavailable")]]
+    );
+    assert_eq!(
+        world.number("MATCH (a:AGRAttempt) WHERE a.result IS NOT NULL RETURN count(a)"),
+        0
+    );
+    assert_eq!(estimate(filter(None, false, None))[..4], [4, 1, 1, 2]);
+
+    // The owner's claim is authoritative: a disagreement is saved beside it.
+    fixture.query(
+        "MATCH (c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {text: 'bicycle'})
+         SET c.origin = 'owner'",
+    );
+    script(
+        "p1",
+        [json!({"observation": "A scooter by a bench. A canoe.",
+            "verdicts": {"bicycle": correct("scooter", "A scooter"), "dog": {"verdict": "uncertain"}},
+            "additions": [{"predicate": "depicts", "type": "thing", "value": "canoe", "reason": "Visible.",
+                "evidence": [{"input": 0, "quote": "A canoe"}]}]})],
+    );
+    let second = world.review("second", &["p1"]);
+    assert_eq!(second.analysis.unwrap().kept, 1);
+    assert_eq!(
+        fixture.query(
+            "MATCH (c:AGRClaim {effective: false})-[:AGR_COMPETES_WITH]->(:AGRClaim {origin: 'owner'})
+             MATCH (c)-[:AGR_CLAIM_VALUE]->(v) RETURN v.text"
+        ),
+        [[json!("scooter")]]
+    );
+    // Uncertain was the only change. A removed finding is not added again.
+    assert_eq!(world.changes("second").len(), 1);
+    assert!(world.findings("p1").contains(&"dog? review".into()));
+    assert!(
+        world
+            .findings("p1")
+            .contains(&"canoe removed review".into())
+    );
+
+    // The input changes once: the item is checked again. Twice: a Problem.
+    let queue = open(&world.services, true);
+    let request = store
+        .review_request(selected(&["p2"]), "moving".into(), 9)
+        .unwrap();
+    queue.start(&request).unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    for round in 0..2 {
+        let lease = store.lease(&claim, 8).unwrap().remove(0);
+        let (attempt, answer) = answered(&store, &lease);
+        fixture.query(&format!(
+            "MATCH (m:AGRMedia {{id: 'p2'}}) SET m.analysis_task = 'later-{round}|p2|build_triples'"
+        ));
+        let attempt = store.settle(&attempt.id, Some(&answer)).unwrap();
+        assert!(store.publish(&lease, &attempt.id).unwrap());
+    }
+    assert!(store.lease(&claim, 8).unwrap().is_empty());
+    assert_eq!(
+        fixture.query("MATCH (i:AGRIssue {media_id: 'p2'}) RETURN i.analysis_cause"),
+        [[json!("input_changed")]]
+    );
+    store.finish_analysis(&claim).unwrap();
+
+    // A lost commit reply publishes once.
+    script(
+        "p2",
+        [
+            json!({"observation": "A blue vase.", "additions": [{"predicate": "depicts", "type": "thing",
+        "value": "vase", "reason": "Visible.", "evidence": [{"input": 0, "quote": "blue vase"}]}]}),
+        ],
+    );
+    let request = store
+        .review_request(selected(&["p2"]), "lost".into(), 9)
+        .unwrap();
+    queue.start(&request).unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    let lease = store.lease(&claim, 8).unwrap().remove(0);
+    let (attempt, answer) = answered(&store, &lease);
+    store.settle(&attempt.id, Some(&answer)).unwrap();
+    FAULT.set(Some(Fault::CommitReplyLost));
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    assert!(store.publish(&lease, &attempt.id).unwrap());
+    store.finish_analysis(&claim).unwrap();
+    assert_eq!(world.findings("p2"), ["vase review"]);
+    assert_eq!(world.changes("lost").len(), 1);
+
+    // A scope that names an analysis skips an item that has another.
+    let exact = ReviewScope::Selected(vec![
+        ReviewItem {
+            media_id: "p1".into(),
+            analysis: Some("seed|p1|build_triples".into()),
+        },
+        ReviewItem {
+            media_id: "p2".into(),
+            analysis: Some("seed|p2|build_triples".into()),
+        },
+    ]);
+    let (_, exact) = world.start("exact", exact, 9);
+    let p = exact.analysis.unwrap();
+    assert_eq!(
+        (exact.state, p.total, p.succeeded, p.skipped),
+        (State::Done, 2, 1, 1)
+    );
+    let (_, empty) = world.start(
+        "empty",
+        filter(Some("a"), false, Some(("2020-01-01", "2020-01-02"))),
+        9,
+    );
+    assert_eq!(
+        (empty.state, empty.analysis.unwrap().total),
+        (State::Done, 0)
+    );
+}
+
+/// Reserve and answer one leased check without the dispatcher.
+fn answered(store: &Jobs, lease: &jobs::tasks::Lease) -> (Attempt, String) {
+    let check = store.review_input(lease).unwrap().unwrap();
+    let attempt = store.reserve(lease, true, 9).unwrap().unwrap();
+    let call = Call::Review {
+        profile: Profile {
+            task: Task::ReviewTriples,
+            backend: "fixture".into(),
+            revision: 1,
+            kind: ai::Kind::Codex,
+            profile_home: String::new(),
+            endpoint: String::new(),
+            think: false,
+            model: "fixture".into(),
+            effort: None,
+            effort_explicit: None,
+            grants: ai::Grants::default(),
+        },
+        jpeg: vec![],
+        request: Box::new(check.request),
+        feedback: check.feedback,
+        signature: check.signature,
+        provider_version: None,
+    };
+    let Reply::Answer(answer) = mock(&call) else {
+        unreachable!()
+    };
+    (attempt, answer)
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_reviews_video_frames() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    let texts = [
+        "A red kayak on a lake.",
+        "A canoe near a pier.",
+        "A dog on the sand.",
+    ];
+    let video = |id: &str| {
+        let text = texts.join("\n");
+        fixture.query(&format!(
+            "CREATE (m:AGRMedia {{id: '{id}', digest: '{id}', photo_input: '{id}', described_input: '{id}', kind: 'video',
+                 current_title_id: '{id}-title', current_description_id: '{id}-text'}}),
+                 (:AGRGeneratedText {{id: '{id}-title', kind: 'video_title', text: 'A lake', source_digest: '{id}'}})-[:AGR_TEXT_OF]->(m),
+                 (:AGRGeneratedText {{id: '{id}-text', kind: 'video_description', text: '{}', source_digest: '{id}',
+                     frames: 3, original_capture_date: '2026-06-01'}})-[:AGR_TEXT_OF]->(m),
+                 (:AGRCopy {{key: '{id}:a', media_id: '{id}', account_id: 'a'}})-[:AGR_COPY_OF]->(m)",
+            text.replace('\n', "\\n")
+        ));
+        let mut start = 0;
+        for (i, text) in texts.iter().enumerate() {
+            let (digest, bytes) = world.preview(&format!("{id}-{i}"));
+            fixture.query(&format!(
+                "MATCH (d:AGRGeneratedText {{id: '{id}-text'}})
+                 CREATE (d)-[:AGR_OBSERVES {{field: 'observation_{i}', start: {start}, end: {}, image_digest: 'x'}}]->
+                     (:AGRVideoFrame {{key: '{id}|{i}', media_id: '{id}', rendition: '{id}', ordinal: {i},
+                         offset_value: {i}, offset_timescale: 1, preview: '{digest}', preview_bytes: {bytes}}})",
+                start + text.len()
+            ));
+            start += text.len() + 1;
+        }
+        let input = |mut claim: Value, input: u64| {
+            claim["evidence"][0]["input"] = json!(input);
+            claim
+        };
+        script(
+            &format!("analyze:{id}"),
+            [json!([
+                input(thing("kayak", "red kayak"), 0),
+                input(thing("canoe", "A canoe"), 1),
+                input(thing("dog", "A dog"), 2),
+                {"predicate": "captured_on", "type": "date", "value": "2026-06-01",
+                    "evidence": [{"input": 4, "quote": "2026-06-01"}]},
+            ])],
+        );
+    };
+    video("v1");
+    video("v2");
+    world.analyze("seed", false);
+    assert_eq!(world.findings("v1").len(), 4);
+    // The first frame corrects its kayak, the second keeps a canoe that the
+    // third contradicts, and no frame shows the dog.
+    script(
+        "v1@0",
+        [
+            json!({"unseen": true, "observation": "A red raft. A gull overhead.",
+        "verdicts": {"kayak": correct("raft", "A red raft"), "2026-06-01": remove("A gull")},
+        "additions": [{"predicate": "depicts", "type": "thing", "value": "gull", "reason": "Visible.",
+            "evidence": [{"input": 0, "quote": "A gull"}]}]}),
+        ],
+    );
+    script(
+        "v1@1",
+        [json!({"unseen": true, "verdicts": {"canoe": {"verdict": "keep"}}})],
+    );
+    script(
+        "v1@2",
+        [json!({"unseen": true, "observation": "An empty beach.",
+        "verdicts": {"canoe": remove("An empty beach")}})],
+    );
+    // The limit falls between two frames, and nothing publishes before the last.
+    let (queue, stopped) = world.start("video", selected(&["v1"]), 2);
+    assert_eq!(
+        (stopped.state, stopped.reason),
+        (State::Stopped, Some(Reason::CallLimit))
+    );
+    assert_eq!(world.changes("video").len(), 0);
+    drop(queue);
+    let queue = open(&world.services, true);
+    queue.limit("video", stopped.generation, 3).unwrap();
+    queue.resume("video", stopped.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, "video");
+    assert_eq!((done.state, done.calls.used), (State::Done, 3));
+    assert_eq!([sent("v1@0"), sent("v1@1"), sent("v1@2")], [1, 1, 1]);
+    assert_eq!(
+        world.findings("v1"),
+        [
+            "2026-06-01 ai",
+            "canoe ai",
+            "dog ai",
+            "gull review",
+            "raft review"
+        ]
+    );
+    // Each fix points at the frame that it came from.
+    assert_eq!(
+        fixture.query(
+            "MATCH (c:AGRClaim {origin: 'review'})-[:AGR_SUPPORTED_BY]->(f:AGRVideoFrame)
+             RETURN DISTINCT f.key"
+        ),
+        [[json!("v1|0")]]
+    );
+    assert_eq!(world.change("video", "corrected")["offset"], json!([0, 1]));
+
+    // Two frames that disagree leave the claim uncertain. A second reviewed
+    // round also reads the first fix's frame.
+    script(
+        "v1@0",
+        [
+            json!({"unseen": true, "observation": "A red boat.", "verdicts": {"raft": correct("boat", "A red boat")}}),
+        ],
+    );
+    script(
+        "v1@1",
+        [
+            json!({"unseen": true, "observation": "A red ferry.", "verdicts": {"raft": correct("ferry", "A red ferry")}}),
+        ],
+    );
+    script("v1@2", [json!({"unseen": true})]);
+    world.review("again", &["v1"]);
+    assert!(world.findings("v1").contains(&"raft? review".into()));
+
+    // One missing preview fails the whole video without a request.
+    fixture.query("MATCH (f:AGRVideoFrame {key: 'v2|1'}) REMOVE f.preview");
+    let failed = world.review("missing", &["v2"]);
+    assert_eq!((failed.analysis.unwrap().failed, failed.calls.used), (1, 0));
+    assert_eq!(world.number("MATCH (m:AGRMedia {id: 'v2'}) WHERE m.reviewed_analysis_task IS NOT NULL RETURN count(m)"), 0);
+    // So does a file that is gone, once its frame is asked for.
+    let (digest, bytes) = world.preview("v2-1");
+    fixture.query(&format!("MATCH (f:AGRVideoFrame {{key: 'v2|1'}}) SET f.preview = '{digest}', f.preview_bytes = {bytes}"));
+    fs::remove_file(
+        world
+            .services
+            .library
+            .root()
+            .join(Writable::thumbnail_reference(&digest)),
+    )
+    .unwrap();
+    script("v2@0", [json!({"unseen": true})]);
+    let failed = world.review("gone", &["v2"]);
+    assert_eq!(
+        (failed.analysis.unwrap().failed, sent("v2@0"), sent("v2@1")),
+        (1, 1, 0)
+    );
+    assert_eq!(world.findings("v2").len(), 4);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_keeps_review_fixes_through_reanalysis() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    let text = "A red kayak by a tent. A canoe. Regatta at Lake Blue. Parade at Main Square.";
+    let findings = vec![
+        thing("kayak", "red kayak"),
+        thing("canoe", "A canoe"),
+        claim("taken_during", "event", "Regatta", "Regatta at"),
+        claim(
+            "took_place_at",
+            "place",
+            "Lake Blue",
+            "Regatta at Lake Blue",
+        ),
+        claim("taken_during", "event", "Parade", "Parade at"),
+    ];
+    world.photo("r1", Some(1), text, findings.clone());
+    world.photo(
+        "r2",
+        Some(2),
+        "A small pup. A puppy.",
+        vec![thing("pup", "small pup"), thing("puppy", "A puppy")],
+    );
+    world.analyze("seed", false);
+    script(
+        "r1",
+        [
+            json!({"observation": "A red raft by a tent. A street fair.",
+        "verdicts": {"kayak": correct("raft", "A red raft"), "canoe": remove("A red raft"),
+            "Regatta": correct("street fair", "street fair"), "Parade": remove("street fair")},
+        "additions": [{"predicate": "depicts", "type": "thing", "value": "tent", "reason": "Visible.",
+            "evidence": [{"input": 0, "quote": "a tent"}]}]}),
+        ],
+    );
+    script("r2", [json!({"merges": [["pup", "puppy"]]})]);
+    world.review("review", &["r1", "r2"]);
+    let fixed = [
+        "Lake Blue of street fair? review",
+        "Parade removed? review",
+        "canoe removed review",
+        "raft review",
+        "street fair? review",
+        "tent review",
+    ];
+    assert_eq!(world.findings("r1"), fixed);
+    let merged = world.findings("r2");
+    assert_eq!(merged.len(), 2);
+    // One finding moved to the other's value. The survivor stays as Analyze left it.
+    assert!(
+        merged
+            .iter()
+            .filter(|text| text.ends_with(" review"))
+            .count()
+            == 1
+            && merged[0].split(' ').next() == merged[1].split(' ').next(),
+        "{merged:?}"
+    );
+
+    // The same quotes, a shifted quote, the added tent, a new place for both
+    // events and a separate passage.
+    let mut again = findings;
+    again[0] = thing("kayak", "A red kayak by");
+    again.push(thing("tent", "by a tent"));
+    again.push(claim(
+        "took_place_at",
+        "place",
+        "Main Square",
+        "Parade at Main Square",
+    ));
+    script("analyze:r1", [json!(again)]);
+    world.analyze("same", true);
+    assert_eq!(world.findings("r1"), fixed);
+    assert_eq!(world.findings("r2"), merged);
+    assert_eq!(
+        world.number(
+            "MATCH (m:AGRMedia {id: 'r1'}) WHERE m.reviewed_analysis_task IS NULL RETURN count(m)"
+        ),
+        1
+    );
+    // Its place cannot be effective without its event.
+    assert_eq!(
+        world.number(
+            "MATCH (c:AGRClaim {effective: false, origin: 'ai'})-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {text: 'Main Square'})
+             MATCH (c)-[:AGR_UNRESOLVED_WITH]->(:AGRClaim {origin: 'review', rejected: true}) RETURN count(c)"
+        ),
+        1
+    );
+    // A new place for the corrected event belongs to the correction.
+    fixture.query("MATCH (c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {text: 'Lake Blue'}) DETACH DELETE c");
+    world.analyze("place", true);
+    assert!(
+        world
+            .findings("r1")
+            .contains(&"Lake Blue of street fair? ai".into())
+    );
+
+    // A new description releases every fix.
+    fixture.query(
+        "MATCH (m:AGRMedia {id: 'r1'}) SET m.current_description_id = 'r1-new'
+         CREATE (:AGRGeneratedText {id: 'r1-new', kind: 'photo_description', text: 'A canoe. A red kayak.'})-[:AGR_TEXT_OF]->(m)",
+    );
+    script(
+        "analyze:r1",
+        [json!([
+            thing("canoe", "A canoe"),
+            thing("kayak", "red kayak")
+        ])],
+    );
+    world.analyze("released", false);
+    assert_eq!(world.findings("r1"), ["canoe ai", "kayak ai"]);
+
+    // Removal takes the item's own part of a merge, and its observation.
+    world.photo("r3", Some(3), "A hound.", vec![thing("hound", "A hound")]);
+    world.photo(
+        "r4",
+        Some(4),
+        "A hound. A beagle.",
+        vec![thing("hound", "A hound"), thing("beagle", "A beagle")],
+    );
+    world.analyze("dogs", false);
+    // Both photos share one value, as corroborated findings do.
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'r3'})<-[:AGR_CLAIM_OF]-(c)-[link:AGR_CLAIM_VALUE]->(old {text: 'hound'})
+         MATCH (:AGRMedia {id: 'r4'})<-[:AGR_CLAIM_OF]-()-[:AGR_CLAIM_VALUE]->(v {text: 'hound'})
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(v) DELETE link",
+    );
+    fixture.query("MATCH (v:AGRClaimValue {text: 'beagle'}) SET v.owner_name = 'Beagle'");
+    script("r4", [json!({"merges": [["hound", "Beagle"]]})]);
+    world.review("dogs-review", &["r4"]);
+    let merge = world.change("dogs-review", "merged");
+    assert_eq!(
+        (&merge["affected"], &merge["from"], &merge["to"]),
+        (&json!(2), &json!("hound"), &json!("Beagle"))
+    );
+    assert_eq!(world.findings("r3"), ["beagle review"]);
+    let library = &world.services.library;
+    library
+        .remove(&Remove {
+            command_id: "remove-r4".into(),
+            library_id: library.library_id.clone(),
+            media_id: "r4".into(),
+            revision: world.number("MATCH (l:AGRLibrary) RETURN l.revision"),
+        })
+        .unwrap();
+    let left = world.change("dogs-review", "merged");
+    assert_eq!(
+        (&left["item"], &left["claims"], &left["reason"]),
+        (&json!("r3"), &json!(1), &json!(""))
+    );
+    assert_eq!(world.findings("r3"), ["beagle review"]);
+    assert_eq!(world.number("MATCH (g:AGRGeneratedText {kind: 'review_observation', job_id: 'dogs-review'}) RETURN count(g)"), 0);
+    assert_eq!(
+        world.number("MATCH (w:AGRReviewWork {item: 'r4'}) RETURN count(w)"),
+        0
+    );
+
+    // A canonical merge moves unfinished work, frame previews and an undone
+    // merge to the kept item. The other queued item is a duplicate.
+    for id in ["r5", "r6", "r7", "r8"] {
+        world.photo(id, Some(5), "A quiet room.", vec![]);
+    }
+    world.analyze("rooms", false);
+    let (_, stopped) = world.start("rooms-review", selected(&["r5", "r6", "r7", "r8"]), 1);
+    assert_eq!(stopped.state, State::Stopped);
+    // Which item used the one call is not fixed.
+    let waiting: Vec<String> = fixture
+        .query("MATCH (w:AGRReviewWork {job_id: 'rooms-review'}) WHERE w.state <> 'done' RETURN w.item ORDER BY w.item")
+        .iter()
+        .map(|row| row[0].as_str().unwrap().to_owned())
+        .collect();
+    let [moved, duplicate, kept] = waiting.as_slice() else {
+        panic!("{waiting:?}")
+    };
+    let (digest, bytes) = world.preview("frame");
+    let (stale, _) = world.preview("never published");
+    fixture.query(&format!(
+        "CREATE (:AGRVideoFrame {{key: 'moved', media_id: '{moved}', preview: '{digest}', preview_bytes: {bytes}}}),
+                (:AGRTask {{key: 'canceled|{moved}|frame', job_id: 'canceled', item: '{moved}', category: 'video_description',
+                    state: 'failed', preview: '{stale}'}}),
+                (:AGRReviewChange {{id: 'kept-apart', kind: 'merged', item: '{moved}', undone: true, claims: [], priors: []}})"
+    ));
+    fixture.query("CREATE (:AGRMedia {id: 'r9', digest: 'r9', photo_input: 'r9', kind: 'photo'})");
+    library.fixture_merge_viewer_media(moved, "r9").unwrap();
+    library.fixture_merge_viewer_media(duplicate, kept).unwrap();
+    assert_eq!(
+        fixture.query(
+            "MATCH (w:AGRReviewWork {job_id: 'rooms-review'}) WHERE w.state <> 'done' RETURN w.item ORDER BY w.item"
+        ),
+        [[json!(kept)], [json!("r9")]]
+    );
+    assert_eq!(
+        fixture.query("MATCH (f:AGRVideoFrame {key: 'moved'}), (x:AGRReviewChange {id: 'kept-apart'}) RETURN f.media_id, x.item"),
+        [[json!("r9"), json!("r9")]]
+    );
+    // A preview that no description published goes when the library opens.
+    library.recover().unwrap();
+    assert!(library.thumbnail_intact(&digest) && !library.thumbnail_intact(&stale));
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_undoes_reviews() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    world.photo(
+        "u1",
+        Some(1),
+        "A red kayak. A canoe. A paddle. Regatta at Lake Blue.",
+        vec![
+            thing("kayak", "red kayak"),
+            thing("canoe", "A canoe"),
+            thing("paddle", "A paddle"),
+            claim("taken_during", "event", "Regatta", "Regatta at"),
+            claim(
+                "took_place_at",
+                "place",
+                "Lake Blue",
+                "Regatta at Lake Blue",
+            ),
+        ],
+    );
+    world.photo(
+        "u2",
+        Some(2),
+        "A pup. A puppy.",
+        vec![thing("pup", "A pup."), thing("puppy", "A puppy")],
+    );
+    world.photo("u3", Some(3), "A pup.", vec![thing("pup", "A pup")]);
+    world.analyze("seed", false);
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'u3'})<-[:AGR_CLAIM_OF]-(c)-[link:AGR_CLAIM_VALUE]->(old {text: 'pup'})
+         MATCH (:AGRMedia {id: 'u2'})<-[:AGR_CLAIM_OF]-()-[:AGR_CLAIM_VALUE]->(v {text: 'pup'})
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(v) DELETE link",
+    );
+    fixture.query("MATCH (v:AGRClaimValue {text: 'puppy'}) SET v.owner_name = 'Puppy'");
+    let original = [
+        "Lake Blue of Regatta? ai",
+        "Regatta? ai",
+        "canoe ai",
+        "kayak ai",
+        "paddle ai",
+    ];
+    assert_eq!(world.findings("u1"), original);
+    let restored = original.map(|text| text.replace(" ai", " owner"));
+    let u1 = json!({"observation": "A red raft. A street fair. A dog.",
+        "verdicts": {"kayak": correct("raft", "A red raft"), "canoe": remove("A red raft"),
+            "paddle": {"verdict": "uncertain"}, "Regatta": correct("street fair", "street fair")},
+        "additions": [{"predicate": "depicts", "type": "thing", "value": "dog", "reason": "Visible.",
+            "evidence": [{"input": 0, "quote": "A dog"}]}]});
+    script("u1", [u1.clone()]);
+    script("u2", [json!({"merges": [["pup", "Puppy"]]})]);
+    world.review("review", &["u1", "u2"]);
+    assert_eq!(world.findings("u3"), ["puppy review"]);
+
+    // One change, repeated: the second command changes nothing.
+    let removed = world.change("review", "removed");
+    let undone = world.undo("one", &removed);
+    assert_eq!((undone.changes, undone.restored, undone.skipped), (1, 1, 0));
+    assert_eq!(world.undo("one", &removed), undone);
+    assert_eq!(world.undo("two", &removed).restored, 0);
+    assert!(world.findings("u1").contains(&"canoe owner".into()));
+    assert_eq!(world.change("review", "removed")["undone"], true);
+    assert_eq!(
+        world.number("MATCH (e:AGROwnerEdit {kind: 'undo_review'}) RETURN count(e)"),
+        1
+    );
+    // The owner replaced one part of the merge since, so the undo is partial.
+    fixture.query("MATCH (:AGRMedia {id: 'u3'})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true}) SET c.effective = false");
+    let merge = world.undo("merge", &world.change("review", "merged"));
+    assert_eq!((merge.restored, merge.skipped), (1, 1));
+    assert_eq!(world.findings("u2"), ["pup owner", "puppy ai"]);
+
+    // The rest in one command. A lost reply returns the same result.
+    let library = &world.services.library;
+    FAULT.set(Some(Fault::BeforeCommit));
+    assert!(library.undo_review("all", "review", None).is_err());
+    assert!(!world.findings("u1").contains(&"dog removed owner".into()));
+    FAULT.set(Some(Fault::CommitReplyLost));
+    let all = library.undo_review("all", "review", None).unwrap();
+    assert_eq!((all.changes, all.skipped, all.next), (4, 0, None));
+    assert_eq!(library.undo_review("all", "review", None).unwrap(), all);
+    let mut expected = restored.to_vec();
+    expected.insert(3, "dog removed owner".into());
+    assert_eq!(world.findings("u1"), expected);
+
+    // Reanalysis and a later review respect every undo, and the merge cannot
+    // return in either direction.
+    world.analyze("again", true);
+    assert_eq!(world.findings("u1"), expected);
+    script(
+        "u1",
+        [json!({"observation": "A red raft.",
+        "verdicts": {"kayak": correct("raft", "A red raft")}})],
+    );
+    let later = world.review("later", &["u1"]);
+    assert_eq!(
+        (
+            later.analysis.unwrap().triples,
+            later.analysis.unwrap().kept
+        ),
+        (0, 1)
+    );
+    fixture.query("MATCH (c:AGRClaim {origin: 'owner', effective: true})-[:AGR_CLAIM_VALUE]->(v {text: 'pup'}) SET c.origin = 'ai'");
+    for (id, pair) in [("m1", ["pup", "puppy"]), ("m2", ["puppy", "pup"])] {
+        script("u2", [json!({"merges": [pair]})]);
+        assert_eq!(world.review(id, &["u2"]).analysis.unwrap().triples, 0);
+    }
+
+    // A fix that was merged later in the same review comes back in two steps.
+    world.photo(
+        "u4",
+        Some(4),
+        "A boat. A skiff.",
+        vec![thing("boat", "A boat"), thing("skiff", "A skiff")],
+    );
+    world.analyze("boats", false);
+    script(
+        "u4",
+        [json!({"observation": "A dinghy.", "verdicts": {"boat": correct("dinghy", "A dinghy")}})],
+    );
+    world.review("first-fix", &["u4"]);
+    fixture.query("MATCH (v:AGRClaimValue {text: 'skiff'}) SET v.owner_name = 'Skiff'");
+    script("u4", [json!({"merges": [["dinghy", "Skiff"]]})]);
+    world.review("then-merge", &["u4"]);
+    let first = world.change("first-fix", "corrected");
+    assert_eq!(first["replaced"], "review");
+    assert_eq!(world.undo("early", &first).restored, 0);
+    world.undo("late", &world.change("then-merge", "merged"));
+    assert_eq!(world.findings("u4"), ["dinghy owner", "skiff ai"]);
+    assert_eq!(
+        world
+            .undo("now", &world.change("first-fix", "corrected"))
+            .restored,
+        1
+    );
+    assert_eq!(world.findings("u4"), ["boat owner", "skiff ai"]);
+
+    // A canceled review keeps its changes, and they can be undone. A running
+    // one refuses.
+    script(
+        "u4",
+        [
+            json!({"observation": "A buoy.", "additions": [{"predicate": "depicts", "type": "thing",
+        "value": "buoy", "reason": "Visible.", "evidence": [{"input": 0, "quote": "A buoy"}]}]}),
+        ],
+    );
+    let (queue, stopped) = world.start("canceled", selected(&["u4", "u1"]), 1);
+    assert_eq!(stopped.state, State::Stopped);
+    queue.cancel("canceled", stopped.generation).unwrap();
+    assert_eq!(job(&queue, "canceled").state, State::Canceled);
+    let undone = library
+        .undo_review("canceled-undo", "canceled", None)
+        .unwrap();
+    assert_eq!(undone.changes, world.changes("canceled").len() as u64);
+    fixture.query("MATCH (j:AGRJob {id: 'canceled'}) SET j.state = 'running'");
+    assert_eq!(
+        library.undo_review("busy", "canceled", None),
+        Err(Failure::Occupied)
+    );
+}

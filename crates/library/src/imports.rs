@@ -695,15 +695,15 @@ impl Writable {
         issue_rows(&self.store().select(
             "MATCH (j:AGRJob {id: $id})
              OPTIONAL MATCH (s:AGRImport {request_id: $id})
-             WITH coalesce(s.id, CASE j.kind WHEN 'analyze' THEN j.id END) AS report
+             WITH coalesce(s.id, CASE WHEN j.kind IN ['analyze', 'review'] THEN j.id END) AS report
              MATCH (i:AGRIssue {import_id: report})
              WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
-                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'video_description_failed', 'analysis_failed']) = $failed
+                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'video_description_failed', 'analysis_failed', 'review_failed', 'review_merge_limit']) = $failed
              WITH i ORDER BY i.position, i.key LIMIT $limit
              OPTIONAL MATCH (m:AGRMedia {id: i.media_id})
              OPTIONAL MATCH (t:AGRGeneratedText {id: m.current_title_id})
              RETURN i.key, i.position, i.code,
-                 CASE i.code WHEN 'analysis_failed' THEN coalesce(i.analysis_title, t.text) ELSE i.path END,
+                 CASE WHEN i.code IN ['analysis_failed', 'review_failed', 'review_merge_limit'] THEN coalesce(i.analysis_title, t.text) ELSE i.path END,
                  i.analysis_cause
              ORDER BY i.position, i.key",
             json!({

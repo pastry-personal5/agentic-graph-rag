@@ -6,6 +6,7 @@ pub mod ask;
 pub mod describe;
 pub mod import;
 mod index;
+pub mod review;
 pub mod runner;
 pub mod services;
 

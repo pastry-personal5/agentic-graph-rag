@@ -23,6 +23,10 @@ pub trait ProfileSnapshots: Send + Sync {
     fn analysis_snapshot(&self) -> Option<String>;
     /// Whether the qualified graph extraction backend is metered.
     fn analysis_metered(&self) -> Option<bool>;
+    /// The encoded Review profile, if one is qualified.
+    fn review_snapshot(&self) -> Option<String>;
+    /// Whether the qualified Review backend is metered.
+    fn review_metered(&self) -> Option<bool>;
 }
 
 #[cfg(test)]

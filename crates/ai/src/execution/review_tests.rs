@@ -37,6 +37,9 @@ fn item(case: &Value, dimensions: [usize; 2]) -> Item {
                 subject: None,
                 provisional: matches!(claim["type"].as_str(), Some("place" | "event")),
                 evidence: vec![text(&claim["evidence"])],
+                saved_only: false,
+                identity_context: None,
+                frames: vec![],
             })
             .collect(),
         inputs: inputs
@@ -183,9 +186,9 @@ fn omlx_measures_review_image_checks() {
                 Verdict::Keep => ("keep", None),
                 Verdict::NotShown => ("not_shown", None),
                 Verdict::Correct(finding) => ("correct", finding["value"].as_str()),
-                Verdict::Remove => ("remove", None),
+                Verdict::Remove(_) => ("remove", None),
                 Verdict::Uncertain => ("uncertain", None),
-                Verdict::ConfirmIdentity => ("confirm_identity", None),
+                Verdict::ConfirmIdentity(_) => ("confirm_identity", None),
             };
             *classes
                 .entry(claim["class"].as_str().unwrap().into())
