@@ -96,6 +96,7 @@ Pane {
                 padding: 10
                 text: words.subject(job)
                 Accessible.name: [text, words.status(job), words.when(job.started ?? job.created)].join(", ")
+                Accessible.onPressAction: click()
                 onClicked: {
                     list.currentIndex = index
                     list.forceActiveFocus()

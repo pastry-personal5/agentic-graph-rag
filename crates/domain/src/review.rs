@@ -319,12 +319,21 @@ fn verdict(
         return Err("give a short reason".into());
     }
     let cites = answer.evidence.as_deref().unwrap_or_default();
+    // An image cannot settle where or at which event it was taken, and the
+    // finding itself came from the description.
+    let sourced = !matches!(claim.kind.as_str(), "place" | "event")
+        || cites.iter().any(|cite| {
+            let input = cite["input"].as_u64().and_then(|i| usize::try_from(i).ok());
+            input.and_then(|i| inputs.get(i)).is_some_and(|input| {
+                !matches!(input.field, OBSERVATION | "description" | "observation")
+            })
+        });
     match answer.verdict.as_str() {
         "keep" => Ok(Verdict::Keep),
         "uncertain" => Ok(Verdict::Uncertain),
         "not_shown" if request.offset.is_some() => Ok(Verdict::NotShown),
         // A preview cannot show that a small detail is absent.
-        "correct" | "remove" if answer.clear != Some(true) => Ok(Verdict::Uncertain),
+        "correct" | "remove" if answer.clear != Some(true) || !sourced => Ok(Verdict::Uncertain),
         "correct" => {
             let value = answer.value.as_deref().ok_or("give the corrected value")?;
             if value.to_lowercase() == claim.value.to_lowercase() {
@@ -667,6 +676,41 @@ mod tests {
             )
             .unwrap();
             assert_eq!(checked.verdicts[0].0, Verdict::Uncertain);
+        }
+    }
+
+    #[test]
+    fn places_and_events_change_only_on_a_saved_text() {
+        let mut request = request();
+        request.claims[0].predicate = "taken_at".into();
+        request.claims[0].kind = "place".into();
+        request.inputs.push(Evidence {
+            field: "title",
+            version: "t1".into(),
+            text: "Lunch by a wall".into(),
+            ..request.inputs[0].clone()
+        });
+        request.inputs[0].text = "A kayak by a wall.".into();
+        let cite = |input: usize| json!({"input": input, "quote": "a wall"});
+        for (evidence, settled) in [
+            (json!([cite(0)]), false),
+            (json!([cite(0), cite(1)]), false),
+            (json!([cite(0), cite(2)]), true),
+        ] {
+            for verdict in ["correct", "remove"] {
+                let text = reply(
+                    json!([{"claim": "c1", "verdict": verdict, "value": "wall", "clear": true,
+                            "reason": "r", "evidence": evidence}, keep("c2"), keep("c3")]),
+                    json!([]),
+                    json!([]),
+                );
+                let checked = validate(&text, &request).unwrap().verdicts[0].0.clone();
+                assert_eq!(
+                    checked != Verdict::Uncertain,
+                    settled,
+                    "{verdict} {evidence}"
+                );
+            }
         }
     }
 

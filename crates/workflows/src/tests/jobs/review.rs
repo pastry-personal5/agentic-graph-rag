@@ -143,6 +143,13 @@ fn remove(quote: &str) -> Value {
         "evidence": [{"input": 0, "quote": quote}]})
 }
 
+/// Also cites the title, which a change to a place or event needs.
+fn titled(mut verdict: Value, quote: &str) -> Value {
+    let evidence = verdict["evidence"].as_array_mut().unwrap();
+    evidence.push(json!({"input": 2, "quote": quote}));
+    verdict
+}
+
 struct World {
     fixture: FixtureLibrary,
     services: Services,
@@ -186,6 +193,13 @@ impl World {
                  (:AGRCopy {{key: '{id}:a', media_id: '{id}', account_id: 'a'}})-[:AGR_COPY_OF]->(m)"
         ));
         script(&format!("analyze:{id}"), [json!(findings)]);
+    }
+
+    fn title(&self, id: &str, text: &str) {
+        self.fixture.query(&format!(
+            "MATCH (m:AGRMedia {{id: '{id}'}}) SET m.current_title_id = '{id}-title'
+             CREATE (:AGRGeneratedText {{id: '{id}-title', kind: 'photo_title', text: '{text}'}})-[:AGR_TEXT_OF]->(m)"
+        ));
     }
 
     fn analyze(&self, id: &str, all: bool) {
@@ -304,6 +318,7 @@ fn disposable_neo4j_reviews_photos() {
             ),
         ],
     );
+    world.title("p1", "A harbor festival");
     world.photo("p2", Some(2), "A quiet room.", vec![]);
     world.photo(
         "p3",
@@ -359,7 +374,7 @@ fn disposable_neo4j_reviews_photos() {
                     "kayak": correct("bicycle", "A red bicycle"),
                     "canoe": remove("leans by a bench"),
                     "paddle": {"verdict": "remove", "clear": false, "reason": "Too small to see."},
-                    "Regatta": correct("harbor festival", "harbor festival"),
+                    "Regatta": titled(correct("harbor festival", "harbor festival"), "harbor festival"),
                 },
                 "additions": [{"predicate": "depicts", "type": "thing", "value": "dog", "reason": "Visible.",
                     "evidence": [{"input": 0, "quote": "A dog"}]}]}),
@@ -833,6 +848,7 @@ fn disposable_neo4j_keeps_review_fixes_through_reanalysis() {
         claim("taken_during", "event", "Parade", "Parade at"),
     ];
     world.photo("r1", Some(1), text, findings.clone());
+    world.title("r1", "A street fair");
     world.photo(
         "r2",
         Some(2),
@@ -845,7 +861,7 @@ fn disposable_neo4j_keeps_review_fixes_through_reanalysis() {
         [
             json!({"observation": "A red raft by a tent. A street fair.",
         "verdicts": {"kayak": correct("raft", "A red raft"), "canoe": remove("A red raft"),
-            "Regatta": correct("street fair", "street fair"), "Parade": remove("street fair")},
+            "Regatta": titled(correct("street fair", "street fair"), "street fair"), "Parade": titled(remove("street fair"), "street fair")},
         "additions": [{"predicate": "depicts", "type": "thing", "value": "tent", "reason": "Visible.",
             "evidence": [{"input": 0, "quote": "a tent"}]}]}),
         ],
@@ -1037,6 +1053,7 @@ fn disposable_neo4j_undoes_reviews() {
             ),
         ],
     );
+    world.title("u1", "A street fair");
     world.photo(
         "u2",
         Some(2),
@@ -1062,7 +1079,7 @@ fn disposable_neo4j_undoes_reviews() {
     let restored = original.map(|text| text.replace(" ai", " owner"));
     let u1 = json!({"observation": "A red raft. A street fair. A dog.",
         "verdicts": {"kayak": correct("raft", "A red raft"), "canoe": remove("A red raft"),
-            "paddle": {"verdict": "uncertain"}, "Regatta": correct("street fair", "street fair")},
+            "paddle": {"verdict": "uncertain"}, "Regatta": titled(correct("street fair", "street fair"), "street fair")},
         "additions": [{"predicate": "depicts", "type": "thing", "value": "dog", "reason": "Visible.",
             "evidence": [{"input": 0, "quote": "A dog"}]}]});
     script("u1", [u1.clone()]);

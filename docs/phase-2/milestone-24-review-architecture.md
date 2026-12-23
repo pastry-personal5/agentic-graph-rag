@@ -93,6 +93,7 @@ A claim that rests only on a date, place metadata or a web finding, such as `cap
 
 - Save what the model saw as an `AGRGeneratedText` of kind `review_observation`, linked to its item with `AGR_TEXT_OF` and to its video frame with `AGR_OBSERVES`. Existing merge and removal statements then move and delete it. Exclude it from the current title and description.
 - Extend the existing [validator](../../crates/domain/src/evidence.rs) with a `review_observation` field. A corrected or added value must appear literally in a cited passage, use an allowed predicate and kind, and follow the date, place and event-link rules.
+- Correct or remove a place or event only when the reply also cites a saved text other than the item's own description, such as its title or a nearby photo. An image alone leaves it **uncertain**.
 - The observation and the proposal come from the same model, so a matching quote proves consistency and not truth. The image checks in stage 1 measure accuracy.
 
 ### Person identity
