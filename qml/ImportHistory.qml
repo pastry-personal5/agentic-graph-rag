@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
-import "google-accounts.js" as GoogleAccounts
 
 Pane {
     id: root
@@ -15,9 +14,10 @@ Pane {
     property bool update: false
     property bool analysis: false
     property bool indexing: false
+    property bool review: false
     property bool deletionAvailable: false
     readonly property bool confirmationOpen: deleteDialog.visible
-    readonly property string historyTitle: indexing ? qsTr("Index history") : analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import History")
+    readonly property string historyTitle: review ? qsTr("Review history") : indexing ? qsTr("Index history") : analysis ? qsTr("Analysis history") : update ? qsTr("Update history") : qsTr("Import History")
     signal commandRequested(string command, var job)
     signal moreRequested()
     signal deleteRequested(string id)
@@ -34,7 +34,7 @@ Pane {
     onShownChanged: rows.sync(shown)
     Component.onCompleted: rows.sync(shown)
 
-    objectName: indexing ? "indexHistory" : analysis ? "analysisHistory" : update ? "updateHistory" : "importHistory"
+    objectName: review ? "reviewHistory" : indexing ? "indexHistory" : analysis ? "analysisHistory" : update ? "updateHistory" : "importHistory"
     padding: 12
     background: Rectangle { color: root.palette.base }
 
@@ -54,7 +54,7 @@ Pane {
                 Accessible.role: Accessible.Heading
             }
             ShellButton {
-                visible: !root.analysis && !root.update
+                visible: !root.analysis && !root.update && !root.review
                 objectName: root.indexing ? "newIndexButton" : "newImportButton"
                 text: root.indexing ? qsTr("New index") : qsTr("New import")
                 highlighted: root.openId !== ""
@@ -65,7 +65,7 @@ Pane {
         ListView {
             id: list
 
-            objectName: root.indexing ? "indexHistoryList" : root.analysis ? "analysisHistoryList" : root.update ? "updateHistoryList" : "importHistoryList"
+            objectName: root.review ? "reviewHistoryList" : root.indexing ? "indexHistoryList" : root.analysis ? "analysisHistoryList" : root.update ? "updateHistoryList" : "importHistoryList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -94,7 +94,7 @@ Pane {
                 focusPolicy: Qt.NoFocus
                 highlighted: rowId === root.openId
                 padding: 10
-                text: GoogleAccounts.display(job.account) || qsTr("All accounts")
+                text: words.subject(job)
                 Accessible.name: [text, words.status(job), words.when(job.started ?? job.created)].join(", ")
                 onClicked: {
                     list.currentIndex = index
@@ -116,7 +116,9 @@ Pane {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: words.status(row.job)
+                            text: root.review && row.job.analysisProgress
+                                ? qsTr("%1 · Changes: %L2").arg(words.status(row.job)).arg(row.job.analysisProgress.triples)
+                                : words.status(row.job)
                             elide: Text.ElideRight
                             color: row.palette.placeholderText
                             font.pixelSize: 12
@@ -134,7 +136,7 @@ Pane {
                     ShellButton {
                         id: trashButton
                         objectName: "deleteImportHistoryButton"
-                        visible: !root.analysis && !root.update && !root.indexing
+                        visible: !root.analysis && !root.update && !root.indexing && !root.review
                         enabled: root.deletionAvailable
                         quiet: true
                         leftPadding: 8
@@ -179,7 +181,7 @@ Pane {
             Label {
                 anchors.fill: parent
                 visible: list.count === 0
-                text: root.indexing ? qsTr("No indexing jobs yet.") : root.analysis ? qsTr("No analyses yet.") : root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
+                text: root.review ? qsTr("No reviews yet.") : root.indexing ? qsTr("No indexing jobs yet.") : root.analysis ? qsTr("No analyses yet.") : root.update ? qsTr("No updates yet.") : qsTr("No imports yet.")
                 color: root.palette.placeholderText
             }
         }

@@ -128,6 +128,16 @@ ScaffoldWindow {
     readonly property var indexSetup: JSON.parse(jobController.indexSetup ?? "{}")
     property string indexJobId: ""
     readonly property bool indexActive: destinations[selectedDestination].id === "open_index"
+    readonly property var reviewHistory: JSON.parse(jobController.reviewHistory ?? '{"rows":[],"more":false}')
+    readonly property var reviewSetup: JSON.parse(jobController.reviewSetup ?? "{}")
+    readonly property var reviewChanges: JSON.parse(jobController.reviewChanges ?? "{}")
+    readonly property bool reviewActive: destinations[selectedDestination].id === "open_review"
+    property string reviewJobId: ""
+    property string reviewView: "new"
+    /// Items that Browse or Search passed, or null to choose by filter.
+    property var reviewItems: null
+    /// The change that Browse or Traverse asked to see.
+    property string requestedChange: ""
     readonly property var analysisHistory: JSON.parse(jobController.analysisHistory ?? '{"rows":[],"more":false}')
     readonly property var analysisSetup: JSON.parse(jobController.analysisSetup ?? "{}")
     property string importJobId: ""
@@ -160,6 +170,7 @@ ScaffoldWindow {
     readonly property var selectedJob: !browserOpen && jobsAvailable
         ? (indexActive && openedImport.job?.kind === "index" ? openedImport.job
             : analysisActive && analysisView === "history" && openedImport.job?.kind === "analyze" ? openedImport.job
+            : reviewActive && reviewView === "history" && openedImport.job?.kind === "review" ? openedImport.job
             : importActive && importView === "history" && openedImport.job?.kind === "import" ? openedImport.job
             : updateActive && updateView === "history" ? openedUpdate.job : null)
         : null
@@ -179,7 +190,7 @@ ScaffoldWindow {
             easing.type: Easing.InOutCubic
         }
     }
-    readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible
+    readonly property bool consentOpen: (setup.confirmation?.visible ?? false) || cancelSheet.visible || reviewUndoSheet.visible
         || capturePlaceSheet.visible || correctionLoader.active || correctionMergeLoader.active
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
@@ -206,7 +217,7 @@ ScaffoldWindow {
         {id: "open_update_library", label: qsTr("Update"), menu: qsTr("Open Update"), icon: "update", description: qsTr("Library updates will be available here.")},
         {id: "open_index", label: qsTr("Index"), menu: qsTr("Open Index"), icon: "browse", description: ""},
         {id: "open_analyze", label: qsTr("Analyze"), menu: qsTr("Open Analyze"), icon: "analyze", description: qsTr("Photo and video analysis will be available here.")},
-        {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Graph review will be available here.")},
+        {id: "open_review", label: qsTr("Review"), menu: qsTr("Open Review"), icon: "review", description: qsTr("Check saved findings against their images and fix them.")},
         {id: "open_status", label: qsTr("Status"), menu: qsTr("Open Status"), icon: "info", description: ""}
     ]
     signal retryRequested()
@@ -262,7 +273,7 @@ ScaffoldWindow {
         revealInBrowse(id, account)
     }
 
-    /// Decisions change which records the other views show.
+    /// Decisions and reviews change what the other views show.
     function refreshAfterTransfers(source: var): void {
         if (source !== browseController)
             browseController?.refresh?.()
@@ -277,16 +288,19 @@ ScaffoldWindow {
         target: root.browseController
         ignoreUnknownSignals: true
         function onTransfersCommitted(): void { root.refreshAfterTransfers(root.browseController) }
+        function onReviewResolved(items: string): void { root.reviewSelected(JSON.parse(items)) }
     }
     Connections {
         target: root.searchController
         ignoreUnknownSignals: true
         function onTransfersCommitted(): void { root.refreshAfterTransfers(root.searchController) }
+        function onReviewResolved(items: string): void { root.reviewSelected(JSON.parse(items)) }
     }
     Connections {
         target: root.similarityController
         ignoreUnknownSignals: true
         function onTransfersCommitted(): void { root.refreshAfterTransfers(root.similarityController) }
+        function onReviewResolved(items: string): void { root.reviewSelected(JSON.parse(items)) }
     }
 
     function focusBrowse(): void {
@@ -383,6 +397,8 @@ ScaffoldWindow {
                     showIndex(indexJobId)
                 else if (analysisActive)
                     chooseAnalysisView(analysisView)
+                else if (reviewActive)
+                    chooseReviewView(reviewView)
                 else if (updateActive)
                     Qt.callLater(focusUpdate)
                 else if (importActive && showingAnalysisJob)
@@ -495,6 +511,9 @@ ScaffoldWindow {
             browserOpen = false
             analysisTarget = ""
             showAnalysis(command === "new_analysis" ? "" : job.id)
+        } else if (command === "new_review" || command === "view_progress" && job?.kind === "review") {
+            browserOpen = false
+            showReview(command === "new_review" ? "" : job.id)
         } else if (command === "view_progress" && job?.kind === "update") {
             browserOpen = false
             updateTarget = ""
@@ -687,6 +706,74 @@ ScaffoldWindow {
             (workspace.contentItem as AnalyzeSetup)?.focusFirst()
     }
 
+    function showReview(jobId: string): void {
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_review")
+        if (jobId !== "")
+            reviewJobId = jobId
+        chooseReviewView(jobId === "" ? "new" : "history")
+    }
+
+    function chooseReviewView(view: string): void {
+        reviewView = view
+        showingAnalysisJob = true
+        jobController.open(view === "history" ? reviewJobId : "")
+        if (view === "history" && reviewJobId !== "")
+            jobController.openReviewChanges(reviewJobId, reviewChanges.job === reviewJobId ? reviewChanges.kind : "")
+        else if (view === "new")
+            estimateReview()
+        Qt.callLater(focusReview)
+    }
+
+    /// Start a review of exact items.
+    function reviewSelected(items: var): void {
+        if (!mainCommandsAvailable || !jobsAvailable)
+            return
+        browserOpen = false
+        reviewItems = items
+        showReview("")
+    }
+
+    function estimateReview(): void {
+        if (reviewActive && reviewView === "new" && jobsAvailable)
+            (workspace.contentItem as ReviewSetup)?.requestEstimate()
+    }
+
+    function showReviewChange(change: string): void {
+        if (!mainCommandsAvailable || !jobsAvailable)
+            return
+        requestedChange = change
+        jobController.showReviewChange(change)
+    }
+
+    // The change names its review.
+    onReviewChangesChanged: {
+        if (requestedChange !== "" && reviewChanges.shownId === requestedChange && reviewChanges.shown)
+            Qt.callLater(openRequestedChange)
+    }
+
+    function openRequestedChange(): void {
+        if (requestedChange === "")
+            return
+        requestedChange = ""
+        browserOpen = false
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_review")
+        // A change that is gone has no review to open.
+        reviewJobId = reviewChanges.shown?.job ?? ""
+        chooseReviewView("history")
+    }
+
+    readonly property string reviewUndoState: reviewChanges.undo?.state ?? ""
+    onReviewUndoStateChanged: if (reviewUndoState === "done") refreshAfterTransfers(null)
+
+    function focusReview(): void {
+        if (!reviewActive || browserOpen || !mainWindowActive || consentOpen)
+            return
+        if (reviewView === "history")
+            (workspace.listItem as ImportHistory)?.focusSelection()
+        else
+            (workspace.contentItem as ReviewSetup)?.focusFirst()
+    }
+
     function showUpdate(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_update_library")
         jobController.openUpdate(jobId)
@@ -739,6 +826,11 @@ ScaffoldWindow {
             jobController.estimateIndex((workspace.contentItem as IndexSetup)?.account ?? indexTarget ?? "")
         if (analysisActive && jobsAvailable && analysisView === "new")
             jobController.estimateAnalysis("")
+        if (jobsAvailable) {
+            estimateReview()
+            if (reviewActive && reviewView === "history" && reviewJobId !== "")
+                jobController.openReviewChanges(reviewJobId, "")
+        }
     }
 
     Connections {
@@ -749,6 +841,11 @@ ScaffoldWindow {
             bottom.recordJob(saved)
             if (root.analysisActive && root.analysisView === "new" && saved.state === "done")
                 root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
+            if (["done", "stopped", "canceled", "failed"].includes(saved.state)) {
+                root.estimateReview()
+                if (saved.kind === "review" && (saved.analysisProgress?.triples ?? 0) > 0)
+                    root.refreshAfterTransfers(null)
+            }
             if (saved.kind === "remove" && ["done", "stopped", "canceled", "failed"].includes(saved.state)
                     && (saved.analysisProgress?.succeeded ?? 0) > 0) {
                 root.browseController?.refresh()
@@ -780,6 +877,11 @@ ScaffoldWindow {
             if (root.analysisActive)
                 root.showAnalysis(id)
         }
+        function onStartedReview(id: string): void {
+            root.reviewItems = null
+            if (root.reviewActive)
+                root.showReview(id)
+        }
         function onStartedUpdate(id: string): void {
             if (root.browserOpen || root.updateActive) {
                 root.jobController.openUpdate(id)
@@ -798,6 +900,12 @@ ScaffoldWindow {
         job: root.activeJobs.jobs.find(job => job.id === jobId) ?? null
         onCancelConfirmed: job => root.jobController.cancel(job.id, job.generation)
         onClosed: Qt.callLater(root.focusSelectedJob)
+    }
+
+    ReviewUndoSheet {
+        id: reviewUndoSheet
+        onUndoConfirmed: job => root.jobController.undoReview(job, "")
+        onClosed: Qt.callLater(root.focusReview)
     }
 
     CapturePlaceSheet {
@@ -888,6 +996,9 @@ ScaffoldWindow {
             graphAvailable: root.graphAvailable
             onShowInGraph: (id, account) => root.showInGraph(id, account)
             correctionsAvailable: root.correctionsAvailable
+            reviewAvailable: root.jobsAvailable
+            onReviewRequested: media => root.reviewSelected([media])
+            onChangeRequested: change => root.showReviewChange(change)
             onCorrectRequested: (media, source) => root.correctDetails(media, "", source)
             onRevealRequested: (media, account, historical) => root.revealRecord(media, account, historical)
         }
@@ -905,6 +1016,8 @@ ScaffoldWindow {
             onInspectorResized: width => root.graphInspectorWidth = width
             onBrowseRequested: (media, account) => root.revealInBrowse(media, account)
             correctionsAvailable: root.correctionsAvailable
+            reviewAvailable: root.jobsAvailable
+            onChangeRequested: change => root.showReviewChange(change)
             onCorrectRequested: (media, claim, source) => root.correctDetails(media, claim, source)
             onGoToBrowse: root.run("open_browse", null)
             onGoToAnalyze: root.runJob("new_analysis", null)
@@ -940,6 +1053,9 @@ ScaffoldWindow {
         graphAvailable: root.graphAvailable
         onShowInGraph: (id, account) => root.showInGraph(id, account)
         correctionsAvailable: root.correctionsAvailable
+        reviewAvailable: root.jobsAvailable
+        onReviewRequested: media => root.reviewSelected([media])
+        onChangeRequested: change => root.showReviewChange(change)
         onCorrectRequested: (media, source) => root.correctDetails(media, "", source)
         onRevealRequested: (media, account, historical) => root.revealRecord(media, account, historical)
     }
@@ -1002,6 +1118,30 @@ ScaffoldWindow {
         onCommandRequested: (command, job) => root.runJob(command, job)
         onImportRequested: root.showImport("")
         onFocusRequested: root.focusAnalysis()
+    }
+
+    ReviewPanes {
+        id: reviewPanes
+        controller: root.jobController
+        view: root.reviewView
+        onViewChosen: view => root.chooseReviewView(view)
+        history: root.reviewHistory
+        activeJobs: root.activeJobs
+        jobId: root.reviewJobId
+        setup: root.reviewSetup
+        changes: root.reviewChanges
+        items: root.reviewItems
+        job: root.openedImport.job
+        issues: root.importIssues.failed
+        defaultLimit: root.importSelection.callLimit ?? 10000
+        available: root.jobsAvailable
+        onCommandRequested: (command, job) => root.runJob(command, job)
+        onAnalyzeRequested: root.runJob("new_analysis", null)
+        onImportRequested: root.showImport("")
+        onFilterRequested: root.reviewItems = null
+        onFocusRequested: root.focusReview()
+        onUndoAllRequested: job => reviewUndoSheet.ask(job)
+        onBrowseRequested: media => root.revealInBrowse(media, "")
     }
 
     UpdatePanes {
@@ -1139,6 +1279,7 @@ ScaffoldWindow {
             Qt.callLater(root.restoreMainFocus)
             if (root.analysisActive && root.analysisView === "new" && root.jobsAvailable)
                 root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
+            root.estimateReview()
         }
     }
 
@@ -1327,6 +1468,7 @@ ScaffoldWindow {
                             : root.browseActive && root.browseController ? browsePanes.browseViewBarPane
                             : root.importActive ? importPanes.importViewBarPane
                             : root.analysisActive ? analyzePanes.analysisViewBarPane
+                            : root.reviewActive ? reviewPanes.reviewViewBarPane
                             : root.updateActive ? updatePanes.updateViewBarPane
                             : root.statusActive ? statusViewBarPane
                             : root.searchActive && root.askController ? searchViewBarPane : null
@@ -1339,6 +1481,7 @@ ScaffoldWindow {
                             : root.updateActive ? (root.jobsAvailable && root.updateView === "history" ? updatePanes.updateListPane : null)
                             : root.indexActive && root.jobsAvailable ? indexPanes.listPane
                             : root.analysisActive ? (root.jobsAvailable && root.analysisView === "history" ? analyzePanes.analysisListPane : null)
+                            : root.reviewActive ? (root.jobsAvailable && root.reviewView === "history" ? reviewPanes.reviewListPane : null)
                             : root.importActive ? (root.jobsAvailable && root.importView === "history" ? importPanes.importListPane : null)
                             : root.graphActive || root.statusActive ? null : root.destinationList
                         destinationContent: root.askActive ? askPane
@@ -1357,6 +1500,10 @@ ScaffoldWindow {
                                 ? (root.analysisView === "new" ? analyzePanes.analysisSetupPane
                                     : root.openedImport.job?.kind === "analyze" ? analyzePanes.analysisProgressPane
                                     : analyzePanes.analysisHistoryEmptyPane)
+                            : root.reviewActive && root.jobsAvailable
+                                ? (root.reviewView === "new" ? reviewPanes.reviewSetupPane
+                                    : root.openedImport.job?.kind === "review" ? reviewPanes.reviewProgressPane
+                                    : reviewPanes.reviewHistoryEmptyPane)
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
                             : root.reviewingImport ? transferPane

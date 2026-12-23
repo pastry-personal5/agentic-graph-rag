@@ -1,5 +1,5 @@
 //! Canonical JSON mapping for jobs and queue trouble rows.
-use agr_domain::jobs::{Actions, Job, Payload, Reason, Selection, Trouble, View};
+use agr_domain::jobs::{Actions, Job, Payload, Reason, ReviewScope, Selection, Trouble, View};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -73,7 +73,16 @@ pub(super) fn view_row(view: &View) -> Value {
         "updateTarget": update_target,
         "analysisAll": matches!(job.payload, Payload::Analyze { all: true, .. }),
         "analysisEstimate": match job.payload {
-            Payload::Analyze { estimated_items, .. } => Some(estimated_items),
+            Payload::Analyze { estimated_items, .. } | Payload::Review { estimated_items, .. } => {
+                Some(estimated_items)
+            }
+            _ => None,
+        },
+        "reviewScope": match &job.payload {
+            Payload::Review { scope: ReviewScope::Selected(_), .. } => Some(json!({"selected": true})),
+            Payload::Review { scope: ReviewScope::Filter { all, from, to, .. }, .. } => {
+                Some(json!({"all": all, "from": from, "to": to}))
+            }
             _ => None,
         },
         "removeSummary": match &job.payload {
@@ -81,7 +90,7 @@ pub(super) fn view_row(view: &View) -> Value {
             _ => None,
         },
         "analysisProgress": job.analysis.map(|p| json!({"total": p.total, "succeeded": p.succeeded,
-            "settled": p.settled(), "skipped": p.skipped, "failed": p.failed, "triples": p.triples})),
+            "settled": p.settled(), "skipped": p.skipped, "failed": p.failed, "triples": p.triples, "kept": p.kept, "checked": p.checked})),
         "calls": {
             "limit": job.calls.limit, "used": job.calls.used, "reserved": job.calls.reserved,
             "failed": job.calls.failed, "described": job.calls.described,

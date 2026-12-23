@@ -12,6 +12,10 @@ QtObject {
     property string indexHistory: JSON.stringify({rows: [], more: false})
     property string analysisSetup: JSON.stringify({account: "", estimate: {photos: 2, all: 2, waiting: 1, metered: false}})
     property string analysisHistory: JSON.stringify({rows: [], more: false})
+    property string reviewSetup: JSON.stringify({scope: null, estimate: {}, estimateFailed: false, pending: null})
+    property string reviewHistory: JSON.stringify({rows: [], more: false})
+    property string reviewChanges: JSON.stringify({job: "", kind: "", rows: [], counts: [], more: false, loading: false, failed: false,
+        shown: null, shownId: "", undo: {state: "", change: "", job: "", undone: 0, restored: 0, skipped: 0}})
     property string updateHistory: JSON.stringify({rows: [], more: false})
     property string openedUpdate: JSON.stringify({id: "", job: null})
     property string issues: JSON.stringify({failed: {rows: [], more: false}, notices: {rows: [], more: false}})
@@ -23,6 +27,7 @@ QtObject {
     signal startedUpdate(string id)
     signal startedAnalysis(string id)
     signal startedIndex(string id)
+    signal startedReview(string id)
     signal importHistoryDeleted(string id)
     signal refused(string code)
 
@@ -80,6 +85,19 @@ QtObject {
     function estimateAnalysis(account: string): void { call("estimateAnalysis", account) }
     function startAnalysis(account: string, all: bool, limit: string): void { call("startAnalysis", account, all, limit) }
     function moreAnalysisHistory(): void { call("moreAnalysisHistory") }
+    function estimateReview(scope: string): void {
+        call("estimateReview", scope)
+        reviewSetup = JSON.stringify(Object.assign(JSON.parse(reviewSetup), {scope: JSON.parse(scope)}))
+    }
+    function startReview(scope: string, limit: string): void { call("startReview", scope, limit) }
+    function moreReviewHistory(): void { call("moreReviewHistory") }
+    function openReviewChanges(job: string, kind: string): void {
+        call("openReviewChanges", job, kind)
+        reviewChanges = JSON.stringify(Object.assign(JSON.parse(reviewChanges), {job: job, kind: kind}))
+    }
+    function moreReviewChanges(): void { call("moreReviewChanges") }
+    function showReviewChange(id: string): void { call("showReviewChange", id) }
+    function undoReview(job: string, change: string): void { call("undoReview", job, change) }
     function moreUpdateHistory(): void { call("moreUpdateHistory") }
     function moreUpdateCopies(likely: bool): void { call("moreUpdateCopies", likely) }
     function moreViewerIssues(failed: bool): void { call("moreViewerIssues", failed) }
@@ -93,7 +111,7 @@ QtObject {
     function upgrade(paths: string): void { call("upgrade", paths) }
     function open(id: string): void {
         call("open", id)
-        const job = [...JSON.parse(active).jobs, ...JSON.parse(history).rows, ...JSON.parse(indexHistory).rows].find(job => job.id === id)
+        const job = [...JSON.parse(active).jobs, ...JSON.parse(history).rows, ...JSON.parse(indexHistory).rows, ...JSON.parse(reviewHistory).rows].find(job => job.id === id)
         opened = JSON.stringify({id: id, job: job ?? null, chooseError: null})
     }
 

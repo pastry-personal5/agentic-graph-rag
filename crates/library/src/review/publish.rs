@@ -419,7 +419,7 @@ fn write(
             save_versions(tx, &writer, &writer.changes[last].versions)?;
         }
     }
-    finish(tx, &writer, kept)
+    finish(tx, &writer, kept, item.claims.len())
 }
 
 fn save_observations(tx: &Transaction<'_>, writer: &Writer<'_>) -> Result<(), Failure> {
@@ -649,7 +649,12 @@ fn merge(
 }
 
 /// Record the changes and the reviewed analysis, and settle the item.
-fn finish(tx: &Transaction<'_>, writer: &Writer<'_>, kept: usize) -> Result<(), Failure> {
+fn finish(
+    tx: &Transaction<'_>,
+    writer: &Writer<'_>,
+    kept: usize,
+    checked: usize,
+) -> Result<(), Failure> {
     let (job, id) = (&writer.lease.task.job_id, &writer.lease.task.item);
     let changes: Vec<_> = writer
         .changes
@@ -667,7 +672,7 @@ fn finish(tx: &Transaction<'_>, writer: &Writer<'_>, kept: usize) -> Result<(), 
         })
         .collect();
     let args = json!({"job": job, "item": id, "changes": changes, "count": changes.len(),
-        "kept": kept, "now": now(), "task": format!("{job}|{id}|review_triples")});
+        "kept": kept, "checked": checked, "now": now(), "task": format!("{job}|{id}|review_triples")});
     tx.run(
         "MATCH (j:AGRJob {id: $job})
          UNWIND $changes AS change
@@ -687,6 +692,7 @@ fn finish(tx: &Transaction<'_>, writer: &Writer<'_>, kept: usize) -> Result<(), 
                  j.review_sequence = coalesce(j.review_sequence, 0) + $count,
                  j.analysis_succeeded = coalesce(j.analysis_succeeded, 0) + 1,
                  j.analysis_triples = coalesce(j.analysis_triples, 0) + $count,
+                 j.review_checked = coalesce(j.review_checked, 0) + $checked,
                  j.review_kept = coalesce(j.review_kept, 0) + $kept
              RETURN m.id"
         ),

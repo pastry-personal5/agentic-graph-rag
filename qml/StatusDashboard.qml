@@ -352,8 +352,8 @@ Pane {
                 }
 
                 Repeater {
-                    model: root.jobs.filter(job => root.account && ["import", "update", "analyze", "index"].includes(job.kind)
-                        && (job.account === root.account.address || job.account === ""))
+                    model: root.jobs.filter(job => root.account && ["import", "update", "analyze", "review", "index"].includes(job.kind)
+                        && !job.reviewScope?.selected && (job.account === root.account.address || job.account === ""))
                     RowLayout {
                         required property var modelData
                         Layout.columnSpan: details.columns

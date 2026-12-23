@@ -14,7 +14,7 @@ ColumnLayout {
     readonly property var calls: job?.calls ?? ({})
     readonly property string jobId: job?.id ?? ""
     readonly property string savedLimit: String(calls.limit ?? defaultLimit)
-    readonly property bool analysis: job?.kind === "analyze"
+    readonly property bool analysis: ["analyze", "review"].includes(job?.kind)
     readonly property bool editable: job?.state === "stopped"
         || (analysis || job?.kind === "import") && job?.state === "queued"
     property var limitDraft: null

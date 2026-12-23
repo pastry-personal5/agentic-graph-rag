@@ -208,6 +208,14 @@ pub mod ffi {
         #[qinvokable]
         #[cxx_name = "prepareRemoval"]
         fn prepare_removal(self: Pin<&mut BrowseController>, from_tree: bool, summary: &QString);
+        /// Resolve the list selection, then emit `reviewResolved`.
+        #[qinvokable]
+        #[cxx_name = "prepareReview"]
+        fn prepare_review(self: Pin<&mut BrowseController>);
+        /// `items` is a JSON list of the selected item IDs.
+        #[qsignal]
+        #[cxx_name = "reviewResolved"]
+        fn review_resolved(self: Pin<&mut BrowseController>, items: QString);
         #[qinvokable]
         #[cxx_name = "confirmRemoval"]
         fn confirm_removal(self: Pin<&mut BrowseController>);
@@ -302,6 +310,8 @@ pub struct BrowseControllerRust {
     tree_revision: Option<u64>,
     bulk: Option<Bulk>,
     bulk_resolving: bool,
+    /// The selection is for a review, not a removal.
+    bulk_review: bool,
     bulk_summary: String,
 }
 
@@ -728,7 +738,15 @@ impl ffi::BrowseController {
 
     /// Resolve the selected tree nodes, or the list selection, to the items a
     /// bulk removal would remove, for the confirmation sheet.
-    fn prepare_removal(mut self: Pin<&mut Self>, from_tree: bool, summary: &QString) {
+    fn prepare_removal(self: Pin<&mut Self>, from_tree: bool, summary: &QString) {
+        self.resolve_selection(from_tree, summary.to_string(), false);
+    }
+
+    fn prepare_review(self: Pin<&mut Self>) {
+        self.resolve_selection(false, String::new(), true);
+    }
+
+    fn resolve_selection(mut self: Pin<&mut Self>, from_tree: bool, summary: String, review: bool) {
         if self.library.is_empty() || (from_tree && self.viewer_order) {
             return;
         }
@@ -769,7 +787,8 @@ impl ffi::BrowseController {
             let mut state = self.as_mut().rust_mut();
             state.bulk = None;
             state.bulk_resolving = true;
-            state.bulk_summary = summary.to_string();
+            state.bulk_summary = summary;
+            state.bulk_review = review;
         }
         let viewer = self.viewer_order;
         self.as_mut().enqueue(Action::Resolve {
@@ -1649,7 +1668,16 @@ impl ffi::BrowseController {
                     return;
                 }
                 let mut state = self.as_mut().rust_mut();
-                state.bulk_resolving = false;
+                // A canceled or newer request takes no result.
+                let wanted = std::mem::take(&mut state.bulk_resolving);
+                if std::mem::take(&mut state.bulk_review) {
+                    if wanted && !ids.is_empty() {
+                        let items = json!(ids).to_string();
+                        self.as_mut().review_resolved(QString::from(&items));
+                    }
+                    self.as_mut().view_changed();
+                    return self.dispatch();
+                }
                 let summary = std::mem::take(&mut state.bulk_summary);
                 state.bulk = Some(Bulk {
                     ids,

@@ -11,7 +11,57 @@ QtObject {
             ? qsTr("Geoapify retry time unavailable.") : ""].filter(part => part !== "").join("\n")
     }
 
+    readonly property var reviewKinds: ["corrected", "merged", "removed", "added", "confirmed", "uncertain"]
+
+    function reviewKind(kind: string): string {
+        switch (kind) {
+        case "corrected": return qsTr("Corrected")
+        case "merged": return qsTr("Merged")
+        case "removed": return qsTr("Removed")
+        case "added": return qsTr("Added")
+        case "confirmed": return qsTr("Identity confirmed")
+        case "uncertain": return qsTr("Marked uncertain")
+        default: return qsTr("Changed")
+        }
+    }
+
+    function reviewChange(change: var): string {
+        const from = change.from ?? change.to ?? ""
+        const to = change.to ?? change.from ?? ""
+        // Removing an item also deletes the values that only it had.
+        if (to === "")
+            return reviewKind(change.kind)
+        switch (change.kind) {
+        case "corrected": return qsTr("Corrected “%1” to “%2”").arg(from).arg(to)
+        case "merged": return qsTr("Merged “%1” into “%2”").arg(from).arg(to)
+        case "removed": return qsTr("Removed “%1”").arg(from)
+        case "added": return qsTr("Added “%1”").arg(to)
+        case "confirmed": return qsTr("Confirmed the identity of “%1”").arg(to)
+        case "uncertain": return qsTr("Marked “%1” as uncertain").arg(to)
+        default: return qsTr("Changed “%1”").arg(to)
+        }
+    }
+
+    function reviewScope(scope: var): string {
+        if (scope?.selected)
+            return qsTr("Selected items")
+        const items = scope?.all ? qsTr("All analyzed items") : qsTr("Items not reviewed")
+        if (scope?.from && scope?.to)
+            return qsTr("%1, captured %2 to %3").arg(items).arg(scope.from).arg(scope.to)
+        if (scope?.from)
+            return qsTr("%1, captured from %2").arg(items).arg(scope.from)
+        return scope?.to ? qsTr("%1, captured until %2").arg(items).arg(scope.to) : items
+    }
+
+    /// The account, or what a job covers instead.
+    function subject(job: var): string {
+        return job?.reviewScope?.selected ? qsTr("Selected items")
+            : GoogleAccounts.display(job?.account) || qsTr("All accounts")
+    }
+
     function title(job: var): string {
+        if (job.kind === "review")
+            return qsTr("Review · %1").arg(subject(job))
         if (job.kind === "remove")
             // A job that was just queued has no counts yet.
             return job.removeSummary ? qsTr("Remove from library · %1").arg(job.removeSummary)
@@ -72,6 +122,7 @@ QtObject {
         case "verifying": return qsTr("Verifying export")
         case "indexing": return qsTr("Indexing photos")
         case "analyzing": return qsTr("Analyzing items")
+        case "reviewing": return qsTr("Reviewing items")
         case "removing": return qsTr("Removing from library")
         case "updating": return qsTr("Updating library")
         default: return ""
@@ -248,6 +299,8 @@ QtObject {
         default:
             if (job.reason.startsWith("wait:"))
                 return qsTr("An AI task can't run yet. %1 Then resume.").arg(waitReason(job.reason.slice(5)))
+            if (job.kind === "review")
+                return qsTr("The app could not continue this review. Saved changes are listed below and can be undone.")
             if (job.kind === "analyze")
                 return qsTr("The app could not continue this analysis. Saved findings are available in the library.")
             return exportProblem(job.reason)
@@ -287,8 +340,39 @@ QtObject {
         }
     }
 
+    function reviewFailure(cause: var, detailed: bool): string {
+        switch (cause) {
+        case "image_unavailable":
+            return detailed ? qsTr("This item has no usable saved preview, so its triples were not checked. Import its export again to restore the preview.")
+                : qsTr("Saved preview unavailable")
+        case "input_unavailable":
+            return detailed ? qsTr("The saved text or triples of this item were unavailable. No changes were made to it.")
+                : qsTr("Review input unavailable")
+        case "input_changed":
+            return detailed ? qsTr("This item kept changing while it was reviewed. No changes were made to it. Start another review to check it.")
+                : qsTr("Item changed during the review")
+        case "invalid_response":
+            return detailed ? qsTr("The AI returned a response the app could not read as a review result. No changes were made to this item.")
+                : qsTr("Invalid AI response")
+        case "evidence_rejected":
+            return detailed ? qsTr("The app could not verify the proposed changes against the image. No changes were made to this item.")
+                : qsTr("Evidence could not be verified")
+        case "request_failed":
+            return detailed ? qsTr("The AI request did not complete successfully. Check Review graph triples in Settings before starting another review.")
+                : qsTr("AI request failed")
+        case "review_merge_limit":
+            return detailed ? qsTr("Two names describe the same thing, but too many triples use them to merge in one step. Both names were kept. You can merge them with Correct details.")
+                : qsTr("Too many triples to merge")
+        default:
+            return detailed ? qsTr("This item could not be reviewed. This run did not record a specific cause.")
+                : qsTr("Specific cause unavailable")
+        }
+    }
+
     function issue(code: string): string {
         switch (code) {
+        case "review_failed": return qsTr("Could not review this item")
+        case "review_merge_limit": return qsTr("Too many triples to merge")
         case "item_unreadable": return qsTr("Could not read Google Photos details")
         case "analysis_failed": return qsTr("Could not analyze this item")
         case "photo_description_failed": return qsTr("Could not write a title and description for this photo")
@@ -317,6 +401,8 @@ QtObject {
         switch (row.kind) {
         case "index_failures": return qsTr("%L1 photos could not be indexed.").arg(row.count)
         case "entries": {
+            if (row.job.kind === "review")
+                return qsTr("Could not review %L1 items.").arg(row.job.calls?.failed ?? 0)
             if (row.job.kind === "analyze")
                 return qsTr("Could not analyze %L1 items.").arg(row.job.calls?.failed ?? 0)
             const files = row.job.progress?.failed ?? 0

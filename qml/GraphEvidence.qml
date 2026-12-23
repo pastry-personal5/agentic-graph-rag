@@ -13,6 +13,8 @@ ColumnLayout {
     signal browseRequested(string media, string account)
     signal correctRequested(string media, string claim, Item source)
     property bool correctionsAvailable: false
+    property bool reviewAvailable: false
+    signal changeRequested(string change)
     readonly property var evidence: view.evidence?.citations
     readonly property var header: evidence?.header
     readonly property var relation: header?.relation
@@ -81,6 +83,14 @@ ColumnLayout {
                 color: palette.placeholderText
             }
         }
+    }
+
+    ShellButton {
+        objectName: "graphViewChange"
+        visible: root.reviewAvailable && Boolean(root.claim?.change) && root.claim?.origin !== "owner"
+        compact: true
+        text: qsTr("View change")
+        onClicked: root.changeRequested(root.claim.change)
     }
 
     Repeater {

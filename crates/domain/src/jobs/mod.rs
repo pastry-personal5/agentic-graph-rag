@@ -358,6 +358,8 @@ pub struct AnalysisProgress {
     pub triples: u64,
     /// Owner corrections that Review disagreed with and left in place.
     pub kept: u64,
+    /// Triples that Review checked.
+    pub checked: u64,
 }
 
 impl AnalysisProgress {

@@ -23,6 +23,9 @@ ColumnLayout {
     signal correctRequested(string media, Item source)
     signal revealRequested(string media, string account, bool historical)
     property bool correctionsAvailable: false
+    property bool reviewAvailable: false
+    signal reviewRequested(string media)
+    signal changeRequested(string change)
     required property bool canRemove
     readonly property string graphMedia: details.graphMedia
     readonly property string graphAccount: details.graphAccount
@@ -138,6 +141,13 @@ ColumnLayout {
             onClicked: root.controller.clearSelection()
         }
         ShellButton {
+            objectName: "searchBulkReview"
+            visible: root.reviewAvailable
+            text: qsTr("Review selected…")
+            enabled: !root.view.bulk?.resolving && !root.view.paging && !root.view.changed
+            onClicked: root.controller.prepareReview()
+        }
+        ShellButton {
             objectName: "searchBulkRemove"
             text: qsTr("Remove selected from library…")
             enabled: root.canRemove && !root.view.bulk?.resolving && !root.view.paging
@@ -174,6 +184,9 @@ ColumnLayout {
         onAskRequested: media => root.askRequested(media)
         onFindSimilar: (id, account) => root.findSimilar(id, account)
         correctionsAvailable: root.correctionsAvailable
+        reviewAvailable: root.reviewAvailable
+        onReviewRequested: media => root.reviewRequested(media)
+        onChangeRequested: change => root.changeRequested(change)
         onCorrectRequested: (media, source) => root.correctRequested(media, source)
         onShowInGraph: (id, account) => root.showInGraph(id, account)
         onRevealRequested: (media, account, historical) => root.revealRequested(media, account, historical)

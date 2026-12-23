@@ -408,6 +408,39 @@ Item {
             compare(activity.model.get(indexAfter).message, anchored);
         }
 
+        function test_reviewOpensFromOtherViews() {
+            jobs.calls = [];
+            shell.reviewSelected(["x", "y"]);
+            tryCompare(control("workspace"), "destination", "open_review");
+            verify(jobs.calls.includes('estimateReview {"items":["x","y"]}'), jobs.calls.join());
+            compare(control("reviewSelectedItems").visible, true);
+            control("reviewChooseByFilter").clicked();
+            compare(shell.reviewItems, null);
+            compare(control("reviewUnreviewedItems").visible, true);
+
+            // View change opens the review that made it.
+            const job = {id: "r", kind: "review", generation: 0, account: "", state: "done", reason: null, phase: null, created: 1,
+                started: null, reviewScope: {selected: true}, actions: {}, calls: {limit: 5, used: 1}, analysisProgress:
+                {total: 1, settled: 1, succeeded: 1, skipped: 0, failed: 0, triples: 1, kept: 0, checked: 2}};
+            jobs.reviewHistory = JSON.stringify({rows: [job], more: false});
+            shell.run("open_browse", null);
+            shell.showReviewChange("c1");
+            verify(jobs.calls.includes("showReviewChange c1"));
+            compare(control("workspace").destination, "open_browse");
+            jobs.reviewChanges = JSON.stringify(Object.assign(JSON.parse(jobs.reviewChanges), {shownId: "c1",
+                shown: {id: "c1", job: "r", kind: "added", to: "dog", quotes: [], affected: 1, current: 1}}));
+            tryCompare(control("workspace"), "destination", "open_review");
+            verify(jobs.calls.includes("openReviewChanges r "));
+            tryVerify(() => findChild(shell.contentItem, "reviewShownChange") !== null);
+
+            // The sheet holds the other commands until it closes.
+            control("undoAllReviewChanges").clicked();
+            tryCompare(shell, "consentOpen", true);
+            findChild(shell, "confirmUndoReview").clicked();
+            tryCompare(shell, "consentOpen", false);
+            verify(jobs.calls.includes("undoReview r "));
+        }
+
         function test_settingsGatesMainCommandsAndDoesNotPresentPassiveConsent() {
             const gear = control("settingsButton");
             const search = control("open_search");

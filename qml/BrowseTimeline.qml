@@ -18,6 +18,7 @@ Item {
     readonly property RemoveItemSheet bulkSheet: bulkSheetLoader.item as RemoveItemSheet
     readonly property bool confirmationOpen: bulkSheetLoader.confirmationOpen
     property var rows: []
+    property bool reviewAvailable: false
     property bool restoring: false
     property int lastScroll: 0
     property int lastReveal: 0
@@ -183,6 +184,13 @@ Item {
                         }
 
                         MenuSeparator {}
+
+                        MenuItem {
+                            objectName: "browseMenuReviewSelected"
+                            text: qsTr("Review selected…")
+                            enabled: root.reviewAvailable && root.hasSelection && !root.view.bulk?.resolving
+                            onTriggered: root.controller.prepareReview()
+                        }
 
                         MenuItem {
                             objectName: "browseMenuRemoveSelected"

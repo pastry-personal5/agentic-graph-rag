@@ -1,13 +1,7 @@
 //! What a review changed, and taking it back. An undo is an owner decision, so
 //! later analyses and reviews respect it like any other correction.
 
-use crate::{
-    Failure, Fault, Writable,
-    browse::{Browse, Observed},
-    corrections, interrupt, jobs,
-    neo4j::Transaction,
-    writes,
-};
+use crate::{Failure, Fault, Writable, corrections, interrupt, jobs, neo4j::Transaction, writes};
 use agr_domain::{import::Digest, jobs::State};
 use serde_json::{Value, json};
 
@@ -33,33 +27,46 @@ pub struct Undone {
     pub next: Option<u64>,
 }
 
-impl Browse {
-    /// A review's changes, newest first, before `before`.
+impl Writable {
+    /// A review's changes before `before`, newest first, with the number of each
+    /// kind and the item that is being checked.
     pub fn review_changes(
         &self,
         job: &str,
+        kind: Option<&str>,
         before: Option<u64>,
-    ) -> Result<Observed<Vec<Value>>, Failure> {
-        self.consistent(|db| {
-            changes(
-                db,
-                "MATCH (x:AGRReviewChange {job_id: $job}) WHERE x.sequence < $before
-                 WITH x ORDER BY x.sequence DESC LIMIT $limit",
-                json!({"job": job, "before": before.unwrap_or(i64::MAX as u64), "limit": CHANGES_PAGE}),
-            )
-        })
+        limit: usize,
+    ) -> Result<Value, Failure> {
+        let rows = self.changes(
+            "MATCH (x:AGRReviewChange {job_id: $job})
+             WHERE x.sequence < $before AND ($kind IS NULL OR x.kind = $kind)
+             WITH x ORDER BY x.sequence DESC LIMIT $limit",
+            json!({"job": job, "kind": kind, "before": before.unwrap_or(i64::MAX as u64), "limit": limit}),
+        )?;
+        let known = self.store().select(
+            "RETURN COLLECT {
+                 MATCH (x:AGRReviewChange {job_id: $job}) WITH x.kind AS kind, count(x) AS count
+                 RETURN [kind, count] ORDER BY kind
+             }, head(COLLECT {
+                 MATCH (t:AGRTask {job_id: $job, category: 'review_triples', state: 'leased'})
+                 MATCH (m:AGRMedia {id: t.item})
+                 RETURN coalesce(m.owner_title, head(COLLECT {
+                     MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text }), m.filename)
+                 LIMIT 1
+             })",
+            json!({"job": job}),
+        )?;
+        let known = known.first().ok_or(Failure::Protocol)?;
+        Ok(json!({"rows": rows, "counts": known[0], "current": known[1]}))
     }
 
     pub fn review_change(&self, id: &str) -> Result<Option<Value>, Failure> {
-        let found = self.consistent(|db| {
-            changes(db, "MATCH (x:AGRReviewChange {id: $id})", json!({"id": id}))
-        })?;
-        Ok(found.value.into_iter().next())
+        let found = self.changes("MATCH (x:AGRReviewChange {id: $id})", json!({"id": id}))?;
+        Ok(found.into_iter().next())
     }
-}
 
-fn changes(db: &Browse, matching: &str, args: Value) -> Result<Vec<Value>, Failure> {
-    let rows = db.query(
+    fn changes(&self, matching: &str, args: Value) -> Result<Vec<Value>, Failure> {
+        let rows = self.store().select(
         &format!(
             "{matching}
              OPTIONAL MATCH (m:AGRMedia {{id: x.item}})
@@ -73,8 +80,7 @@ fn changes(db: &Browse, matching: &str, args: Value) -> Result<Vec<Value>, Failu
                  created: x.created_ms, claims: size(x.claims), current: current,
                  title: coalesce(m.owner_title, head(COLLECT {{
                      MATCH (t:AGRGeneratedText {{id: m.current_title_id}}) RETURN t.text }})),
-                 filename: m.filename, media_kind: m.kind,
-                 thumbnail: m.thumbnail, thumbnail_recipe: m.thumbnail_recipe, thumbnail_bytes: m.thumbnail_bytes,
+                 filename: m.filename, media_kind: m.kind, media: m.id,
                  predicate: next.predicate,
                  from: coalesce(retired.owner_name, retired.text, old.owner_name, old.text),
                  to: coalesce(survivor.owner_name, survivor.text, value.owner_name, value.text),
@@ -92,7 +98,8 @@ fn changes(db: &Browse, matching: &str, args: Value) -> Result<Vec<Value>, Failu
         ),
         args,
     )?;
-    Ok(rows.into_iter().map(|mut row| row.swap_remove(0)).collect())
+        Ok(rows.into_iter().map(|mut row| row.swap_remove(0)).collect())
+    }
 }
 
 impl Writable {

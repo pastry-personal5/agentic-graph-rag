@@ -64,6 +64,8 @@ Dialog {
         text: root.job?.kind === "index"
             ? qsTr("The index job for %1 will end and cannot be resumed. Indexed photos stay indexed.")
                 .arg(GoogleAccounts.display(root.account) || qsTr("All accounts"))
+            : root.job?.kind === "review"
+            ? qsTr("The review will end and cannot be resumed. Changes it has already saved stay, and you can undo them.")
             : qsTr("The import for %1 will end and cannot be resumed. Everything it has already saved stays in the library.")
                 .arg(GoogleAccounts.display(root.account))
         textFormat: Text.PlainText

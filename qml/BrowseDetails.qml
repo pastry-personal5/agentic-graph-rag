@@ -22,6 +22,9 @@ Item {
     /// Show an item in Browse, together with historical records when needed.
     signal revealRequested(string media, string account, bool historical)
     property bool correctionsAvailable: false
+    property bool reviewAvailable: false
+    signal reviewRequested(string media)
+    signal changeRequested(string change)
     readonly property bool multiSelection: (view.count ?? 0) > 1
         || (!searchMode && (Boolean(view.allSelected) || (Boolean(view.bulkSelection) && view.count === null)))
     readonly property var detail: multiSelection ? null : view.details
@@ -189,6 +192,27 @@ Item {
                 visible: entry.modelData.finding.owner ?? false
                 text: entry.modelData.finding.rejected ? qsTr("Rejected by owner") : qsTr("Owner correction · authoritative")
                 color: palette.placeholderText
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: Boolean(entry.modelData.finding.change) && !entry.modelData.finding.owner
+
+                Label {
+                    objectName: "browseFindingReview"
+                    Layout.fillWidth: true
+                    text: entry.modelData.finding.rejected ? qsTr("Removed by review") : qsTr("Changed by review")
+                    wrapMode: Text.WordWrap
+                    color: palette.placeholderText
+                }
+                ShellButton {
+                    objectName: "browseViewChange"
+                    visible: root.reviewAvailable
+                    compact: true
+                    text: qsTr("View change")
+                    Accessible.name: qsTr("View change, %1").arg(root.findingText(entry.modelData.finding))
+                    onClicked: root.changeRequested(entry.modelData.finding.change)
+                }
             }
 
             Label {
@@ -383,6 +407,16 @@ Item {
                         compact: true
                         text: qsTr("Correct details…")
                         onClicked: root.correctRequested(root.photo.id, correctButton)
+                    }
+
+                    ShellButton {
+                        objectName: "reviewItemAction"
+                        visible: root.reviewAvailable && Boolean(root.photo) && !root.view.bulkSelection
+                        quiet: true
+                        compact: true
+                        icon.source: "icons/review.png"
+                        text: qsTr("Review…")
+                        onClicked: root.reviewRequested(root.photo.id)
                     }
 
                     ShellButton {

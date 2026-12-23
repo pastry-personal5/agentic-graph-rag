@@ -234,11 +234,8 @@ impl World {
     }
 
     fn changes(&self, job: &str) -> Vec<Value> {
-        self.fixture
-            .browse(1)
-            .review_changes(job, None)
-            .unwrap()
-            .value
+        let page = self.services.library.review_changes(job, None, None, 100);
+        serde_json::from_value(page.unwrap()["rows"].take()).unwrap()
     }
 
     fn change(&self, job: &str, kind: &str) -> Value {
@@ -451,7 +448,10 @@ fn disposable_neo4j_reviews_photos() {
     assert!(removed.rejected && !removed.owner);
     assert_eq!(removed.change.as_deref(), fix["id"].as_str());
     assert_eq!(
-        db.review_change(fix["id"].as_str().unwrap())
+        world
+            .services
+            .library
+            .review_change(fix["id"].as_str().unwrap())
             .unwrap()
             .unwrap(),
         fix
@@ -528,6 +528,22 @@ fn disposable_neo4j_reviews_photos() {
     );
     let second = world.review("second", &["p1"]);
     assert_eq!(second.analysis.unwrap().kept, 1);
+    assert_eq!(second.analysis.unwrap().checked, 5);
+    let page = world
+        .services
+        .library
+        .review_changes("review", Some("corrected"), None, 1)
+        .unwrap();
+    assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        page["counts"],
+        json!([
+            ["added", 1],
+            ["corrected", 2],
+            ["removed", 1],
+            ["uncertain", 1]
+        ])
+    );
     assert_eq!(
         fixture.query(
             "MATCH (c:AGRClaim {effective: false})-[:AGR_COMPETES_WITH]->(:AGRClaim {origin: 'owner'})
@@ -1158,5 +1174,85 @@ fn disposable_neo4j_undoes_reviews() {
     assert_eq!(
         library.undo_review("busy", "canceled", None),
         Err(Failure::Occupied)
+    );
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_bounds_review_merges() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    let library = &world.services.library;
+    world.photo(
+        "b1",
+        Some(1),
+        "A pup. A puppy. A cat. A kitten. A boat. A skiff.",
+        ["pup", "puppy", "cat", "kitten", "boat", "skiff"]
+            .map(|value| thing(value, &format!("A {value}.")))
+            .to_vec(),
+    );
+    world.photo("far", Some(20), "A quiet room.", vec![]);
+    world.analyze("seed", false);
+    // Many findings of another photo share each value.
+    let share = |values: &str, count: u32| {
+        fixture.query(&format!(
+            "MATCH (far:AGRMedia {{id: 'far'}}), (v:AGRClaimValue) WHERE v.text IN {values}
+             UNWIND range(1, {count}) AS i
+             CREATE (c:AGRClaim {{id: v.text + i, slot: v.text + i, predicate: 'depicts', origin: 'ai',
+                 effective: true, provisional: false}})-[:AGR_CLAIM_OF]->(far), (c)-[:AGR_CLAIM_VALUE]->(v)"
+        ));
+    };
+    share("['pup', 'puppy', 'cat', 'kitten']", 150);
+    share("['boat', 'skiff']", 200);
+    script(
+        "b1",
+        [json!({"merges": [["pup", "puppy"], ["cat", "kitten"], ["boat", "skiff"]]})],
+    );
+    // 151 findings move with each pair. 201 are too many, which is reported.
+    let review = world.review("review", &["b1"]);
+    assert_eq!(review.analysis.unwrap().triples, 2);
+    assert_eq!(
+        fixture.query("MATCH (i:AGRIssue {import_id: 'review'}) RETURN i.code, i.media_id"),
+        [[json!("review_merge_limit"), json!("b1")]]
+    );
+    let moved = "MATCH (c:AGRClaim {effective: true, origin: 'review'}) RETURN count(c)";
+    assert_eq!(world.number(moved), 302);
+
+    // Both merges do not fit in one batch. The app closes after the first, and
+    // a new command finishes the rest.
+    let first = library.undo_review("closed", "review", None).unwrap();
+    assert_eq!((first.changes, first.restored), (1, 151));
+    assert!(first.next.is_some());
+    assert_eq!(world.number(moved), 151);
+    let rest = library.undo_review("reopened", "review", None).unwrap();
+    assert_eq!(
+        (rest.changes, rest.restored, rest.skipped, rest.next),
+        (1, 151, 0, None)
+    );
+    assert_eq!(world.number(moved), 0);
+
+    // A fix that cites a nearby photo goes when that record does.
+    world.photo("h1", Some(3), "A lamp.", vec![thing("lamp", "A lamp")]);
+    world.photo("near", Some(3), "A desk.", vec![]);
+    world.analyze("nearby", false);
+    script(
+        "h1",
+        [json!({"observation": "A candle.", "verdicts": {"lamp": correct("candle", "A candle")}})],
+    );
+    world.review("nearby-review", &["h1"]);
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'h1'})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true}), (n:AGRMedia {id: 'near'})
+         CREATE (c)-[:AGR_CITES {version: 'near-text', field: 'description', start: 0, end: 6, quote: 'A desk'}]->(n)",
+    );
+    fixture.query(
+        "CREATE (:AGRMedia {id: 'kept', digest: 'kept', photo_input: 'kept', kind: 'photo'})",
+    );
+    library.fixture_merge_viewer_media("near", "kept").unwrap();
+    assert_eq!(world.findings("h1"), Vec::<String>::new());
+    world.analyze("nearby-again", false);
+    assert_eq!(world.findings("h1"), ["lamp ai"]);
+    assert_eq!(
+        world.change("nearby-review", "corrected")["replaced"],
+        "removed"
     );
 }

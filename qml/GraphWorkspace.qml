@@ -19,6 +19,8 @@ ColumnLayout {
     signal browseRequested(string media, string account)
     signal correctRequested(string media, string claim, Item source)
     property bool correctionsAvailable: false
+    property bool reviewAvailable: false
+    signal changeRequested(string change)
     signal goToBrowse
     signal goToAnalyze
     signal goToIndex
@@ -283,6 +285,8 @@ ColumnLayout {
             onGoToIndex: root.goToIndex()
             onBrowseRequested: (media, account) => root.browseRequested(media, account)
             correctionsAvailable: root.correctionsAvailable
+            reviewAvailable: root.reviewAvailable
+            onChangeRequested: change => root.changeRequested(change)
             onCorrectRequested: (media, claim, source) => root.correctRequested(media, claim, source)
             onRefocusRequested: root.run("graph_refocus")
             onRelationshipRequested: key => root.activateRelationship(key)

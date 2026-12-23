@@ -15,6 +15,8 @@ FocusScope {
     signal browseRequested(string media, string account)
     signal correctRequested(string media, string claim, Item source)
     property bool correctionsAvailable: false
+    property bool reviewAvailable: false
+    signal changeRequested(string change)
     signal relationshipRequested(string key)
     signal refocusRequested
     signal presentationChanged
@@ -427,19 +429,34 @@ FocusScope {
                         visible: (root.view.decisions?.length ?? 0) > 0
                         checkable: true
                         compact: true
-                        text: qsTr("Owner decisions")
+                        text: qsTr("Removed findings")
                         highlighted: checked
                     }
 
                     Repeater {
                         model: decisions.checked ? root.view.decisions ?? [] : []
-                        delegate: Label {
+                        delegate: RowLayout {
+                            id: decision
                             required property var modelData
+                            readonly property bool review: modelData.origin === "review"
                             Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            textFormat: Text.PlainText
-                            text: [qsTr("%1 · Rejected by owner").arg(GraphLabels.relation(modelData.kind)),
-                                modelData.value].concat(modelData.support ?? []).filter(Boolean).join(" · ")
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                textFormat: Text.PlainText
+                                text: [(decision.review ? qsTr("%1 · Removed by review") : qsTr("%1 · Rejected by owner"))
+                                    .arg(GraphLabels.relation(decision.modelData.kind)), decision.modelData.value]
+                                    .concat(decision.modelData.support ?? []).filter(Boolean).join(" · ")
+                            }
+                            ShellButton {
+                                objectName: "graphDecisionChange"
+                                visible: root.reviewAvailable && decision.review && Boolean(decision.modelData.change)
+                                compact: true
+                                text: qsTr("View change")
+                                Accessible.name: qsTr("View change, %1").arg(decision.modelData.value ?? "")
+                                onClicked: root.changeRequested(decision.modelData.change)
+                            }
                         }
                     }
 
@@ -447,7 +464,7 @@ FocusScope {
                         visible: decisions.checked && Boolean(root.view.moreDecisions)
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: qsTr("Showing up to 12 owner decisions.")
+                        text: qsTr("Showing up to 12 removed findings.")
                         color: palette.placeholderText
                     }
                 }
@@ -471,6 +488,8 @@ FocusScope {
                     view: root.view
                     onBrowseRequested: (media, account) => root.browseRequested(media, account)
                     correctionsAvailable: root.correctionsAvailable
+                    reviewAvailable: root.reviewAvailable
+                    onChangeRequested: change => root.changeRequested(change)
                     onCorrectRequested: (media, claim, source) => root.correctRequested(media, claim, source)
                 }
             }

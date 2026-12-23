@@ -8,6 +8,7 @@ DetailCard {
     id: root
 
     required property string jobId
+    property bool review: false
     required property var page
     required property real count
     readonly property var rows: page.rows ?? []
@@ -45,6 +46,10 @@ DetailCard {
     }
 
     JobText { id: words }
+
+    function failure(cause: var, detailed: bool): string {
+        return review ? words.reviewFailure(cause, detailed) : words.analysisFailure(cause, detailed)
+    }
     JobRows { id: problemRows }
 
     contentItem: ColumnLayout {
@@ -63,7 +68,7 @@ DetailCard {
             boundsBehavior: Flickable.StopAtBounds
             activeFocusOnTab: count > 0
             Accessible.role: Accessible.List
-            Accessible.name: qsTr("Analysis problems")
+            Accessible.name: root.review ? qsTr("Review problems") : qsTr("Analysis problems")
             model: problemRows
             ScrollBar.vertical: ScrollBar {}
             delegate: ProblemRow {
@@ -113,7 +118,7 @@ DetailCard {
             }
             Label {
                 Layout.fillWidth: true
-                text: words.analysisFailure(row.issue.cause, false)
+                text: root.failure(row.issue.cause ?? row.issue.code, false)
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -127,7 +132,7 @@ DetailCard {
             text: qsTr("View details")
             Accessible.name: qsTr("View failure details for %1").arg(row.itemTitle)
             onClicked: root.selectedIssue = {id: row.rowId, jobId: root.jobId,
-                itemTitle: row.itemTitle, cause: row.issue.cause, scroll: list.contentY, invoker: details}
+                itemTitle: row.itemTitle, cause: row.issue.cause ?? row.issue.code, scroll: list.contentY, invoker: details}
         }
     }
 
@@ -177,7 +182,7 @@ DetailCard {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        text: root.selectedIssue ? words.analysisFailure(root.selectedIssue.cause, true) : ""
+                        text: root.selectedIssue ? root.failure(root.selectedIssue.cause, true) : ""
                     }
                 }
             }

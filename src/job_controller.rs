@@ -17,6 +17,7 @@ use agr_domain::{
 };
 use agr_library::{self, IssueRow, ViewerIssue};
 mod presentation;
+mod review;
 use presentation::{job_row, names, trouble_row, view_row};
 
 use cxx_qt::{CxxQtType, Threading};
@@ -52,6 +53,9 @@ mod ffi {
         #[qproperty(QString, duplicates, READ = duplicates, NOTIFY = duplicates_changed)]
         #[qproperty(QString, setup, READ = setup, NOTIFY = setup_changed)]
         #[qproperty(QString, analysisHistory, READ = analysis_history, NOTIFY = analysis_history_changed)]
+        #[qproperty(QString, reviewHistory, READ = review_history, NOTIFY = review_history_changed)]
+        #[qproperty(QString, reviewSetup, READ = review_setup, NOTIFY = review_setup_changed)]
+        #[qproperty(QString, reviewChanges, READ = review_changes, NOTIFY = review_changes_changed)]
         #[qproperty(QString, analysisSetup, READ = analysis_setup, NOTIFY = analysis_setup_changed)]
         #[qproperty(QString, indexHistory, READ = index_history, NOTIFY = index_history_changed)]
         #[qproperty(QString, indexSetup, READ = index_setup, NOTIFY = index_setup_changed)]
@@ -80,6 +84,44 @@ mod ffi {
 
         fn analysis_history(self: &JobController) -> QString;
         fn analysis_setup(self: &JobController) -> QString;
+        fn review_history(self: &JobController) -> QString;
+        fn review_setup(self: &JobController) -> QString;
+        fn review_changes(self: &JobController) -> QString;
+        /// `scope` is `{all, account, from, to}`, or `{items}` for exact items.
+        #[qinvokable]
+        #[cxx_name = "estimateReview"]
+        fn estimate_review(self: Pin<&mut JobController>, scope: &QString);
+        #[qinvokable]
+        #[cxx_name = "startReview"]
+        fn start_review(self: Pin<&mut JobController>, scope: &QString, limit: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreReviewHistory"]
+        fn more_review_history(self: &JobController);
+        #[qinvokable]
+        #[cxx_name = "openReviewChanges"]
+        fn open_review_changes(self: Pin<&mut JobController>, job: &QString, kind: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreReviewChanges"]
+        fn more_review_changes(self: Pin<&mut JobController>);
+        #[qinvokable]
+        #[cxx_name = "showReviewChange"]
+        fn show_review_change(self: Pin<&mut JobController>, id: &QString);
+        /// An empty `change` undoes the whole review.
+        #[qinvokable]
+        #[cxx_name = "undoReview"]
+        fn undo_review(self: Pin<&mut JobController>, job: &QString, change: &QString);
+        #[qsignal]
+        #[cxx_name = "reviewHistoryChanged"]
+        fn review_history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "reviewSetupChanged"]
+        fn review_setup_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "reviewChangesChanged"]
+        fn review_changes_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "startedReview"]
+        fn started_review(self: Pin<&mut JobController>, id: QString);
         #[qinvokable]
         #[cxx_name = "estimateAnalysis"]
         fn estimate_analysis(self: Pin<&mut JobController>, account: &QString);
@@ -441,6 +483,7 @@ pub struct JobControllerRust {
     analysis_account: String,
     analysis_request: u64,
     analysis_pending: Option<AnalysisStart>,
+    review: review::Review,
     open_id: String,
     open: Option<View>,
     import_activity: RecentImport,
@@ -1448,6 +1491,9 @@ impl ffi::JobController {
                 if kind == Kind::Remove {
                     return;
                 }
+                if kind == Kind::Review {
+                    return self.review_history_page(rows, first);
+                }
                 {
                     let mut state = self.as_mut().rust_mut();
                     let history = match kind {
@@ -1489,7 +1535,7 @@ impl ffi::JobController {
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
                 let analysis_total = view
                     .as_ref()
-                    .filter(|view| view.job.payload.kind() == Kind::Analyze)
+                    .filter(|view| matches!(view.job.payload.kind(), Kind::Analyze | Kind::Review))
                     .map(|view| view.job.calls.failed);
                 let supports_activity = view
                     .as_ref()
@@ -1674,6 +1720,14 @@ impl ffi::JobController {
                 }
                 self.analysis_setup_changed();
             }
+            Update::ReviewEstimate { epoch, .. }
+            | Update::ReviewChanges { epoch, .. }
+            | Update::ReviewChange { epoch, .. }
+            | Update::ReviewUndone { epoch, .. }
+                if epoch == current =>
+            {
+                self.review_update(update)
+            }
             Update::IndexEstimate {
                 epoch,
                 request,
@@ -1699,6 +1753,9 @@ impl ffi::JobController {
                 // Browse queued it. The Jobs tab shows it from the queue.
                 if job.payload.kind() == Kind::Remove {
                     return;
+                }
+                if job.payload.kind() == Kind::Review {
+                    return self.review_started(&job);
                 }
                 if job.payload.kind() == Kind::Analyze {
                     if self
@@ -1879,6 +1936,7 @@ impl ffi::JobController {
             self.as_mut().index_setup_changed();
             self.as_mut().analysis_history_changed();
             self.as_mut().analysis_setup_changed();
+            self.as_mut().forget_review();
             self.as_mut().opened_update_changed();
             self.as_mut().opened_changed();
             self.as_mut().duplicates_changed();
@@ -1940,7 +1998,8 @@ impl ffi::JobController {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
                         Kind::Index => &mut state.index_history,
-                        Kind::Analyze | Kind::Remove | Kind::Review => &mut state.analysis_history,
+                        Kind::Review => &mut state.review.history,
+                        Kind::Analyze | Kind::Remove => &mut state.analysis_history,
                     };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
@@ -1955,9 +2014,11 @@ impl ffi::JobController {
                         Kind::Import => self.as_mut().history_changed(),
                         Kind::Update => self.as_mut().update_history_changed(),
                         Kind::Index => self.as_mut().index_history_changed(),
-                        Kind::Analyze | Kind::Remove | Kind::Review => {
-                            self.as_mut().analysis_history_changed()
+                        Kind::Review => {
+                            self.as_mut().review_history_changed();
+                            self.as_mut().review_job_changed(&job);
                         }
+                        Kind::Analyze | Kind::Remove => self.as_mut().analysis_history_changed(),
                     }
                 }
                 if kind == Kind::Analyze && job.state == State::Done {
@@ -1983,7 +2044,7 @@ impl ffi::JobController {
                     }
                 }
                 if job.id == self.open_id {
-                    if kind == Kind::Analyze {
+                    if matches!(kind, Kind::Analyze | Kind::Review) {
                         self.send(Command::View(job.id.clone()));
                         self.as_mut().update_analysis_issue_total(job.calls.failed);
                     } else if job.payload.kind() == Kind::Import
@@ -2083,10 +2144,9 @@ impl ffi::JobController {
                     if progress.is_some()
                         && failed_before != progress.map(|progress| progress.failed)
                         && self.failed.rows.len() < ISSUE_PAGE
-                        && self
-                            .open
-                            .as_ref()
-                            .is_some_and(|view| view.job.payload.kind() != Kind::Analyze)
+                        && self.open.as_ref().is_some_and(|view| {
+                            !matches!(view.job.payload.kind(), Kind::Analyze | Kind::Review)
+                        })
                     {
                         self.as_mut().request_issues(true, None);
                     }
@@ -2708,6 +2768,113 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let active = &parse(controller.slideshow())["session"];
         assert_eq!(active["state"], "done");
         assert_eq!(active["updateProgress"]["processed"], 3);
+    });
+
+    // A review keeps its start until the queue confirms it, and undoes in batches.
+    let scope = r#"{"account":"","all":true,"from":"2026-01-01","to":""}"#;
+    with_controller(&mut |mut controller| {
+        controller
+            .as_mut()
+            .start_review(&scope.into(), &"40".into());
+        controller.start_review(&"{}".into(), &"9".into());
+    });
+    let mut starts = Vec::new();
+    while let Ok(command) = commands.recv_timeout(Duration::from_millis(100)) {
+        if let Command::StartReview { id, scope, limit } = command {
+            starts.push((id, scope, limit));
+        }
+    }
+    assert_eq!(starts.len(), 2);
+    assert_eq!((&starts[0].0, starts[0].2), (&starts[1].0, 40));
+    assert_eq!(starts[0].1, starts[1].1);
+    let mut review = job(&starts[0].0, 12);
+    review.payload = Payload::Review {
+        scope: starts.remove(0).1,
+        estimated_items: 1,
+        estimated_calls: 1,
+    };
+    let id = QString::from(review.id.as_str());
+    deliver(Update::Started(review.clone()));
+    with_controller(&mut |mut controller| {
+        assert!(parse(controller.review_setup())["pending"].is_null());
+        controller
+            .as_mut()
+            .open_review_changes(&id, &QString::default());
+    });
+    let Command::ReviewChanges { request, .. } = receive() else {
+        panic!("expected a page of changes");
+    };
+    // Rows that change during a read are read again, once.
+    review.state = State::Running;
+    deliver(changed(1, review.clone()));
+    deliver(changed(1, review.clone()));
+    let page = |request, epoch| Update::ReviewChanges {
+        epoch,
+        request,
+        before: None,
+        page: Some(json!({"rows": [{"id": "x", "sequence": 1}], "counts": [["added", 1]]})),
+    };
+    deliver(page(request, 0));
+    assert!(commands.try_recv().is_err());
+    deliver(page(request, 1));
+    let Command::ReviewChanges { request, .. } = receive() else {
+        panic!("expected a newer page of changes");
+    };
+    deliver(page(request, 1));
+    assert!(commands.try_recv().is_err());
+    with_controller(&mut |mut controller| {
+        assert_eq!(parse(controller.review_changes())["rows"][0]["id"], "x");
+        controller.as_mut().undo_review(&id, &QString::default());
+    });
+    let undone = |key: &str, next| Update::ReviewUndone {
+        epoch: 1,
+        key: key.into(),
+        result: Some(agr_library::Undone {
+            changes: 2,
+            restored: 2,
+            skipped: 1,
+            next,
+        }),
+    };
+    let Command::UndoReview {
+        key, before: None, ..
+    } = receive()
+    else {
+        panic!("expected the first batch");
+    };
+    deliver(undone(&key, Some(5)));
+    let Command::UndoReview {
+        before: Some(5), ..
+    } = receive()
+    else {
+        panic!("expected the next batch");
+    };
+    // A lost reply repeats the same batch under the same key.
+    deliver(Update::ReviewUndone {
+        epoch: 1,
+        key: key.clone(),
+        result: None,
+    });
+    with_controller(&mut |controller| controller.undo_review(&id, &QString::default()));
+    let Command::ReviewChanges { .. } = receive() else {
+        panic!("expected the changes again");
+    };
+    let Command::UndoReview {
+        key: again,
+        before: Some(5),
+        ..
+    } = receive()
+    else {
+        panic!("expected the same batch");
+    };
+    assert_eq!(again, key);
+    deliver(undone(&key, None));
+    with_controller(&mut |controller| {
+        let undo = &parse(controller.review_changes())["undo"];
+        assert_eq!(
+            (&undo["state"], &undo["undone"], &undo["skipped"]),
+            (&json!("done"), &json!(4), &json!(2))
+        );
     });
 
     // Another library drops every row.

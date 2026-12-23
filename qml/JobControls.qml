@@ -46,6 +46,8 @@ GridLayout {
         buttons.forEach((button, index) => button.visible = shown[index] ?? false)
     }
 
+    JobText { id: words }
+
     function label(action: string): string {
         if (job?.kind === "remove")
             return qsTr("%1, removal from library").arg(action)
@@ -53,6 +55,8 @@ GridLayout {
             return qsTr("%1, indexing for %2").arg(action).arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
         if (job?.kind === "analyze")
             return qsTr("%1, analysis for %2").arg(action).arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
+        if (job?.kind === "review")
+            return qsTr("%1, review for %2").arg(action).arg(words.subject(job))
         return job?.kind === "update" ? qsTr("%1, update for %2").arg(action).arg(GoogleAccounts.display(job.account))
             : qsTr("%1, import for %2").arg(action).arg(GoogleAccounts.display(job?.account))
     }

@@ -19,6 +19,9 @@ QtObject {
     signal correctRequested(string media, Item source)
     signal revealRequested(string media, string account, bool historical)
     property bool correctionsAvailable: false
+    property bool reviewAvailable: false
+    signal reviewRequested(string media)
+    signal changeRequested(string change)
 
     function refreshRemovedItems(): void {
         if (!showingRemoved)
@@ -51,6 +54,7 @@ QtObject {
     readonly property Component browseListPane: Component {
 
         BrowseTimeline {
+            reviewAvailable: panes.reviewAvailable
             controller: panes.controller
         }
     }
@@ -96,6 +100,9 @@ QtObject {
             similarityAvailable: panes.similarityAvailable
             onFindSimilar: (id, account) => panes.findSimilar(id, account)
             correctionsAvailable: panes.correctionsAvailable
+            reviewAvailable: panes.reviewAvailable
+            onReviewRequested: media => panes.reviewRequested(media)
+            onChangeRequested: change => panes.changeRequested(change)
             onCorrectRequested: (media, source) => panes.correctRequested(media, source)
             onShowInGraph: (id, account) => panes.showInGraph(id, account)
             onRevealRequested: (media, account, historical) => panes.revealRequested(media, account, historical)

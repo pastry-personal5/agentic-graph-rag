@@ -7,12 +7,12 @@ use agr_domain::{
     browse::{Duplicates, Position},
     import::Interruption,
     jobs::{
-        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Payload, Reason, Request, Selection,
-        State, StoreError, View,
+        Actions, Claim, Job, JobQueue, JobStore, Kind, Notice, Payload, Reason, Request,
+        ReviewScope, Selection, State, StoreError, View,
     },
     update::ViewerPort,
 };
-use agr_library::{Connection, Failure, IssueRow, Jobs, ViewerIssue, Writable};
+use agr_library::{Connection, Failure, IssueRow, Jobs, Undone, ViewerIssue, Writable};
 use agr_platform::app_log::{AppLog, Level};
 use agr_takeout::source;
 use agr_workflows::Runner;
@@ -72,6 +72,34 @@ pub enum Command {
         account: Option<String>,
         all: bool,
         limit: u32,
+    },
+    EstimateReview {
+        request: u64,
+        scope: ReviewScope,
+    },
+    StartReview {
+        id: String,
+        scope: ReviewScope,
+        limit: u32,
+    },
+    /// The newest changes, or those before a sequence.
+    ReviewChanges {
+        request: u64,
+        job: String,
+        kind: Option<String>,
+        before: Option<u64>,
+        limit: usize,
+    },
+    ReviewChange(String),
+    UndoReviewChange {
+        key: String,
+        id: String,
+    },
+    /// One batch. The controller asks for the next.
+    UndoReview {
+        key: String,
+        job: String,
+        before: Option<u64>,
     },
     StartUpdate {
         request: Request,
@@ -245,6 +273,29 @@ pub enum Update {
         epoch: u64,
         request: u64,
         value: Option<serde_json::Value>,
+    },
+    ReviewEstimate {
+        epoch: u64,
+        request: u64,
+        value: Option<serde_json::Value>,
+    },
+    ReviewChanges {
+        epoch: u64,
+        request: u64,
+        before: Option<u64>,
+        page: Option<serde_json::Value>,
+    },
+    /// One change, or null when it is gone.
+    ReviewChange {
+        epoch: u64,
+        id: String,
+        value: Option<serde_json::Value>,
+    },
+    /// `None` when the undo could not be confirmed.
+    ReviewUndone {
+        epoch: u64,
+        key: String,
+        result: Option<Undone>,
     },
     /// A command did not apply, or its outcome could not be confirmed.
     Checkpoint {
@@ -529,6 +580,7 @@ impl Service {
                 self.with_queue(Command::History(Kind::Import, None));
                 self.with_queue(Command::History(Kind::Update, None));
                 self.with_queue(Command::History(Kind::Analyze, None));
+                self.with_queue(Command::History(Kind::Review, None));
                 self.with_queue(Command::History(Kind::Index, None));
                 let _ = self.wake.try_send(());
             }
@@ -633,6 +685,7 @@ impl Service {
                 Command::Start(_)
                     | Command::StartAnalysis { .. }
                     | Command::StartIndex { .. }
+                    | Command::StartReview { .. }
                     | Command::Act { .. }
                     | Command::DeleteImportHistory(_)
             ) {
@@ -713,6 +766,60 @@ impl Service {
                     let _ = self.wake.try_send(());
                     self.send(Update::Started(job));
                 }),
+            Command::EstimateReview { request, scope } => {
+                self.send(Update::ReviewEstimate {
+                    epoch,
+                    request,
+                    value: queue.store().review_estimate(&scope).ok(),
+                });
+                Ok(())
+            }
+            Command::StartReview { id, scope, limit } => queue
+                .store()
+                .review_request(scope, id, limit)
+                .and_then(|request| queue.start(&request))
+                .map(|job| {
+                    let _ = self.wake.try_send(());
+                    self.send(Update::Started(job));
+                }),
+            Command::ReviewChanges {
+                request,
+                job,
+                kind,
+                before,
+                limit,
+            } => {
+                let page = open
+                    .library
+                    .review_changes(&job, kind.as_deref(), before, limit)
+                    .ok();
+                self.send(Update::ReviewChanges {
+                    epoch,
+                    request,
+                    before,
+                    page,
+                });
+                Ok(())
+            }
+            Command::ReviewChange(id) => {
+                let value = open.library.review_change(&id);
+                self.send(Update::ReviewChange {
+                    epoch,
+                    id,
+                    value: value.ok().map(serde_json::Value::from),
+                });
+                Ok(())
+            }
+            Command::UndoReviewChange { key, id } => {
+                let result = open.library.undo_review_change(&key, &id).ok();
+                self.send(Update::ReviewUndone { epoch, key, result });
+                Ok(())
+            }
+            Command::UndoReview { key, job, before } => {
+                let result = open.library.undo_review(&key, &job, before).ok();
+                self.send(Update::ReviewUndone { epoch, key, result });
+                Ok(())
+            }
             Command::Act {
                 id,
                 generation,
