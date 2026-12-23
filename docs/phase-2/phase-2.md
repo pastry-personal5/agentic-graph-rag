@@ -79,7 +79,7 @@ Upgrade alt-ai to 6.1.0, add task-level Off reasoning effort, support independen
 
 Status: Planned
 
-Move the recent accounts and folders into dialogs, show a matching photo and text in Recent Activity, add the Statistics and Activity Details windows, and make the number of parallel Describe requests a setting. Closing this milestone needs the owner's approval. [Owner decisions](milestone-06-gui-polish-overview.md#owner-decisions)
+Move the recent accounts and folders into dialogs, show a matching photo and text in Recent Activity, add the Statistics and Activity Details windows, and make the number of parallel Describe and Analyze requests a setting. Closing this milestone needs the owner's approval. [Owner decisions](milestone-06-gui-polish-overview.md#owner-decisions)
 
 [Overview](milestone-06-gui-polish-overview.md) · [Architecture](milestone-06-gui-polish-architecture.md)
 

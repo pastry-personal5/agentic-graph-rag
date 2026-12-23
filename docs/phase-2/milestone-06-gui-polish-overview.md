@@ -20,7 +20,7 @@ Polish the Import screens at the owner's request: move the recent lists into dia
   - The **Statistics** window also remembers its position and size.
 - 2026-12-24 — The owner added a switch under **Settings → Import** that turns original photos in **Activity Details** on or off. The factory default is on. When it is off, the window shows a resized photo.
 - 2026-12-24 — The owner chose to show both tokens and bytes in **Statistics** and **Activity Details**.
-- 2026-12-24 — The owner added a setting under **Settings → Import** for the number of requests Describe sends at once. The factory default is 1. It was fixed at 2.
+- 2026-12-24 — The owner added a setting for the number of AI requests sent at once, which was fixed at 2. The factory default is 1. The owner first placed it under **Settings → Import** for Describe, then moved it to **Settings → AI backends**, next to **Throttling**, so that it covers Analyze too.
 - 2026-12-24 — Only the owner can close this milestone. Keep it `Active` after every check passes, until the owner approves the results.
 - 2026-12-24 — The owner moved the remaining native checks from [P2-M4](../archive/phase-2/milestone-04-import-setup-polish-overview.md) here, because this milestone replaces the collapsible lists they cover.
 
@@ -32,7 +32,7 @@ Polish the Import screens at the owner's request: move the recent lists into dia
 - **Statistics.** A button at the top right of **Import progress** opens a window with import counts, average speed, average request size and the active AI backend.
 - **Activity Details.** A second button beside it opens a window with the original photo and the generated text, metadata and place of the same item.
 - **Original photos setting.** Add the switch **Show original photos in Activity Details** to **Settings → Import**.
-- **Parallel requests setting.** Add **Parallel Describe requests** to **Settings → Import**.
+- **Parallel requests setting.** Add **Parallel requests** to the **Throttling** card in **Settings → AI backends**. It covers Describe and Analyze.
 
 ## Behavior
 
@@ -64,7 +64,7 @@ Gray section titles sit above cards with several cells in a row.
 - AI averages cover the requests still in the exchange log, which keeps seven days. A value without data shows “Not recorded”.
 - Input tokens cover the prompt text and image together, because backends report one total. Token values depend on the backend. Averages use only the requests that reported them. Bytes are available for every backend.
 - **Output tokens per second** is measured over the whole response, including the time the model spends reading the prompt and photo. Its help text says so.
-- **Titles and descriptions** speed counts finished items over the time at least one request was running, because Describe can send [several requests at once](#parallel-describe-requests).
+- **Titles and descriptions** speed counts finished items over the time at least one request was running, because Describe can send [several requests at once](#parallel-requests).
 - **Estimated time remaining** covers the entries not yet imported and the items still waiting for text. It is marked as approximate, appears only while the import runs, and shows “Not recorded” until there is enough data.
 - **AI calls used** and **Call limit** count metered calls only, as **AI Usage** does. A help text says that local AI calls are not counted.
 - **Time since start** includes time the import spent stopped.
@@ -91,12 +91,12 @@ Gray section titles sit above cards with several cells in a row.
 
 Both windows are modeless and resizable, can move to another screen, and update while the import runs. **Statistics** remembers its position and size in the same way.
 
-### Parallel Describe requests
+### Parallel requests
 
-- **Parallel Describe requests** in **Settings → Import** offers 1, 2, 3 and 4. The default is 1, also for existing settings, so imports that ran two requests at once run one until the owner raises it.
-- It applies to photo and video titles and descriptions. Frames of one video are still sent one at a time, so a higher number helps only when several items are waiting.
-- A change is saved at once and kept across restarts. A running import uses it from its next batch.
-- The sleep interval under **Throttling** still applies after each request, separately for each parallel request.
+- **Parallel requests** in the **Throttling** card of **Settings → AI backends** offers 1, 2, 3 and 4. The default is 1, also for existing settings, so jobs that ran two requests at once run one until the owner raises it.
+- It applies to photo and video titles and descriptions, and to Analyze. Frames of one video are still sent one at a time, and Update library describes one photo at a time, so a higher number helps only when several items are waiting.
+- A change is saved at once and kept across restarts. A running import uses it from its next batch. Analyze uses it the next time a job starts or resumes. The card says so.
+- The sleep interval still applies after each request, separately for each parallel request.
 
 ## Out of scope
 
@@ -104,7 +104,7 @@ Both windows are modeless and resizable, can move to another screen, and update 
 - Stepping through items from other imports in **Activity Details**. Browse already shows the whole library.
 - Playing videos in **Activity Details**.
 - Statistics for Update library and Analyze.
-- A parallel requests setting for Analyze, which keeps sending two at once. Update library describes one photo at a time, so the setting has no effect there.
+- Separate parallel request settings for each task or backend.
 
 ## Completion checklist
 
@@ -118,7 +118,7 @@ Both windows are modeless and resizable, can move to another screen, and update 
 - [ ] At the minimum and a larger window size, the title and description span the full width below the photo, and the column on the right scrolls to its last card. Every Activity Details card describes the photo shown. A removed item disappears from the window.
 - [ ] The original loads from a folder, a ZIP and a TGZ export, in every supported photo format, during and after an import. Fit, zoom and scrolling reach every edge at actual size. An import made before this milestone also shows originals. A missing, moved or changed export keeps the labeled preview. Changing photos quickly never shows a late image.
 - [ ] **Show original photos in Activity Details** starts on, including after upgrading existing settings, and survives a restart. Turning it off shows the resized photo and never decodes the full size. Turning it on again shows the original. Both apply to an open window.
-- [ ] **Parallel Describe requests** starts at 1, including after upgrading existing settings, and survives a restart. With each value from 1 to 4, an import never has more requests running than the setting, and reaches it when enough items are waiting. A change during an import applies from the next batch. The call limit, **Stop** and resume stay correct at 1 and at 4. Analyze still sends two.
+- [ ] **Parallel requests** starts at 1, including after upgrading existing settings, and survives a restart. With each value from 1 to 4, an import and an Analyze job never have more requests running than the setting, and reach it when enough items are waiting. A change applies from an import's next batch, and to Analyze when a job starts or resumes. The call limit, **Stop** and resume stay correct at 1 and at 4 for both.
 - [ ] **Previous**, **Next** and **Latest** visit every described item in order, stop at both ends, and pause and resume following. New results never move the owner off an item they are viewing.
 - [ ] **Timing** and **Inference** match a scripted request with known durations, dimensions and sizes. Check a converted photo, an original sent unchanged, a retry before success, a video, an item without text, a backend that reports no tokens, and an expired log.
 - [ ] Both Activity Details splitters resize their areas without hiding the photo, the column or the text. Their positions and the window's position and size survive closing the window and restarting the app. A saved position on a missing screen falls back to the default position.

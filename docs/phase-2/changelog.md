@@ -6,7 +6,9 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
-- 2026-12-24 — The owner added a **Settings → Import** setting to P2-M6 for the number of parallel Describe requests, which was fixed at 2. The default is 1. The plan allows 1 to 4, the most the connector runs at once per backend profile, and leaves Analyze at 2. [Overview](milestone-06-gui-polish-overview.md#parallel-describe-requests)
+- 2026-12-24 — The owner moved the P2-M6 parallel requests setting to **Settings → AI backends**, next to **Throttling**, so it covers Analyze as well as Describe. Both now default to 1. This replaces the placement and the Analyze exception noted below. [Overview](milestone-06-gui-polish-overview.md#parallel-requests)
+
+- 2026-12-24 — The owner added a **Settings → Import** setting to P2-M6 for the number of parallel Describe requests, which was fixed at 2. The default is 1. The plan allows 1 to 4, the most the connector runs at once per backend profile, and leaves Analyze at 2. [Overview](milestone-06-gui-polish-overview.md#parallel-requests)
 
 - 2026-12-24 — Reviewed the P2-M6 plan against the code. The library already records where each imported file sits in its export, so nothing new is saved and earlier imports can show originals too. This replaces the preview-only limit noted below. Speed and time remaining now account for Describe requests running at the same time and for items still waiting for text. [Architecture](milestone-06-gui-polish-architecture.md#statistics)
 

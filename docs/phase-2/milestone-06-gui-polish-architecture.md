@@ -39,14 +39,14 @@ Return the subject's `browse::row_fields()` with its text in one read, so the tw
 
 In [ImportRecentActivity.qml](../../qml/ImportRecentActivity.qml), hold the whole pair in `shown`. Drop the “From another photo” line and the help text that explains the mismatch. The controller's stale-reply checks already cover both parts. After a removal, `refresh_reports` in the [job controller](../../src/job_controller.rs) already clears the pair and loads it again, which also releases a held one. **Activity Details** must clear and reload its item, and drop its staged original, on the same call. `RecentImport::show` replaces the registered thumbnail with each result, so a held photo that has not finished loading would fail. Keep the held thumbnail registered until the card releases it.
 
-## Parallel Describe requests
+## Parallel requests
 
 `WORKERS` in [tasks.rs](../../crates/domain/src/jobs/tasks.rs) is fixed at 2 and sets both the number of worker threads and the lease size (`WORKERS * 4`). Describe and Analyze share this dispatcher.
 
-- **Dispatcher.** Replace the constant with a `workers` field on `Dispatcher`, used in both places. [Describe](../../crates/workflows/src/describe.rs) passes the setting. [Analyze](../../crates/workflows/src/analyze/workflow.rs) passes 2, so it does not change.
+- **Dispatcher.** Replace the constant with a `workers` field on `Dispatcher`, used in both places. [Describe](../../crates/workflows/src/describe.rs) and [Analyze](../../crates/workflows/src/analyze/workflow.rs) both pass the setting, as they already do with `throttle`.
 - **Range.** Allow 1 to 4. The connector runs at most four requests at once per backend profile. More would wait in its queue and be returned unsent after 30 seconds.
-- **Setting.** Store `describe_workers` in `Preferences` with one appended migration: an integer column with a default of 1 and a check for 1 to 4. Add a setter to the settings controller. Use a `ComboBox` with the four values in [SettingsImport.qml](../../qml/SettingsImport.qml), with the same disabled and failed-save handling as the checkbox there. A fixed list needs no input error.
-- **When it applies.** Describe loads the preferences each time it starts on a batch, so a change reaches a running import at the next batch without more code.
+- **Setting.** Store `parallel_requests` in `Preferences` with one appended migration: an integer column with a default of 1 and a check for 1 to 4. Add a setter to the settings controller. Add a row with a `ComboBox` of the four values to [SettingsThrottling.qml](../../qml/SettingsThrottling.qml), below **Sleep interval**. A fixed list needs no input error. When a save fails, return to the saved value and show a message as the sleep interval does.
+- **When it applies.** Both workflows load the preferences when they start. Describe starts again for each batch, so a change reaches a running import at its next batch. Analyze starts once per run, so a change needs a new or resumed job. Neither needs more code.
 - The call limit needs no change, because each request reserves its call in a transaction.
 
 ## Statistics
@@ -62,7 +62,7 @@ In [ImportRecentActivity.qml](../../qml/ImportRecentActivity.qml), hold the whol
 | Estimated time remaining | See **Time remaining** below |
 
 - **Import timing.** Measure each batch from its start until just before its commit, and add the time to `importing_ms` in that commit, so a replayed batch counts once. Checking the export is not included. This is an optional property on `AGRImport`. Set it to 0 when the session is created and only add to an existing value. An import that began before the property existed then stays without one, even after a resume, and shows “Not recorded”. Confirm that library inspection accepts it without a schema version.
-- **Overlapping requests.** With [parallel requests](#parallel-describe-requests), adding up response times would count the same seconds more than once and show a speed that is too low. Merge the intervals between each request's `captured` time and its final record's, and divide by the merged time. **Response time** and **Output tokens per second** stay per request.
+- **Overlapping requests.** With [parallel requests](#parallel-requests), adding up response times would count the same seconds more than once and show a speed that is too low. Merge the intervals between each request's `captured` time and its final record's, and divide by the merged time. **Response time** and **Output tokens per second** stay per request.
 - **Time remaining.** Add two parts:
   - Entries left × import time per entry.
   - Items still to describe × merged request time per item. These are the job's unfinished photo and video tasks, without frame tasks, plus entries left × the share of processed entries described so far. Without the waiting tasks, the estimate would reach zero while the last batch, up to 50 entries, still waits for text. Scale this part by `Throttle::pause` of the average response time, because pauses are not in the request intervals.
@@ -128,7 +128,7 @@ In [ImportRecentActivity.qml](../../qml/ImportRecentActivity.qml), hold the whol
 
 1. Matching photo and text: query, controller, card and tests.
 2. Recent dialogs.
-3. Parallel Describe requests: dispatcher field, preference and setting.
+3. Parallel requests: dispatcher field, preference and setting.
 4. Statistics: import timing, aggregate read, window.
 5. Activity Details: details and neighbor reads, window, splitters and saved layout.
 6. Original photo: single-file read, full-size display, zoom and the setting. Measure the TGZ read before building the display.
@@ -140,7 +140,7 @@ Give each step its own commit with its tests and doc updates. Before writing QML
 
 - **Rust.** Extend the activity tests for the pairing cases in the checklist. Test the aggregate read with known sizes and timings, two overlapping requests, an expired log, an unfinished request, a request from an earlier run and an empty job. Scripted backends log `fixture_response` records without timings or tokens, so write `response` records to the log directly in these tests. Test the time remaining during the last batch and with a pause between calls. Test the per-item timing and size read for a photo, a retry and a video, and the conversion time for a converted and a reused original. Test that a replayed batch adds its time once, that a resumed older import stays “Not recorded”, and the order and ends of Previous and Next. Test the single-file read for a folder, multi-part ZIP and multi-part TGZ, a changed or missing file, a missing part, an unsafe path, cancellation, and cleanup of staged files. Test both preferences migrations, their defaults, and the size limit when original photos are off. Test that the dispatcher never exceeds 1 and 4 workers and reaches 4, that a stop ends all of them, and that the call limit holds at 4. The existing tests in `tasks_tests.rs` that wait for two requests at once need two workers, so set two there.
 - **Qt Quick.** Update the recent-list and recent-activity cases in `tst_ImportJobs.qml` and the `StubJobs` data. The current cases open the lists through their `Disclosure` controls. Cover both dialogs with their focus and Escape order, the held pair, both windows and their empty states. Extend the layout test in `tst_MainWindow.qml` with the Activity Details splitters and geometry, including a missing screen and invalid saved sizes. Cover the new switch and the parallel requests list in `tst_Settings.qml`.
-- **Suites.** Use `qml-import`, `qml-settings`, `qml-shell`, `queue`, `preferences`, `ai-adapter`, `source`, `media` and `rust-desktop` while iterating. Finish with the full automated check and `db-import`, `db-receipts`, `db-describe`, `db-history` and `db-removal`. Add `db-upgrade` if inspection rules change.
+- **Suites.** Use `qml-import`, `qml-settings`, `qml-shell`, `queue`, `preferences`, `ai-adapter`, `source`, `media` and `rust-desktop` while iterating. Finish with the full automated check and `db-import`, `db-receipts`, `db-describe`, `db-analysis`, `db-history` and `db-removal`. Add `db-upgrade` if inspection rules change.
 - **Native.** Run the `native` suites, then check both dialogs and windows with disposable data through the helper in [test_native.py](../../scripts/test_native.py). Scrolling, dragging the splitters, pinching and moving a window to another screen need the real mouse or trackpad. Ask the owner once, before starting, for all of them.
 
 ## Documentation to update
