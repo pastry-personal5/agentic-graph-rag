@@ -10,7 +10,7 @@ Continued from [P1-M24](../archive/phase-1/phase-1.md#p1-m24--keyboard-shortcuts
 
 ## Scope
 
-- Complete the [canonical action catalog](../ux-actions.md) against the delivered features, including owner corrections (P1-M20), Ask (P1-M22), Theme Browser (P2-M20), Web Research (P2-M21), and confirmed transfers (P2-M22). Verify the current [SQLite store](milestone-17-sqlite-preferences-overview.md) before adding preference overrides. Retain entries for upcoming Review actions even while they are unavailable.
+- Complete the [canonical action catalog](../ux-actions.md) against the delivered features, including owner corrections (P1-M20), Ask (P1-M22), Theme Browser (P2-M20), Web Research (P2-M21), and confirmed transfers (P2-M22). Verify the current [SQLite store](../archive/phase-2/milestone-17-sqlite-preferences-overview.md) before adding preference overrides. Retain entries for upcoming Review actions even while they are unavailable.
 - Deliver the [Keyboard Shortcuts table](../ux-settings-information-architecture.md#keyboard-shortcuts-layout) and its editor in Settings. Allow multiple alternative shortcuts per action, an explicitly empty list, replacement, removal and per-action factory reset.
 - Preserve standard macOS editing, window and control-navigation commands. Keep the current factory bindings for Settings and Find photos.
 - Reject duplicate, reserved and overlapping-context bindings with an explanation. Save valid edits in the existing private SQLite preferences store.

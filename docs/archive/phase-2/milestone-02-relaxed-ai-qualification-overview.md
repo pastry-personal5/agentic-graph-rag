@@ -4,7 +4,7 @@ Status: Done
 
 Allow the configured AI backends to attempt supported one-shot request paths when exact model-specific qualification is missing.
 
-[Architecture](milestone-02-relaxed-ai-qualification-architecture.md) · [Phase 2](phase-2.md#p2-m2--relaxed-ai-qualification)
+[Architecture](milestone-02-relaxed-ai-qualification-architecture.md) · [Phase 2](../../phase-2/phase-2.md#p2-m2--relaxed-ai-qualification)
 
 ## Owner decision
 

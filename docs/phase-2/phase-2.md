@@ -40,7 +40,7 @@ Status: Done
 
 Delivered task cards with a wide backend/model tree, reasoning effort and status. Qualified copying a selected pair to every assignment and persisting the result in SQLite.
 
-[Overview](milestone-01-ai-task-settings-polish-overview.md) · [Acceptance evidence](milestone-01-ai-task-settings-polish-overview.md#acceptance-evidence) · [Architecture](milestone-01-ai-task-settings-polish-architecture.md)
+[Overview](../archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) · [Acceptance evidence](../archive/phase-2/milestone-01-ai-task-settings-polish-overview.md#acceptance-evidence) · [Architecture](../archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md)
 
 ### P2-M2 — Relaxed AI Qualification
 
@@ -48,7 +48,7 @@ Status: Done
 
 Enabled opt-in one-shot inference on the implemented backend paths when exact model-specific qualification is missing, and verified both oMLX preset IDs through disposable live workflows.
 
-[Overview](milestone-02-relaxed-ai-qualification-overview.md) · [Architecture](milestone-02-relaxed-ai-qualification-architecture.md)
+[Overview](../archive/phase-2/milestone-02-relaxed-ai-qualification-overview.md) · [Architecture](../archive/phase-2/milestone-02-relaxed-ai-qualification-architecture.md)
 
 ### P2-M3 — Import and Update Progress
 
@@ -56,7 +56,7 @@ Status: Done
 
 Redesigned Import History with progress cards, bitmap information overlays and a live preview, and kept Update history and the slideshow bar current during foreground playback. The owner exempted the native real-Google-Photos playback check on 2026-12-22.
 
-[Overview](milestone-03-import-progress-overview.md) · [Acceptance evidence](milestone-03-import-progress-overview.md#validation-evidence) · [Architecture](milestone-03-import-progress-architecture.md)
+[Overview](../archive/phase-2/milestone-03-import-progress-overview.md) · [Acceptance evidence](../archive/phase-2/milestone-03-import-progress-overview.md#validation-evidence) · [Architecture](../archive/phase-2/milestone-03-import-progress-architecture.md)
 
 ### P2-M4 — Import Photos GUI Polish
 
@@ -72,7 +72,7 @@ Status: Done
 
 Verified on the target Mac that Settings opens with defaults, removes the legacy JSON, and restores an edited call limit after restart.
 
-[Overview](milestone-17-sqlite-preferences-overview.md) · [Acceptance evidence](milestone-17-sqlite-preferences-overview.md#acceptance-evidence) · [Architecture](milestone-17-sqlite-preferences-architecture.md)
+[Overview](../archive/phase-2/milestone-17-sqlite-preferences-overview.md) · [Acceptance evidence](../archive/phase-2/milestone-17-sqlite-preferences-overview.md#acceptance-evidence) · [Architecture](../archive/phase-2/milestone-17-sqlite-preferences-architecture.md)
 
 ### P2-M18 — Video Descriptions and Evidence
 
@@ -88,7 +88,7 @@ Status: Done
 
 Qualified coverage counts through library changes, both native views, and all four account-scoped setup routes. Measured guarded reads at 10,000, 50,000 and 101,000 synthetic items. P2-M21 owns the web-triple count, and P2-M28 owns full-size live responsiveness.
 
-[Overview](milestone-19-status-overview.md) · [Closeout evidence](milestone-19-status-overview.md#closeout-qualification) · [Architecture](milestone-19-status-architecture.md)
+[Overview](../archive/phase-2/milestone-19-status-overview.md) · [Closeout evidence](../archive/phase-2/milestone-19-status-overview.md#closeout-qualification) · [Architecture](../archive/phase-2/milestone-19-status-architecture.md)
 
 ### P2-M29 — Analyze Response Repair
 
@@ -96,7 +96,7 @@ Status: Done
 
 Repaired invalid event claims, enforced event subjects in structured output, and resolved unique citation offsets locally. Replaying eight original replies recovered sixteen verified findings, including eight from the failed item. Live oMLX Analyze published both synthetic items without repair.
 
-[Overview](milestone-29-analyze-response-repair-overview.md) · [Architecture](milestone-29-analyze-response-repair-architecture.md)
+[Overview](../archive/phase-2/milestone-29-analyze-response-repair-overview.md) · [Architecture](../archive/phase-2/milestone-29-analyze-response-repair-architecture.md)
 
 ### P2-M20 — Theme Browser
 

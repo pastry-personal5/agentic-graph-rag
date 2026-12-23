@@ -4,7 +4,7 @@ Status: Done
 
 Extend the existing Settings view and assignment controller to expose the backend catalog as a hierarchy and commit backend/model selections together. Reuse the current provider discovery, capability checks and preference storage.
 
-[Overview](milestone-01-ai-task-settings-polish-overview.md) · [Target layout](../ux-settings-information-architecture.md#p2-m1-ai-task-layout)
+[Overview](milestone-01-ai-task-settings-polish-overview.md) · [Target layout](../../ux-settings-information-architecture.md#p2-m1-ai-task-layout)
 
 ## Modules and interfaces
 
@@ -36,4 +36,4 @@ Re-run or reuse capability checks for each task independently. For example, copy
 1. Add the catalog data and atomic pair/copy operations alongside deterministic domain and controller regression checks. Cover pinning, duplicate model IDs across different backends, changes in catalogs, missing sources, effort defaults and preservation, save failure, and restart persistence.
 2. Build the card tree and radio shortcut using the existing Fusion controls and Settings palette. Follow the project-local `qt-ui-design`, `apple-design`, and `qt-qml` skills. Use an outline hierarchy with clear expand/collapse affordances and visible selected paths. Keep one logical tab sequence through the card controls and the radio group. Make labels, expanded states and selected states accessible under the GUI requirements.
 3. Update `tests/StubSettings.qml` and `tests/tst_Settings.qml` for the new operations and layout. Exercise independent cards, model discovery state changes, radio selection and bulk application. Run `make test-quick` and `make test-focused SUITES=qml-settings` plus the relevant desktop and preferences suites identified by `make test-list`.
-4. Build, lint and run `make check`. Use Peekaboo to verify the minimum-size and wider Settings window, long model names, card scrolling, selection, and copying with a deterministic backend catalog. Follow existing [test exemptions](../contribution-guide.md#test-scope-by-milestone). Update the user guide and record acceptance evidence before closing P2-M1.
+4. Build, lint and run `make check`. Use Peekaboo to verify the minimum-size and wider Settings window, long model names, card scrolling, selection, and copying with a deterministic backend catalog. Follow existing [test exemptions](../../contribution-guide.md#test-scope-by-milestone). Update the user guide and record acceptance evidence before closing P2-M1.

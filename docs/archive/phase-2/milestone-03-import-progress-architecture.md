@@ -1,6 +1,6 @@
 # P2-M3 — Import and Update Progress Architecture
 
-Status: Active
+Status: Done
 
 Keep Import History's job list and redesign the selected job pane. For foreground **Update library**, feed the slideshow bar and the matching Update history entry from the same live session progress.
 
@@ -41,7 +41,7 @@ Wide                                  Narrow
                                         Reports below
 ```
 
-Use the retained thumbnail at its original aspect ratio in a fixed preview area. Give the description about 140 logical pixels of vertical space with an as-needed scrollbar. Wrap and keep the full text selectable. Make the scroll area keyboard-focusable and let the surrounding pane take over at the ends of the description. When a newer result arrives during active reading, offer **Show latest** and preserve the displayed text and scroll position until selected. Reset the reading state on a job switch. [Project GUI style](../ux-gui.md#dark-appearance) · [Apple HIG typography](../../.agents/skills/apple-design/references/hig/typography.md#ensuring-legibility) · [Apple HIG scroll views](../../.agents/skills/apple-design/references/hig/scroll-views.md#best-practices)
+Use the retained thumbnail at its original aspect ratio in a fixed preview area. Give the description about 140 logical pixels of vertical space with an as-needed scrollbar. Wrap and keep the full text selectable. Make the scroll area keyboard-focusable and let the surrounding pane take over at the ends of the description. When a newer result arrives during active reading, offer **Show latest** and preserve the displayed text and scroll position until selected. Reset the reading state on a job switch. [Project GUI style](../../ux-gui.md#dark-appearance) · [Apple HIG typography](../../../.agents/skills/apple-design/references/hig/typography.md#ensuring-legibility) · [Apple HIG scroll views](../../../.agents/skills/apple-design/references/hig/scroll-views.md#best-practices)
 
 ## Problems and Duplicates cards
 
@@ -55,7 +55,7 @@ Let each report list grow with its content up to 240 logical pixels at the defau
 
 Reuse the existing `InfoHelpButton` with the circled information PNG at standard and Retina resolutions. Check the glyph at 16 logical pixels in a 30 × 30 button and refine the bitmap only if it needs more contrast or sharper edges. Put it in the heading of Progress, Recent Activity and AI Usage. Give each a specific tooltip and accessible name.
 
-Click opens a compact, nonmodal overlay anchored to the button. Show one at a time and dismiss on Escape, an outside click, or a second click on the same button. Keep the overlay inside the pane and restore keyboard focus to its button after Escape. Explain what the entry bar measures, when a description appears, and how the AI call limit works. Keep warnings and required actions visible on their cards. [Apple HIG popovers](../../.agents/skills/apple-design/references/hig/popovers.md#best-practices)
+Click opens a compact, nonmodal overlay anchored to the button. Show one at a time and dismiss on Escape, an outside click, or a second click on the same button. Keep the overlay inside the pane and restore keyboard focus to its button after Escape. Explain what the entry bar measures, when a description appears, and how the AI call limit works. Keep warnings and required actions visible on their cards. [Apple HIG popovers](../../../.agents/skills/apple-design/references/hig/popovers.md#best-practices)
 
 ## Progress and preview data
 
@@ -71,11 +71,11 @@ Previously the selected progress pane reread the session and reloaded issue and 
 - Carry the committed `UpdateCheckpoint` from the runner's post-commit callback through the job worker to the controller. Publish its `step`, `added`, `matched`, `failed` and `suppressed` counts to the active session and matching history detail. `Visited` is the durable processed-slide count (`step`), including added, matched, suppressed and committed failed items. Show `failed` as a subset count, not as additional visits. Publish before Describe or the slideshow dwell. Initialize from the persisted checkpoint when resuming and reconcile terminal state and call counts from the persisted session when stopping, failing or completing.
 - Bind slideshow status and **Visited** to the active session identity, independently from the selected history row. Selecting a different row changes only the detail pane. Seed that pane from the latest accepted checkpoint when reopening the running session. Scope progress and playback updates to library opening, session ID and run generation. Reject a lower `step` within that run, and ignore delayed replies that would replace newer progress or a terminal state.
 - In the slideshow bar, use **Visited** for the processed-slide count. In Update history, show the same count with Added, Matched, previously removed and issue counts. Keep phase visible during downloads, saves, Describe and pauses. Use an activity indicator while work is active because the total is unknown. Hold committed counts steady during waits and pauses; update playback state separately for downloading, saving, playing, pausing, paused and stopping.
-- Refresh issue and copy reports separately on relevant changes and at settlement. Coalesce repeated refreshes and retain the visible page while fetching. Keep stop reasons, recovery actions and verified checkpoint rules from the [Update library design](../archive/phase-1/milestone-10-update-library-architecture.md#interface).
+- Refresh issue and copy reports separately on relevant changes and at settlement. Coalesce repeated refreshes and retain the visible page while fetching. Keep stop reasons, recovery actions and verified checkpoint rules from the [Update library design](../phase-1/milestone-10-update-library-architecture.md#interface).
 
 ## Validation sequence
 
-Use `make test-list` and select the affected database suites from `db-import`, `db-describe`, `db-history`, `db-update` and `db-receipts` according to changed paths; do not run unrelated suites. Run the applicable Qt Quick desktop suite and build/lint commands from the [validation guide](../contribution-guide.md#qt-quick-validation).
+Use `make test-list` and select the affected database suites from `db-import`, `db-describe`, `db-history`, `db-update` and `db-receipts` according to changed paths; do not run unrelated suites. Run the applicable Qt Quick desktop suite and build/lint commands from the [validation guide](../../contribution-guide.md#qt-quick-validation).
 
 First verify committed entry and description updates with a scripted Takeout fixture. Include a slower Describe call, a reused photo, mixed photo and video results, and a switch between jobs and libraries. Confirm the entry bar can be full while Describe or verification remains active, that failed descriptions do not increment the successful description count, and that the latest text source can differ from the latest photo preview. Then verify card layout, overlays and the scrollable description in Qt Quick, including a result arriving during reading. Finish with Peekaboo at wide and minimum window sizes on a synthetic library and record any blocked coverage.
 

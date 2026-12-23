@@ -68,7 +68,7 @@ Place the standalone **Default call limit** row above the two assignment section
 
 ### P2-M1 AI Task layout
 
-[P2-M1](phase-2/milestone-01-ai-task-settings-polish-overview.md) defines the card layout and copy action.
+[P2-M1](archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) defines the card layout and copy action.
 
 ```text
 AI Task
@@ -114,7 +114,7 @@ The model names, backend aliases and effort in the example are illustrative. The
 
 Use standard disclosure indicators, aligned indentation and a visible selected row. Expand the assigned model's ancestor nodes when a card is first shown. Keep expansion state independent for each card. Expose model-list loading or errors and keep saved selections visible when temporarily unavailable. The **Reasoning Effort** dropdown follows the selected model's supported options and shows the selected effort or a dash when it is unavailable. **Task status** uses the current readable task readiness reason.
 
-**Copy task assignment.** Place this section below the last task card. Put **Apply selected backend and model to all tasks** in the second row, directly beneath the heading, followed by a list with a radio button column and a task name column. Use one mutually exclusive radio group for all tasks. The action uses the saved pair from the currently selected source task and updates all cards together. Reasoning effort follows each destination's usual assignment rules. Disable the button until a source with a complete selectable pair is selected. The existing per-task status explains restrictions after copying. The [architecture](phase-2/milestone-01-ai-task-settings-polish-architecture.md#copy-operation) defines atomic persistence and validation.
+**Copy task assignment.** Place this section below the last task card. Put **Apply selected backend and model to all tasks** in the second row, directly beneath the heading, followed by a list with a radio button column and a task name column. Use one mutually exclusive radio group for all tasks. The action uses the saved pair from the currently selected source task and updates all cards together. Reasoning effort follows each destination's usual assignment rules. Disable the button until a source with a complete selectable pair is selected. The existing per-task status explains restrictions after copying. The [architecture](archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md#copy-operation) defines atomic persistence and validation.
 
 ## Backend permissions layout
 

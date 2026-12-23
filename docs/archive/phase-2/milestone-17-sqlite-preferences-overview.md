@@ -2,15 +2,15 @@
 
 Status: Done
 
-Store Settings preferences in a private SQLite database with ordered schema migrations. [P1-M12](../archive/phase-1/milestone-12-settings-and-ai-backends-overview.md) saved preferences as `preferences.json`. The owner chose to start fresh. The app starts from defaults and deletes the old file.
+Store Settings preferences in a private SQLite database with ordered schema migrations. [P1-M12](../phase-1/milestone-12-settings-and-ai-backends-overview.md) saved preferences as `preferences.json`. The owner chose to start fresh. The app starts from defaults and deletes the old file.
 
 Plan: [Architecture](milestone-17-sqlite-preferences-architecture.md)
 
-Continued from [P1-M31](../archive/phase-1/phase-1.md#p1-m31--sqlite-preferences).
+Continued from [P1-M31](../phase-1/phase-1.md#p1-m31--sqlite-preferences).
 
 ## Scope
 
-- Add the [owner-approved](../product-behavior.md#owner-approved-constraints) `rusqlite` dependency with its bundled SQLite.
+- Add the [owner-approved](../../product-behavior.md#owner-approved-constraints) `rusqlite` dependency with its bundled SQLite.
 - Save the call limit, backend rows, and task assignments in `preferences.sqlite3`, in the private settings folder.
 - Use `PRAGMA user_version` as the only schema version. Apply migrations in order, each in a transaction. Never write a database whose version is newer than the app knows.
 - Delete a leftover `preferences.json` in the settings folder. Remove the JSON load and save code, its `schema` field, and the P1-M30 fallback for a missing thinking field.
@@ -41,7 +41,7 @@ Recorded on 2026-12-17.
 - [x] A test shows that a database locked past the busy timeout loads as busy, refuses saves, and keeps its bytes.
 - [x] No code reads or writes `preferences.json`, and the core has no `from_json`, `to_json`, or `PREFERENCES_VERSION` for preferences.
 - [x] On the target Mac, run the app with `AGENTIC_GRAPH_RAG_LIBRARY_SETTINGS` set to a scratch folder that holds a `preferences.json`. Settings opens with defaults, the JSON file is gone, and a change survives a restart.
-- [x] Run the [required validation](../contribution-guide.md#required-validation) and update the architecture docs that name `preferences.json`.
+- [x] Run the [required validation](../../contribution-guide.md#required-validation) and update the architecture docs that name `preferences.json`.
 
 ## Acceptance evidence
 

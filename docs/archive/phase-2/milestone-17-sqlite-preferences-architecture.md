@@ -2,11 +2,11 @@
 
 Status: Done
 
-Settings uses a private SQLite database through `agr_ai::preferences::load` and `agr_ai::preferences::save`. The app deletes the `preferences.json` store from [P1-M12](../archive/phase-1/milestone-12-settings-and-ai-backends-architecture.md) and begins with default values. [Overview](milestone-17-sqlite-preferences-overview.md)
+Settings uses a private SQLite database through `agr_ai::preferences::load` and `agr_ai::preferences::save`. The app deletes the `preferences.json` store from [P1-M12](../phase-1/milestone-12-settings-and-ai-backends-architecture.md) and begins with default values. [Overview](milestone-17-sqlite-preferences-overview.md)
 
 ## Dependency
 
-The [`agr-ai` crate](../../crates/ai/Cargo.toml) declares the bundled SQLite dependency.
+The [`agr-ai` crate](../../../crates/ai/Cargo.toml) declares the bundled SQLite dependency.
 
 ```toml
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
@@ -62,7 +62,7 @@ CREATE TABLE assignments (
 
 ### Versions 2–6
 
-The [current migration list](../../crates/ai/src/preferences.rs) removes Qwen Code ACP backends and clears their backend and model assignments in version 2, adds throttling in version 3, merges title task rows into the corresponding description tasks in version 4, adds the capture-place lookup preference in version 5, and adds the ordered recent Takeout folder table in version 6. [P2-M4](milestone-04-import-setup-polish-architecture.md#recent-folders)
+The [current migration list](../../../crates/ai/src/preferences.rs) removes Qwen Code ACP backends and clears their backend and model assignments in version 2, adds throttling in version 3, merges title task rows into the corresponding description tasks in version 4, adds the capture-place lookup preference in version 5, and adds the ordered recent Takeout folder table in version 6. [P2-M4](../../phase-2/milestone-04-import-setup-polish-architecture.md#recent-folders)
 
 ## Core
 
@@ -72,7 +72,7 @@ The [current migration list](../../crates/ai/src/preferences.rs) removes Qwen Co
 
 ## Desktop store
 
-[`crates/ai/src/preferences.rs`](../../crates/ai/src/preferences.rs) exposes `load(directory) -> (Preferences, FileState)` and `save(directory, &Preferences, FileState) -> Result<(), ()>`. Each call opens its own connection when it needs the database, so workers can read preferences from another thread.
+[`crates/ai/src/preferences.rs`](../../../crates/ai/src/preferences.rs) exposes `load(directory) -> (Preferences, FileState)` and `save(directory, &Preferences, FileState) -> Result<(), ()>`. Each call opens its own connection when it needs the database, so workers can read preferences from another thread.
 
 - **Old file.** `load` deletes `preferences.json` in the directory if it exists, as the owner approved on 2026-12-17. A missing file is not an error. A failed delete is ignored, since nothing reads the file.
 - **Open.** Create the directory with `private_directory`. If `preferences.sqlite3` does not exist, create it with `OpenOptions::create_new` and mode `0600` before `Connection::open`, so SQLite never creates it with the process umask. SQLite gives its journal the database file's mode. Set `busy_timeout` to five seconds, `journal_mode = DELETE`, `synchronous = FULL`, and `fullfsync = ON`, which matches the `F_FULLFSYNC` that `write_private` got from `sync_all`.
@@ -87,4 +87,4 @@ As the [owner decided](milestone-17-sqlite-preferences-overview.md#owner-decisio
 
 ## Delivery
 
-Phase 1 implemented the SQLite store and moved it into `agr-ai` during [P1-M37](../archive/phase-1/milestone-37-refactoring-architecture.md). Phase 2 verified the Settings workflow on the target Mac. [Acceptance evidence](milestone-17-sqlite-preferences-overview.md#acceptance-evidence)
+Phase 1 implemented the SQLite store and moved it into `agr-ai` during [P1-M37](../phase-1/milestone-37-refactoring-architecture.md). Phase 2 verified the Settings workflow on the target Mac. [Acceptance evidence](milestone-17-sqlite-preferences-overview.md#acceptance-evidence)

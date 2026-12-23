@@ -1,6 +1,6 @@
 # P2-M2 — Relaxed AI Qualification Architecture
 
-Status: Active
+Status: Done
 
 Use an opt-in policy on the shared alt-ai client for capability inspection and one-shot dispatch. Keep the exact backend and model in saved preferences and frozen job profiles.
 

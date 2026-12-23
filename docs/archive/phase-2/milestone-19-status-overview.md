@@ -4,9 +4,9 @@ Status: Done
 
 Provide an account-level dashboard of local library coverage and remaining processing work. Add **Status** immediately above **Settings** in the navigation sidebar, with **Overall** and **Per-account** views in a narrow bitmap view bar.
 
-Plan: [Architecture](milestone-19-status-architecture.md) · [Phase 2](phase-2.md#p2-m19--status)
+Plan: [Architecture](milestone-19-status-architecture.md) · [Phase 2](../../phase-2/phase-2.md#p2-m19--status)
 
-Continued from [P1-M40](../archive/phase-1/phase-1.md#p1-m40--status).
+Continued from [P1-M40](../phase-1/phase-1.md#p1-m40--status).
 
 ## Owner decisions
 
@@ -91,7 +91,7 @@ The first import pass already builds a verified inventory from the selected extr
 - [x] Verify Overall sorting by numeric values and account labels, pinned unique summary, account name navigation, selector and card count consistency, zero/empty/loading/stale states, focus and scroll retention on refresh, and layout at the minimum window size with the navigation and bottom panes expanded and collapsed.
 - [x] Verify account-specific buttons, scope handoffs and waiting defaults, setup estimate parity, account disappearance, mismatched Google Photos browser account and imported-account prerequisites, pending start recovery and progress routing for multiple matching jobs. Confirm that navigation alone starts no job, update or account confirmation.
 - [x] Measure the dashboard aggregate on deterministic synthetic libraries at representative subscales and approximately 100,000 photos with representative videos and account copies. Record query counts, timing and responsiveness during writes. Defer full-size live validation and the exempt keyboard/accessibility tests to P2-M28, following the owner-approved validation scope.
-- [x] Run applicable [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation), and short [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo). Record the evidence, blocked checks, and explicitly deferred coverage.
+- [x] Run applicable [required validation](../../contribution-guide.md#required-validation), [Qt Quick checks](../../contribution-guide.md#qt-quick-validation), and short [Peekaboo checks](../../contribution-guide.md#gui-verification-with-peekaboo). Record the evidence, blocked checks, and explicitly deferred coverage.
 
 ## Implementation evidence
 
@@ -124,7 +124,7 @@ Development began against a P1-M20 snapshot and was integrated on the completed 
 - The desktop retains the last successful snapshot and timestamp through a transient refresh failure. A stale snapshot cannot launch setup, including during its retry. Qt Quick checks cover the pinned summary, numeric sorting, focus and both scroll offsets across refresh, loading and unavailable states, the empty library, account disappearance, preservation of another account's unconfirmed start, and exact job progress routing across simultaneous account and all-account jobs.
 - Peekaboo verified both Status views at the 1,500 × 900 content size with the navigation and bottom panes open and collapsed. The unique summary stayed pinned during vertical scrolling. Activating an account row selected the matching Per-account cards. Manual refresh preserved the selection. A write to the disposable Neo4j library triggered a refresh while Status was open. All four task buttons opened setup for that same account without starting work. The post-commit Analyze and Index estimates each showed one eligible item, and Analyze selected **Waiting items**. The synthetic app and database were closed.
 - macOS screen lock blocked the targeted native rerun for account disappearance. The final Qt Quick regression verifies the fallback selection and prevents setup from opening for the removed account.
-- The five-account scale fixture contains 100,000 photos, 1,000 videos, 111,100 account memberships and 33,336 effective Analyze triples at full size. A guarded read uses two aggregate/metadata queries and two revision reads. Timing includes the guard. A commit marking an item historical inside the full-size read's revision fence forced one retry. The accepted snapshot excluded the newly historical item. The retried read took 1,858 ms, including the 38 ms write. Report `target/test-runs/run-bla4gndj/report.json`. [Scale acceptance plan](milestone-27-scale-and-recovery-overview.md)
+- The five-account scale fixture contains 100,000 photos, 1,000 videos, 111,100 account memberships and 33,336 effective Analyze triples at full size. A guarded read uses two aggregate/metadata queries and two revision reads. Timing includes the guard. A commit marking an item historical inside the full-size read's revision fence forced one retry. The accepted snapshot excluded the newly historical item. The retried read took 1,858 ms, including the 38 ms write. Report `target/test-runs/run-bla4gndj/report.json`. [Scale acceptance plan](../../phase-2/milestone-27-scale-and-recovery-overview.md)
 
 | Canonical items | Account memberships | First read | Repeat read |
 | ---: | ---: | ---: | ---: |

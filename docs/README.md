@@ -33,22 +33,22 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 |-----|----------------|
 | [Phase 2](phase-2/phase-2.md) | Active milestones, Phase 1 handoff, and exit criteria. |
 | [Phase 2 changelog](phase-2/changelog.md) | Phase decisions and plan changes. |
-| [P2-M1 overview](phase-2/milestone-01-ai-task-settings-polish-overview.md) | Per-task cards, wide backend/model trees and the task assignment shortcut. |
-| [P2-M1 architecture](phase-2/milestone-01-ai-task-settings-polish-architecture.md) | Model catalog, atomic selection, bulk copy and validation sequence. |
-| [P2-M2 overview](phase-2/milestone-02-relaxed-ai-qualification-overview.md) | Owner decision and acceptance checks for relaxed AI qualification. |
-| [P2-M2 architecture](phase-2/milestone-02-relaxed-ai-qualification-architecture.md) | Shared connector policy, readiness and dispatch. |
-| [P2-M3 overview](phase-2/milestone-03-import-progress-overview.md) | Import History redesign, foreground Update progress and acceptance checks. |
-| [P2-M3 architecture](phase-2/milestone-03-import-progress-architecture.md) | Import cards, information overlays, live previews and Update checkpoints. |
+| [P2-M1 overview](archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) | Per-task cards, wide backend/model trees and the task assignment shortcut. |
+| [P2-M1 architecture](archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md) | Model catalog, atomic selection, bulk copy and validation sequence. |
+| [P2-M2 overview](archive/phase-2/milestone-02-relaxed-ai-qualification-overview.md) | Owner decision and acceptance checks for relaxed AI qualification. |
+| [P2-M2 architecture](archive/phase-2/milestone-02-relaxed-ai-qualification-architecture.md) | Shared connector policy, readiness and dispatch. |
+| [P2-M3 overview](archive/phase-2/milestone-03-import-progress-overview.md) | Import History redesign, foreground Update progress and acceptance checks. |
+| [P2-M3 architecture](archive/phase-2/milestone-03-import-progress-architecture.md) | Import cards, information overlays, live previews and Update checkpoints. |
 | [P2-M4 overview](phase-2/milestone-04-import-setup-polish-overview.md) | Import Photos card polish, manageable recent selections and acceptance checks. |
 | [P2-M4 architecture](phase-2/milestone-04-import-setup-polish-architecture.md) | Disclosure lists, durable account removal, SQLite folder recents and information overlays. |
-| [P2-M17 overview](phase-2/milestone-17-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
-| [P2-M17 architecture](phase-2/milestone-17-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
+| [P2-M17 overview](archive/phase-2/milestone-17-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
+| [P2-M17 architecture](archive/phase-2/milestone-17-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
 | [P2-M18 overview](phase-2/milestone-18-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |
 | [P2-M18 architecture](phase-2/milestone-18-video-descriptions-and-evidence-architecture.md) | Opening frame sampling, recoverable Describe, and timestamped Analyze evidence. |
-| [P2-M19 overview](phase-2/milestone-19-status-overview.md) | Overall and Per-account coverage, owner decisions and acceptance checks. |
-| [P2-M19 architecture](phase-2/milestone-19-status-architecture.md) | Canonical item counts, revision-bound refresh, table, cards and task setup routing. |
-| [P2-M29 overview](phase-2/milestone-29-analyze-response-repair-overview.md) | Analyze event claims, citation repair and acceptance checks. |
-| [P2-M29 architecture](phase-2/milestone-29-analyze-response-repair-architecture.md) | Claim validation, structured output and deterministic quotation spans. |
+| [P2-M19 overview](archive/phase-2/milestone-19-status-overview.md) | Overall and Per-account coverage, owner decisions and acceptance checks. |
+| [P2-M19 architecture](archive/phase-2/milestone-19-status-architecture.md) | Canonical item counts, revision-bound refresh, table, cards and task setup routing. |
+| [P2-M29 overview](archive/phase-2/milestone-29-analyze-response-repair-overview.md) | Analyze event claims, citation repair and acceptance checks. |
+| [P2-M29 architecture](archive/phase-2/milestone-29-analyze-response-repair-architecture.md) | Claim validation, structured output and deterministic quotation spans. |
 | [P2-M20 overview](phase-2/milestone-20-theme-browser-overview.md) | Shared theme browsing and owner decisions to resolve. |
 | [P2-M20 architecture](phase-2/milestone-20-theme-browser-architecture.md) | Proposed theme retrieval and evidence boundaries. |
 | [P2-M21 overview](phase-2/milestone-21-web-research-overview.md) | Web search ownership rules, provider research task and acceptance checks. |

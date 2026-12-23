@@ -78,7 +78,7 @@ Recheck the evidence and identity association under the writer lock before publi
 
 Index lookup keys, task/input references, expiry and reverse citation links; page reads and cleanup in bounded batches. Removing an item purges its private search inputs, associations, held results and evidence history under M11 and M20. Remove lookup records and web findings without surviving permitted support, retaining only minimal settlement records required for accounting. Cancel and failed investigation clean up unpublished private material. Canonical merge transfers only compatible still-valid associations under M20's merge policy and fences old IDs. Late callbacks cannot recreate removed evidence. Reimport starts with new item-owned evidence. Keep payloads and cache private and covered by the library backup policy.
 
-Extend the [Status triple count](milestone-19-status-architecture.md#analyze-and-web-supported-triples) to count current effective Analyze tuples with verified WebFinding citations. Count a tuple once per owning item regardless of how many web results support it, and expose a numeric subset including zero after web provenance is supported.
+Extend the [Status triple count](../archive/phase-2/milestone-19-status-architecture.md#analyze-and-web-supported-triples) to count current effective Analyze tuples with verified WebFinding citations. Count a tuple once per owning item regardless of how many web results support it, and expose a numeric subset including zero after web provenance is supported.
 
 ## Settings and evidence presentation
 
