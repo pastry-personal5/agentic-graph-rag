@@ -1,0 +1,128 @@
+# P2-M6 — GUI Polish
+
+Status: Planned
+
+Polish the Import screens at the owner's request: move the recent lists into dialogs, show a photo and text that belong together, add Statistics and Activity Details windows, and add settings for original photos and parallel requests.
+
+[Architecture and delivery](milestone-06-gui-polish-architecture.md) · [Phase 2](phase-2.md#p2-m6--gui-polish)
+
+## Owner decisions
+
+- 2026-12-24 — The owner requested the changes under [Scope](#scope).
+- 2026-12-24 — The owner dropped automatic graph database backup and automatic Neo4j restart. The backup script, the **Upgrade library** screen and the rule that the app never stops Neo4j stay as they are.
+- 2026-12-24 — In **Activity Details**, the owner placed the title and description below the photo at full width, and the metadata and other cards in a scrollable column to the right of the photo.
+- 2026-12-24 — In **Activity Details**, the owner asked for a splitter above the title and description and another to the right of the photo. The app saves both splitter positions and the window position.
+- 2026-12-24 — The owner added timing and inference details to the right column of **Activity Details**: photo conversion time, title and description generation time, image dimensions, prompt size and output size.
+- 2026-12-24 — The owner chose these behaviors when interviewed:
+  - **Recent Activity** shows the last finished photo with its text, not the photo in progress.
+  - **Activity Details** shows the full original photo, fitted to the window, with zoom and scrolling. It follows new photos and has **Previous**, **Next** and **Latest** buttons.
+  - AI timings and sizes older than seven days show “Not recorded”.
+  - The **Statistics** window also remembers its position and size.
+- 2026-12-24 — The owner added a switch under **Settings → Import** that turns original photos in **Activity Details** on or off. The factory default is on. When it is off, the window shows a resized photo.
+- 2026-12-24 — The owner chose to show both tokens and bytes in **Statistics** and **Activity Details**.
+- 2026-12-24 — The owner added a setting under **Settings → Import** for the number of requests Describe sends at once. The factory default is 1. It was fixed at 2.
+- 2026-12-24 — Only the owner can close this milestone. Keep it `Active` after every check passes, until the owner approves the results.
+- 2026-12-24 — The owner moved the remaining native checks from [P2-M4](../archive/phase-2/milestone-04-import-setup-polish-overview.md) here, because this milestone replaces the collapsible lists they cover.
+
+## Scope
+
+- **Recent accounts.** In **Import Photos**, replace the collapsible row in the **Google account** card with a **Recent Accounts…** button. It opens an overlay dialog where the owner selects an account.
+- **Recent folders.** Replace the collapsible row in the **Takeout export** card with a **Recent Folders…** button and a matching dialog.
+- **Matching photo and text.** In **Import progress**, **Recent Activity** shows the photo, title and description of one item, and keeps up with the import.
+- **Statistics.** A button at the top right of **Import progress** opens a window with import counts, average speed, average request size and the active AI backend.
+- **Activity Details.** A second button beside it opens a window with the original photo and the generated text, metadata and place of the same item.
+- **Original photos setting.** Add the switch **Show original photos in Activity Details** to **Settings → Import**.
+- **Parallel requests setting.** Add **Parallel Describe requests** to **Settings → Import**.
+
+## Behavior
+
+### Recent dialogs
+
+- The top row has **Clear all** with the trash icon on the left and **Close** on the right. The list scrolls below it.
+- Clicking an entry selects it and closes the dialog. A folder goes through the existing export check.
+- Each row keeps its trash button. Removing an entry leaves the dialog open. **Clear all** still asks for confirmation. Escape closes only the confirmation while it is open, then the dialog.
+- Clearing or removing entries keeps the current account, selected export, history, jobs and files.
+
+### Recent Activity
+
+- The card shows the item whose title and description were saved last. Before any text is saved, it shows the latest imported photo with “No title or description yet”.
+- A video shows its poster image.
+- While the owner is reading, new results wait behind **Show latest**. The photo and text change together.
+- If the shown item is removed from the library, the card moves to the newest remaining one.
+
+### Statistics
+
+Gray section titles sit above cards with several cells in a row.
+
+| Section | Cells |
+| --- | --- |
+| Import | Entries processed, Added to the library, Already in the library, Skipped, Previously removed (when there are any), Problems, Time since start, Estimated time remaining |
+| Average speed | Import (entries/s), Titles and descriptions (items/s), Output tokens per second, Response time |
+| Average size per request | Input tokens, Output tokens, Prompt text (bytes), Image (bytes), Output text (bytes) |
+| Active AI backend | Backend, Model, Reasoning effort, Status (Working or Idle), AI calls used, Call limit |
+
+- AI averages cover the requests still in the exchange log, which keeps seven days. A value without data shows “Not recorded”.
+- Input tokens cover the prompt text and image together, because backends report one total. Token values depend on the backend. Averages use only the requests that reported them. Bytes are available for every backend.
+- **Output tokens per second** is measured over the whole response, including the time the model spends reading the prompt and photo. Its help text says so.
+- **Titles and descriptions** speed counts finished items over the time at least one request was running, because Describe can send [several requests at once](#parallel-describe-requests).
+- **Estimated time remaining** covers the entries not yet imported and the items still waiting for text. It is marked as approximate, appears only while the import runs, and shows “Not recorded” until there is enough data.
+- **AI calls used** and **Call limit** count metered calls only, as **AI Usage** does. A help text says that local AI calls are not counted.
+- **Time since start** includes time the import spent stopped.
+- **Active AI backend** shows the newest request in progress. When no request is running, it shows the last one used with the status Idle.
+
+### Activity Details
+
+- The photo is at the top left. A column to its right holds the **Capture date**, **Place**, **File** (format, dimensions, account), **Timing** and **Inference** cards, and scrolls when they don't fit.
+- **Timing** shows two durations:
+  - **Photo conversion**: the time spent converting or resizing the photo for the model. It shows “Not needed” when the original file was sent unchanged, and is left out for videos.
+  - **Title and description**: the time the model took for the request that produced the saved text. For a video, it is the total over its frame requests.
+- **Inference** shows the backend, model, reasoning effort, when the text was generated, the dimensions of the image sent, the input and output tokens, and the prompt text, image and output text sizes in bytes. For a video, it shows the number of requests with their total tokens and sizes.
+- Timing and sizes come from the exchange log, so they show “Not recorded” after seven days. Items described before this milestone have no conversion time.
+- The **Title and description** card spans the full window width below the photo and the column. A long description scrolls inside the card.
+- One splitter sits just above **Title and description**. It trades height between that card and the row above. The other sits just right of the photo. It trades width between the photo and the column.
+- The app saves both splitter positions and the window's position and size, and restores them the next time the window opens, including after a restart. If the saved screen is gone, the window opens at its default position.
+- **Original photo.** The photo opens fitted to its area. Pinch or double-click to zoom up to actual size and back, and scroll or drag to move around. A new photo opens fitted again.
+- **Setting.** **Show original photos in Activity Details** is on by default. When it is off, the window shows the photo resized to at most 2,180 pixels on the long edge, the same limit Describe uses, and zoom stops at the resized photo's actual size. A change applies to an open window at once and is kept across restarts.
+- The thumbnail, labeled **Preview**, shows at once while the original loads. It stays when the original cannot be read, for example because the export was moved or changed. Imports made before this milestone can show originals too. A video shows its poster image.
+- A photo from a TGZ export can take much longer to load, because each archive has to be read from its start until the photo is found. While the window follows a running TGZ import, the next item can arrive before the original loads, so the preview may stay until the owner stops on an item.
+- **Previous** and **Next** step through the items described in this import, in the order their text was saved. **Latest** jumps to the newest one. All three are disabled until the import has a described item. Until then, the window shows the latest imported photo with “No title or description yet”.
+- The window follows new items until the owner selects **Previous**, zooms, or scrolls or clicks into the description. **Latest** resumes following. Stepping through items does not change **Recent Activity**.
+- If the item in the window is removed from the library, the window moves to the newest item and follows again.
+
+Both windows are modeless and resizable, can move to another screen, and update while the import runs. **Statistics** remembers its position and size in the same way.
+
+### Parallel Describe requests
+
+- **Parallel Describe requests** in **Settings → Import** offers 1, 2, 3 and 4. The default is 1, also for existing settings, so imports that ran two requests at once run one until the owner raises it.
+- It applies to photo and video titles and descriptions. Frames of one video are still sent one at a time, so a higher number helps only when several items are waiting.
+- A change is saved at once and kept across restarts. A running import uses it from its next batch.
+- The sleep interval under **Throttling** still applies after each request, separately for each parallel request.
+
+## Out of scope
+
+- Database backup, restart and upgrade changes.
+- Stepping through items from other imports in **Activity Details**. Browse already shows the whole library.
+- Playing videos in **Activity Details**.
+- Statistics for Update library and Analyze.
+- A parallel requests setting for Analyze, which keeps sending two at once. Update library describes one photo at a time, so the setting has no effect there.
+
+## Completion checklist
+
+- [ ] Both buttons open their dialogs. Selecting, removing, **Clear all**, canceling the confirmation and **Close** behave as described and keep the current draft. Empty and error states are visible. Long lists scroll.
+- [ ] Moved from P2-M4: in the native app with disposable data, confirm and cancel **Clear all** in both dialogs, scroll a long list to its last row, and check that both lists show the right entries after a restart.
+- [ ] A photo and text from different items never appear together, including across a batch boundary, a video, a failed description, a removed item, and a switch to another import. **Show latest** holds and releases both, and a held photo stays visible after later results.
+- [ ] Imports with no AI backend show the latest imported photo and the empty text state.
+- [ ] Statistics match known counts, timings and sizes, including overlapping requests. Stopped, resumed, finished and older imports show correct values or “Not recorded”, and never a division by zero. The time remaining is not zero while the last batch still waits for text.
+- [ ] With 100,000 logged requests, refreshing **Statistics** does not delay the import or the interface. The measured time is recorded here.
+- [ ] **Active AI backend** shows the model and effort of the request in progress and returns to Idle when it ends or the job stops. With two parallel requests, one of them ending keeps it Working, and a request interrupted by a crash does not count after a resume.
+- [ ] At the minimum and a larger window size, the title and description span the full width below the photo, and the column on the right scrolls to its last card. Every Activity Details card describes the photo shown. A removed item disappears from the window.
+- [ ] The original loads from a folder, a ZIP and a TGZ export, in every supported photo format, during and after an import. Fit, zoom and scrolling reach every edge at actual size. An import made before this milestone also shows originals. A missing, moved or changed export keeps the labeled preview. Changing photos quickly never shows a late image.
+- [ ] **Show original photos in Activity Details** starts on, including after upgrading existing settings, and survives a restart. Turning it off shows the resized photo and never decodes the full size. Turning it on again shows the original. Both apply to an open window.
+- [ ] **Parallel Describe requests** starts at 1, including after upgrading existing settings, and survives a restart. With each value from 1 to 4, an import never has more requests running than the setting, and reaches it when enough items are waiting. A change during an import applies from the next batch. The call limit, **Stop** and resume stay correct at 1 and at 4. Analyze still sends two.
+- [ ] **Previous**, **Next** and **Latest** visit every described item in order, stop at both ends, and pause and resume following. New results never move the owner off an item they are viewing.
+- [ ] **Timing** and **Inference** match a scripted request with known durations, dimensions and sizes. Check a converted photo, an original sent unchanged, a retry before success, a video, an item without text, a backend that reports no tokens, and an expired log.
+- [ ] Both Activity Details splitters resize their areas without hiding the photo, the column or the text. Their positions and the window's position and size survive closing the window and restarting the app. A saved position on a missing screen falls back to the default position.
+- [ ] **Statistics** restores its position and size in the same cases.
+- [ ] Both windows open once, come forward when requested again, stay usable beside the main window, and close with it. The owner confirms moving them to another screen.
+- [ ] The [required validation](../contribution-guide.md#required-validation) passes, including the applicable database suites and the native Peekaboo suites, with evidence recorded here. Affected docs are updated.
+- [ ] The owner approves the results and the closing of this milestone.
