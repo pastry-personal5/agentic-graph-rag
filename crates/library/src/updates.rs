@@ -651,7 +651,7 @@ fn write_occurrence(
             "utc": keys.utc.map(|key| key.to_string()), "local": keys.local.map(|key| key.to_string())}),
     )?;
     super::similarity::invalidate(transaction, vec![json!(id)])?;
-    Ok(())
+    super::transfers::settle(transaction, &[id.to_owned()].into())
 }
 
 /// Re-evaluate visible capture time using the retained Takeout winner and viewer evidence.

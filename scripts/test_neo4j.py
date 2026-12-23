@@ -25,7 +25,7 @@ def installation():
     return home
 
 
-def launch(log, home):
+def launch(log, home, extra=""):
     """Start one private server and wait until it answers. A failed start
     stops what it started and removes its root before re-raising."""
     root = Path(tempfile.mkdtemp(prefix="agentic-m37-", dir="/private/tmp"))
@@ -65,7 +65,7 @@ dbms.security.auth_enabled=true
 server.memory.heap.initial_size=256m
 server.memory.heap.max_size=512m
 server.memory.pagecache.size=128m
-""")
+{extra}""")
     for name in ("server-logs.xml", "user-logs.xml", "neo4j-admin.conf"):
         source = home / "conf" / name
         if source.is_file() and name.endswith(".xml"):
@@ -107,11 +107,11 @@ server.memory.pagecache.size=128m
 
 
 @contextlib.contextmanager
-def disposable_neo4j(log):
+def disposable_neo4j(log, extra=""):
     home = installation()
     for attempt in range(ATTEMPTS):
         try:
-            env, root = launch(log, home)
+            env, root = launch(log, home, extra)
             break
         except (RuntimeError, subprocess.SubprocessError):
             # Parallel suites can pick the same free port; try again with new ones.

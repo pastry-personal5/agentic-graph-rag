@@ -13,14 +13,14 @@ Compute themes on demand from effective findings and show them as a third way to
 | A rejection is an owner claim with `effective: true` and `rejected: true`. | Check both flags. |
 | `provisional` is false for activities, things and themes. | It cannot mark a theme as tentative. |
 | Events are never shared between items by Analyze. | Grouping events by name would invent outings. |
-| Capture-order Browse has no `historical` test. Search, Traverse, Ask, similarity and Status do. | Theme reads apply their own. |
+| Every Browse read binds `$historical`, and [P2-M22](../archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md#visibility) defines what it hides in one account and in all of them. | Theme reads apply the same rule. |
 | Every published analysis, import and correction advances the visible library revision. | Refresh must be paced during a running job. |
 
 ## Theme membership
 
 An item belongs to a theme when all of these hold:
 
-- The item is a current photo or video, is not historical, and has a copy in the selected account, or in any account for **All accounts**.
+- The item is a current photo or video and has a copy in the selected account, or in any account for **All accounts**. Without **Show historical records**, a historical copy doesn't count.
 - One of its claims is effective and not rejected.
 - The claim's predicate and type are `has_theme`/`theme`, `shows_activity`/`activity` or `depicts`/`thing`, limited to the selected kind.
 - The claim's label folds to the theme's key.
@@ -134,7 +134,7 @@ When the visible revision changes, keep the current rows and read again in the b
 
 ## Related milestones
 
-- **P2-M22** tracks historical state on each account's copy and adds one **Show historical records** command for every view. It extends theme counts and items with its [shared visibility rule](milestone-22-confirm-moves-and-copies-architecture.md#visibility).
+- **P2-M22** tracks historical state on each account's copy and adds one **Show historical records** command for every view. Themes ships after it, so this milestone applies its [shared visibility rule](../archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md#visibility) to theme counts and items, and passes the command's value to the theme reads.
 - **P2-M23** registers **Browse by theme** in the action catalog.
 - **P2-M24** publishes corrected, added and merged findings that change themes through the same revision.
 - **P2-M27** reruns `themes-scale` with the delivered feature set.

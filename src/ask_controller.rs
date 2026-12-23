@@ -38,6 +38,9 @@ mod ffi {
         #[qinvokable]
         fn bind(self: Pin<&mut AskController>, library: &QString);
         #[qinvokable]
+        #[cxx_name = "setHistorical"]
+        fn set_historical(self: Pin<&mut AskController>, shown: bool);
+        #[qinvokable]
         fn submit(
             self: Pin<&mut AskController>,
             question: &QString,
@@ -121,6 +124,8 @@ impl CitationTarget {
 #[derive(Default)]
 pub struct AskControllerRust {
     library: String,
+    /// Whether new questions cover historical records.
+    historical: bool,
     session: u64,
     generation: u64,
     turns: Vec<Turn>,
@@ -286,10 +291,15 @@ impl AskWorker {
                     });
                 };
                 let result = (|| {
-                    let db = connection
+                    let mut db = connection
                         .lock()
                         .map_err(|_| Failure::Unavailable)?
                         .open_for_browse(&work.library, work.session)?;
+                    db.historical = match &work.command {
+                        Command::Ask { question, .. } => question.scope.historical,
+                        Command::Page { scope, .. } => scope.historical,
+                        _ => false,
+                    };
                     let binding = (&work.library, work.session);
                     if reconcile
                         && reconciled
@@ -405,6 +415,7 @@ fn scope(account: &QString, anchor: &QString) -> Scope {
         anchor: optional(anchor),
         zone,
         reference_date,
+        historical: false,
     }
 }
 
@@ -521,8 +532,14 @@ impl ffi::AskController {
     }
 
     fn submit(mut self: Pin<&mut Self>, question: &QString, account: &QString, anchor: &QString) {
-        self.as_mut()
-            .start(question.to_string(), scope(account, anchor));
+        let mut scope = scope(account, anchor);
+        scope.historical = self.historical;
+        self.as_mut().start(question.to_string(), scope);
+    }
+
+    /// Answers so far keep the scope they were asked with.
+    fn set_historical(mut self: Pin<&mut Self>, shown: bool) {
+        self.as_mut().rust_mut().historical = shown;
     }
 
     fn start(mut self: Pin<&mut Self>, question: String, mut scope: Scope) {
@@ -1007,6 +1024,7 @@ mod tests {
                 anchor: None,
                 zone: "UTC".into(),
                 reference_date: "2026-12-21".into(),
+                historical: false,
             },
             account_label: None,
             context: None,

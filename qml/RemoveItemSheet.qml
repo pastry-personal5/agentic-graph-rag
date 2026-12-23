@@ -74,6 +74,16 @@ Dialog {
         }
 
         Label {
+            objectName: "removeReturns"
+            Layout.fillWidth: true
+            visible: (root.target?.returns ?? 0) > 0
+            wrapMode: Text.WordWrap
+            text: root.target?.returns === 1
+                ? qsTr("This deletes the movement history too. 1 historical record becomes current again in its old account.")
+                : qsTr("This deletes the movement history too. %L1 historical records become current again in their old accounts.").arg(root.target?.returns ?? 0)
+        }
+
+        Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: root.bulk

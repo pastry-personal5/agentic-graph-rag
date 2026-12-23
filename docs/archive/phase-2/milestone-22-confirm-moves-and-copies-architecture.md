@@ -1,6 +1,6 @@
 # P2-M22 — Confirm Moves and Copies Architecture
 
-Status: Planned
+Status: Done
 
 Find possible transfers on demand, store only the owner's decisions, and derive which account copies are historical from those decisions. This design follows the [owner decisions](milestone-22-confirm-moves-and-copies-overview.md#owner-decisions).
 
@@ -8,19 +8,19 @@ Find possible transfers on demand, store only the owner's decisions, and derive 
 
 | Fact | Consequence |
 | --- | --- |
-| Byte-identical files share one `AGRMedia` with an `AGRCopy` for each account. [P1-M28](../archive/phase-1/milestone-28-one-record-per-photo-architecture.md#effects-on-later-milestones) says to record their movement on the copies. | Two records never share an original digest, so a digest lookup finds no pairs. |
+| Byte-identical files share one `AGRMedia` with an `AGRCopy` for each account. [P1-M28](../phase-1/milestone-28-one-record-per-photo-architecture.md#effects-on-later-milestones) says to record their movement on the copies. | Two records never share an original digest, so a digest lookup finds no pairs. |
 | Several accounts can hold one record. | Marking the whole record historical would also hide it from accounts that still have it. Track the state on each copy. |
 | Search, similarity, Traverse, Ask, Status, Analyze setup, Index and corrections already skip `m.historical`. Nothing sets it outside tests. | Extend the existing rule. These readers cannot show historical records yet. |
 | Capture order, the date tree, Google Photos order and the duplicate reports have no such test. | Add it to the rows, counts and selections together. |
-| [Likely copies](../../crates/library/src/duplicates.rs) in Update progress matches filename, kind, dimensions and capture minute across accounts through indexed keys. | Reuse the keys. The query omits pairs whose original digests differ, returns only one side, and covers updates only. |
+| [Likely copies](../../../crates/library/src/duplicates.rs) in Update progress matches filename, kind, dimensions and capture minute across accounts through indexed keys. | Reuse the keys. The query omits pairs whose original digests differ, returns only one side, and covers updates only. |
 | `rendition_digest` comes from either the stored download or a smaller preview, and nothing records which. | Equal values prove the same bytes. Different values prove nothing. |
 | Import commits before Index creates photo vectors. | Similarity is often missing when a review opens. |
-| [Canonical merge](../../crates/library/src/imports.rs) recreates copies and deletes the retired record. | Decisions and historical state must be carried over explicitly. |
+| [Canonical merge](../../../crates/library/src/imports.rs) recreates copies and deletes the retired record. | Decisions and historical state must be carried over explicitly. |
 | Removal already keeps a thumbnail that another record uses. | No new asset work. |
 
 ## Matches
 
-Compute matches when the owner opens the review, as **Likely copies** does today, and store none. Stored pairs would go stale after a merge, removal or metadata change and would miss vectors added later. Decided pairs drop out of the query, so an interrupted batch needs no resume state. The [movement contract](../software-architecture.md#bulk-movement-between-accounts) follows this design.
+Compute matches when the owner opens the review, as **Likely copies** does today, and store none. Stored pairs would go stale after a merge, removal or metadata change and would miss vectors added later. Decided pairs drop out of the query, so an interrupted batch needs no resume state. The [movement contract](../../software-architecture.md#bulk-movement-between-accounts) follows this design.
 
 Start from the items of one finished import, selected by account and export as **Duplicates** does, or from the items visited by one update session. The job's account is the initial destination and **All other accounts** the initial source. The owner can narrow the source or swap the two, because the destination may have been imported first.
 
@@ -33,7 +33,7 @@ Return a historical copy too, together with the active move that hides it, so a 
 
 ### Match groups
 
-Two capture times agree when they fall in the same second, or in the same minute when either comes from the Google Photos viewer, which [reports whole minutes](../../src/viewer-details.js).
+Two capture times agree when they fall in the same second, or in the same minute when either comes from the Google Photos viewer, which [reports whole minutes](../../../src/viewer-details.js).
 
 | Evidence | Group |
 | --- | --- |
@@ -47,13 +47,31 @@ Two capture times agree when they fall in the same second, or in the same minute
 
 A pair is clear only when each side is the other's sole match across all accounts and neither has a conflicting decision. Narrowing the source account hides other matches from the list and does not make a pair clear. Every other pair is reviewed individually, including several plausible matches, a destination with competing sources, a source that already moved, and a move back to an earlier account.
 
-Take filename, dimensions and time from a single source on each side, as the [viewer matching rules](../archive/phase-1/milestone-10-update-library-architecture.md#match-viewer-items) require. Show similarity as supporting evidence and use it to order several matches. [`DISPLAY_CUTOFF`](../../crates/domain/src/similarity.rs) was chosen for browsing and cannot confirm identity, so it never makes a pair clear. Show **Not indexed** when either vector is missing. Compare duration for videos. State that filenames match without showing them.
+Take filename, dimensions and time from a single source on each side, as the [viewer matching rules](../phase-1/milestone-10-update-library-architecture.md#match-viewer-items) require. Show similarity as supporting evidence and use it to order several matches. [`DISPLAY_CUTOFF`](../../../crates/domain/src/similarity.rs) was chosen for browsing and cannot confirm identity, so it never makes a pair clear. Show **Not indexed** when either vector is missing. Compare duration for videos. State that filenames match without showing them.
 
 ### Measurement gate
 
 A bulk transfer can put tens of thousands of items in one job, and grouping needs both sides of each pair. Before building the interface, add a `transfers-scale` suite with 100,000 items in two accounts, 50,000 transferred items, bursts and shared capture seconds. Record cold and warm times for the first page, a later page, the total, and freezing every clear pair, with query plans and response sizes. Propose a warm p95 of at most one second for a page. Load the total separately so it never delays the rows.
 
 If the target is missed, store the pairs for a job in the next schema version, with cleanup on merge and removal. Get owner approval before taking that path.
+
+`transfers-scale` measured on-demand matches on 2026-12-23, on an Apple M5 Max with 128 GB of memory and a disposable Neo4j. A page is 48 items with their matches, rows and similarity scores. The first page also reads the job and the IDs of its first 12,000 items. Its photos have vectors, and the planner's statistics are as old as they are right after a large import. Cold means that the query caches were cleared.
+
+| Read | Cold | Warm p50 | Warm p95 | Worst |
+| --- | --- | --- | --- | --- |
+| First page | 1.41 s | 101 ms | 131 ms | 145 ms |
+| Later page | 615 ms | 31 ms | 38 ms | 51 ms |
+| One step of the total (500 items) | — | 76 ms | 82 ms | 458 ms |
+| Total and every clear pair (50,000 items) | — | 8.1 s in all | — | — |
+| IDs of the other 38,000 items | — | 230 ms in all | — | — |
+
+| Statement | Database hits | Response |
+| --- | --- | --- |
+| 12,000 item IDs | 312,006 | 444,021 bytes |
+| Copies for 48 items | 5,738 | 28,629 bytes |
+| Copies for 500 items | 46,979 | 220,201 bytes |
+
+On 2026-12-23 the owner approved the target of a warm p95 of at most one second for a page, with matches found on demand. Every plan seeks an index, and the suite fails if one scans a label. The total is counted in steps of 500 items after the rows appear, and other Browse reads run between the steps.
 
 ## Decisions
 
@@ -72,7 +90,7 @@ Index the source and destination media IDs. Add the constraint and indexes in th
 ### Confirming
 
 1. Opening the confirmation sheet freezes the pairs in memory, each with a digest of its compared values. **Confirm all clear matches** freezes every clear pair for the chosen accounts, loaded or not. The sheet states the count, the accounts, the effect, and how many sources have owner corrections, because those stay on the historical record.
-2. The Browse worker, which already applies corrections, commits the pairs in chunks of at most 200. Each chunk follows [`correct`](../../crates/library/src/corrections.rs): take the library lock, check the receipt, recheck, write, advance the visible revision and commit with a receipt.
+2. The Browse worker, which already applies corrections, commits the pairs in chunks of at most 200. Each chunk follows [`correct`](../../../crates/library/src/corrections.rs): take the library lock, check the receipt, recheck, write, advance the visible revision and commit with a receipt.
 3. The recheck requires both copies to exist, the source copy to be current, the compared values to match the digest, and no newer decision on the pair. Skip a pair that fails and report it. An individual decision may name a historical source. It ends that source's active move in the same transaction, so each copy has at most one active move out of it. The library revision is unsuitable for this check because a running import changes it constantly.
 4. The same worker serves Browse, Search and Status reads, so queue one chunk at a time and let reads and **Stop** run between chunks. Show progress. After a stop, crash or restart, undecided pairs are still in the list. No job kind is added.
 
@@ -104,13 +122,13 @@ Put the rule in one shared query fragment with a `$historical` parameter and use
 | Reader | Change |
 | --- | --- |
 | Search, similarity, Traverse, Ask | Replace the fixed test. Add the copy test where an account is selected, including `scope_match` and the similarity fallback. Observed Next links in Traverse belong to one account, so test that account's copy at both ends. |
-| Themes ([P2-M20](milestone-20-theme-browser-architecture.md)) | Apply the rule to theme counts and items. |
+| Themes ([P2-M20](../../phase-2/milestone-20-theme-browser-architecture.md)) | Apply the rule to theme counts and items. |
 | Capture order | Apply it inside the index scan, before `LIMIT`, so pages stay full. The timeline scans records across all accounts and applies the selected account nodes through `in_nodes`, so that test must match a visible copy for an account node and a visible record for **All accounts**. Otherwise a moved identical file would stay listed under its old account while the tree stops counting it. `seek`, `base` and `in_filter` share the test. |
 | Date tree | Count visible copies for each account node and visible records for **All accounts**. |
 | Google Photos order | See below. |
 | Show in Browse, item details | A link to a hidden record opens its details with the badge and offers to show historical records. |
 | Duplicates, likely copies | Skip historical copies. |
-| Status, Analyze, Index, and Review in [P2-M24](milestone-24-review-architecture.md) | Always exclude historical records. Add the copy test for account scope. |
+| Status, Analyze, Index, and Review in [P2-M24](../../phase-2/milestone-24-review-architecture.md) | Always exclude historical records. Add the copy test for account scope. |
 
 **Selections decide what gets removed.** `count`, `base`, `resolve`, `date_counts`, `viewer_count` and `viewer_resolve` must use the same rule and parameter as the visible rows. Capture order resolves **Select all** in the database, so filtering only the rows would let a bulk removal delete historical records the owner never saw. `resolve` also adds explicitly selected IDs without checking any filter, so hiding historical records must drop them from the selection. Bind the parameter to the removal request.
 
@@ -126,7 +144,7 @@ Bind it to page cursors and the similarity snapshot, and restart from page one w
 
 ## Desktop
 
-Follow the project-local [qt-ui-design](../../.agents/skills/qt-ui-design/SKILL.md), [apple-design](../../.agents/skills/apple-design/SKILL.md) and [qt-qml](../../.agents/skills/qt-qml/SKILL.md) skills.
+Follow the project-local [qt-ui-design](../../../.agents/skills/qt-ui-design/SKILL.md), [apple-design](../../../.agents/skills/apple-design/SKILL.md) and [qt-qml](../../../.agents/skills/qt-qml/SKILL.md) skills.
 
 ```text
 Import or Update progress → Confirm moves and copies…
@@ -160,20 +178,21 @@ Import or Update progress → Confirm moves and copies…
 | Module | Change |
 | --- | --- |
 | New `crates/domain/src/transfers.rs`, `lib.rs` | Pair, match group, decision and command types, with grouping tests. |
-| New `crates/library/src/transfers.rs`, `lib.rs` | Match reads, decisions, undo and the historical-state function. |
+| New `crates/library/src/transfers.rs`, `transfers/decisions.rs`, `lib.rs` | Match reads, decisions, undo and the historical-state function. |
 | `crates/domain/src/library.rs`, `crates/library/src/neo4j/schema.rs` | Schema version, constraint and indexes. |
 | `crates/library/src/` `imports.rs`, `updates.rs`, `removal.rs` | Recompute, merge and cleanup. |
-| `crates/library/src/` `browse.rs`, `viewer_browse.rs`, `search.rs`, `similarity.rs`, `ask.rs`, `graph.rs`, `graph/evidence.rs`, `status.rs`, `analysis.rs`, `duplicates.rs`, and P2-M20's `themes.rs` | The shared visibility rule. |
+| `crates/library/src/` `browse.rs`, `viewer_browse.rs`, `search.rs`, `similarity.rs`, `ask.rs`, `graph.rs`, `graph/evidence.rs`, `status.rs`, `analysis.rs`, `duplicates.rs` | The shared visibility rule. |
 | `crates/domain/src/ask.rs`, `browse.rs` | The filter value in scopes and cursors. |
-| `src/browse_worker.rs`, `src/browse_controller.rs`, `src/browse_controller/`, `src/graph_controller.rs`, `src/ask_controller.rs` | Review actions, chunked commits and the shared filter value. |
-| New `qml/TransferConfirmation.qml`, `qml/TransferConfirmationSheet.qml` | The review and its confirmation. |
-| `qml/ImportProgress.qml`, `UpdateProgress.qml`, `ImportDuplicates.qml`, `BrowseDetails.qml`, `BrowseTimeline.qml`, `MainMenu.qml`, `RemoveItemSheet.qml`, `BulkRemovalSheet.qml` | Entry points, badge, history, gap rows, filter command and removal notice. |
+| `src/browse_worker.rs`, `src/browse_controller.rs`, `src/browse_controller/`, `src/graph_controller.rs`, `src/ask_controller.rs` | Review actions, chunked commits and the shared filter value. The review lives in `src/browse_controller/transfers.rs`. |
+| New `qml/TransferConfirmation.qml`, `TransferPair.qml`, `TransferSide.qml`, `TransferDecision.qml`, `TransferConfirmationSheet.qml` | The review, its rows and its confirmation. |
+| New `qml/HistoricalBadge.qml` | The **Historical record** label in every view. |
+| `qml/ImportProgress.qml`, `UpdateProgress.qml`, `ImportDuplicates.qml`, `BrowseDetails.qml`, `BrowseRow.qml`, `BrowsePanes.qml`, `SearchContent.qml`, `GraphInspector.qml`, `AskCitation.qml`, `AskTurn.qml`, `MainWindow.qml`, `MainMenu.qml`, `RemoveItemSheet.qml`, `BulkRemovalSheet.qml` | Entry points, badge, history, gap rows, filter command and removal notice. |
 | `scripts/test_suites.py` | `db-transfers`, `transfers-scale` and the new QML path. |
 
 ## Related milestones
 
-- **P2-M20** delivers Themes first. This milestone adds its filter parameter.
-- **P2-M23** registers `confirm_moves_and_copies`, `confirm_clear_transfers`, `undo_transfer` and `show_historical_records` from the [action catalog](../ux-actions.md#action-catalog).
+- **P2-M20** is not built yet. On 2026-12-23 the owner moved the Themes part of the visibility rule and its checks there.
+- **P2-M23** registers `confirm_moves_and_copies`, `confirm_clear_transfers`, `undo_transfer` and `show_historical_records` from the [action catalog](../../ux-actions.md#action-catalog).
 - **P2-M24** uses the shared visibility rule and never reviews historical records.
 - **P2-M27** includes transfer decisions and both historical flags in its corpus and restore comparison.
 
@@ -190,8 +209,8 @@ Import or Update progress → Confirm moves and copies…
 
 Use synthetic data only, with three accounts: a source, a destination, and one that shares a record with the source. Cover every [match group](#match-groups), both import orders, a partial source pass, a chain of moves, a move back, a destination that merges into its source, removal of either side, and a hidden run longer than 48 links. Change the library between freezing and committing, and lose a commit reply.
 
-Run `db-transfers`, `transfers-scale`, `db-browse`, `db-search`, `db-index`, `db-graph`, `db-ask`, `db-status`, `db-analysis`, `db-import`, `db-update`, `db-removal`, `db-upgrade`, `db-themes` and the changed desktop suites. Finish with `make check`.
+Run `db-transfers`, `transfers-scale`, `db-browse`, `db-search`, `db-index`, `db-graph`, `db-ask`, `db-status`, `db-analysis`, `db-import`, `db-update`, `db-removal`, `db-upgrade` and the changed desktop suites. Finish with `make check`.
 
 ## Documentation
 
-The [product behavior](../product-behavior.md#bulk-movement-between-accounts), [software architecture](../software-architecture.md#bulk-movement-between-accounts), [information architecture](../ux-information-architecture.md#other-destination-details), [GUI specification](../ux-gui.md#importing-and-updating-the-library), [graph GUI](../ux-graph-gui.md#browse-and-graph-links), [UX terms](../ux-terms.md#destination-components) and [action catalog](../ux-actions.md#action-catalog) already describe this design. With the implementation, remove their planned wording, correct any departures, and update the [user guide](../user-guide.md#duplicates-between-accounts), the [test suite table](../contribution-guide.md#test-data), the documentation index, the phase document and the changelog.
+The [product behavior](../../product-behavior.md#bulk-movement-between-accounts), [software architecture](../../software-architecture.md#bulk-movement-between-accounts), [information architecture](../../ux-information-architecture.md#other-destination-details), [GUI specification](../../ux-gui.md#importing-and-updating-the-library), [graph GUI](../../ux-graph-gui.md#browse-and-graph-links), [UX terms](../../ux-terms.md#destination-components) and [action catalog](../../ux-actions.md#action-catalog) describe this workflow. The [user guide](../../user-guide.md#moves-and-copies-between-accounts) explains how to use it, and the [test suite table](../../contribution-guide.md#test-data) lists its suites.

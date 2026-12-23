@@ -17,6 +17,7 @@ QtObject {
     property bool graphAvailable: false
     signal showInGraph(string media, string account)
     signal correctRequested(string media, Item source)
+    signal revealRequested(string media, string account, bool historical)
     property bool correctionsAvailable: false
 
     function refreshRemovedItems(): void {
@@ -97,6 +98,7 @@ QtObject {
             correctionsAvailable: panes.correctionsAvailable
             onCorrectRequested: (media, source) => panes.correctRequested(media, source)
             onShowInGraph: (id, account) => panes.showInGraph(id, account)
+            onRevealRequested: (media, account, historical) => panes.revealRequested(media, account, historical)
         }
     }
 }

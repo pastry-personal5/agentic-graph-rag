@@ -410,6 +410,49 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
         .value
         .unwrap();
     assert!(gap.relationships.is_empty());
+    // An observed link needs both of its account's copies. Account b's link
+    // stays when only account a moved the item.
+    fixture.query("MATCH (c:AGRCopy {key: 'n:a'}) SET c.historical = true");
+    let observed = |db: &Browse| {
+        let focus = request(
+            media("m"),
+            RelationKind::ObservedNext,
+            Direction::Outgoing,
+            12,
+        );
+        db.graph_page(focus, None).unwrap().value.unwrap()
+    };
+    let current = observed(&db);
+    assert_eq!(current.relationships.len(), 1);
+    let kept = &current.relationships[0].id;
+    let moved = next.relationships.iter().find(|r| r.id != *kept).unwrap();
+    let mut shown = fixture.browse(5);
+    shown.historical = true;
+    assert_eq!(observed(&shown).relationships, next.relationships);
+    for (db, relation, found) in [
+        (&db, kept, true),
+        (&db, &moved.id, false),
+        (&shown, &moved.id, true),
+    ] {
+        let evidence = db
+            .graph_evidence(relation, EvidenceGroup::Citations, None)
+            .unwrap();
+        assert_eq!(evidence.value.flatten().is_some(), found);
+    }
+    // 'h' is historical, so a link to it shows only with the filter on.
+    fixture.query("MATCH (h:AGRMedia {id: 'h'}) CREATE (:AGRCopy {key: 'h:a', account_id: 'a', media_id: 'h', historical: true})-[:AGR_COPY_OF]->(h)");
+    let focus = request(
+        media("n"),
+        RelationKind::ObservedNext,
+        Direction::Outgoing,
+        12,
+    );
+    for (db, links) in [(&db, 0), (&shown, 1)] {
+        let page = db.graph_page(focus.clone(), None).unwrap().value.unwrap();
+        assert_eq!(page.relationships.len(), links);
+    }
+    fixture.query("MATCH (c:AGRCopy {key: 'h:a'}) DETACH DELETE c");
+    fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
     assert!(matches!(
         gap.focus,
         Some(Node::Media(MediaNode {

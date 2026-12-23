@@ -23,7 +23,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 
 ## Action catalog
 
-**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, **Ask about this item**, the Review setup and undo commands, and the **Confirm moves and copies** and historical-record commands describe planned workflows. **Open Review** already opens the placeholder.
+**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, **Ask about this item**, and the Review setup and undo commands describe planned workflows. **Open Review** already opens the placeholder.
 
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|

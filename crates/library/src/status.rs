@@ -43,7 +43,7 @@ impl Browse {
                         THEN m.capture_place END, '') AS place,
                     COLLECT {{
                         MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy)
-                        WHERE c.account_id IS NOT NULL
+                        WHERE c.account_id IS NOT NULL AND NOT coalesce(c.historical,false)
                         RETURN DISTINCT c.account_id
                     }} AS accounts
                  WITH m, evidence, analysis_waiting, thumbnail, photo, accounts,
@@ -345,6 +345,18 @@ mod tests {
         assert_eq!(with_shared.accounts[0].counts.analysis_triples, 3);
         assert_eq!(with_shared.accounts[1].counts.analysis_triples, 3);
         assert_eq!(with_shared.accounts[2].counts.analysis_triples, 0);
+
+        // An identical file that moved counts only where it is current.
+        fixture
+            .query("MATCH (c:AGRCopy {media_id:'shared', account_id: 'a'}) SET c.historical=true");
+        let moved = fixture.browse(3).status_coverage().unwrap();
+        assert_eq!(moved.unique, with_shared.unique);
+        assert_eq!(
+            moved.accounts[0].counts.total + 1,
+            with_shared.accounts[0].counts.total
+        );
+        assert_eq!(moved.accounts[1].counts, with_shared.accounts[1].counts);
+        fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
 
         let reader = fixture.browse(3);
         let changed = std::cell::Cell::new(false);

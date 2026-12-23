@@ -3,7 +3,7 @@
 
 use crate::{
     Failure,
-    browse::{Browse, DESCRIPTION, Observed, TITLE},
+    browse::{Browse, DESCRIPTION, Observed, TITLE, visible},
     corrections::PLACE,
 };
 use agr_domain::ask::{
@@ -13,9 +13,11 @@ use serde_json::{Value, json};
 
 fn held(media: &str) -> String {
     format!(
-        "NOT coalesce({media}.historical,false) AND EXISTS {{
+        "{} AND EXISTS {{
         MATCH ({media})<-[:AGR_COPY_OF]-(copy:AGRCopy)
-        WHERE $account IS NULL OR copy.account_id = $account }}"
+        WHERE ($account IS NULL OR copy.account_id = $account) AND {} }}",
+        visible(media),
+        visible("copy")
     )
 }
 
@@ -66,6 +68,7 @@ fn media_projection(media: &str) -> String {
         date:coalesce(left({media}.local_time,10), CASE WHEN {media}.capture_ms IS NOT NULL
             THEN toString(date(datetime({{epochMillis:{media}.capture_ms,timezone:$zone}}))) END),
         thumbnail:{media}.thumbnail, recipe:{media}.thumbnail_recipe, bytes:{media}.thumbnail_bytes,
+        historical:coalesce({media}.historical,false),
         title:coalesce({media}.owner_title,head(COLLECT {{
             MATCH (g:AGRGeneratedText {{id:{media}.current_title_id}}) RETURN g.text }}))}}"
     )
@@ -201,6 +204,9 @@ impl Browse {
         scope: &Scope,
         after: Option<&str>,
     ) -> Result<Observed<Evidence>, Failure> {
+        if self.historical != scope.historical {
+            return Err(Failure::Protocol);
+        }
         self.consistent(|db| db.read_ask(plan, scope, after))
     }
 
@@ -657,6 +663,7 @@ mod tests {
             anchor: None,
             zone: "UTC".into(),
             reference_date: "2026-12-20".into(),
+            historical: false,
         };
         let plan=Plan::parse(r#"{"operation":"count","claims":[{"predicate":"depicts","kind":"thing","value":"kayak"}]}"#).unwrap();
         let first = db.ask_page(&plan, &scope, None).unwrap().value;
@@ -858,6 +865,31 @@ mod tests {
             vec!["m15", "m16"]
         );
         assert_eq!(tied.coverage.total, 10);
+        // Account a moved an identical file to b, so only a's scope loses it.
+        fixture.query("MATCH (m:AGRMedia {id:'m13'}) CREATE (:AGRCopy {key:'m13:b',account_id:'b',media_id:m.id})-[:AGR_COPY_OF]->(m)");
+        let everywhere = db.ask_page(&latest, &all, None).unwrap().value.coverage;
+        fixture.query("MATCH (c:AGRCopy {key:'m13:a'}) SET c.historical=true");
+        let total = |db: &Browse, scope: &Scope| {
+            db.ask_page(&latest, scope, None)
+                .unwrap()
+                .value
+                .coverage
+                .total
+        };
+        assert_eq!(total(&db, &scope), 9);
+        assert_eq!(total(&db, &all), everywhere.total);
+        let shown_scope = Scope {
+            historical: true,
+            ..scope.clone()
+        };
+        assert_eq!(
+            db.ask_page(&latest, &shown_scope, None).err(),
+            Some(Failure::Protocol)
+        );
+        let mut shown = fixture.browse(1);
+        shown.historical = true;
+        assert_eq!(total(&shown, &shown_scope), 11);
+        fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
 
         let attempt = db.begin_question_attempt("request", "plan").unwrap();
         db.settle_question_attempt(&attempt, "answered").unwrap();

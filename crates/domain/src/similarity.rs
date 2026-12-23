@@ -155,7 +155,7 @@ pub struct RankedSnapshot {
     pub account: Option<String>,
     pub cutoff: Cutoff,
     pub page_size: usize,
-    pub session: u64,
+    pub epoch: u64,
     pub revision: u64,
     pub index_epoch: u64,
     pub ranking: Ranking,

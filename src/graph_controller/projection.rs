@@ -43,6 +43,7 @@ fn node_value(node: &Node, epoch: u64, preferred: &str) -> Value {
         Node::Media(media) => json!({
             "key": key, "media": media.position.id, "kind": media.kind, "title": media.title,
             "time": media.local_time,
+            "historical": !media.accounts.is_empty() && media.accounts.iter().all(|account| account.historical),
             "account": media.accounts.iter().find(|account| account.id == preferred)
                 .or_else(|| media.accounts.first()).map(|account| &account.id),
             "image": crate::browse_images::source(epoch, media.thumbnail.as_ref()),

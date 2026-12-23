@@ -3,7 +3,7 @@
 use crate::{
     Failure,
     analysis::{DESCRIBED, WAITING},
-    browse::{Browse, Observed, read_row, row_fields},
+    browse::{Browse, Observed, read_row, row_fields, visible},
 };
 use agr_domain::graph::{
     AnalysisState, Availability, Coverage, Cursor, Direction, EntityNode, Filters, GROUPS,
@@ -29,7 +29,7 @@ impl Browse {
             if cursor.is_some_and(|cursor| {
                 cursor.request != request
                     || cursor.library != db.binding.library_id
-                    || cursor.session != db.session
+                    || cursor.epoch != db.epoch()
                     || cursor.revision != revision
             }) {
                 return Ok(None);
@@ -40,7 +40,7 @@ impl Browse {
                 Some(Cursor {
                     request: request.clone(),
                     library: db.binding.library_id.clone(),
-                    session: db.session,
+                    epoch: db.epoch(),
                     revision,
                     after: rows.last().ok_or(Failure::Protocol)?.1.clone(),
                     similarity: None,
@@ -198,6 +198,8 @@ impl Browse {
         Ok(groups)
     }
 
+    /// How much Analyze and Index have covered. They never read historical
+    /// records, whatever the view shows.
     pub fn graph_coverage(&self) -> Result<Observed<Option<Coverage>>, Failure> {
         let read = self.consistent(|db| {
             let rows = db.query(
@@ -252,7 +254,7 @@ impl Browse {
         }
         if cursor.is_some_and(|c| {
             c.request != request
-                || c.session != self.session
+                || c.epoch != self.epoch()
                 || c.library != self.binding.library_id
                 || c.revision != revision
                 || c.similarity.is_none()
@@ -342,7 +344,7 @@ impl Browse {
             next: page.next.map(|token| Cursor {
                 request,
                 library: self.binding.library_id.clone(),
-                session: self.session,
+                epoch: self.epoch(),
                 revision,
                 after: PagePosition {
                     namespace: String::new(),
@@ -388,9 +390,9 @@ impl Browse {
         let mut nodes = BTreeMap::new();
         if !media.is_empty() {
             let rows = self.query(
-                &format!("MATCH (m:AGRMedia) WHERE m.id IN $ids AND NOT coalesce(m.historical, false)
+                &format!("MATCH (m:AGRMedia) WHERE m.id IN $ids AND {}
                     RETURN {{row: {}, state: CASE WHEN {DESCRIBED} THEN CASE WHEN {WAITING} THEN 'analysis' ELSE 'analyzed' END
-                    ELSE 'description' END}} AS result", row_fields()),
+                    ELSE 'description' END}} AS result", visible("m"), row_fields()),
                 json!({"ids": media}),
             )?;
             for row in rows {
@@ -416,12 +418,12 @@ impl Browse {
         }
         if !entities.is_empty() {
             let rows = self.query(
-                "MATCH (v:AGRClaimValue) WHERE v.key IN $ids AND EXISTS {
-                    MATCH (v)<-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_OF]->(m:AGRMedia)
-                    WHERE NOT coalesce(c.rejected, false) AND NOT coalesce(m.historical, false)
+                &format!("MATCH (v:AGRClaimValue) WHERE v.key IN $ids AND EXISTS {{
+                    MATCH (v)<-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                    WHERE NOT coalesce(c.rejected, false) AND {}
                     MATCH (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue)
-                }
-                RETURN v {.key, .kind, text:coalesce(v.owner_name, v.text), owner_name:v.owner_name IS NOT NULL, .identity_context} AS result",
+                }}
+                RETURN v {{.key, .kind, text:coalesce(v.owner_name, v.text), owner_name:v.owner_name IS NOT NULL, .identity_context}} AS result", visible("m")),
                 json!({"ids": entities}),
             )?;
             for row in rows {
@@ -454,6 +456,24 @@ pub(super) fn stable<T>(read: Observed<T>) -> Observed<Option<T>> {
         observed: read.observed,
         value: (read.started == read.observed).then_some(read.value),
     }
+}
+
+/// An observed link between `m` and `n` belongs to the account of source `a`,
+/// so it shows only while that account's copies at both ends do.
+pub(super) fn observed_ends() -> String {
+    let held = |media| {
+        format!(
+            "EXISTS {{ MATCH ({media})<-[:AGR_COPY_OF]-(copy:AGRCopy {{account_id: a.account_id}}) WHERE {} }}",
+            visible("copy")
+        )
+    };
+    format!(
+        "{} AND {} AND {} AND {}",
+        visible("m"),
+        visible("n"),
+        held("m"),
+        held("n")
+    )
 }
 
 fn page_parameters(request: &Request, cursor: Option<&Cursor>) -> Value {
@@ -490,9 +510,10 @@ fn statement(request: &Request, existence: bool) -> Option<String> {
                     "", "CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END", "coalesce(subject.key, m.id)", "subject.kind"),
                 (NodeId::Media(_), Direction::Incoming) => return None,
             };
+            let shown = visible("m");
             let base = format!("{pattern}
                 OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
-                WITH c, m, v, subject WHERE NOT coalesce(c.rejected, false) AND NOT coalesce(m.historical, false) {direction_filter}
+                WITH c, m, v, subject WHERE NOT coalesce(c.rejected, false) AND {shown} {direction_filter}
                 AND NOT c.predicate IN $predicates
                 AND ({category} IS NULL OR NOT {category} IN $categories OR coalesce({neighbor} = $root, false))");
             if existence {
@@ -527,7 +548,7 @@ fn statement(request: &Request, existence: bool) -> Option<String> {
             };
             let base = format!("{pattern}
                 WHERE a.kind = 'viewer' AND b.kind = 'viewer' AND a.account_id = b.account_id AND m.id <> n.id
-                  AND NOT coalesce(m.historical, false) AND NOT coalesce(n.historical, false)");
+                  AND {}", observed_ends());
             if existence {
                 return Some(format!("{base} RETURN 1 AS result LIMIT $limit"));
             }

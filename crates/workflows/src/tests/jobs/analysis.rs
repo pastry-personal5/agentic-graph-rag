@@ -250,6 +250,7 @@ fn disposable_neo4j_analyzes_photos() {
         anchor: None,
         zone: "UTC".into(),
         reference_date: "2026-12-21".into(),
+        historical: false,
     };
     let page = db.ask_page(&plan, &scope, None).unwrap().value;
     assert_eq!(page.coverage.total, 1);
@@ -782,6 +783,31 @@ fn check_analysis_reanalysis(
     );
     assert!(!store.publish(&lease, &attempt.id).unwrap());
     assert_eq!(findings(), 2);
+
+    // Work queued before a move is skipped without a call.
+    let request = store
+        .analysis_request(Some("b".into()), true, "analysis-moved".into(), 2)
+        .unwrap();
+    store.add(&request).unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    let lease = store.lease(&claim, 1).unwrap().remove(0);
+    // A moved photo's old record can't support the photo it became.
+    let supported = || {
+        let input = store.analysis_input(&lease).unwrap().unwrap();
+        input.fields.iter().any(|field| field.media == "second")
+    };
+    assert!(supported());
+    fixture.query("MATCH (m:AGRMedia {id: 'second'}) SET m.historical = true");
+    assert!(!supported());
+    fixture.query("MATCH (m:AGRMedia {id: 'second'}) REMOVE m.historical");
+    fixture.query("MATCH (c:AGRCopy {key: 'first:b'}) SET c.historical = true");
+    assert!(store.analysis_input(&lease).unwrap().is_none());
+    assert!(store.reserve(&lease, true, 2).is_err());
+    store.finish_analysis(&claim).unwrap();
+    let moved = store.job(&claim.job_id).unwrap().unwrap();
+    assert_eq!((moved.calls.used, moved.analysis.unwrap().skipped), (0, 1));
+    assert_eq!(store.analysis_estimate(Some("b")).unwrap()["photos"], 0);
+    fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
 
     fixture.query(
         "MATCH (m:AGRMedia {id: 'first'})<-[:AGR_CLAIM_OF]-(old:AGRClaim {predicate: 'depicts', effective: true})

@@ -85,6 +85,16 @@ fn disposable_neo4j_searches_current_library() {
     assert_eq!(ids(&video), ["02"]);
     assert_eq!(video.rows[0].kind, "video");
     assert_eq!(ids(&read(&db, "Jeju", None, None).unwrap()), ["03"]);
+    // 05 is historical everywhere, and 03 only in account a.
+    fixture.query("MATCH (c:AGRCopy) WHERE c.key IN ['03:a', '05:a'] SET c.historical = true");
+    let mut shown = fixture.browse(5);
+    shown.historical = true;
+    assert!(ids(&read(&db, "Jeju", Some("a"), None).unwrap()).is_empty());
+    assert_eq!(ids(&read(&shown, "Jeju", Some("a"), None).unwrap()), ["03"]);
+    let page = read(&shown, "tea", None, None).unwrap();
+    assert!(ids(&page).contains(&"05"));
+    assert!(read(&db, "tea", None, page.next.as_ref()).is_none());
+    fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
     for input in [
         "Wuli",
         "len",

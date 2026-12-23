@@ -26,8 +26,16 @@ pub const PAGE_SIZE: usize = 48;
 const ACCOUNTS: &str = "accounts: COLLECT {
     MATCH (m)<-[:AGR_COPY_OF]-(held:AGRCopy)
     MATCH (a:AGRAccount {id: held.account_id})
-    RETURN a {.id, .address, .imported}
+    RETURN a {.id, .address, .imported, historical: coalesce(held.historical, false)}
 }";
+
+/// Whether readers show `node`, which is an item or one account's copy of it.
+/// Every view uses this rule. A view of one account tests its copy, because an
+/// item stays current while any account's copy is. `Browse::guarded` binds the
+/// parameter.
+pub(super) fn visible(node: &str) -> String {
+    format!("($historical OR NOT coalesce({node}.historical, false))")
+}
 
 pub(super) const TITLE: &str = "title: coalesce(m.owner_title, head(COLLECT {
     MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text
@@ -55,7 +63,7 @@ const FINDINGS: &str = "findings: COLLECT {
 pub(super) fn row_fields() -> String {
     format!(
         "m {{.id, .filename, .kind, .capture_ms, .local_time,
-            .thumbnail, .thumbnail_recipe, .thumbnail_bytes, {TITLE}, {ACCOUNTS}}}"
+            .thumbnail, .thumbnail_recipe, .thumbnail_bytes, .historical, {TITLE}, {ACCOUNTS}}}"
     )
 }
 
@@ -65,6 +73,8 @@ pub struct Browse {
     pub(super) vector_observation: std::sync::Mutex<(Option<crate::neo4j::VectorIndexState>, u64)>,
     /// Capture-order reads return only items in these date tree nodes.
     pub filter: Option<DateFilter>,
+    /// Whether reads include the records that confirmed moves left behind.
+    pub historical: bool,
 }
 
 /// Selected capture date tree nodes and the time zone that dates items
@@ -84,12 +94,14 @@ fn date(m: &str) -> String {
     )
 }
 
-/// Whether an item falls in any node of `$nodes`.
+/// Whether any node of `$nodes` shows an item. An account's node shows the
+/// item only while that account's own copy is visible.
 fn in_nodes(m: &str) -> String {
-    let date = date(m);
+    let (date, item, copy) = (date(m), visible(m), visible("c"));
     format!(
         "ANY(node IN $nodes WHERE
-            (node.account IS NULL OR node.account IN [({m})<-[:AGR_COPY_OF]-(c:AGRCopy) | c.account_id])
+            CASE WHEN node.account IS NULL THEN {item}
+                ELSE node.account IN [({m})<-[:AGR_COPY_OF]-(c:AGRCopy) WHERE {copy} | c.account_id] END
             AND CASE WHEN node.unknown THEN {date} IS NULL
                 ELSE node.prefix = '' OR {date} STARTS WITH node.prefix END)"
     )
@@ -136,6 +148,7 @@ impl Connection {
             session,
             vector_observation: std::sync::Mutex::default(),
             filter: None,
+            historical: false,
         })
     }
 }
@@ -147,6 +160,12 @@ impl Browse {
 
     pub fn with_exchange_removals<T>(&self, read: impl FnOnce() -> T) -> Result<T, Failure> {
         self.binding.with_exchange_removals(read)
+    }
+
+    /// What cursors bind besides their own scope: the session and the
+    /// historical filter. Changing either restarts paging.
+    pub(super) fn epoch(&self) -> u64 {
+        self.session * 2 + u64::from(self.historical)
     }
 
     pub fn root(&self) -> &Path {
@@ -212,6 +231,7 @@ impl Browse {
         params["library"] = json!(self.binding.library_id);
         params["schema"] = json!(SCHEMA_VERSION);
         params["database"] = json!(self.binding.database_id());
+        params["historical"] = json!(self.historical);
         // Graph and database identity are checked in the same statement as the
         // read. The surrounding revision reads catch an invalidated binding.
         format!(
@@ -237,7 +257,7 @@ impl Browse {
         let (direction, position) = match cursor {
             Some(cursor)
                 if cursor.library_id == self.binding.library_id
-                    && cursor.session == self.session
+                    && cursor.epoch == self.epoch()
                     && cursor.account_id.as_deref() == scope =>
             {
                 if cursor.order != CursorOrder::Capture {
@@ -268,6 +288,7 @@ impl Browse {
             Located::Found(row) => {
                 Located::Found(self.around_position(scope, &row.position, Some(row.clone()))?)
             }
+            Located::Hidden => Located::Hidden,
             Located::OutsideAccount => Located::OutsideAccount,
             Located::Missing => Located::Missing,
         })
@@ -295,7 +316,7 @@ impl Browse {
     fn make_page(&self, scope: Option<&str>, rows: Vec<Row>, later: bool, earlier: bool) -> Page {
         let cursor = |direction, row: &Row| Cursor {
             library_id: self.binding.library_id.clone(),
-            session: self.session,
+            epoch: self.epoch(),
             account_id: scope.map(str::to_owned),
             direction,
             position: row.position.clone(),
@@ -386,9 +407,22 @@ impl Browse {
             ),
             json!({"id": id}),
         )?;
-        locate(rows, scope, read_row)
+        Ok(match locate(rows, scope, read_row)? {
+            Located::Found(row) if !self.historical && row.historical_in(scope) => Located::Hidden,
+            located => located,
+        })
     }
 
+    /// An open item after the view changed. One that the date filter leaves
+    /// out is still in the library, so it is hidden and not missing.
+    pub fn find_shown(&self, scope: Option<&str>, id: &str) -> Result<Located<Row>, Failure> {
+        Ok(match self.find_row(scope, id)? {
+            Located::Found(_) if !self.in_filter(id)? => Located::Hidden,
+            located => located,
+        })
+    }
+
+    /// Details open for a hidden item too, so a link to it can explain itself.
     pub fn details(&self, scope: Option<&str>, id: &str) -> Result<Located<Details>, Failure> {
         let rows = self.query(
             &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {TITLE}, {DESCRIPTION}, {FINDINGS}, {ACCOUNTS}}} AS result"),
@@ -478,6 +512,8 @@ impl Browse {
                 duration_ms: value["duration_ms"].as_i64(),
                 poster_ms: value["thumbnail_frame_ms"].as_i64(),
                 findings: findings(&value["findings"])?,
+                transfers: self.transfer_history(id)?,
+                returns: self.transfer_returns(&[id.to_owned()])?,
             })
         })
     }
@@ -485,9 +521,7 @@ impl Browse {
     pub fn count(&self, scope: Option<&str>, selection: &Selection) -> Result<u64, Failure> {
         let mut count = match &selection.base {
             SelectionBase::Explicit => 0,
-            SelectionBase::Single(id) => {
-                u64::from(matches!(self.find_row(scope, id)?, Located::Found(_)))
-            }
+            SelectionBase::Single(id) => self.shown(scope, &[id])?.len() as u64,
             SelectionBase::All => number(&self.base(scope, None, false)?)?,
             SelectionBase::Range { low, high } => {
                 number(&self.base(scope, Some((low, high)), false)?)?
@@ -495,18 +529,7 @@ impl Browse {
         };
         // Overrides are looked up by unique ID. They never expand the scope.
         for ids in selection.overrides.keys().collect::<Vec<_>>().chunks(256) {
-            let rows = self.query(
-                "UNWIND $ids AS requested
-                 MATCH (m:AGRMedia {id: requested})
-                 WHERE $account IS NULL OR EXISTS { (:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m) }
-                 RETURN {id: m.id, instant: m.capture_ms} AS result",
-                json!({"ids": ids, "account": scope}),
-            )?;
-            for row in rows {
-                let key = Position {
-                    id: string(&row[0]["id"])?,
-                    instant_ms: row[0]["instant"].as_i64(),
-                };
+            for key in self.shown(scope, ids)? {
                 match (
                     selection.includes_by_default(&key),
                     selection.contains(&key),
@@ -520,28 +543,66 @@ impl Browse {
         Ok(count)
     }
 
-    /// The items in a selection, as media IDs. Overrides add or drop IDs
-    /// without checking the filter, since they come from visible rows.
+    /// Which of these items the current view shows.
+    fn shown(&self, scope: Option<&str>, ids: &[&String]) -> Result<Vec<Position>, Failure> {
+        let mut params = json!({"ids": ids, "account": scope});
+        let predicate = match (&self.filter, scope) {
+            (Some(filter), None) => {
+                filter.params(&mut params);
+                in_nodes("m")
+            }
+            (_, None) => visible("m"),
+            (_, Some(_)) => format!(
+                "EXISTS {{ MATCH (copy:AGRCopy {{key: m.id + ':' + $account}})-[:AGR_COPY_OF]->(m) WHERE {} }}",
+                visible("copy")
+            ),
+        };
+        self.query(
+            &format!(
+                "UNWIND $ids AS requested MATCH (m:AGRMedia {{id: requested}}) WHERE {predicate}
+                 RETURN {{id: m.id, instant: m.capture_ms}} AS result"
+            ),
+            params,
+        )?
+        .iter()
+        .map(|row| {
+            Ok(Position {
+                id: string(&row[0]["id"])?,
+                instant_ms: row[0]["instant"].as_i64(),
+            })
+        })
+        .collect()
+    }
+
+    /// The items in a selection, as media IDs. An ID that the view no longer
+    /// shows is dropped, so a hidden item can't be removed with the rest.
     pub fn resolve(
         &self,
         scope: Option<&str>,
         selection: &Selection,
     ) -> Result<Vec<String>, Failure> {
+        let mut chosen: Vec<&String> = Vec::new();
         let mut ids: BTreeSet<String> = match &selection.base {
             SelectionBase::Explicit => BTreeSet::new(),
-            SelectionBase::Single(id) => BTreeSet::from([id.clone()]),
+            SelectionBase::Single(id) => {
+                chosen.push(id);
+                BTreeSet::new()
+            }
             SelectionBase::All => strings(&self.base(scope, None, true)?)?,
             SelectionBase::Range { low, high } => {
                 strings(&self.base(scope, Some((low, high)), true)?)?
             }
         };
-        for (id, &included) in &selection.overrides {
-            if included {
-                ids.insert(id.clone());
-            } else {
-                ids.remove(id);
-            }
+        chosen.extend(
+            selection
+                .overrides
+                .iter()
+                .filter_map(|(id, &included)| included.then_some(id)),
+        );
+        for chosen in chosen.chunks(256) {
+            ids.extend(self.shown(scope, chosen)?.into_iter().map(|key| key.id));
         }
+        ids.retain(|id| selection.overrides.get(id) != Some(&false));
         Ok(ids.into_iter().collect())
     }
 
@@ -580,10 +641,13 @@ impl Browse {
             &format!(
                 "MATCH (m:AGRMedia)
                  WITH m, {} AS date
-                 UNWIND [null] + [(m)<-[:AGR_COPY_OF]-(c:AGRCopy) | c.account_id] AS account
+                 UNWIND CASE WHEN {} THEN [null] ELSE [] END
+                     + [(m)<-[:AGR_COPY_OF]-(c:AGRCopy) WHERE {} | c.account_id] AS account
                  WITH account, date, count(*) AS items
                  RETURN {{account: account, date: date, count: items}} AS result",
-                date("m")
+                date("m"),
+                visible("m"),
+                visible("c"),
             ),
             json!({"zone": zone}),
         )?;
@@ -629,8 +693,8 @@ impl Browse {
             String::new()
         };
         let dated = match (&self.filter, scope) {
-            (Some(_), None) => format!("AND {}", in_nodes("m")),
-            _ => String::new(),
+            (Some(_), None) => in_nodes("m"),
+            _ => visible("m"),
         };
         let result = if ids {
             format!("collect({id})")
@@ -649,7 +713,7 @@ impl Browse {
         }
         let rows = self.query(
             &format!(
-                "MATCH (m:{label}) WHERE {account} {bounds} {dated} RETURN {result} AS result"
+                "MATCH (m:{label}) WHERE {account} {bounds} AND {dated} RETURN {result} AS result"
             ),
             params,
         )?;
@@ -723,10 +787,12 @@ impl Segment {
         // dates if large libraries make that slow.
         // Capture order filters all accounts only: account nodes do the
         // scoping.
-        let dated = in_nodes("n");
-        if filtered && !scoped {
-            filter.push(dated.as_str());
-        }
+        let shown = if filtered && !scoped {
+            in_nodes("n")
+        } else {
+            visible("n")
+        };
+        filter.push(shown.as_str());
         let sort = properties
             .iter()
             .map(|name| format!("n.{name} {order}"))
@@ -798,6 +864,7 @@ pub(super) fn read_row(value: &Value) -> Result<Row, Failure> {
         kind: string(&value["kind"])?,
         local_time: optional_string(&value["local_time"]),
         thumbnail: thumbnail(),
+        historical: value["historical"] == true,
     })
 }
 
@@ -808,6 +875,7 @@ fn accounts<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Vec<AccountOp
                 id: string(&value["id"])?,
                 address: string(&value["address"])?,
                 imported: value["imported"].as_bool().unwrap_or_default(),
+                historical: value["historical"] == true,
             })
         })
         .collect::<Result<Vec<_>, Failure>>()?;

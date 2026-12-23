@@ -238,6 +238,13 @@ ScrollView {
                         onFocusLeft: heading.forceActiveFocus()
                     }
                     ShellButton {
+                        objectName: "confirmMovesAndCopiesButton"
+                        visible: root.job?.state === "done"
+                        enabled: root.available
+                        text: qsTr("Confirm moves and copies…")
+                        onClicked: root.commandRequested("confirm_moves_and_copies", root.job)
+                    }
+                    ShellButton {
                         objectName: "continueWithoutCapturePlacesButton"
                         visible: root.job?.state === "stopped" && (root.job.reason?.startsWith("place_") ?? false)
                         enabled: root.available

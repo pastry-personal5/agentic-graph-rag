@@ -72,6 +72,7 @@ SUITES = {
     "qml-graph": Suite("qml", ("tst_Graph.qml",), ("qml/Graph", "qml/graph-labels.js", "tests/tst_Graph.qml"), "Qt Quick"),
     "qml-ask": Suite("qml", ("tst_Ask.qml",), ("qml/Ask", "tests/tst_Ask.qml"), "Qt Quick"),
     "ask": Suite("core", ("ask::", "execution::ask_tests::"), ("crates/domain/src/ask.rs", "crates/workflows/src/ask.rs", "crates/library/src/ask.rs", "crates/ai/src/execution.rs"), "Rust only"),
+    "qml-transfers": Suite("qml", ("tst_TransferConfirmation.qml",), ("qml/Transfer", "qml/HistoricalBadge", "tests/tst_TransferConfirmation.qml"), "Qt Quick"),
     "qml-search": Suite("qml", ("tst_LibrarySearch.qml",), ("qml/Search", "qml/BulkRemovalSheet", "tests/tst_LibrarySearch.qml"), "Qt Quick"),
     "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
     "qml-import": Suite("qml", ("tst_ImportJobs.qml",), ("qml/Import", "qml/Job", "qml/GoogleAccountField", "qml/CapturePlaceSheet", "tests/tst_ImportJobs.qml"), "Qt Quick"),
@@ -108,7 +109,9 @@ database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-
 database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
 database("search-scale", "disposable_neo4j_measures_photo_search", "", "expensive-db")
-database("db-browse", "disposable_neo4j_browses_capture_time", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
+database("db-browse", "disposable_neo4j_browses_capture_time disposable_neo4j_hides_historical_records", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
+database("db-transfers", "disposable_neo4j_matches_transfers disposable_neo4j_records_transfers", "crates/library/src/transfers crates/domain/src/transfers.rs crates/library/src/duplicates.rs")
+database("transfers-scale", "disposable_neo4j_measures_transfers", "", "expensive-db")
 database("db-update", "disposable_neo4j_updates_the_library", "crates/library/src/updates crates/library/src/sessions src/library_tests/update src/viewer_playback src/library_update crates/domain/src/update")
 database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
@@ -331,11 +334,13 @@ class Run:
                         if suite.level == "live":
                             result = self.execute(command, log, failures)
                         else:
-                            with disposable_neo4j(log) as (env, root):
+                            # Pin the statistics that a large import leaves behind.
+                            extra = "db.index_sampling.background_enabled=false\n" if name == "transfers-scale" else ""
+                            with disposable_neo4j(log, extra) as (env, root):
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "14-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "15-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

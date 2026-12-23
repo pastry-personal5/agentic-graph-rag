@@ -43,6 +43,10 @@ mod ffi {
         fn enter(self: Pin<&mut GraphController>, revision: &QString);
 
         #[qinvokable]
+        #[cxx_name = "setHistorical"]
+        fn set_historical(self: Pin<&mut GraphController>, shown: bool);
+
+        #[qinvokable]
         fn open(self: Pin<&mut GraphController>, media: &QString, account: &QString);
 
         #[qinvokable]
@@ -207,6 +211,8 @@ struct Snapshot {
 #[derive(Default)]
 pub struct GraphControllerRust {
     library: String,
+    /// Whether reads include historical records.
+    historical: bool,
     session: u64,
     revision: Option<u64>,
     generation: u64,
@@ -250,13 +256,27 @@ impl ffi::GraphController {
         let session = self.session + 1;
         let mode = self.mode;
         let filters = self.filters.clone();
+        let historical = self.historical;
         let mut state = GraphControllerRust::default();
+        state.historical = historical;
         state.library = library;
         state.session = session;
         state.mode = mode;
         state.filters = filters;
         *self.as_mut().rust_mut() = state;
         self.view_changed();
+    }
+
+    /// Show or hide the records that confirmed moves left behind.
+    fn set_historical(mut self: Pin<&mut Self>, shown: bool) {
+        if self.historical == shown {
+            return;
+        }
+        self.as_mut().rust_mut().historical = shown;
+        // Until the first read there is nothing to read again.
+        if let Some(revision) = self.revision {
+            self.restart(revision);
+        }
     }
 
     fn enter(mut self: Pin<&mut Self>, revision: &QString) {
@@ -705,6 +725,7 @@ impl ffi::GraphController {
             state.generation += 1;
             let generation = state.generation;
             let session = state.session;
+            let historical = state.historical;
             let library = state.library.clone();
             let sent = SENDER.with(|sender| {
                 sender.borrow().as_ref().is_some_and(|sender| {
@@ -712,6 +733,7 @@ impl ffi::GraphController {
                         .send(Job {
                             library,
                             session,
+                            historical,
                             receiver,
                             generation,
                             lane: lane.clone(),

@@ -194,6 +194,12 @@ Native.MenuBar {
         title: qsTr("View")
 
         Native.MenuItem {
+            text: root.shell.historicalShown ? qsTr("Hide historical records") : qsTr("Show historical records")
+            enabled: root.shell.mainCommandsAvailable && root.shell.historicalAvailable
+            onTriggered: root.shell.run("show_historical_records", null)
+        }
+        Native.MenuSeparator {}
+        Native.MenuItem {
             text: qsTr("Show Activity")
             enabled: root.shell.mainCommandsAvailable
             onTriggered: root.shell.run("show_activity", null)

@@ -124,11 +124,11 @@ Select text and visual providers after the research and owner review. Deliver me
 
 ### P2-M22 — Confirm Moves and Copies
 
-Status: Planned
+Status: Done
 
-Confirm likely cross-account transfers in batches, with undo, and preserve both accounts' history. Track historical state on each account's copy and apply one visibility rule across Browse, Search, Themes, Traverse, and Ask before Review depends on it. [Owner decisions](milestone-22-confirm-moves-and-copies-overview.md#owner-decisions)
+Implemented batch confirmation of cross-account moves and copies, with undo, and kept both accounts' history. Each account's copy has its own historical state, and one visibility rule applies across Browse, Search, Traverse and Ask. P2-M20 applies it to Themes. `make check`, the database suites and the native Peekaboo walkthrough passed, and the owner approved the results. [Owner decisions](../archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md#owner-decisions)
 
-[Overview](milestone-22-confirm-moves-and-copies-overview.md) · [Architecture](milestone-22-confirm-moves-and-copies-architecture.md)
+[Overview](../archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md) · [Evidence](../archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md#implementation-evidence) · [Architecture](../archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md)
 
 ### P2-M23 — Keyboard Shortcuts
 

@@ -21,6 +21,7 @@ ColumnLayout {
     signal goToIndex()
     signal showInGraph(string media, string account)
     signal correctRequested(string media, Item source)
+    signal revealRequested(string media, string account, bool historical)
     property bool correctionsAvailable: false
     required property bool canRemove
     readonly property string graphMedia: details.graphMedia
@@ -175,5 +176,6 @@ ColumnLayout {
         correctionsAvailable: root.correctionsAvailable
         onCorrectRequested: (media, source) => root.correctRequested(media, source)
         onShowInGraph: (id, account) => root.showInGraph(id, account)
+        onRevealRequested: (media, account, historical) => root.revealRequested(media, account, historical)
     }
 }

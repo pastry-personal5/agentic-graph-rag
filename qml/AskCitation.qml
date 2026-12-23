@@ -52,6 +52,10 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 font.bold: true
             }
+            HistoricalBadge {
+                Layout.leftMargin: 24
+                photo: root.citation.media
+            }
             Label {
                 objectName: "askCitationFrameTime"
                 Layout.leftMargin: 24

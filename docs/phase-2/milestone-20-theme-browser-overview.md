@@ -54,7 +54,7 @@ Acceptance:
 
 - [ ] On disposable Neo4j, verify that separate graph nodes with the same label form one theme, that counts are distinct canonical items and equal the number of listed items, and that letter case, word forms, non-English labels and the two-item minimum behave as decided.
 - [ ] Verify owner corrections: a rejected or replaced finding leaves its old theme, an added or replacement finding joins the right one, a shared rename moves every linked item, and a separated finding follows the documented rule. Competing and unresolved AI findings stay out.
-- [ ] Verify account scope with shared items, exclusion of historical records, videos, canonical merge, removal and reimport.
+- [ ] Verify account scope with shared items, theme counts and items with **Show historical records** off and on, videos, canonical merge, removal and reimport.
 - [ ] Verify stable paging, rejection of a page request after the library changes, and refresh during a running Analyze job that keeps the selected theme, item and scroll position while they still exist.
 - [ ] Verify that **Select all** covers loaded items only and that a bulk removal prepared before a library change is refused.
 - [ ] In Qt Quick, verify loading, nothing analyzed, no shared themes, partial analysis, no filter matches, a theme that disappears, read failure with retry, and unavailable library states. Verify switching Browse views preserves each view's state.

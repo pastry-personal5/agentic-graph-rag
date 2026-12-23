@@ -13,7 +13,7 @@ ColumnLayout {
     property string mode: "import"
     property bool showHeading: true
     readonly property string heading: mode === "likely" ? qsTr("Likely copies")
-        : mode === "confirmed" ? qsTr("Confirmed copies") : qsTr("Duplicates")
+        : mode === "confirmed" ? qsTr("Identical items") : qsTr("Duplicates")
     readonly property string summary: mode === "likely"
         ? (page.total ? qsTr("%L1 possible matches in other accounts.").arg(page.total) : qsTr("No likely copies found."))
         : mode === "confirmed" && page.total > 0 ? qsTr("%L1 visited items are also in another account.").arg(page.total)

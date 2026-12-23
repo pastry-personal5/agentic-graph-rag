@@ -148,6 +148,11 @@ FocusScope {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
+
+                        HistoricalBadge {
+                            Layout.maximumWidth: parent.width
+                            photo: root.node
+                        }
                         Label {
                             Layout.fillWidth: true
                             text: GraphLabels.title(root.node)

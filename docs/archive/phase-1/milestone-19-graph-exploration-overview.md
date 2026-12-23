@@ -39,7 +39,7 @@ Plan: [Architecture](milestone-19-graph-exploration-architecture.md) · [Graph p
 - Read-only exploration of current effective claims and their entities, and observed account-specific order. No embedding model, vector index or Index job is needed for M19. [P1-M18](milestone-18-visual-similarity-overview.md) adds photo similarity and associated graph acceptance checks after M19.
 - Inspect exact cited text versions, metadata, video frame timestamps, producing job and attempt, claim history and competing findings. Support existing owner-controlled records when present.
 - Open Traverse from the sidebar or from a selected photo or video. Select nodes and relationships, progressively expand and navigate within a bounded neighborhood, and open supporting media in Browse.
-- Owner correction commands and their full publication lifecycle arrive in [P1-M20](milestone-20-owner-corrections-overview.md). Theme browsing arrives in [P1-M38](../../phase-2/milestone-20-theme-browser-overview.md), historical-record filtering in [P1-M23](../../phase-2/milestone-22-confirm-moves-and-copies-overview.md), and video similarity is deferred. Exploration uses saved local data and consumes zero metered units.
+- Owner correction commands and their full publication lifecycle arrive in [P1-M20](milestone-20-owner-corrections-overview.md). Theme browsing arrives in [P1-M38](../../phase-2/milestone-20-theme-browser-overview.md), historical-record filtering in [P1-M23](../phase-2/milestone-22-confirm-moves-and-copies-overview.md), and video similarity is deferred. Exploration uses saved local data and consumes zero metered units.
 
 ## Implementation sequence
 

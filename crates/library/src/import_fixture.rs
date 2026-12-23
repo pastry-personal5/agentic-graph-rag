@@ -23,7 +23,7 @@ pub fn fixture_target(directory: &Path) -> Target {
 }
 
 /// What holds for every library since version 5. Each statement returns 0.
-pub const RECORD_CHECKS: [(&str, &str); 3] = [
+pub const RECORD_CHECKS: [(&str, &str); 4] = [
     (
         "MATCH (m:AGRMedia) WHERE m.digest IS NOT NULL WITH m.digest AS d, count(*) AS c WHERE c > 1 RETURN count(d)",
         "identical files with several records",
@@ -35,6 +35,13 @@ pub const RECORD_CHECKS: [(&str, &str); 3] = [
     (
         "MATCH (c:AGRCopy) WHERE COUNT { (c)-[:AGR_COPY_OF]->(m:AGRMedia) WHERE m.id = c.media_id AND c.key = m.id + ':' + c.account_id AND coalesce(c.capture_ms, -1) = coalesce(m.capture_ms, -1) AND coalesce(c.capture_unknown, false) = coalesce(m.capture_unknown, false) } <> 1 RETURN count(c)",
         "copy that differs from its item",
+    ),
+    (
+        "MATCH (m:AGRMedia)<-[:AGR_COPY_OF]-(c:AGRCopy)
+         WITH m, c, EXISTS { MATCH (t:AGRTransfer {source_media: m.id, source_account: c.account_id, kind: 'move'}) WHERE t.ended_ms IS NULL } AS moved
+         WITH m, collect(moved) AS moved, collect(coalesce(c.historical, false)) AS hidden
+         WHERE moved <> hidden OR coalesce(m.historical, false) <> all(gone IN moved WHERE gone) RETURN count(m)",
+        "historical state that differs from the active moves",
     ),
 ];
 
@@ -171,6 +178,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "12-populated" => (12, true),
         "13-populated" => (13, true),
         "14-populated" => (14, true),
+        "15-populated" => (15, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -288,6 +296,9 @@ fn disposable_neo4j_upgrades_a_previous_library() {
                      kind:'title', value:m.owner_title, created_ms:1})-[:AGR_EDIT_OF]->(m)",
             );
         }
+        if from >= 15 {
+            fixture.query("CREATE (:AGRAnswerCache {key:'prior-answer'})");
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
@@ -315,6 +326,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             11 | 12 => 535,
             13 => 536,
             14 => 537,
+            15 => 538,
             _ if populated => 5,
             _ => 0,
         }
@@ -376,6 +388,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_question_attempt_id",
             "DROP CONSTRAINT agr_question_attempt_id",
             "AGRQuestionAttempt",
+        ),
+        15 => (
+            "agr_transfer_key",
+            "DROP CONSTRAINT agr_transfer_key",
+            "AGRTransfer",
         ),
         _ => (
             "agr_media_unknown",
@@ -611,7 +628,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=14 => 521,
+            3 | 5..=15 => 521,
             _ => 1,
         };
         assert_eq!(

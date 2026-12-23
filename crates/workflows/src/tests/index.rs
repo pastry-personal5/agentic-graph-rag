@@ -143,6 +143,34 @@ fn disposable_neo4j_indexes_and_retrieves_photos() {
     };
     assert_eq!(filtered.rows.len(), 1);
     assert_eq!(filtered.rows[0].row.position.id, "shared");
+    // Account a moved its copy of the shared photo to b.
+    fixture.query("MATCH (c:AGRCopy {key:'shared:a'}) SET c.historical=true");
+    let mut shown = fixture.browse(5);
+    shown.historical = true;
+    let found = |db: &agr_library::browse::Browse, scope| {
+        let SimilarResult::Page(page) = db
+            .similar_photos("anchor", scope, cutoff, 48, None)
+            .unwrap()
+        else {
+            panic!("expected similarity with historical copies");
+        };
+        page.rows
+            .into_iter()
+            .map(|found| found.row.position.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found(&reader, Some("a")), ["near"]);
+    assert_eq!(found(&reader, None), ["near", "shared"]);
+    assert_eq!(found(&shown, Some("a")), ["near", "shared"]);
+    assert!(matches!(
+        shown
+            .similar_photos("anchor", Some("a"), cutoff, 1, Some(next))
+            .unwrap(),
+        SimilarResult::Restart
+    ));
+    let indexed = |scope| services.library.index_coverage(scope).unwrap().indexed;
+    assert_eq!((indexed(Some("a")), indexed(None)), (2, 3));
+    fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
     let graph = |focus: &str| GraphRequest {
         focus: NodeId::Media(focus.into()),
         kind: RelationKind::Similarity,

@@ -1,5 +1,6 @@
 use super::*;
-use agr_domain::browse::ViewerRow;
+use crate::browse_worker::{TransferAction, TransferData};
+use agr_domain::browse::{CursorOrder, ViewerRow};
 use cxx_qt::casting::Downcast;
 use cxx_qt_lib::{QByteArray, QCoreApplication, QQmlApplicationEngine, QUrl};
 use std::{
@@ -24,12 +25,14 @@ fn row(id: &str, instant: i64) -> Row {
             id: "account".into(),
             address: "fixture@example.invalid".into(),
             imported: true,
+            historical: false,
         }],
         title: None,
         filename: format!("{id}.jpg"),
         kind: "photo".into(),
         local_time: None,
         thumbnail: None,
+        historical: false,
     }
 }
 
@@ -86,6 +89,8 @@ fn detail(row: Row) -> Data {
         duration_ms: None,
         poster_ms: None,
         findings: vec![],
+        transfers: vec![],
+        returns: 0,
     })))
 }
 
@@ -280,6 +285,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         viewer_row.viewer = Some(ViewerRow {
             media_id: "far".into(),
             position,
+            gap: None,
         });
         deliver(
             request,
@@ -321,6 +327,125 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert_eq!(controller.focus.as_ref(), Some(&far.position));
         assert_eq!(controller.selection, Selection::single("far"));
     });
+
+    // The visibility switch reads everything again and keeps the item.
+    for shown in [true, false] {
+        with_controller(&mut |mut controller| {
+            // Removal must never act on a selection made with the other setting.
+            controller.as_mut().rust_mut().selection.base = SelectionBase::All;
+            controller.as_mut().set_historical(shown);
+            assert_ne!(controller.selection.base, SelectionBase::All);
+        });
+        let request = receive();
+        assert_eq!(request.historical, shown);
+        assert!(matches!(&request.action, Action::Reload { current: Some(id), .. } if id == "far"));
+        deliver(
+            request,
+            reload(vec![far.clone()], Located::Found(far.position.clone())),
+        );
+        deliver(receive(), detail(far.clone()));
+        deliver(receive(), Data::Count(1));
+    }
+    // A link opens a record that the list leaves out.
+    with_controller(&mut |controller| {
+        controller.reveal(&QString::from("old"), &QString::from(""));
+    });
+    deliver(
+        receive(),
+        Data::Revealed {
+            found: Located::Hidden,
+            accounts: far.accounts.clone(),
+        },
+    );
+    let details = receive();
+    assert!(matches!(&details.action, Action::Details(id) if id == "old"));
+    deliver(details, detail(row("old", 0)));
+    deliver(receive(), Data::Count(0));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.notice, "hidden");
+        assert_eq!(controller.details.as_ref().unwrap().row.position.id, "old");
+    });
+    // The offer to show them reveals the item before the reload can finish.
+    with_controller(&mut |mut controller| {
+        controller.as_mut().set_historical(true);
+        controller.reveal(&QString::from("far"), &QString::from(""));
+    });
+    deliver(receive(), reload(vec![far.clone()], Located::Missing));
+    deliver(
+        receive(),
+        Data::Revealed {
+            found: Located::Found(page(vec![far.clone()])),
+            accounts: far.accounts.clone(),
+        },
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(
+            controller.tree_revision,
+            Some(4),
+            "the date tree is counted again"
+        );
+    });
+    deliver(receive(), detail(far.clone()));
+    deliver(receive(), Data::Count(1));
+
+    // A review that changed its accounts drops the earlier list's reply.
+    let opened = || {
+        Data::Transfer(TransferData::Opened {
+            job: Some(agr_library::transfers::Job {
+                id: "job".into(),
+                account: "account".into(),
+                fingerprint: None,
+                others: 1,
+                since_ms: None,
+            }),
+            accounts: far.accounts.clone(),
+            items: vec!["far".into()],
+            next: None,
+        })
+    };
+    let review = |controller: &ffi::BrowseController| -> serde_json::Value {
+        serde_json::from_str(&controller.transfers().to_string()).unwrap()
+    };
+    with_controller(&mut |controller| controller.open_transfers(&QString::from("job")));
+    let first = receive();
+    with_controller(&mut |controller| {
+        controller.set_transfer_view(&QString::from("far-account"), false);
+    });
+    deliver(first, opened());
+    with_controller(&mut |controller| assert_eq!(review(&controller)["status"], "loading"));
+    let second = receive();
+    assert!(matches!(&second.action, Action::Transfer(_, TransferAction::Open(id)) if id == "job"));
+    deliver(second, opened());
+    let scan = receive();
+    assert!(
+        matches!(&scan.action, Action::Transfer(_, TransferAction::Scan { account, view, .. })
+        if account == "account" && !view.incoming && view.other.as_deref() == Some("far-account"))
+    );
+    // Browsing goes ahead of the next step, and a failed step can be repeated.
+    with_controller(&mut |controller| controller.poll());
+    deliver_result(scan, Err(Failure::Query));
+    with_controller(&mut |mut controller| {
+        assert_eq!(review(&controller)["status"], "error");
+        controller.as_mut().retry_transfers();
+    });
+    let poll = receive();
+    assert!(matches!(&poll.action, Action::Poll(_)));
+    deliver(poll, Data::Polled(None));
+    let scan = receive();
+    assert!(matches!(
+        &scan.action,
+        Action::Transfer(_, TransferAction::Scan { .. })
+    ));
+    deliver(scan, Data::Transfer(TransferData::Scanned(vec![])));
+    with_controller(&mut |controller| {
+        let state = review(&controller);
+        assert_eq!(
+            (&state["counted"], &state["total"]),
+            (&json!(true), &json!(0))
+        );
+        assert_eq!(state["accounts"][0]["address"], "other@example.invalid");
+    });
+    assert!(idle());
 
     // A confirmation captured before the latest library bind is stale even
     // though the media, revision and selection still match the current view.
@@ -466,7 +591,7 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         query: Query::parse("tea").unwrap(),
         account: None,
         library: first.library.clone(),
-        session: first.session,
+        epoch: first.session,
         revision: 4,
         after: Rank {
             title: 1,
@@ -757,7 +882,7 @@ fn read_window_eviction_keeps_reverse_continuation_and_deduplicates_moved_ids() 
     let cursor = Cursor {
         order: Default::default(),
         library_id: "fixture".into(),
-        session: 1,
+        epoch: 1,
         account_id: None,
         direction: Direction::Earlier,
         position: make_row(50).position,
@@ -819,4 +944,46 @@ fn read_window_eviction_keeps_reverse_continuation_and_deduplicates_moved_ids() 
         assert!(state.lookup(&anchor.0.id).is_some());
         assert_eq!(state.viewport.as_ref(), Some(&anchor));
     }
+}
+
+#[test]
+fn gaps_join_across_pages_and_are_stepped_over() {
+    let at = |id: &str| ViewerPosition::Takeout(id.into());
+    let shown = |id: &str| {
+        let mut row = row(&at(id).row_id(), 0);
+        row.viewer = Some(ViewerRow {
+            media_id: id.into(),
+            position: at(id),
+            gap: None,
+        });
+        row
+    };
+    let cursor = Cursor {
+        order: CursorOrder::Viewer {
+            revision: 1,
+            position: at("b"),
+        },
+        library_id: "fixture".into(),
+        epoch: 1,
+        account_id: Some("a".into()),
+        direction: Direction::Earlier,
+        position: shown("a").position,
+    };
+    let mut state = BrowseControllerRust {
+        viewer_order: true,
+        rows: vec![shown("a"), Row::gap(at("b"))],
+        ..BrowseControllerRust::default()
+    };
+    let mut next = page(vec![Row::gap(at("c")), shown("d"), Row::gap(at("e"))]);
+    next.earlier = Some(cursor.clone());
+    state.extend(next, &cursor);
+
+    let ids: Vec<_> = state.rows.iter().map(|row| &row.position.id).collect();
+    assert_eq!(ids, ["m:a", "g:m:b", "m:d", "g:m:e"]);
+    let gap = state.rows[1].viewer.as_ref().unwrap().gap.as_ref().unwrap();
+    assert_eq!((gap.count, &gap.end), (2, &at("c")));
+    assert!(state.lookup("g:m:b").is_none());
+    assert_eq!(state.beside(0, true), Some(2));
+    assert_eq!(state.beside(2, false), Some(0));
+    assert_eq!(state.beside(2, true), None);
 }

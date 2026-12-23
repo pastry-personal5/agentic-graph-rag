@@ -177,6 +177,7 @@ impl RemovalStore for Writable {
         super::corrections::purge(&transaction, &request.media_id)?;
         super::analysis::purge(&transaction, &request.media_id)?;
         super::similarity::skip_retired_work(&transaction, &json!(request.media_id))?;
+        super::transfers::forget(&transaction, &request.media_id)?;
         let boundaries = cut_boundaries(&transaction, &source_keys)?;
         for statement in [
             "MATCH (m:AGRMedia {id:$media}) WHERE m.capture_place_cache IS NOT NULL

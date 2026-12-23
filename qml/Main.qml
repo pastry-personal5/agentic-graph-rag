@@ -27,6 +27,7 @@ MainWindow {
         search.bindSearch(browseLibrary)
         similarity.bindSearch(browseLibrary)
         similarityActive = false
+        transferJob = ""
         graph.bind(browseLibrary)
         ask.bind(browseLibrary)
         askDraft = ""

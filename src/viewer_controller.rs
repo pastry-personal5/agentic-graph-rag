@@ -776,6 +776,7 @@ impl ffi::ViewerController {
                     id: account["id"].as_str()?.into(),
                     address: account["address"].as_str()?.into(),
                     imported: account["imported"].as_bool().unwrap_or_default(),
+                    historical: false,
                 })
             })
             .collect();
@@ -892,6 +893,7 @@ mod tests {
                 id: "one".into(),
                 address: "one@example.com".into(),
                 imported: true,
+                historical: false,
             }],
         );
         tracker.load_started();
@@ -947,6 +949,7 @@ mod tests {
                     id: "two".into(),
                     address: "two@example.com".into(),
                     imported: true,
+                    historical: false,
                 });
                 t.set_library(library, accounts);
             }),

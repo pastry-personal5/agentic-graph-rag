@@ -1466,7 +1466,7 @@ pub(super) fn merge_viewer_media(
     ] {
         transaction.run(statement, json!({"changes": changes}))?;
     }
-    Ok(())
+    super::transfers::merge(transaction, &changes, jobs::now_ms())
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1499,17 +1499,18 @@ fn sync_copies(
     if media_ids.is_empty() {
         return Ok(());
     }
-    transaction
-        .run(
-            "UNWIND $ids AS id MATCH (m:AGRMedia {id: id})
+    transaction.run(
+        "UNWIND $ids AS id MATCH (m:AGRMedia {id: id})
              MERGE (held:AGRCopy {key: id + ':' + $account})
              ON CREATE SET held.media_id = id, held.account_id = $account, held.viewer_count = 0
              MERGE (held)-[:AGR_COPY_OF]->(m)
              WITH DISTINCT m MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy)
              SET c.capture_ms = m.capture_ms, c.capture_unknown = m.capture_unknown",
-            json!({ "ids": media_ids, "account": account_id }),
-        )
-        .map(|_| ())
+        json!({ "ids": media_ids, "account": account_id }),
+    )?;
+    // A record that only hidden copies held is current in this account.
+    let media = media_ids.iter().filter_map(|id| id.as_str());
+    super::transfers::settle(transaction, &media.map(str::to_owned).collect())
 }
 
 fn issue_rows(rows: &[Vec<Value>]) -> Result<Vec<IssueRow>, Failure> {

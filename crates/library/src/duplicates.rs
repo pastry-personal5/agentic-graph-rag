@@ -1,4 +1,5 @@
-//! Items of a finished import that other accounts also hold.
+//! Items of a finished import that other accounts also hold. Copies that a
+//! confirmed move left behind no longer count.
 
 use super::{
     Failure, Writable,
@@ -13,13 +14,15 @@ use std::collections::HashSet;
 const SHARED: &str =
     "MATCH (s:AGRSource {account_id: $account, fingerprint: $fingerprint})-[:AGR_SOURCE_OF]->(m:AGRMedia)
      WITH DISTINCT m
-     WHERE EXISTS { MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy) WHERE c.account_id <> $account }";
+     WHERE EXISTS { MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy) WHERE c.account_id <> $account AND NOT coalesce(c.historical, false) }
+     AND NOT EXISTS { MATCH (m)<-[:AGR_COPY_OF]-(:AGRCopy {account_id: $account, historical: true}) }";
 
 const VISITED: &str =
     "MATCH (r:AGRReceipt {job_id: $job}) WHERE r.step IS NOT NULL AND r.occurrence IS NOT NULL
-    MATCH (s:AGRSource {key: r.occurrence})-[:AGR_SOURCE_OF]->(seen:AGRMedia)";
+    MATCH (s:AGRSource {key: r.occurrence})-[:AGR_SOURCE_OF]->(seen:AGRMedia)
+    WHERE NOT EXISTS { MATCH (seen)<-[:AGR_COPY_OF]-(:AGRCopy {account_id: $account, historical: true}) }";
 const CONFIRMED: &str = "WITH DISTINCT seen AS m WHERE EXISTS {
-    MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy) WHERE c.account_id <> $account
+    MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy) WHERE c.account_id <> $account AND NOT coalesce(c.historical, false)
 }";
 const LIKELY: &str = "CALL (s) {
      MATCH (other:AGRSource {match_utc: s.match_utc}) RETURN other
@@ -30,6 +33,7 @@ const LIKELY: &str = "CALL (s) {
     MATCH (other)-[:AGR_SOURCE_OF]->(m:AGRMedia)
     WHERE m <> seen AND (m.digest IS NULL OR seen.digest IS NULL OR m.digest = seen.digest)
     AND NOT EXISTS { MATCH (m)<-[:AGR_COPY_OF]-(:AGRCopy {account_id: $account}) }
+    AND NOT EXISTS { MATCH (m)<-[:AGR_COPY_OF]-(:AGRCopy {account_id: other.account_id, historical: true}) }
     WITH DISTINCT m";
 const PAGE: &str = "WITH m WHERE $after IS NULL
     OR ($instant IS NULL AND m.capture_ms IS NULL AND m.id < $after)

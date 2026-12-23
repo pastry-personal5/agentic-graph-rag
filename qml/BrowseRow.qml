@@ -13,6 +13,8 @@ Column {
     property string groupHeading: ""
     required property bool selected
     required property bool focused
+    /// Historical records that are hidden in this place of the order.
+    readonly property int hiddenCount: photo.hiddenCount ?? 0
     readonly property string accounts: photo.accounts.map(GoogleAccounts.display).join(", ")
     readonly property string caption: [capture.localText || capture.instantText, photo.title]
         .filter(Boolean).join(" · ") || capture.kindText
@@ -34,12 +36,27 @@ Column {
         Accessible.role: Accessible.Heading
     }
 
+    Label {
+        objectName: "browseHiddenRecords"
+        visible: root.hiddenCount > 0
+        width: root.width
+        height: 44
+        leftPadding: 14
+        rightPadding: 14
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+        color: palette.placeholderText
+        text: root.hiddenCount === 1 ? qsTr("1 historical record hidden")
+            : qsTr("%L1 historical records hidden").arg(root.hiddenCount)
+    }
+
     Item {
         id: row
         width: root.width
         height: 190
+        visible: root.hiddenCount === 0
         Accessible.role: Accessible.ListItem
-        Accessible.name: [root.caption, root.accounts].filter(Boolean).join(", ")
+        Accessible.name: [root.caption, root.accounts, badge.text].filter(Boolean).join(", ")
         Accessible.selectable: true
         Accessible.selected: root.selected
         Accessible.onPressAction: root.invoked(root.photo.id, false, false)
@@ -94,6 +111,15 @@ Column {
                 visible: thumbnail.status !== Image.Ready
                 text: capture.kindText
                 color: palette.placeholderText
+            }
+
+            HistoricalBadge {
+                id: badge
+                x: 8
+                y: 8
+                width: Math.min(implicitWidth, frame.width - 48)
+                photo: root.photo
+                Accessible.ignored: true
             }
 
             Rectangle {

@@ -2462,6 +2462,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
                         filename: "/private/name.jpg".into(),
                         local_time: None,
                         thumbnail: None,
+                        historical: false,
                         accounts: vec![],
                     },
                     differs: false,

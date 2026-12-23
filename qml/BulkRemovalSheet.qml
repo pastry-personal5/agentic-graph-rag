@@ -16,6 +16,7 @@ Loader {
             bulk: true,
             count: root.bulk?.count ?? 0,
             elsewhere: root.bulk?.elsewhere ?? 0,
+            returns: root.bulk?.returns ?? 0,
             description: root.bulk?.summary ?? ""
         })
         onAccepted: root.controller.confirmRemoval()

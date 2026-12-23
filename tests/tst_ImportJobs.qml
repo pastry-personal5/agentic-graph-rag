@@ -24,9 +24,31 @@ Item {
             })
             property int refreshes: 0
             property int removedLoads: 0
+            property bool historical: false
+            property string openedTransfers: ""
+            readonly property string transfers: JSON.stringify({job: openedTransfers, status: "ready", account: "job@example.com",
+                accounts: [], others: 1, other: null, incoming: true, counted: true, total: 0, clear: 0})
+            readonly property string transferRows: JSON.stringify({pairs: [], decisions: []})
             signal removalCommitted(bool restoreFocus)
+            signal transfersCommitted()
+            function setHistorical(shown) { historical = shown }
+            function openTransfers(job) { openedTransfers = job }
             function refresh() { refreshes++ }
             function loadRemoved(more) { removedLoads++ }
+        }
+    }
+
+    Component {
+        id: historicalStub
+        QtObject {
+            property bool historical: false
+            property string view: "{}"
+            property string rows: "[]"
+            function setHistorical(shown) { historical = shown }
+            function poll() {}
+            function enter(revision) {}
+            function setLayout(force) {}
+            function setFilters(json) {}
         }
     }
 
@@ -975,6 +997,68 @@ Item {
             compare(title.text, "<b>Tea Shop</b>");
             compare(title.textFormat, Text.PlainText);
             compare(shown(section).includes("secret"), false);
+        }
+
+        function test_finishedJobsOpenTheMovesAndCopiesReview_data() {
+            return [{tag: "import"}, {tag: "update"}];
+        }
+
+        function test_finishedJobsOpenTheMovesAndCopiesReview(data) {
+            const browse = createTemporaryObject(browseStub, host);
+            shell.browseController = browse;
+            const stopped = jobs.row("job", "stopped", {kind: data.tag});
+            const done = jobs.row("job", "done", {kind: data.tag});
+            const show = job => {
+                if (data.tag === "update")
+                    jobs.openedUpdate = JSON.stringify({id: "job", job: job});
+                else
+                    jobs.show(job);
+            };
+            jobs.publish([stopped]);
+            shell.runJob("view_progress", stopped);
+            compare(control("confirmMovesAndCopiesButton").visible, false);
+            show(done);
+            tryCompare(control("confirmMovesAndCopiesButton"), "visible", true);
+            click(control("confirmMovesAndCopiesButton"));
+            const review = control("transferConfirmation");
+            tryCompare(browse, "openedTransfers", "job");
+            tryCompare(control("transferBack"), "activeFocus", true);
+            compare(control("transferEmpty").text, "No possible moves or copies found.");
+
+            // Other destinations keep the review open.
+            shell.run("open_browse", null);
+            shell.run(data.tag === "update" ? "open_update_library" : "open_import", null);
+            show(done);
+            tryCompare(control("transferBack"), "visible", true);
+            const reports = jobs.calls.length;
+            browse.transfersCommitted();
+            compare(jobs.calls.slice(reports), ["refreshReports"]);
+            click(control("transferBack"));
+            tryCompare(shell, "transferJob", "");
+            tryCompare(control("confirmMovesAndCopiesButton"), "visible", true);
+        }
+
+        function test_historicalRecordsApplyToEveryView() {
+            const views = ["browseController", "searchController", "similarityController", "graphController", "askController"];
+            const browse = createTemporaryObject(browseStub, host);
+            shell.browseController = browse;
+            const others = views.slice(1).map(name => {
+                const view = createTemporaryObject(historicalStub, host);
+                shell[name] = view;
+                return view;
+            });
+            shell.run("open_browse", null);
+            const notice = findChild(shell.contentItem, "historicalRecordsNotice");
+            compare(notice.visible, false);
+            shell.run("show_historical_records", null);
+            tryCompare(notice, "visible", true);
+            verify([browse, ...others].every(view => view.historical));
+            shell.run("open_import", null);
+            tryCompare(notice, "visible", false);
+            shell.run("open_browse", null);
+            click(control("hideHistoricalRecords"));
+            tryCompare(notice, "visible", false);
+            verify([browse, ...others].every(view => !view.historical));
         }
 
         function test_duplicatesExplainAnEmptyReport() {

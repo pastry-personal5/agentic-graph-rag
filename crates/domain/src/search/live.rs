@@ -172,7 +172,7 @@ pub struct Cursor {
     pub query: Query,
     pub account: Option<String>,
     pub library: String,
-    pub session: u64,
+    pub epoch: u64,
     pub revision: u64,
     pub after: Rank,
 }

@@ -23,8 +23,9 @@ use agr_library::{
 mod corrections;
 mod presentation;
 mod search;
+mod transfers;
 mod window;
-use presentation::{details_json, row_json};
+use presentation::{details_json, located_notice, row_json};
 
 #[cfg(test)]
 use agr_domain::browse::{Page, ViewerPosition};
@@ -48,12 +49,16 @@ pub mod ffi {
         #[qproperty(QString, view, READ = view, NOTIFY = view_changed)]
         #[qproperty(QString, rows, READ = rows, NOTIFY = rows_changed)]
         #[qproperty(QString, correction, READ = correction, NOTIFY = correction_changed)]
+        #[qproperty(QString, transfers, READ = transfers, NOTIFY = transfers_changed)]
+        #[qproperty(QString, transfer_rows, READ = transfer_rows, NOTIFY = transfer_rows_changed, cxx_name = "transferRows")]
         #[qproperty(QString, status_coverage, READ = status_coverage, NOTIFY = status_coverage_changed, cxx_name = "statusCoverage")]
         type BrowseController = super::BrowseControllerRust;
 
         fn view(&self) -> QString;
         fn rows(&self) -> QString;
         fn correction(&self) -> QString;
+        fn transfers(&self) -> QString;
+        fn transfer_rows(&self) -> QString;
         fn status_coverage(&self) -> QString;
         #[qsignal]
         #[cxx_name = "statusCoverageChanged"]
@@ -78,6 +83,62 @@ pub mod ffi {
         #[qsignal]
         #[cxx_name = "correctionChanged"]
         fn correction_changed(self: Pin<&mut BrowseController>);
+
+        #[qinvokable]
+        #[cxx_name = "openTransfers"]
+        fn open_transfers(self: Pin<&mut BrowseController>, job: &QString);
+        #[qinvokable]
+        #[cxx_name = "setTransferView"]
+        fn set_transfer_view(self: Pin<&mut BrowseController>, other: &QString, incoming: bool);
+        #[qinvokable]
+        #[cxx_name = "showDecided"]
+        fn show_decided(self: Pin<&mut BrowseController>, decided: bool);
+        #[qinvokable]
+        #[cxx_name = "moreTransfers"]
+        fn more_transfers(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "decideTransfer"]
+        fn decide_transfer(
+            self: Pin<&mut BrowseController>,
+            item: &QString,
+            other: &QString,
+            account: &QString,
+            decision: &QString,
+        );
+        #[qinvokable]
+        #[cxx_name = "prepareTransfers"]
+        fn prepare_transfers(self: Pin<&mut BrowseController>, items: &QString);
+        #[qinvokable]
+        #[cxx_name = "prepareUndo"]
+        fn prepare_undo(self: Pin<&mut BrowseController>, keys: &QString);
+        #[qinvokable]
+        #[cxx_name = "undoTransfer"]
+        fn undo_transfer(self: Pin<&mut BrowseController>, key: &QString);
+        #[qinvokable]
+        #[cxx_name = "confirmTransfers"]
+        fn confirm_transfers(self: Pin<&mut BrowseController>, decision: &QString);
+        #[qinvokable]
+        #[cxx_name = "cancelTransfers"]
+        fn cancel_transfers(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "stopTransfers"]
+        fn stop_transfers(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "retryTransfers"]
+        fn retry_transfers(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "setHistorical"]
+        fn set_historical(self: Pin<&mut BrowseController>, shown: bool);
+
+        #[qsignal]
+        #[cxx_name = "transfersChanged"]
+        fn transfers_changed(self: Pin<&mut BrowseController>);
+        #[qsignal]
+        #[cxx_name = "transferRowsChanged"]
+        fn transfer_rows_changed(self: Pin<&mut BrowseController>);
+        #[qsignal]
+        #[cxx_name = "transfersCommitted"]
+        fn transfers_committed(self: Pin<&mut BrowseController>);
 
         #[qinvokable]
         fn bind(self: Pin<&mut BrowseController>, library: &QString);
@@ -184,8 +245,11 @@ pub struct BrowseControllerRust {
     correction_merge: serde_json::Value,
     correction_draft: Option<agr_domain::corrections::Snapshot>,
     correction_request: (String, String),
+    review: transfers::Review,
     library: String,
     search: Option<search::State>,
+    /// Whether reads include historical records. Off at each launch.
+    historical: bool,
     saved_library: String,
     session: u64,
     sequence: u64,
@@ -245,6 +309,7 @@ pub struct BrowseControllerRust {
 struct Bulk {
     ids: Vec<String>,
     elsewhere: u64,
+    returns: u64,
     summary: String,
     revision: Option<u64>,
 }
@@ -356,7 +421,8 @@ impl ffi::BrowseController {
             "bulkSelection": matches!(state.selection.base, SelectionBase::All | SelectionBase::Range { .. })
                 || state.count.is_some_and(|count| count > 1)
                 || (state.count.is_none() && !state.selection.overrides.is_empty()),
-            "details": state.details.as_ref().map(|details| details_json(details, state.image_epoch)),
+            "historical": state.historical,
+            "details": state.details.as_ref().map(|details| details_json(details, &state.accounts, state.image_epoch)),
             "viewerPreview": state.viewer_preview.as_ref().map(|(account, item, row)| json!({
                 "account": account, "item": item, "image": browse_images::source(state.image_epoch, row.thumbnail.as_ref()),
             })),
@@ -379,6 +445,7 @@ impl ffi::BrowseController {
                 "resolving": state.bulk_resolving,
                 "count": state.bulk.as_ref().map(|bulk| bulk.ids.len()),
                 "elsewhere": state.bulk.as_ref().map_or(0, |bulk| bulk.elsewhere),
+                "returns": state.bulk.as_ref().map_or(0, |bulk| bulk.returns),
                 "summary": state.bulk.as_ref().map_or("", |bulk| bulk.summary.as_str()),
             },
             "removal": removal,
@@ -424,6 +491,7 @@ impl ffi::BrowseController {
         if !self.correction_state.is_null() && self.correction_state["status"] != "idle" {
             self.as_mut().dismiss_correction();
         }
+        self.as_mut().clear_transfers();
         {
             let mut state = self.as_mut().rust_mut();
             state.session += 1;
@@ -776,6 +844,27 @@ impl ffi::BrowseController {
         self.view_changed();
     }
 
+    /// Show or hide the records that confirmed moves left behind.
+    fn set_historical(mut self: Pin<&mut Self>, shown: bool) {
+        if self.historical == shown {
+            return;
+        }
+        {
+            let mut state = self.as_mut().rust_mut();
+            state.historical = shown;
+            state.tree_revision = None;
+            // Cursors and selections belong to one set of records.
+            if state.search.is_none() {
+                let scope = state.scope.clone();
+                state.change_scope(scope);
+            }
+        }
+        if !self.library.is_empty() {
+            self.as_mut().reload();
+        }
+        self.publish(true);
+    }
+
     fn set_account(mut self: Pin<&mut Self>, account: &QString) {
         let account = account.to_string();
         let scope = (!account.is_empty()).then_some(account);
@@ -870,13 +959,12 @@ impl ffi::BrowseController {
             .as_ref()
             .and_then(|focus| self.rows.iter().position(|row| row.position.id == focus.id));
         let next = match from {
-            Some(index) if older => Some(index + 1),
-            Some(index) => index.checked_sub(1),
+            Some(index) => self.beside(index, older),
             None => self
                 .viewport
                 .as_ref()
                 .and_then(|(key, _)| self.rows.iter().position(|row| row.position.id == key.id))
-                .or(Some(0)),
+                .or_else(|| self.rows.iter().position(|row| !row.is_gap())),
         };
         if let Some(row) = next.and_then(|index| self.rows.get(index)) {
             let next = row.position.clone();
@@ -1178,6 +1266,7 @@ impl ffi::BrowseController {
             id,
             scope,
             filter,
+            historical: state.historical,
             receiver,
             action,
         };
@@ -1198,6 +1287,8 @@ impl ffi::BrowseController {
             } else if lane == Lane::Resolve {
                 state.bulk_resolving = false;
                 state.removal_notice = "unavailable";
+            } else if lane == Lane::Transfer {
+                self.transfers_failed();
             } else if lane != Lane::Preview {
                 state.read_failed(lane);
             }
@@ -1319,6 +1410,8 @@ impl ffi::BrowseController {
                         state.removal_notice = "unavailable";
                     }
                     self.as_mut().view_changed();
+                } else if lane == Lane::Transfer {
+                    self.as_mut().transfers_failed();
                 } else if lane != Lane::Preview {
                     self.as_mut().rust_mut().read_failed(lane);
                     self.as_mut().view_changed();
@@ -1357,6 +1450,7 @@ impl ffi::BrowseController {
                 }
                 self.as_mut().accept_correction(result);
             }
+            Data::Transfer(data) => self.as_mut().accept_transfers(action, data),
             Data::Searched(page) => {
                 window_changed = self.as_mut().accept_search(page, action);
             }
@@ -1406,10 +1500,7 @@ impl ffi::BrowseController {
                     self.as_mut().invalidate_details();
                 }
                 self.as_mut().load_count();
-                if self.tree_revision != Some(reply.baseline) {
-                    self.as_mut().rust_mut().tree_revision = Some(reply.baseline);
-                    self.as_mut().enqueue(Action::DateTree(zone()));
-                }
+                self.as_mut().refresh_tree(reply.baseline);
                 window_changed = true;
             }
             Data::Revealed { found, accounts } => {
@@ -1437,18 +1528,22 @@ impl ffi::BrowseController {
                     other => {
                         let mut state = self.as_mut().rust_mut();
                         state.current = None;
-                        state.notice = if matches!(other, Located::OutsideAccount) {
-                            "outside"
-                        } else {
-                            "missing"
-                        };
+                        state.notice = located_notice(&other);
                         state.selection = Selection::default();
                         state.range_anchor = None;
                         state.selection_version += 1;
+                        let hidden = matches!(other, Located::Hidden);
+                        state.current_media = hidden.then(|| id.clone());
                         self.as_mut().invalidate_details();
+                        // A link still opens a record that the list leaves out.
+                        if hidden {
+                            self.as_mut().enqueue(Action::Details(id));
+                        }
                         self.as_mut().load_count();
                     }
                 }
+                // A reveal can replace the reload that would count the tree.
+                self.as_mut().refresh_tree(reply.baseline);
             }
             Data::Extended(page) => {
                 let Action::Extend(cursor) = action else {
@@ -1481,11 +1576,7 @@ impl ffi::BrowseController {
                     state.current = None;
                     state.current_media = None;
                     state.details = None;
-                    state.notice = if matches!(other, Located::OutsideAccount) {
-                        "outside"
-                    } else {
-                        "missing"
-                    };
+                    state.notice = located_notice(&other);
                 }
             },
             Data::Count(count) => {
@@ -1542,7 +1633,11 @@ impl ffi::BrowseController {
                     window_changed = true;
                 }
             }
-            Data::Resolved { ids, elsewhere } => {
+            Data::Resolved {
+                ids,
+                elsewhere,
+                returns,
+            } => {
                 let Action::Resolve { revision, .. } = action else {
                     unreachable!()
                 };
@@ -1559,6 +1654,7 @@ impl ffi::BrowseController {
                 state.bulk = Some(Bulk {
                     ids,
                     elsewhere,
+                    returns,
                     summary,
                     revision,
                 });
@@ -1637,6 +1733,13 @@ impl ffi::BrowseController {
         }
         self.as_mut().removal_committed(selected);
         self.reload();
+    }
+
+    fn refresh_tree(mut self: Pin<&mut Self>, revision: u64) {
+        if self.tree_revision != Some(revision) {
+            self.as_mut().rust_mut().tree_revision = Some(revision);
+            self.enqueue(Action::DateTree(zone()));
+        }
     }
 
     fn invalidate_details(mut self: Pin<&mut Self>) {

@@ -287,6 +287,7 @@ mod tests {
     #[test]
     fn requires_the_account_and_the_displayed_item_to_match() {
         let accounts = [AccountOption {
+            historical: false,
             id: "one".into(),
             address: " First.Last@Example.com ".into(),
             imported: true,

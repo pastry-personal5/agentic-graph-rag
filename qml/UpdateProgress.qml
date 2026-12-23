@@ -92,6 +92,14 @@ ScrollView {
             onClicked: root.commandRequested("cancel_job", root.job)
         }
 
+        ShellButton {
+            objectName: "confirmMovesAndCopiesButton"
+            visible: root.job?.state === "done"
+            enabled: root.available
+            text: qsTr("Confirm moves and copies…")
+            onClicked: root.commandRequested("confirm_moves_and_copies", root.job)
+        }
+
         Label {
             objectName: "updateVisited"
             text: qsTr("%L1 visited").arg(root.progress.processed ?? 0)

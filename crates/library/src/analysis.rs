@@ -12,8 +12,9 @@ use agr_domain::{
 };
 use serde_json::{Value, json};
 
+/// What Analyze works on. It never includes historical records.
 const SCOPE: &str = "NOT coalesce(m.historical,false) AND m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
-    MATCH (:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m)
+    MATCH (c:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m) WHERE NOT coalesce(c.historical,false)
 })";
 pub(super) const WAITING: &str = "m.current_description_id IS NOT NULL
     AND coalesce(m.analyzed_description_id, '') <> m.current_description_id";
@@ -195,6 +196,8 @@ pub(super) fn current(tx: &Transaction<'_>, lease: &Lease) -> Result<bool, Failu
               (m:AGRMedia {{id: $item}})
          WHERE w.revision = {REVISION} AND w.description = m.current_description_id
            AND w.title = coalesce(m.current_title_id, '') AND {DESCRIBED} AND (j.analysis_all OR ({WAITING}))
+           AND NOT coalesce(m.historical, false)
+           AND NOT EXISTS {{ MATCH (:AGRCopy {{key: m.id + ':' + j.analysis_account, historical: true}}) }}
            AND NOT EXISTS {{ MATCH (:AGRTask {{key: $key, analysis_obsolete: true}}) }}
          RETURN m.id"),
         params(lease),
@@ -227,7 +230,7 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
                     MATCH (n:AGRMedia)
                     WHERE m.kind = 'photo' AND n.kind = 'photo' AND n.id <> m.id
                       AND n.capture_ms >= m.capture_ms - 3600000 AND n.capture_ms <= m.capture_ms + 3600000
-                      AND n.current_description_id IS NOT NULL
+                      AND n.current_description_id IS NOT NULL AND NOT coalesce(n.historical,false)
                     WITH n ORDER BY abs(n.capture_ms - m.capture_ms), n.id LIMIT 3
                     MATCH (other:AGRGeneratedText {id: n.current_description_id})
                     RETURN [n.id, other.id, substring(other.text, 0, 1000),

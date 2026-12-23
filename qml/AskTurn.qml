@@ -156,6 +156,11 @@ ColumnLayout {
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         cache: false
+
+                        HistoricalBadge {
+                            width: Math.min(implicitWidth, parent.width)
+                            photo: card.modelData.media
+                        }
                     }
                     Label {
                         Layout.fillWidth: true

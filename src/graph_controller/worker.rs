@@ -190,6 +190,7 @@ fn request(
 pub(super) struct Job {
     pub library: String,
     pub session: u64,
+    pub historical: bool,
     pub receiver: CxxQtThread<ffi::GraphController>,
     pub lane: super::Lane,
     pub generation: u64,
@@ -228,7 +229,9 @@ impl GraphWorker {
                                     .open_for_browse(&binding.0, binding.1)?,
                             );
                         }
-                        job.action.read(db.as_ref().ok_or(Failure::Unavailable)?)
+                        let db = db.as_mut().ok_or(Failure::Unavailable)?;
+                        db.historical = job.historical;
+                        job.action.read(db)
                     })();
                     if result.is_err() {
                         db = None;

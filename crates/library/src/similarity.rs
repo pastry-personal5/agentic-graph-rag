@@ -137,8 +137,9 @@ pub(super) fn current_embedding(media: &str, embedding: &str) -> String {
         AND {embedding}.artifact = '{ARTIFACT_DIGEST}' AND {embedding}.dimensions = {DIMENSIONS}
         AND {embedding}.metric = 'cosine'")
 }
+/// What Index works on. It never includes historical records.
 const SCOPE: &str = "(NOT coalesce(m.historical, false) AND ($account IS NULL OR EXISTS {
-    MATCH (m)<-[:AGR_COPY_OF]-(:AGRCopy {account_id:$account})
+    MATCH (m)<-[:AGR_COPY_OF]-(c:AGRCopy {account_id:$account}) WHERE NOT coalesce(c.historical, false)
 }))";
 
 pub(super) fn freeze(tx: &Transaction<'_>, job: &mut Job) -> Result<(), Failure> {
@@ -457,7 +458,7 @@ impl Writable {
 }
 
 use crate::{
-    browse::{Browse, read_row, row_fields},
+    browse::{Browse, read_row, row_fields, visible},
     neo4j::VectorIndexState,
 };
 pub use agr_domain::similarity::Continuation;
@@ -520,11 +521,11 @@ impl Browse {
         if result.is_some() {
             return Ok(result);
         }
-        let current = current_embedding("m", "e");
+        let (current, shown) = (current_embedding("m", "e"), visible("m"));
         let rows = self.query(
             &format!(
                 "MATCH (m:AGRMedia {{id:$anchor, kind:'photo'}})
-                    WHERE NOT coalesce(m.historical, false)
+                    WHERE {shown}
                 OPTIONAL MATCH (m)<-[:AGR_EMBEDDING_OF]-(e:AGRPhotoEmbeddingDinov2)
                 WHERE {current} RETURN e.values AS result"
             ),
@@ -551,7 +552,7 @@ impl Browse {
         page_size: usize,
         continuation: Option<&Continuation>,
     ) -> Result<SimilarResult, Failure> {
-        let current = current_embedding("m", "e");
+        let (current, shown) = (current_embedding("m", "e"), visible("m"));
         let deadline = Instant::now() + SEARCH_DEADLINE;
         let revision = self.revision()?;
         let (index_state, index_epoch) = self.observe_vector_index()?;
@@ -570,7 +571,7 @@ impl Browse {
         let page_size = page_size.clamp(1, crate::browse::PAGE_SIZE);
         let (snapshot, offset) = if let Some(token) = continuation {
             let saved = &token.snapshot;
-            if saved.session != self.session
+            if saved.epoch != self.epoch()
                 || saved.revision != revision
                 || saved.index_epoch != index_epoch
                 || saved.anchor != anchor
@@ -585,7 +586,7 @@ impl Browse {
             let rows = self.query(
                 &format!(
                     "MATCH (m:AGRMedia {{id:$anchor, kind:'photo'}})
-                    WHERE NOT coalesce(m.historical, false)
+                    WHERE {shown}
                      OPTIONAL MATCH (m)<-[:AGR_EMBEDDING_OF]-(e:AGRPhotoEmbeddingDinov2)
                      WHERE {current} RETURN e.values AS result"
                 ),
@@ -599,9 +600,9 @@ impl Browse {
             };
             let mut params = json!({"anchor":anchor, "account":account, "values":vector.values().as_slice(),
                 "threshold":cutoff.neo4j(), "scan":FALLBACK_SCOPE_LIMIT + 1, "take":MAX_RESULTS + 1});
-            let scoped = scope_match(account);
+            let (scoped, copy) = (scope_match(account), visible("copy"));
             let probe = format!(
-                "{scoped} WHERE {current} AND m.kind = 'photo' AND NOT coalesce(m.historical, false)
+                "{scoped} AND {current} AND m.kind = 'photo'
                  WITH e LIMIT $scan RETURN count(e) AS result"
             );
             let size = self
@@ -611,7 +612,7 @@ impl Browse {
                 .ok_or(Failure::Protocol)?;
             let exact = || {
                 let query = format!(
-                    "{scoped} WHERE {current} AND m.kind = 'photo' AND NOT coalesce(m.historical, false) AND m.id <> $anchor
+                    "{scoped} AND {current} AND m.kind = 'photo' AND m.id <> $anchor
                      {SCORE_ORDER}"
                 );
                 self.similarity_query(&query, params.clone(), deadline)
@@ -624,7 +625,9 @@ impl Browse {
                      SEARCH e IN (VECTOR INDEX agr_photo_vector_dinov2 FOR $values
                          WHERE e.current = true LIMIT $candidates)
                      MATCH (e)-[:AGR_EMBEDDING_OF]->(m:AGRMedia {{kind:'photo'}})
-                     WHERE {current} AND m.id <> $anchor AND {SCOPE} {SCORE_ORDER}"
+                     WHERE {current} AND m.id <> $anchor AND {shown} AND ($account IS NULL OR EXISTS {{
+                         MATCH (m)<-[:AGR_COPY_OF]-(copy:AGRCopy {{account_id:$account}}) WHERE {copy}
+                     }}) {SCORE_ORDER}"
                 );
                 params["candidates"] = json!(960);
                 let mut records = self.similarity_query(&query, params.clone(), deadline)?;
@@ -641,7 +644,7 @@ impl Browse {
                         >= Duration::from_millis(250)
                 {
                     let query = format!(
-                        "{scoped} WHERE {current} AND m.kind = 'photo' AND NOT coalesce(m.historical, false) AND m.id <> $anchor
+                        "{scoped} AND {current} AND m.kind = 'photo' AND m.id <> $anchor
                          {SCORE_ORDER}"
                     );
                     (
@@ -664,7 +667,7 @@ impl Browse {
                     account: account.map(str::to_owned),
                     cutoff,
                     page_size,
-                    session: self.session,
+                    epoch: self.epoch(),
                     revision,
                     index_epoch,
                     ranking,
@@ -743,12 +746,19 @@ const SCORE_ORDER: &str = "WITH m.id AS id, vector.similarity.cosine(e.values,$v
      WHERE score >= $threshold
      RETURN {id:id, score:score} AS result ORDER BY score DESC, id LIMIT $take";
 
-fn scope_match(account: Option<&str>) -> &'static str {
+fn scope_match(account: Option<&str>) -> String {
     if account.is_some() {
-        "MATCH (:AGRCopy {account_id:$account})-[:AGR_COPY_OF]->(m:AGRMedia)
-          <-[:AGR_EMBEDDING_OF]-(e:AGRPhotoEmbeddingDinov2)"
+        format!(
+            "MATCH (copy:AGRCopy {{account_id:$account}})-[:AGR_COPY_OF]->(m:AGRMedia)
+              <-[:AGR_EMBEDDING_OF]-(e:AGRPhotoEmbeddingDinov2) WHERE {} AND {}",
+            visible("copy"),
+            visible("m")
+        )
     } else {
-        "MATCH (e:AGRPhotoEmbeddingDinov2)-[:AGR_EMBEDDING_OF]->(m:AGRMedia)"
+        format!(
+            "MATCH (e:AGRPhotoEmbeddingDinov2)-[:AGR_EMBEDDING_OF]->(m:AGRMedia) WHERE {}",
+            visible("m")
+        )
     }
 }
 

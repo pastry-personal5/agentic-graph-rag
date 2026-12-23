@@ -1533,6 +1533,7 @@ fn row_media(row: agr_domain::browse::Row) -> Media {
         recipe: row.thumbnail.as_ref().map(|t| t.recipe),
         bytes: row.thumbnail.as_ref().map(|t| t.bytes),
         score_millionths: None,
+        historical: row.historical,
     }
 }
 
@@ -1569,6 +1570,7 @@ mod tests {
                 anchor: Some("m".into()),
                 zone: "UTC".into(),
                 reference_date: "2026-12-20".into(),
+                historical: false,
             },
             context: None,
         }
@@ -1580,6 +1582,7 @@ mod tests {
             id: "a".into(),
             address: "owner@example.invalid".into(),
             imported: true,
+            historical: false,
         }];
         assert_eq!(
             account_mentions("Photos in OWNER@example.invalid?", &accounts),

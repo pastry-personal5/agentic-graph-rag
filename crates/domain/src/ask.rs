@@ -186,6 +186,10 @@ pub struct Scope {
     pub anchor: Option<String>,
     pub zone: String,
     pub reference_date: String,
+    /// Whether the question also covers historical records. Leaving out false
+    /// keeps the cache keys of saved answers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub historical: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -200,6 +204,9 @@ pub struct Media {
     pub bytes: Option<u64>,
     #[serde(default)]
     pub score_millionths: Option<i64>,
+    /// Confirmed moves left every copy behind.
+    #[serde(default)]
+    pub historical: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

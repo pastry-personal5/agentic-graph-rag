@@ -98,9 +98,24 @@ In **Settings → AI Task → Task assignments**, choose a backend and model for
 
 ### Duplicates between accounts
 
-The library keeps one item for identical files, even when several accounts hold them. **Browse** shows that item under each of those accounts. A finished import lists such items under **Duplicates** in **Import progress**. Only identical files count, so an edited or recompressed copy is not listed.
+The library keeps one item for identical files, even when several accounts hold them. **Browse** shows that item under each of those accounts. A finished import lists such items under **Duplicates** in **Import progress**. Only identical files count, so an edited or recompressed copy is not listed. [Confirm moves and copies](#moves-and-copies-between-accounts) finds those.
 
 The app never deletes anything in Google Photos. To remove a copy, do it yourself in Google Photos. First open the photo in the account you want to keep and check that it is there. The list reflects your imported exports, so it does not change after you delete a photo there.
+
+### Moves and copies between accounts
+
+If you moved or copied photos from one Google account to another, record it here so that the library shows each item once. The app only records what you already did in Google Photos.
+
+1. Open a finished import or update and select **Confirm moves and copies…**.
+2. Check **From** and **To**. Select **Swap** if the items went the other way.
+3. Choose **Confirm all clear matches…**, or select some clear matches and choose **Confirm selected…**. In the sheet, choose **Move** if the items left the first account, or **Copy** if both accounts keep them.
+4. Check the other matches one at a time and choose **Move**, **Copy** or **Not a match**.
+
+After a move, the item no longer appears under its old account in any view, and its counts there drop. Choose **View → Show historical records** to see such items with a **Historical record** label. The setting is off each time you open the app.
+
+To change your mind, open **Decided** in the same view and choose **Undo**, or use **Undo** under **Moves and copies** in **Item details**. If an update later finds a moved item in its old account, the app keeps your decision and shows **Seen again in** that account.
+
+Removing the item that a move led to also deletes that movement history, and the old item becomes current again. The confirmation says so. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 ### Google Photos browser
 
@@ -115,7 +130,7 @@ The app never deletes anything in Google Photos. To remove a copy, do it yoursel
 
 Use the bitmap toggle at the top right of the navigation sidebar to collapse it to icons or expand it. Open **Browse** and select **Browse by capture time**, the calendar icon in the narrow bar beside the navigation sidebar. The **Date groups** pane lists **All accounts** and each account, with years, months and days inside. Select one or more nodes to list their items, newest first. Command-click adds or removes a node, and Shift-click selects a range. Option-click a triangle to open or close everything inside it. A day comes from the item's local capture time, or from its capture time in your Mac's time zone. **Unknown capture time** holds items without a capture date, and in the list also items with date-only values or times without a known timezone. Select a row to see its retained image or video poster and source metadata in **Item details**. The **Photo** or **Video** card shows the preview and title. **Findings**, **Captured on**, **Shows**, and **Other metadata** group the description, saved findings and source information. Video findings show supporting frame times under **Seen at**, such as `0:02.340`. Attributed capture places have small buttons that ask before opening the provider or source website.
 
-Select **Browse by Google Photos order**, the list icon, and choose an account to see positions observed during updates. A gap separates sequences whose relative order is unknown. **Unverified position** holds items without an observed link. When an item appears more than once in the timeline, each position opens the same item details.
+Select **Browse by Google Photos order**, the list icon, and choose an account to see positions observed during updates. A gap separates sequences whose relative order is unknown. One row shows how many historical records are hidden at that place. **Unverified position** holds items without an observed link. When an item appears more than once in the timeline, each position opens the same item details.
 
 - Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline or **More (•••) → Select all** selects matching items throughout the current view. Browse marks each selected row with a checkmark and shows the full selection count. Escape or **Clear selection** in the **More** menu (•••) returns to the current item.
 - Committed items can appear while an import runs. When **Library changes available** appears, select **Refresh** to reload around your current position and keep the current item if it still matches.
@@ -189,8 +204,6 @@ The bitmap task buttons open setup for the selected account. Import Photos fills
 Counts update as local library changes commit. Choose **Refresh** to recheck coverage immediately. If a refresh fails, Status retains the last successful counts and timestamp and disables task setup until coverage is current.
 
 ## Manage your library
-
-[P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts, including identical files. After you confirm a move, the item no longer appears under its old account unless you choose **View → Show historical records**. You will be able to undo a decision. The app will only record what you already moved in Google Photos. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 In **Browse** or **Search**, select an item and choose **Remove from library…** above its preview. The confirmation lists every affected account.
 

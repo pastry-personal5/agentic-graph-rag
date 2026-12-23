@@ -24,6 +24,7 @@ mod settings;
 pub mod similarity;
 pub mod status;
 mod tasks;
+pub mod transfers;
 mod updates;
 mod viewer_browse;
 mod writable;

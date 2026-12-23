@@ -42,6 +42,10 @@ Item {
                 property string selectionCommand: ""
                 property string keyboardCommand: ""
                 property string removalCommand: ""
+                property string transfers: "{}"
+                property string transferCommand: ""
+                function undoTransfer(key) { transferCommand = "undo " + key }
+                function retryTransfers() { transferCommand = "retry" }
                 property var dateCommands: []
                 property string bulkCommand: ""
 
@@ -250,6 +254,84 @@ Item {
             tryVerify(() => list.itemAtIndex(2))
             compare(list.itemAtIndex(1).groupHeading, "Gap · Relative order unknown")
             compare(list.itemAtIndex(2).groupHeading, "Unverified order")
+        }
+
+        function test_hiddenRecordsShowOneGapInGooglePhotosOrder() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            app.stub.update({order: "viewer", account: "a"})
+            const photo = {kind: "photo", instant: null, localTime: null, accounts: ["fixture@example.invalid"], image: "", group: "first"}
+            app.stub.rows = JSON.stringify([Object.assign({id: "v:0"}, photo),
+                Object.assign({}, photo, {id: "g:v:1", kind: "gap", accounts: [], hiddenCount: 1204}),
+                Object.assign({id: "v:2", historical: true}, photo)])
+            const list = findChild(app, "browseTimeline")
+            tryCompare(list, "count", 3)
+            tryVerify(() => list.itemAtIndex(2))
+            const gap = list.itemAtIndex(1)
+            compare(findChild(gap, "browseHiddenRecords").text, "1,204 historical records hidden")
+            tryCompare(gap, "height", 44)
+            app.stub.selectionCommand = ""
+            verify(waitForPolish(root.Window.window))
+            mouseClick(gap)
+            compare(app.stub.selectionCommand, "")
+            compare(findChild(list.itemAtIndex(0), "historicalRecordBadge").visible, false)
+            compare(findChild(list.itemAtIndex(2), "historicalRecordBadge").text, "Historical record")
+        }
+
+        function test_detailsShowMovementHistoryAndUndo() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            const row = {id: "old", kind: "photo", accounts: ["old@example.invalid"], instant: null,
+                historical: true, historicalAccounts: ["old@example.invalid"]}
+            // Two columns keep the whole history inside the window.
+            app.details.searchMode = true
+            const move = {key: "k", decision: "move", time: 1700000000000, ended: null, seenAgain: true,
+                source: "old@example.invalid", destination: "new@example.invalid", link: "new", outgoing: true}
+            app.stub.update({notice: "hidden", details: {row: row, duration: null, poster: null, returns: 1, transfers: [move]}})
+            const card = findChild(app.details, "browseMovement")
+            tryCompare(card, "visible", true)
+            tryVerify(() => findChild(card, "browseTransferText") !== null)
+            compare(findChild(card, "browseTransferText").value, "Moved to new@example.invalid")
+            compare(findChild(card, "browseSeenAgain").text, "Seen again in old@example.invalid")
+            compare(findChild(app.details, "historicalRecordBadge").text, "Historical record")
+
+            const reveal = createTemporaryObject(revealSpy, root, {target: app.details})
+            verify(waitForPolish(root.Window.window))
+            mouseClick(findChild(app.details, "showHistoricalRecords"))
+            tryCompare(reveal, "count", 1)
+            compare(Array.from(reveal.signalArguments[0]), ["old", "", true])
+            mouseClick(findChild(card, "openTransferLink"))
+            tryCompare(reveal, "count", 2)
+            compare(Array.from(reveal.signalArguments[1]), ["new", "", false])
+
+            const undo = findChild(card, "undoTransfer")
+            compare(undo.enabled, false)
+            app.details.correctionsAvailable = true
+            tryCompare(undo, "enabled", true)
+            verify(waitForPolish(root.Window.window))
+            mouseClick(undo)
+            tryCompare(app.stub, "transferCommand", "undo k")
+            app.stub.transfers = JSON.stringify({status: "error", progress: {undo: true}})
+            tryCompare(findChild(card, "retryUndo"), "visible", true)
+            verify(waitForPolish(root.Window.window))
+            mouseClick(findChild(card, "retryUndo"))
+            tryCompare(app.stub, "transferCommand", "retry")
+
+            const remove = findChild(app.details, "removeFromLibraryAction")
+            const correct = findChild(app.details, "correctDetailsAction")
+            tryVerify(() => remove.x > correct.x && correct.width > 0)
+            mouseClick(remove)
+            tryCompare(app.details, "confirmationOpen", true)
+            verify(findChild(app.details.confirmation.contentItem, "removeReturns").text.includes("1 historical record becomes current"))
+            app.details.confirmation.reject()
+
+            // An identical file is one record, so the history names both accounts.
+            app.stub.update({notice: "", details: {row: Object.assign({}, row, {historical: false}), duration: null, poster: null,
+                transfers: [Object.assign({}, move, {link: null, ended: 1700000001000})]}})
+            tryVerify(() => findChild(card, "browseTransferText")?.value === "Moved from old@example.invalid to new@example.invalid")
+            compare(findChild(card, "undoTransfer").visible, false)
+            compare(findChild(card, "openTransferLink").visible, false)
+            compare(findChild(app.details, "historicalRecordBadge").text, "Historical record in old@example.invalid")
         }
 
         function test_removalBindsSelectionAndAllowsReimport() {
@@ -684,6 +766,12 @@ Item {
             order: "capture"
             onChosen: order => chosenOrder = order
         }
+    }
+
+    Component {
+        id: revealSpy
+
+        SignalSpy { signalName: "revealRequested" }
     }
 
     Component {

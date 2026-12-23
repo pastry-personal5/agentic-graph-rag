@@ -1,4 +1,5 @@
 use super::*;
+use agr_domain::transfers::{Change, Command, Decision, Evidence, Outcome, View};
 
 /// The report lists only files that a different account also holds.
 pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
@@ -103,6 +104,16 @@ pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Pa
         .collect();
     assert_eq!(captions, [Some("One"), Some("Two")]);
 
+    // A copy that a move left behind no longer counts on either side.
+    let id = &report.rows[0].row.position.id;
+    for (moved, listed) in [("da@example.com", (2, 2)), ("db@example.com", (2, 2))] {
+        fixture.query(&format!(
+            "MATCH (a:AGRAccount {{address: '{moved}'}}) MATCH (c:AGRCopy {{key: '{id}:' + a.id}}) SET c.historical = true"
+        ));
+        assert_eq!((total("copies-a"), total("copies-b")), listed);
+        fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
+    }
+
     // Small pages return every item once, in the same order.
     for size in [1, 2] {
         let (mut paged, mut after) = (vec![], None);
@@ -157,4 +168,56 @@ pub(super) fn duplicates(fixture: &FixtureLibrary, library: &Writable, root: &Pa
     assert_eq!(repeated.rows, report.rows);
     assert_eq!(repeated.total, report.total);
     assert_eq!(repeated.other_accounts, report.other_accounts + 2);
+    moved_records(fixture, library, root);
+}
+
+/// An account that imports the file of a hidden record makes it current. The
+/// copy that a move left behind stays historical.
+fn moved_records(fixture: &FixtureLibrary, library: &Writable, root: &Path) {
+    let import = |job: &str, address: &str, photo: u64| {
+        let mut files = vec![];
+        copy(&mut files, "a", "moved.jpg", &jpeg(photo), TAKEN + 20, "");
+        let selection = folder(root, job, address, &files);
+        run(library, &mut begin(library, job, address, &selection), 50);
+    };
+    import("moved-old", "ma@example.com", 790);
+    import("moved-new", "mb@example.com", 791);
+    let db = fixture.browse(1);
+    let job = db.transfer_job("moved-new").unwrap().unwrap();
+    let (items, _) = db.transfer_items(&job, None).unwrap();
+    let view = View {
+        incoming: true,
+        ..View::default()
+    };
+    let listed = db.transfer_matches(&job.account, &items, &view).unwrap();
+    let found = &listed[0].matches[0];
+    assert_eq!(found.evidence, Evidence::Details);
+    let moved = library.transfer(&Command {
+        library: library.library_id.clone(),
+        key: "moved".into(),
+        change: Change::Decide {
+            decision: Decision::Move,
+            job: job.id,
+            together: false,
+            pairs: vec![found.pair.clone()],
+        },
+    });
+    let outcome = Outcome {
+        recorded: 1,
+        skipped: 0,
+    };
+    assert_eq!(moved, Ok(outcome));
+    let id = &found.other.media;
+    let flags = || {
+        fixture.query(&format!(
+            "MATCH (m:AGRMedia {{id: '{id}'}}) RETURN [coalesce(m.historical, false), COLLECT {{
+                 MATCH (c:AGRCopy {{media_id: m.id}}) RETURN coalesce(c.historical, false) AS old ORDER BY old
+             }}]"
+        ))
+    };
+    assert_eq!(flags(), [[json!([true, [true]])]]);
+    import("moved-again", "ma@example.com", 790);
+    assert_eq!(flags(), [[json!([true, [true]])]]);
+    import("moved-third", "mc@example.com", 790);
+    assert_eq!(flags(), [[json!([false, [false, true]])]]);
 }

@@ -45,6 +45,20 @@ ScaffoldWindow {
         && (workspace.listItem as SearchResults)?.resultsHaveFocus === true
     readonly property bool correctionsAvailable: libraryState === "ready" && !importUpgrade
         && typeof browseController?.openCorrection === "function"
+    /// Every view leaves out what confirmed moves left behind until the owner shows it.
+    property bool historicalShown: false
+    readonly property bool historicalAvailable: libraryState === "ready" && !importUpgrade && browseController !== null
+    onHistoricalShownChanged: {
+        for (const view of [browseController, searchController, similarityController, graphController, askController])
+            view?.setHistorical?.(historicalShown)
+    }
+    /// The finished import or update whose moves and copies are being confirmed.
+    property string transferJob: ""
+    property var transferPlace: ({})
+    readonly property bool reviewingImport: importActive && importView === "history" && transferJob !== ""
+        && openedImport.id === transferJob
+    readonly property bool reviewingUpdate: updateActive && updateView === "history" && transferJob !== ""
+        && openedUpdate.id === transferJob
     property string correctionMedia: ""
     property string correctionClaim: ""
     property string correctionJob: ""
@@ -171,6 +185,7 @@ ScaffoldWindow {
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
         || ((workspace.contentItem as SearchContent)?.confirmationOpen ?? false)
+        || ((workspace.contentItem as TransferConfirmation)?.confirmationOpen ?? false)
         || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
@@ -239,6 +254,39 @@ ScaffoldWindow {
             browseController.reveal(id, account)
             Qt.callLater(focusBrowse)
         }
+    }
+
+    function revealRecord(id: string, account: string, historical: bool): void {
+        if (historical)
+            historicalShown = true
+        revealInBrowse(id, account)
+    }
+
+    /// Decisions change which records the other views show.
+    function refreshAfterTransfers(source: var): void {
+        if (source !== browseController)
+            browseController?.refresh?.()
+        for (const view of [searchController, similarityController]) {
+            if (source !== view)
+                view?.poll?.()
+        }
+        jobController.refreshReports()
+    }
+
+    Connections {
+        target: root.browseController
+        ignoreUnknownSignals: true
+        function onTransfersCommitted(): void { root.refreshAfterTransfers(root.browseController) }
+    }
+    Connections {
+        target: root.searchController
+        ignoreUnknownSignals: true
+        function onTransfersCommitted(): void { root.refreshAfterTransfers(root.searchController) }
+    }
+    Connections {
+        target: root.similarityController
+        ignoreUnknownSignals: true
+        function onTransfersCommitted(): void { root.refreshAfterTransfers(root.similarityController) }
     }
 
     function focusBrowse(): void {
@@ -347,6 +395,8 @@ ScaffoldWindow {
                 bottom.expand(tab)
                 if (!source)
                     bottom.focusTab()
+            } else if (command === "show_historical_records" && historicalAvailable) {
+                historicalShown = !historicalShown
             } else if (command === "collapse_bottom_pane" && bottom.expanded)
                 bottom.collapse()
         }
@@ -471,6 +521,10 @@ ScaffoldWindow {
                 browser.resumeSession = job.id
                 browser.openSavedItem(target.account, job.account, target.saved ?? target.start)
             }
+        }
+        else if (command === "confirm_moves_and_copies" && job.state === "done") {
+            transferJob = job.id
+            Qt.callLater(() => (workspace.contentItem as TransferConfirmation)?.focusFirst())
         }
         else if (command === "set_limit")
             jobController.setLimit(job.id, job.generation, job.limit)
@@ -835,6 +889,7 @@ ScaffoldWindow {
             onShowInGraph: (id, account) => root.showInGraph(id, account)
             correctionsAvailable: root.correctionsAvailable
             onCorrectRequested: (media, source) => root.correctDetails(media, "", source)
+            onRevealRequested: (media, account, historical) => root.revealRecord(media, account, historical)
         }
     }
 
@@ -858,6 +913,22 @@ ScaffoldWindow {
         }
     }
 
+    Component {
+        id: transferPane
+        TransferConfirmation {
+            controller: root.browseController
+            jobId: root.transferJob
+            place: root.transferPlace
+            unavailable: root.importUpgrade ? qsTr("Upgrade the local library in Import to record decisions.")
+                : root.jobsAvailable ? "" : root.importMessage()
+            onPlaceSaved: place => root.transferPlace = place
+            onBackRequested: {
+                root.transferJob = ""
+                Qt.callLater(root.updateActive ? root.focusUpdate : root.focusImport)
+            }
+        }
+    }
+
     BrowsePanes {
         id: browsePanes
         controller: root.browseController
@@ -870,6 +941,7 @@ ScaffoldWindow {
         onShowInGraph: (id, account) => root.showInGraph(id, account)
         correctionsAvailable: root.correctionsAvailable
         onCorrectRequested: (media, source) => root.correctDetails(media, "", source)
+        onRevealRequested: (media, account, historical) => root.revealRecord(media, account, historical)
     }
 
     ImportPanes {
@@ -1217,6 +1289,31 @@ ScaffoldWindow {
                 ColumnLayout {
                     anchors.fill: parent
 
+                    RowLayout {
+                        objectName: "historicalRecordsNotice"
+                        Layout.fillWidth: true
+                        Layout.topMargin: 8
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        visible: root.historicalShown && root.libraryState === "ready"
+                            && (root.searchActive || root.browseActive || root.graphActive)
+                        spacing: 10
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Historical records are shown.")
+                            wrapMode: Text.WordWrap
+                        }
+                        ShellButton {
+                            objectName: "hideHistoricalRecords"
+                            compact: true
+                            text: qsTr("Hide")
+                            Accessible.name: qsTr("Hide historical records")
+                            enabled: root.historicalAvailable
+                            onClicked: root.run("show_historical_records", null)
+                        }
+                    }
+
                     Workspace {
                         id: workspace
                         objectName: "workspace"
@@ -1249,6 +1346,7 @@ ScaffoldWindow {
                             : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane : browsePanes.browseDetailsPane)
                             : root.graphActive && root.graphAvailable ? graphPane
                             : root.statusActive ? statusContentPane
+                            : root.reviewingUpdate ? transferPane
                             : root.updateActive && root.jobsAvailable
                                 ? (root.updateView === "new" ? updatePanes.updateSetupPane
                                     : root.openedUpdate.job ? updatePanes.updateProgressPane : updatePanes.updateHistoryEmptyPane)
@@ -1261,6 +1359,7 @@ ScaffoldWindow {
                                     : analyzePanes.analysisHistoryEmptyPane)
                             : !root.importActive ? placeholderPane
                             : root.importUpgrade ? libraryUpgradePane
+                            : root.reviewingImport ? transferPane
                             : !root.jobsAvailable ? placeholderPane
                             : root.importView === "photos" ? importPanes.importSetupPane
                             : root.openedImport.job?.kind === "import" ? importPanes.importProgressPane

@@ -210,7 +210,7 @@ pub struct PagePosition {
 pub struct Cursor {
     pub request: Request,
     pub library: String,
-    pub session: u64,
+    pub epoch: u64,
     pub revision: u64,
     pub after: PagePosition,
     pub similarity: Option<crate::similarity::Continuation>,
@@ -247,7 +247,7 @@ pub struct EvidenceCursor {
     pub relation: RelationId,
     pub group: EvidenceGroup,
     pub library: String,
-    pub session: u64,
+    pub epoch: u64,
     pub revision: u64,
     pub after: String,
 }

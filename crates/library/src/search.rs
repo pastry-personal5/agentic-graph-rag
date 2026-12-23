@@ -2,7 +2,7 @@
 
 use crate::{
     Failure,
-    browse::{Browse, DESCRIPTION, Observed, PAGE_SIZE, TITLE, read_row, row_fields},
+    browse::{Browse, DESCRIPTION, Observed, PAGE_SIZE, TITLE, read_row, row_fields, visible},
     corrections::PLACE,
 };
 use agr_domain::search::live::{Cursor, Page, Query, Rank};
@@ -22,7 +22,7 @@ impl Browse {
                 &cursor.query != query
                     || cursor.account.as_deref() != scope
                     || cursor.library != db.binding.library_id
-                    || cursor.session != db.session
+                    || cursor.epoch != db.epoch()
                     || cursor.revision != revision
             }) {
                 return Ok(None);
@@ -90,7 +90,7 @@ impl Browse {
                 query: query.clone(),
                 account: scope.map(str::to_owned),
                 library: self.binding.library_id.clone(),
-                session: self.session,
+                epoch: self.epoch(),
                 revision,
                 after: Rank {
                     title: last["title"].as_u64().ok_or(Failure::Protocol)?,
@@ -113,10 +113,9 @@ fn statement() -> String {
         r"WITH reduce(terms = [], pattern IN $terms |
                   CASE WHEN normalize(pattern) IN terms THEN terms ELSE terms + normalize(pattern) END) AS terms
               MATCH (m:AGRMedia)
-              WHERE NOT coalesce(m.historical, false)
-                AND EXISTS {{
+              WHERE {item} AND EXISTS {{
                     MATCH (m)<-[:AGR_COPY_OF]-(copy:AGRCopy)
-                    WHERE $account IS NULL OR copy.account_id = $account
+                    WHERE ($account IS NULL OR copy.account_id = $account) AND {copy}
                 }}
               WITH m, terms, {{ {TITLE}, {DESCRIPTION} }} AS saved
               WITH m, terms, normalize(coalesce(saved.title, '')) AS title,
@@ -147,6 +146,8 @@ fn statement() -> String {
               LIMIT $limit
               RETURN {{ row: {}, title: titleRank, description: descriptionRank }} AS result",
         row_fields(),
+        item = visible("m"),
+        copy = visible("copy"),
     )
 }
 

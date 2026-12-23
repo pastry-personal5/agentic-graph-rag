@@ -22,7 +22,7 @@ impl Browse {
                 &cursor.relation != id
                     || cursor.group != group
                     || cursor.library != db.binding.library_id
-                    || cursor.session != db.session
+                    || cursor.epoch != db.epoch()
                     || cursor.revision != revision
             }) {
                 return Ok(None);
@@ -101,7 +101,7 @@ impl Browse {
                 self.query(
                     &format!("MATCH (c:AGRClaim {{id: $id, effective: true}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
                         MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                        WHERE NOT coalesce(c.rejected, false) AND NOT coalesce(m.historical, false)
+                        WHERE NOT coalesce(c.rejected, false) AND {}
                         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                         RETURN {{edge: {{namespace: 'entity', neighbor: v.key, key: c.id, other_key: '',
                             from_type: CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END,
@@ -113,22 +113,22 @@ impl Browse {
                               RETURN DISTINCT type(link), alternative.kind,
                                 CASE WHEN alternative.shared THEN alternative.key
                                      ELSE toLower(coalesce(alternative.text, other.id)) END }}}},
-                        claim: {CLAIM_RECORD}}} AS result LIMIT 1"),
+                        claim: {CLAIM_RECORD}}} AS result LIMIT 1", visible("m")),
                     json!({"id": id}),
                 )?,
             ),
             RelationId::ObservedNext { account, from_source, to_source } => (
                 RelationKind::ObservedNext,
                 self.query(
-                    "MATCH (m:AGRMedia)<-[:AGR_SOURCE_OF]-(a:AGRSource {key: $from})-[edge:AGR_NEXT]->
-                            (b:AGRSource {key: $to})-[:AGR_SOURCE_OF]->(n:AGRMedia)
+                    &format!("MATCH (m:AGRMedia)<-[:AGR_SOURCE_OF]-(a:AGRSource {{key: $from}})-[edge:AGR_NEXT]->
+                            (b:AGRSource {{key: $to}})-[:AGR_SOURCE_OF]->(n:AGRMedia)
                      WHERE a.kind = 'viewer' AND b.kind = 'viewer' AND a.account_id = $account
                         AND b.account_id = $account AND m.id <> n.id
-                        AND NOT coalesce(m.historical, false) AND NOT coalesce(n.historical, false)
-                     RETURN {edge: {namespace: 'media', neighbor: n.id, key: a.key, other_key: b.key,
+                        AND {}
+                     RETURN {{edge: {{namespace: 'media', neighbor: n.id, key: a.key, other_key: b.key,
                         from_type: 'media', from_id: m.id, to_type: 'media', to_id: n.id,
-                        account: a.account_id, job: edge.job_id, step: edge.step, seen_ms: edge.seen_ms}} AS result
-                     LIMIT 1",
+                        account: a.account_id, job: edge.job_id, step: edge.step, seen_ms: edge.seen_ms}}}} AS result
+                     LIMIT 1", observed_ends()),
                     json!({"account": account, "from": from_source, "to": to_source}),
                 )?,
             ),
@@ -168,7 +168,7 @@ impl Browse {
                 relation: id.clone(),
                 group,
                 library: self.binding.library_id.clone(),
-                session: self.session,
+                epoch: self.epoch(),
                 revision,
                 after,
             }),
@@ -211,17 +211,18 @@ impl Browse {
             EvidenceGroup::History => self.query(
                 &format!(
                     "MATCH (:AGRClaim {{id:$id}})-[:AGR_SUPERSEDES*1..]->(c:AGRClaim)-[:AGR_CLAIM_OF]->(m:AGRMedia)
-                     WHERE c.id > $after AND NOT coalesce(m.historical, false)
+                     WHERE c.id > $after AND {}
                      WITH DISTINCT c ORDER BY c.id LIMIT $limit
                      OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                     RETURN [{CLAIM_RECORD}, c.id] AS result ORDER BY c.id"
+                     RETURN [{CLAIM_RECORD}, c.id] AS result ORDER BY c.id",
+                    visible("m")
                 ),
                 json!({"id":id, "after":after, "limit":PAGE_SIZE + 1}),
             )?,
             EvidenceGroup::Competition => self.query(
-                "MATCH (:AGRClaim {id:$id})<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-
+                &"MATCH (:AGRClaim {id:$id})<-[link:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-
                        (claim:AGRClaim)-[:AGR_CLAIM_OF]->(m:AGRMedia)
-                 WHERE NOT coalesce(m.historical, false)
+                 WHERE {visible}
                  OPTIONAL MATCH (claim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
                  WITH claim, v, type(link) AS relation
                  ORDER BY claim.id
@@ -240,7 +241,7 @@ impl Browse {
                          WHERE type(l) + '|' + value.kind + '|' +
                              CASE WHEN value.shared THEN value.key ELSE toLower(value.text) END = key
                          RETURN DISTINCT cite.quote AS quote ORDER BY quote LIMIT 8
-                     }}, key] AS result ORDER BY key",
+                     }}, key] AS result ORDER BY key".replace("{visible}", &visible("m")),
                 json!({"id":id, "after":after, "limit":PAGE_SIZE + 1}),
             )?,
             EvidenceGroup::Citations => return Err(Failure::Protocol),
@@ -260,8 +261,8 @@ impl Browse {
 
     fn graph_citations(&self, id: &str, offset: usize) -> Result<(Vec<Citation>, bool), Failure> {
         let rows = self.query(
-            "MATCH (c:AGRClaim {id: $id})-[cite:AGR_CITES]->(source:AGRMedia)
-             WHERE NOT coalesce(source.historical, false)
+            &"MATCH (c:AGRClaim {id: $id})-[cite:AGR_CITES]->(source:AGRMedia)
+             WHERE {visible}
              WITH DISTINCT c, source, cite.version AS version, cite.field AS field,
                 cite.start AS start, cite.end AS end, cite.quote AS quote
              ORDER BY source.id, version, field, start, end, quote SKIP $offset LIMIT $limit
@@ -284,7 +285,7 @@ impl Browse {
                     WHEN field IN ['description', 'nearby_description'] AND g.kind IN ['photo_description', 'video_description'] THEN g.text
                     WHEN field = 'observation' AND g.kind = 'video_description' AND frame IS NOT NULL THEN g.text
                 END, offset: frame.offset_value, timescale: frame.offset_timescale} AS result
-             ORDER BY source.id, version, field, start, end, quote",
+             ORDER BY source.id, version, field, start, end, quote".replace("{visible}", &visible("source")),
             json!({"id": id, "offset": offset, "limit": PAGE_SIZE + 1}),
         )?;
         let ids = rows

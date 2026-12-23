@@ -8,6 +8,9 @@ pub struct AccountOption {
     pub id: String,
     pub address: String,
     pub imported: bool,
+    /// Whether this account's copy of the item is what a confirmed move left
+    /// behind. False outside an item.
+    pub historical: bool,
 }
 
 /// Natural key order is the reverse of display order. An absent instant
@@ -36,9 +39,64 @@ pub struct Row {
     pub kind: String,
     pub local_time: Option<String>,
     pub thumbnail: Option<ThumbnailRef>,
+    /// Whether every account's copy is historical.
+    pub historical: bool,
 }
 
 impl Row {
+    /// Whether the item is historical in one account, or in all of them.
+    pub fn historical_in(&self, account: Option<&str>) -> bool {
+        match account {
+            None => self.historical,
+            Some(id) => self
+                .accounts
+                .iter()
+                .any(|account| account.id == id && account.historical),
+        }
+    }
+
+    /// A run of hidden occurrences between the visible rows of one account.
+    pub fn gap(position: ViewerPosition) -> Self {
+        Self {
+            position: Position {
+                instant_ms: None,
+                id: position.gap_id(),
+            },
+            viewer: Some(ViewerRow {
+                media_id: String::new(),
+                gap: Some(Gap {
+                    end: position.clone(),
+                    count: 1,
+                }),
+                position,
+            }),
+            accounts: vec![],
+            filename: String::new(),
+            title: None,
+            kind: "gap".into(),
+            local_time: None,
+            thumbnail: None,
+            historical: false,
+        }
+    }
+
+    pub fn is_gap(&self) -> bool {
+        self.viewer.as_ref().is_some_and(|row| row.gap.is_some())
+    }
+
+    /// One gap for two that touch, where `self` is displayed before `next`.
+    pub fn join_gap(&self, next: &Self) -> Option<Self> {
+        let first = self.viewer.as_ref()?;
+        let last = next.viewer.as_ref()?.gap.as_ref()?;
+        let count = first.gap.as_ref()?.count + last.count;
+        let mut joined = Self::gap(first.position.clone());
+        joined.viewer.as_mut()?.gap = Some(Gap {
+            end: last.end.clone(),
+            count,
+        });
+        Some(joined)
+    }
+
     pub fn media_id(&self) -> &str {
         self.viewer
             .as_ref()
@@ -50,6 +108,16 @@ impl Row {
 pub struct ViewerRow {
     pub media_id: String,
     pub position: ViewerPosition,
+    pub gap: Option<Gap>,
+}
+
+/// Hidden historical records in one place of an observed order. The row's
+/// position is the first of them in display order and `end` the last, so a
+/// cursor on either side continues past the whole run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gap {
+    pub end: ViewerPosition,
+    pub count: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +139,10 @@ impl ViewerPosition {
             }
             Self::Takeout(media) => format!("m:{media}"),
         }
+    }
+
+    pub fn gap_id(&self) -> String {
+        format!("g:{}", self.row_id())
     }
 }
 
@@ -108,6 +180,10 @@ pub struct Details {
     pub poster_ms: Option<i64>,
     /// Effective findings for a video, with their frame timestamps.
     pub findings: Vec<Finding>,
+    /// What the owner decided about moves and copies, newest first.
+    pub transfers: Vec<crate::transfers::Transfer>,
+    /// Hidden copies that become current when this item is removed.
+    pub returns: u64,
 }
 
 /// One effective finding and the elapsed offsets of the frames it cites,
@@ -167,12 +243,13 @@ pub enum Direction {
     Later,
 }
 
-/// A cursor is exclusive and can be used only with its original read session,
-/// account, order and direction.
+/// A cursor is exclusive and can be used only with its original read epoch,
+/// account, order and direction. The epoch covers the session and whether
+/// historical records are shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cursor {
     pub library_id: String,
-    pub session: u64,
+    pub epoch: u64,
     pub account_id: Option<String>,
     pub direction: Direction,
     pub position: Position,
@@ -189,6 +266,9 @@ pub struct Page {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Located<T> {
     Found(T),
+    /// The view leaves the item out: a historical record while those are off,
+    /// or an open item outside the date filter.
+    Hidden,
     OutsideAccount,
     Missing,
 }

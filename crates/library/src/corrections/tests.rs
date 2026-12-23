@@ -141,6 +141,7 @@ fn disposable_neo4j_applies_owner_corrections() {
         anchor: None,
         zone: "UTC".into(),
         reference_date: "2026-12-21".into(),
+        historical: false,
     };
     let mut plan = agr_domain::ask::Plan::parse(r#"{"operation":"count","claims":[{"predicate":"depicts","kind":"thing","value":"Canoe"}]}"#).unwrap();
     let corrected = db.ask_page(&plan, &scope, None).unwrap().value;

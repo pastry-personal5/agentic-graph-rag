@@ -19,12 +19,16 @@ Item {
     signal findSimilar(string media, string account)
     signal showInGraph(string media, string account)
     signal correctRequested(string media, Item source)
+    /// Show an item in Browse, together with historical records when needed.
+    signal revealRequested(string media, string account, bool historical)
     property bool correctionsAvailable: false
     readonly property bool multiSelection: (view.count ?? 0) > 1
         || (!searchMode && (Boolean(view.allSelected) || (Boolean(view.bulkSelection) && view.count === null)))
     readonly property var detail: multiSelection ? null : view.details
     readonly property var findings: detail?.findings ?? []
     readonly property var photo: detail?.row
+    readonly property var undo: JSON.parse(controller.transfers ?? "{}")
+    readonly property bool undoing: Boolean(undo.progress)
     readonly property string currentItem: view.current ?? ""
     readonly property string graphMedia: graphAvailable && !view.bulkSelection ? photo?.id ?? "" : ""
     readonly property string graphAccount: view.account ?? ""
@@ -108,6 +112,22 @@ Item {
             data.push({name: qsTr("Poster at"), value: qsTr("%L1 s").arg(details.poster / 1000)})
         return data
     }
+
+    function transferText(known: var): string {
+        const source = GoogleAccounts.display(known.source)
+        const destination = GoogleAccounts.display(known.destination)
+        // Identical files share one record, so both accounts are in this item.
+        if (known.link === null)
+            return (known.decision === "move" ? qsTr("Moved from %1 to %2") : known.decision === "copy"
+                ? qsTr("Copied from %1 to %2") : qsTr("Not a match: %1 and %2")).arg(source).arg(destination)
+        if (known.decision === "move")
+            return known.outgoing ? qsTr("Moved to %1").arg(destination) : qsTr("Moved from %1").arg(source)
+        if (known.decision === "copy")
+            return known.outgoing ? qsTr("Copied to %1").arg(destination) : qsTr("Copied from %1").arg(source)
+        return qsTr("Not a match with the item in %1").arg(known.outgoing ? destination : source)
+    }
+
+    JobText { id: words }
 
     component CardHeading: Label {
         Layout.fillWidth: true
@@ -377,6 +397,7 @@ Item {
                         onClicked: root.removalTarget = {
                             id: root.photo.id, revision: root.view.removeRevision,
                             libraryEpoch: root.view.libraryEpoch,
+                            returns: root.detail?.returns ?? 0,
                             description: capture.title,
                             accounts: root.photo.accounts, image: root.photo.image
                         }
@@ -392,6 +413,25 @@ Item {
                 text: root.view.removal?.notice === "stale" ? qsTr("The library changed. Review the item and confirm again.")
                     : root.view.removal?.notice === "missing" ? qsTr("This item is no longer in the library.")
                     : qsTr("The library could not confirm the change. Refresh and try again.")
+            }
+
+            RowLayout {
+                objectName: "browseHiddenNotice"
+                Layout.fillWidth: true
+                visible: root.view.notice === "hidden" && Boolean(root.photo)
+                spacing: 10
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: palette.placeholderText
+                    text: qsTr("The timeline hides this historical record.")
+                }
+                ShellButton {
+                    objectName: "showHistoricalRecords"
+                    text: qsTr("Show historical records")
+                    onClicked: root.revealRequested(root.photo.id, "", true)
+                }
             }
 
             DetailCard {
@@ -522,6 +562,11 @@ Item {
                         Accessible.role: Accessible.Heading
                     }
 
+                    HistoricalBadge {
+                        Layout.maximumWidth: parent.width
+                        photo: root.photo
+                    }
+
                     Label {
                         visible: root.detail?.ownerTitle ?? false
                         text: qsTr("Owner correction · authoritative")
@@ -604,6 +649,86 @@ Item {
                                 wrapMode: Text.Wrap
                                 color: palette.placeholderText
                                 font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    DetailCard {
+                        objectName: "browseMovement"
+                        visible: movement.count > 0
+                        contentItem: ColumnLayout {
+                            spacing: 8
+                            CardHeading { text: qsTr("Moves and copies") }
+
+                            Repeater {
+                                id: movement
+                                model: root.detail?.transfers ?? []
+
+                                delegate: ColumnLayout {
+                                    id: transfer
+
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    MetadataRow {
+                                        objectName: "browseTransferText"
+                                        name: [words.when(transfer.modelData.time), transfer.modelData.ended
+                                            ? qsTr("ended %1").arg(words.when(transfer.modelData.ended)) : ""].filter(Boolean).join(" · ")
+                                        value: root.transferText(transfer.modelData)
+                                    }
+                                    Label {
+                                        objectName: "browseSeenAgain"
+                                        Layout.fillWidth: true
+                                        visible: transfer.modelData.seenAgain && !transfer.modelData.ended
+                                            && transfer.modelData.decision === "move"
+                                        text: qsTr("Seen again in %1").arg(GoogleAccounts.display(transfer.modelData.source))
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        color: "#f0cb93"
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        ShellButton {
+                                            objectName: "openTransferLink"
+                                            visible: Boolean(transfer.modelData.link)
+                                            compact: true
+                                            text: qsTr("Open other item")
+                                            onClicked: root.revealRequested(transfer.modelData.link, "", false)
+                                        }
+                                        ShellButton {
+                                            objectName: "undoTransfer"
+                                            visible: !transfer.modelData.ended
+                                            enabled: root.correctionsAvailable && !root.undoing
+                                            compact: true
+                                            text: qsTr("Undo")
+                                            Accessible.name: qsTr("Undo, %1").arg(root.transferText(transfer.modelData))
+                                            onClicked: root.controller.undoTransfer(transfer.modelData.key)
+                                        }
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: root.undoing && root.undo.status === "error"
+                                spacing: 8
+
+                                Label {
+                                    objectName: "browseUndoError"
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    color: "#f0cb93"
+                                    text: qsTr("The library could not confirm the change.")
+                                }
+                                ShellButton {
+                                    objectName: "retryUndo"
+                                    compact: true
+                                    text: qsTr("Try again")
+                                    onClicked: root.controller.retryTransfers()
+                                }
                             }
                         }
                     }

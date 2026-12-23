@@ -9,15 +9,19 @@ use agr_domain::{
     removal::{self, RemovalStore},
     search::live::{Cursor as SearchCursor, Page as SearchPage, Query},
     similarity::{Cutoff, DISPLAY_CUTOFF, Ranking, Unavailable},
+    transfers::{Command, Outcome, Transfer, View},
 };
 use agr_library::{
     Connection, Failure,
     browse::{Browse, DateFilter},
+    corrections::Problem,
     similarity::{Continuation, Coverage, SimilarResult},
+    transfers::{Between, Job, Listed},
 };
 use cxx_qt::CxxQtThread;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     io,
     path::PathBuf,
     sync::{
@@ -73,6 +77,56 @@ pub enum Action {
         accounts: Vec<String>,
         revision: Option<u64>,
     },
+    /// A step of **Confirm moves and copies**, for one generation of its list.
+    Transfer(u64, TransferAction),
+}
+
+pub const DECIDED_PAGE: usize = 48;
+
+pub enum TransferAction {
+    Open(String),
+    /// The next items of a job.
+    Items(Job, Position),
+    /// Which items have undecided matches.
+    Scan {
+        account: String,
+        ids: Vec<String>,
+        view: View,
+    },
+    /// The same, with what the owner needs to see.
+    Show {
+        account: String,
+        ids: Vec<String>,
+        view: View,
+    },
+    Decided(Between, Option<Transfer>),
+    /// Every active decision, for an undo.
+    Keys(Between),
+    Commit(Command),
+}
+
+pub enum TransferData {
+    Opened {
+        job: Option<Job>,
+        accounts: Vec<AccountOption>,
+        items: Vec<String>,
+        next: Option<Position>,
+    },
+    Items(Vec<String>, Option<Position>),
+    Scanned(Vec<Listed>),
+    Shown {
+        listed: Vec<Listed>,
+        rows: HashMap<String, Row>,
+        /// By item and match. Absent when a photo has no current vector.
+        similar: HashMap<(String, String), f64>,
+    },
+    Decided {
+        decisions: Vec<Transfer>,
+        rows: HashMap<String, Row>,
+        total: u64,
+    },
+    Keys(Vec<String>),
+    Committed(Result<Outcome, Problem>),
 }
 
 pub enum CorrectionAction {
@@ -118,9 +172,11 @@ pub enum Lane {
     Poll,
     Tree,
     Status,
+    /// Last, so a long review waits for every other read.
+    Transfer,
 }
 
-pub const LANES: usize = 10;
+pub const LANES: usize = 11;
 
 impl Action {
     pub fn lane(&self) -> Lane {
@@ -140,6 +196,7 @@ impl Action {
             Self::Correction(_) => Lane::Correction,
             Self::Resolve { .. } => Lane::Resolve,
             Self::DateTree(_) => Lane::Tree,
+            Self::Transfer(..) => Lane::Transfer,
         }
     }
 }
@@ -150,6 +207,7 @@ pub struct Request {
     pub id: u64,
     pub scope: Option<String>,
     pub filter: Option<DateFilter>,
+    pub historical: bool,
     pub receiver: CxxQtThread<BrowseController>,
     pub action: Action,
 }
@@ -164,6 +222,7 @@ pub struct Reply {
 
 pub enum Data {
     Correction(serde_json::Value),
+    Transfer(TransferData),
     Searched(Option<SearchPage>),
     Similar(Box<SimilarityReply>),
     StaleSelection,
@@ -190,6 +249,8 @@ pub enum Data {
         ids: Vec<String>,
         /// Items that also have a copy in an account outside the selection.
         elsewhere: u64,
+        /// Hidden copies that become current when these items are removed.
+        returns: u64,
     },
 }
 
@@ -324,8 +385,8 @@ impl Action {
                     selection,
                 } => {
                     let current = match current {
-                        Some(id) if db.in_filter(id)? => position(db, scope, id)?,
-                        _ => Located::Missing,
+                        Some(id) => position(db.find_shown(scope, id)?),
+                        None => Located::Missing,
                     };
                     let mut page = None;
                     if let Some(key) = viewport
@@ -355,8 +416,8 @@ impl Action {
                     let range = match selection {
                         SelectionBase::Range { low, high } => {
                             match (
-                                position(db, scope, &low.id)?,
-                                position(db, scope, &high.id)?,
+                                position(db.find_row(scope, &low.id)?),
+                                position(db.find_row(scope, &high.id)?),
                             ) {
                                 (Located::Found(a), Located::Found(b)) => {
                                     let (low, high) = if a <= b { (a, b) } else { (b, a) };
@@ -406,7 +467,11 @@ impl Action {
                         };
                         (
                             page,
-                            current.map_or(Located::Missing, |row| Located::Found(row.position)),
+                            match current {
+                                Some(row) if row.is_gap() => Located::Hidden,
+                                Some(row) => Located::Found(row.position),
+                                None => Located::Missing,
+                            },
                         )
                     } else {
                         (empty(), Located::Missing)
@@ -458,12 +523,16 @@ impl Action {
                     } else {
                         db.held_elsewhere(&ids, accounts)?
                     };
-                    Data::Resolved { ids, elsewhere }
+                    Data::Resolved {
+                        returns: db.transfer_returns(&ids)?,
+                        ids,
+                        elsewhere,
+                    }
                 }
                 Self::Poll(_) | Self::Status(_) | Self::Search { .. } | Self::Similar { .. } => {
                     unreachable!()
                 }
-                Self::Removal(_) | Self::Correction(_) => unreachable!(),
+                Self::Removal(_) | Self::Correction(_) | Self::Transfer(..) => unreachable!(),
             })
         })?;
         Ok(Reply {
@@ -472,6 +541,108 @@ impl Action {
             observed: read.observed,
             data: read.value,
             root: db.root().to_owned(),
+        })
+    }
+}
+
+impl TransferAction {
+    fn run(
+        &self,
+        connection: &Mutex<Connection>,
+        library: &str,
+        db: &Browse,
+    ) -> Result<Reply, Failure> {
+        let baseline = db.revision()?;
+        let data = match self {
+            Self::Open(id) => {
+                let job = db.transfer_job(id)?;
+                let (items, next) = match &job {
+                    Some(job) => db.transfer_items(job, None)?,
+                    None => (vec![], None),
+                };
+                TransferData::Opened {
+                    job,
+                    accounts: db.accounts()?,
+                    items,
+                    next,
+                }
+            }
+            Self::Items(job, after) => {
+                let (items, next) = db.transfer_items(job, Some(after))?;
+                TransferData::Items(items, next)
+            }
+            Self::Scan { account, ids, view } => {
+                TransferData::Scanned(db.transfer_matches(account, ids, view)?)
+            }
+            Self::Show { account, ids, view } => {
+                let listed = db.transfer_matches(account, ids, view)?;
+                let pairs: Vec<_> = listed
+                    .iter()
+                    .flat_map(|listed| {
+                        let item = listed.item.media.as_str();
+                        listed
+                            .matches
+                            .iter()
+                            .map(move |found| (item, found.other.media.as_str()))
+                    })
+                    .collect();
+                let mut media: Vec<_> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect();
+                media.sort_unstable();
+                media.dedup();
+                let rows = db.transfer_rows(&media)?;
+                let scores = db.transfer_similarity(&pairs)?;
+                let similar = pairs
+                    .iter()
+                    .zip(scores)
+                    .filter_map(|((a, b), score)| Some((((*a).into(), (*b).into()), score?)))
+                    .collect();
+                TransferData::Shown {
+                    rows,
+                    similar,
+                    listed,
+                }
+            }
+            Self::Decided(between, after) => {
+                let decisions = db.transfer_decisions(between, after.as_ref(), DECIDED_PAGE)?;
+                let mut media: Vec<_> = decisions
+                    .iter()
+                    .flat_map(|known| [&known.source, &known.destination])
+                    .map(|side| side.media.as_str())
+                    .collect();
+                media.sort_unstable();
+                media.dedup();
+                TransferData::Decided {
+                    rows: db.transfer_rows(&media)?,
+                    total: db.transfer_total(between)?,
+                    decisions,
+                }
+            }
+            Self::Keys(between) => TransferData::Keys(db.transfer_keys(between)?),
+            Self::Commit(command) => {
+                let writable = connection
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .open_writable()?;
+                if writable.library_id != library {
+                    return Err(Failure::WrongLibrary);
+                }
+                match writable.transfer(command) {
+                    Err(Problem::Library(error)) => return Err(error),
+                    result => TransferData::Committed(result),
+                }
+            }
+        };
+        let observed = match &data {
+            // A failed read can't take back a settled write.
+            TransferData::Committed(_) => db.revision().unwrap_or(baseline),
+            _ => baseline,
+        };
+        Ok(Reply {
+            root: db.root().to_owned(),
+            baseline,
+            started: baseline,
+            observed,
+            data: Data::Transfer(data),
         })
     }
 }
@@ -646,12 +817,13 @@ mod tests {
     }
 }
 
-fn position(db: &Browse, scope: Option<&str>, id: &str) -> Result<Located<Position>, Failure> {
-    Ok(match db.find_row(scope, id)? {
+fn position(located: Located<Row>) -> Located<Position> {
+    match located {
         Located::Found(row) => Located::Found(row.position),
+        Located::Hidden => Located::Hidden,
         Located::OutsideAccount => Located::OutsideAccount,
         Located::Missing => Located::Missing,
-    })
+    }
 }
 
 thread_local! {
@@ -687,6 +859,7 @@ impl BrowseWorker {
                         id,
                         scope,
                         filter,
+                        historical,
                         receiver,
                         action,
                     } = request;
@@ -706,10 +879,12 @@ impl BrowseWorker {
                         }
                         let db = opened.as_mut().ok_or(Failure::Unavailable)?;
                         db.filter = filter;
+                        db.historical = historical;
                         let db = &*db;
                         match &action {
                             Action::Removal(action) => action.run(&connection, &library, db),
                             Action::Correction(action) => action.run(&connection, &library, db),
+                            Action::Transfer(_, action) => action.run(&connection, &library, db),
                             _ => action.read(db, scope.as_deref()),
                         }
                     })();

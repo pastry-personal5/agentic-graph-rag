@@ -98,7 +98,7 @@ fn node_limit_keeps_partial_page_and_accepts_an_edge_between_held_nodes() {
             root: Some(root.clone()),
         },
         library: "library".into(),
-        session: 1,
+        epoch: 1,
         revision: 1,
         similarity: None,
         after: agr_domain::graph::PagePosition {
