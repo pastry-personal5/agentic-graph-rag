@@ -217,11 +217,18 @@ class Run:
         self.stopping = threading.Event()
         self.cargo = os.environ.get("CARGO", "cargo")
         self.native = None
+        self.cleanup_errors = []
 
     def close(self):
+        """Stop the shared app. Record a failure instead of raising it, so that
+        it hides neither a suite's result nor the report."""
         if self.native:
             self.native, session = None, self.native
-            session.close()
+            try:
+                session.close()
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                self.cleanup_errors.append(str(error))
+                print(f"native cleanup failed: {error}", flush=True)
 
     def run_native(self, case, log, failures):
         """Run one case in the app that selected native suites share."""
@@ -475,13 +482,16 @@ def main():
                     result, text = runner.run_phase([name], 1)[0]
                     results.append(result)
                     print(text, flush=True)
+            # Native suites share one phase. Later ones measure time, so free the machine.
+            runner.close()
     finally:
         runner.close()
     report = runner.directory / "report.json"
     report.write_text(json.dumps({"mode": args.mode, "selected": selected, "omitted": omitted,
-                                  "selection_reasons": reasons, "results": results}, indent=2) + "\n")
+                                  "selection_reasons": reasons, "results": results,
+                                  "cleanup_errors": runner.cleanup_errors}, indent=2) + "\n")
     print(f"Report: {report.relative_to(ROOT)}")
-    return int(any(result["status"] != "passed" for result in results))
+    return int(bool(runner.cleanup_errors) or any(result["status"] != "passed" for result in results))
 
 
 if __name__ == "__main__":

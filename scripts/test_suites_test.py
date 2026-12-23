@@ -1,4 +1,8 @@
 """Regression tests for suite selection and failure reporting without services."""
+import contextlib
+import io
+import json
+import signal
 import sys
 import tempfile
 import time
@@ -192,6 +196,47 @@ class Native(unittest.TestCase):
         self.app.process.poll.return_value = 3
         with self.assertRaisesRegex(AssertionError, "exited"):
             self.app.wait("anything", lambda: True)
+
+    def test_sigterm_cleans_up_a_manual_script(self):
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.app.process = None
+        with patch.object(self.app, "build", side_effect=lambda *_: signal.raise_signal(signal.SIGTERM)), \
+             patch.object(self.app, "close") as close, self.assertRaises(KeyboardInterrupt):
+            self.app.__enter__()
+        close.assert_called_once()
+        self.app.log.close()
+
+    def test_labels_keep_their_dots(self):
+        elements = [{"identifier": "Main_QMLTYPE_9.go", "label": "Go"}, {"identifier": None, "label": "photo.jpg"}, {"label": None}]
+        with patch.object(self.native, "peekaboo", return_value={"data": {"snapshot_id": "s", "ui_elements": elements}}):
+            self.app.windows["Main"] = 2
+            self.assertEqual(self.app.observe("Main")[1].keys(), {"go", "photo.jpg", ""})
+
+    def test_missing_screenshot_blocks_only_when_the_session_is_unusable(self):
+        with self.assertRaises(AssertionError):
+            self.native.screenshot(self.app, "Main", "shot")
+        with patch.object(self.native, "preflight", side_effect=RuntimeError("locked")), self.assertRaises(RuntimeError):
+            self.native.screenshot(self.app, "Main", "shot")
+
+    def test_app_closes_before_later_phases_and_a_failed_cleanup_keeps_the_report(self):
+        def close():
+            events.append("close")
+            raise RuntimeError("still running")
+        events = []
+        app = Mock(close=close)
+        app.__enter__ = Mock(return_value=app)
+        with tempfile.TemporaryDirectory() as directory, patch.object(suites, "ROOT", Path(directory)), \
+             patch.object(suites, "NativeApp", return_value=app), patch.dict(suites.CASES, setup=Mock()), \
+             patch.object(suites.Run, "rust_name", side_effect=lambda _: events.append("scale") or ("core", "test")), \
+             patch.object(suites, "disposable_neo4j", side_effect=RuntimeError("synthetic")), \
+             patch.object(suites.os, "chdir"), patch.object(suites.os, "umask"), patch.object(suites.signal, "signal"), \
+             patch.object(sys, "argv", ["test_suites.py", "focused", "--suites", "native-setup,scale"]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(suites.main(), 1)
+            report = json.loads(next(Path(directory).glob("target/test-runs/run-*/report.json")).read_text())
+        self.assertEqual(events, ["close", "scale"])
+        self.assertEqual(report["cleanup_errors"], ["still running"])
+        self.assertEqual(report["results"][0]["status"], "passed")
 
     def test_missing_prerequisite_blocks_and_failure_discards_the_app(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(suites, "ROOT", Path(directory)):

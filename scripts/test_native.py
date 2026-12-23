@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import signal
 import subprocess
 import time
 
@@ -57,11 +58,13 @@ class NativeApp:
 
     def __enter__(self):
         preflight()
+        # A timed-out caller sends SIGTERM; a manual script must clean up then too.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
         self.log = (self.directory / "native-session.log").open("ab")
         self.library = None
         try:
-            # Never test a stale binary.
-            self.build(os.environ.get("CARGO", "cargo"), "build", "--quiet")
+            # Never test a stale binary: build where APP is, whatever CARGO_TARGET_DIR says.
+            self.build(os.environ.get("CARGO", "cargo"), "build", "--quiet", "--target-dir", str(ROOT / "target"))
             shim = self.directory / "background.dylib"
             self.build("clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit",
                        str(ROOT / "scripts/test_native_background.m"), "-o", str(shim))
@@ -161,7 +164,8 @@ class NativeApp:
         data = peekaboo("see", "--window-id", self.windows[title], "--tree", "--no-screenshot", "--fresh").get("data") or {}
         if not data:
             del self.windows[title]  # The window may have been replaced, so list again.
-        return data.get("snapshot_id"), {(element.get("identifier") or element["label"]).rsplit(".", 1)[-1]: element
+        # Only identifiers are dotted paths. A label such as "photo.jpg" is kept whole.
+        return data.get("snapshot_id"), {(element.get("identifier") or "").rsplit(".", 1)[-1] or element.get("label") or "": element
                                          for element in data.get("ui_elements", [])}
 
     def controls(self, title):
@@ -210,36 +214,47 @@ class NativeApp:
         return None
 
 
+def screenshot(app, title, name):
+    """Capture a screenshot that a suite promises to its reviewer."""
+    path = app.capture(title, name)
+    if not path:
+        preflight()  # A session that locked mid-run is blocked, not failed.
+        raise AssertionError(f"no screenshot {name}")
+    return path
+
+
 def setup(app):
     """First launch initialized the library, so no setup prompt remains."""
     controls = app.controls(MAIN)
     assert "confirmLibrarySetup" not in controls and "continueLibrarySetup" not in controls, "setup is still offered"
-    app.capture(MAIN, "native-setup")
+    screenshot(app, MAIN, "native-setup")
 
 
-# Each destination and one control that only its page shows.
+# Each destination and one control that only its page shows. Search is open at
+# launch, so it comes last: its click must change the page too.
 DESTINATIONS = {
-    "open_search": "searchField",
     "open_browse": "browseTimeline",
     "open_graph": "graphFilters",
     "open_import": "importPhotosView",
     "open_update_library": "newUpdateView",
     "open_index": "startIndexingButton",
     "open_analyze": "startAnalysis",
+    "open_review": "open_review",  # A placeholder page without a named control yet.
     "open_status": "refreshStatusButton",
+    "open_search": "searchField",
 }
 
 
 def navigation(app):
+    app.wait("DESTINATIONS to match the sidebar",
+             lambda: {name for name in app.controls(MAIN) if name.startswith("open_")} == DESTINATIONS.keys(), 5)
     images = set()
     for destination, control in DESTINATIONS.items():
         def shown():
             controls = app.controls(MAIN)
             return controls.get(destination, {}).get("is_selected") and control in controls
         app.click(MAIN, destination, shown)
-        path = app.capture(MAIN, f"native-{destination}")
-        assert path, f"no screenshot of {destination}"
-        images.add(path.read_bytes())
+        images.add(screenshot(app, MAIN, f"native-{destination}").read_bytes())
     assert len(images) == len(DESTINATIONS), "the window stopped drawing: different pages have the same screenshot"
 
 
@@ -251,7 +266,7 @@ def settings(app):
 
     app.click(MAIN, "settingsButton", lambda: app.find_window("Settings"))
     app.click("Settings", "taskSettings", lambda: app.selected("Settings", "taskSettings"))
-    app.capture("Settings", "native-settings")
+    screenshot(app, "Settings", "native-settings")
     close()
     app.click(MAIN, "settingsButton", lambda: app.find_window("Settings"))
     app.wait("Settings to reopen on the same category", lambda: app.selected("Settings", "taskSettings"), 5)
@@ -266,15 +281,21 @@ def restart(app):
 
     before = sidebar()
     app.click(MAIN, "toggleNavigationSidebar", lambda: sidebar() != before)
+    # A new window opens in the default frame, so only a moved one shows that the frame returns.
+    window = app.window(MAIN)
+    default = window["bounds"]
+    reply = peekaboo("window", "move", "--window-id", window["window_id"], "--x", default["x"] + 40, "--y", default["y"] + 40)
+    app.note(f"move window: {(reply.get('outcome') or {}).get('state')} {reply.get('error') or ''}")
+    app.wait("the window to move", lambda: app.window(MAIN)["bounds"] != default, 5)
     changed, bounds = sidebar(), app.window(MAIN)["bounds"]
     app.quit()
     app.launch()
     app.wait_ready()
     assert "confirmLibrarySetup" not in app.controls(MAIN), "setup is offered for an existing library"
-    app.capture(MAIN, "native-restart")
     app.wait("the sidebar state to return", lambda: sidebar() == changed, 5)
     # macOS animates a new window to its final frame.
     app.wait(f"the window frame to return to {bounds}", lambda: app.window(MAIN)["bounds"] == bounds, 5)
+    screenshot(app, MAIN, "native-restart")
 
 
 CASES = {"setup": setup, "navigation": navigation, "settings": settings, "restart": restart}
