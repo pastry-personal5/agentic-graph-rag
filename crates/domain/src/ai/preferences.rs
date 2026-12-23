@@ -73,6 +73,7 @@ pub struct Assignment {
     pub backend: Option<String>,
     pub model: Option<String>,
     pub effort: Option<Effort>,
+    pub effort_explicit: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,9 +171,11 @@ impl Preferences {
         if let Some(descriptor) = listed.and_then(|models| models.iter().find(|m| m.id == model))
             && !assignment
                 .effort
-                .is_some_and(|effort| descriptor.efforts.contains(&effort))
+                .as_ref()
+                .is_some_and(|effort| descriptor.efforts_for(task).contains(effort))
         {
-            assignment.effort = descriptor.default_effort;
+            assignment.effort = descriptor.default_effort.clone();
+            assignment.effort_explicit = false;
         }
         assignment.model = Some(model.into());
     }
@@ -208,7 +211,15 @@ impl Preferences {
     }
 
     pub fn set_effort(&mut self, task: Task, effort: Effort) {
-        self.assignments.entry(task).or_default().effort = Some(effort);
+        let assignment = self.assignments.entry(task).or_default();
+        assignment.effort = Some(effort);
+        assignment.effort_explicit = true;
+    }
+
+    pub fn inherit_effort(&mut self, task: Task) {
+        let assignment = self.assignments.entry(task).or_default();
+        assignment.effort = None;
+        assignment.effort_explicit = false;
     }
 
     /// Validates stored preferences, given with their field names. Any broken
@@ -269,6 +280,10 @@ impl Preferences {
                     backend: optional("backend")?,
                     model: optional("model")?,
                     effort,
+                    effort_explicit: match row.get("effort_explicit") {
+                        Some(value) => value.as_bool()?,
+                        None => false,
+                    },
                 },
             );
         }

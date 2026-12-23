@@ -5,10 +5,14 @@ use serde_json::Value;
 
 pub use crate::prompts::PHOTO_TEXT as PROMPT;
 pub const SCHEMA_VERSION: u64 = 3;
-pub const PREPARATION_VERSION: u64 = 3;
+pub const PREPARATION_VERSION: u64 = 4;
 pub(crate) const TITLE_LIMIT: usize = 160;
 pub(crate) const DESCRIPTION_LIMIT: usize = 4000;
 const MAX_REPLY_BYTES: usize = 64 * 1024;
+
+pub fn schema() -> Value {
+    serde_json::json!({"type":"object","properties":{"title":{"type":"string"},"description":{"type":"string"}},"required":["title","description"],"additionalProperties":false})
+}
 
 pub fn prompt(metadata: &OriginalPhotoMetadata) -> String {
     let base = &PROMPT.template;

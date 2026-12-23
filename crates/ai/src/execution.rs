@@ -17,7 +17,7 @@ use agr_domain::{
         tasks::{Attempt, Call, Lease, Provider, Reply},
     },
     media::PhotoFormat,
-    photo_text::{self, PREPARATION_VERSION, PROMPT, SCHEMA_VERSION},
+    photo_text::{self, PROMPT, SCHEMA_VERSION},
     video_text,
 };
 use agr_platform::app_log::AppLog;
@@ -94,7 +94,11 @@ impl Service {
                 host,
                 &backend(profile),
                 &profile.model,
-                &[(profile.task, profile.effort)],
+                &[(
+                    profile.task,
+                    effective_effort(profile),
+                    profile.effort_explicit == Some(true),
+                )],
             ))
             .into_iter()
             .next()
@@ -136,6 +140,11 @@ impl ProfileSnapshots for Service {
             .map(|profile| encode(&profile))
     }
 
+    fn video_snapshot(&self) -> Option<String> {
+        self.qualified(Task::VideoDescription)
+            .map(|profile| encode(&profile))
+    }
+
     fn analysis_snapshot(&self) -> Option<String> {
         self.qualified(Task::BuildTriples)
             .map(|profile| encode(&profile))
@@ -173,19 +182,41 @@ fn backend(profile: &Profile) -> Backend {
     }
 }
 
+fn effective_effort(profile: &Profile) -> Option<Effort> {
+    if profile.kind == Kind::Ollama && profile.effort_explicit != Some(true) {
+        None
+    } else {
+        profile.effort.clone()
+    }
+}
+
 pub fn encode(profile: &Profile) -> String {
-    json!({
+    let mut value = json!({
         "task": profile.task.id(), "backend": profile.backend, "revision": profile.revision,
         "kind": profile.kind.code(), "home": profile.profile_home, "endpoint": profile.endpoint,
-        "think": profile.think, "model": profile.model, "effort": profile.effort.map(Effort::code),
+        "think": profile.think, "model": profile.model, "effort": profile.effort.as_ref().map(Effort::code),
         "read_files": profile.grants.read_files, "run_commands": profile.grants.run_commands,
-    })
-    .to_string()
+    });
+    if let Some(explicit) = profile.effort_explicit {
+        value["version"] = json!(1);
+        value["effort_explicit"] = json!(explicit);
+    }
+    value.to_string()
 }
 
 pub fn decode(value: &str) -> Option<Profile> {
     let value: Value = serde_json::from_str(value).ok()?;
     let text = |key: &str| value[key].as_str().map(str::to_owned);
+    let effort_explicit = match value.get("version") {
+        None => None,
+        Some(version) if version.as_u64() == Some(1) => Some(value["effort_explicit"].as_bool()?),
+        _ => return None,
+    };
+    let effort = match &value["effort"] {
+        Value::Null => None,
+        Value::String(code) => Some(Effort::parse(code)?),
+        _ => return None,
+    };
     Some(Profile {
         task: Task::parse(value["task"].as_str()?)?,
         backend: text("backend")?,
@@ -195,7 +226,8 @@ pub fn decode(value: &str) -> Option<Profile> {
         endpoint: text("endpoint")?,
         think: value["think"].as_bool()?,
         model: text("model")?,
-        effort: value["effort"].as_str().and_then(Effort::parse),
+        effort,
+        effort_explicit,
         grants: Grants {
             read_files: value["read_files"].as_bool()?,
             run_commands: value["run_commands"].as_bool()?,
@@ -305,8 +337,12 @@ impl Service {
             };
             let backend = backend(profile);
             let mut request = Request::text(prompt);
-            request.options =
-                ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
+            request.options = ai_backends::task_options(
+                &backend,
+                &profile.model,
+                effective_effort(profile),
+                profile.task,
+            );
             if schema {
                 request.output = OutputMode::JsonSchema(evidence::schema());
             }
@@ -324,7 +360,7 @@ impl Service {
                 Reply::Answer(json!({"signature": signature, "reply": if reply.len() <= evidence::MAX_REPLY_BYTES { &reply } else { "" },
                     "reply_source": reply_source, "reply_bytes": reply.len(),
                     "backend": profile.kind.code(), "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
-                    "provider_version": provider_version}).to_string())
+                    "provider_version": provider_version, "connector_version": crate::CONNECTOR_VERSION}).to_string())
             });
         }
         if let Call::Frame {
@@ -333,6 +369,8 @@ impl Service {
             dimensions,
             ordinal,
             offset,
+            preparation_version,
+            sampling_version,
             provider_version,
         } = call
         {
@@ -343,6 +381,8 @@ impl Service {
                 *dimensions,
                 *ordinal,
                 *offset,
+                *preparation_version,
+                *sampling_version,
                 provider_version,
                 cancel,
                 (context, call),
@@ -354,6 +394,7 @@ impl Service {
             media_type,
             dimensions,
             metadata,
+            preparation_version,
             provider_version,
         } = call
         else {
@@ -371,14 +412,14 @@ impl Service {
         let backend = backend(profile);
         let mut request = Request::text(photo_text::prompt(metadata));
         request.messages[0].parts.push(image);
-        request.options =
-            ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
+        request.options = ai_backends::task_options(
+            &backend,
+            &profile.model,
+            effective_effort(profile),
+            profile.task,
+        );
         if schema {
-            request.output = OutputMode::JsonSchema(json!({
-                "type": "object",
-                "properties": { "title": { "type": "string" }, "description": { "type": "string" } },
-                "required": ["title", "description"], "additionalProperties": false
-            }));
+            request.output = OutputMode::JsonSchema(photo_text::schema());
         }
         self.request(host, profile, request, cancel, 300, (context,call), |answer| {
             let Some((title, description)) = texts(&answer, schema) else {
@@ -387,9 +428,9 @@ impl Service {
             let mut result = json!({
                 "title": title, "description": description, "language": "en", "backend": profile.kind.code(),
                 "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
-                "backend_revision": profile.revision, "connector_version": "5.4.0",
+                "backend_revision": profile.revision, "connector_version": crate::CONNECTOR_VERSION,
                 "prompt_version": PROMPT.version, "schema_version": SCHEMA_VERSION,
-                "preparation_version": PREPARATION_VERSION, "image_digest": sent_digest, "mime": media_type,
+                "preparation_version": preparation_version, "image_digest": sent_digest, "mime": media_type,
                 "width": dimensions[0], "height": dimensions[1],
                 "original_format": metadata.format, "original_capture_date": metadata.capture_date,
                 "original_capture_ms": metadata.capture_ms,
@@ -416,15 +457,13 @@ impl Service {
         dimensions: [usize; 2],
         ordinal: u32,
         offset: agr_domain::media::Offset,
+        preparation_version: u64,
+        sampling_version: u32,
         provider_version: &Option<String>,
         cancel: &Cancel,
         capture: (&Context, &Call),
     ) -> (Reply, Option<u64>) {
-        let Some(Shape::Image {
-            media_type,
-            schema: false,
-        }) = profile.task.shape(profile.kind)
-        else {
+        let Some(Shape::Image { media_type, schema }) = profile.task.shape(profile.kind) else {
             return (Reply::UnsentPermanent, None);
         };
         let backend = backend(profile);
@@ -433,11 +472,19 @@ impl Service {
             media_type: media_type.into(),
             bytes: png.to_vec(),
         });
-        request.options =
-            ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
+        request.options = ai_backends::task_options(
+            &backend,
+            &profile.model,
+            effective_effort(profile),
+            profile.task,
+        );
+        if schema {
+            request.output = OutputMode::JsonSchema(video_text::schema());
+        }
         let digest = Digest::of(png).to_string();
         self.request(host, profile, request, cancel, 300, capture, |answer| {
-            let Some((title, observation)) = video_text::frame_texts(&answer.text) else {
+            let reply = if schema { answer.structured.map(|value| value.to_string()).unwrap_or_default() } else { answer.text };
+            let Some((title, observation)) = video_text::frame_texts(&reply) else {
                 return Reply::Failed { retry: true };
             };
             Reply::Answer(
@@ -446,12 +493,12 @@ impl Service {
                     "offset_value": offset.value, "offset_timescale": offset.timescale,
                     "language": "en", "backend": profile.kind.code(),
                     "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
-                    "backend_revision": profile.revision, "connector_version": "5.4.0",
+                    "backend_revision": profile.revision, "connector_version": crate::CONNECTOR_VERSION,
                     "provider_version": provider_version,
                     "prompt_version": video_text::PROMPT.version,
                     "schema_version": video_text::SCHEMA_VERSION,
-                    "preparation_version": video_text::PREPARATION_VERSION,
-                    "sampling_version": agr_domain::media::SAMPLING_VERSION,
+                    "preparation_version": preparation_version,
+                    "sampling_version": sampling_version,
                     "image_digest": digest, "mime": media_type,
                     "width": dimensions[0], "height": dimensions[1],
                 })
@@ -692,8 +739,12 @@ impl Service {
         };
         let backend = backend(profile);
         let mut request = Request::text(prompt);
-        request.options =
-            ai_backends::task_options(&backend, &profile.model, profile.effort, profile.task);
+        request.options = ai_backends::task_options(
+            &backend,
+            &profile.model,
+            effective_effort(profile),
+            profile.task,
+        );
         let structured = stage == "plan"
             && backend.kind.spec().schema
             && self.runtime.block_on(ai_backends::ask_schema_supported(
@@ -701,7 +752,7 @@ impl Service {
                 host,
                 &backend,
                 &profile.model,
-                profile.effort,
+                effective_effort(profile),
             ));
         if structured {
             request.output = OutputMode::JsonSchema(agr_domain::ask::plan_schema());

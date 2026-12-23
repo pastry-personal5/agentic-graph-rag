@@ -100,7 +100,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-import` | Takeout formats, identity, batch and receipt recovery, suppression, duplicates and repair. |
 | `db-receipts`, `db-import-repair` | Focused import/update receipt replay, duplicates report and thumbnail repair with independent seeds. |
 | `db-jobs`, `db-history` | Queue ordering and recovery, task accounting, hidden history and recent-account behavior. |
-| `db-describe` | Recoverable photo title/description publication and original inputs. |
+| `db-describe` | Recoverable photo and video title/description publication, original inputs, frame manifests and metering. |
 | `db-corrections` | Owner edits, correction replay, Analyze publication races, and the canonical merge picker contract. |
 | `db-analysis` | Frozen work, publication, invalidation, quote repair and corroborated people. |
 | `db-index`, `similarity-scale` | Recoverable local Index work, similarity retrieval, account scope, index recovery, and the 100,000-vector production reader benchmark. |
@@ -112,13 +112,13 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 
 | `db-update`, `db-restart` | Viewer reconciliation, timeline edges, foreground worker and service restart. |
 | `db-removal` | Item and bulk removal, suppression, reimport, and private asset cleanup. |
-| `live-omlx`, `live-ask`, `live-geoapify` | Explicit live connector/provider qualification. |
+| `live-omlx`, `live-ask`, `live-codex`, `live-geoapify` | Explicit live connector/provider qualification. |
 | `live-ollama` | Optional diagnostics during Phases 1 and 2 under the owner-approved exemption. |
 | `scale` | 100,000-item synthetic viewer chain measurement, run explicitly when applicable. |
 
 For example, `make test-focused SUITES=db-describe,db-analysis` verifies both AI workflows with deterministic replies. `make test-focused SUITES=db-upgrade` verifies a `14-populated` library through an offline backup and upgrade to schema 15. Set `AGR_FIXTURE_FROM` to another supported fixture version (`1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, `6-populated`, `7-populated`, `8-populated`, `9-populated`, `10-populated`, `11-populated`, `12-populated`, or `13-populated`) to test that upgrade.
 
-Live backend suites need a running loopback model that supports their request paths. The Ollama default is `http://127.0.0.1:8186`, overridden by `AGR_FIXTURE_OLLAMA_ENDPOINT`. `AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT` selects an alternate loopback fixture with an unqualified digest. The fixture should complete Describe under the relaxed policy. The oMLX defaults are `http://127.0.0.1:8196` and `Qwen4-35B-A3B-oQ6e-mtp`, overridden by `AGR_FIXTURE_OMLX_ENDPOINT` and `AGR_FIXTURE_OMLX_MODEL`. Set `OMLX_API_KEY` when the isolated oMLX fixture requires authentication. Local inference calls are unmetered by the app. [Backend qualification](archive/phase-1/milestone-15-analyze-architecture.md#ollama-validation)
+Live local backend suites need a running loopback model that supports their request paths. `live-codex` exercises synthetic Takeout frames through the authenticated Codex App Server, with a one-call limit followed by Resume. Set `AGR_FIXTURE_CODEX_HOME` and `AGR_FIXTURE_CODEX_MODEL` to an available profile and image model; defaults are `~/.codex` and `gpt-5.6-luna`. The Ollama default is `http://127.0.0.1:8186`, overridden by `AGR_FIXTURE_OLLAMA_ENDPOINT`. `AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT` selects an alternate loopback fixture with an unqualified digest. The fixture should complete Describe under the relaxed policy. The oMLX defaults are `http://127.0.0.1:8196` and `Qwen4-35B-A3B-oQ6e-mtp`, overridden by `AGR_FIXTURE_OMLX_ENDPOINT` and `AGR_FIXTURE_OMLX_MODEL`. Set `OMLX_API_KEY` when the isolated oMLX fixture requires authentication. Local inference calls are unmetered by the app. [Backend qualification](archive/phase-1/milestone-15-analyze-architecture.md#ollama-validation)
 
 ### Direct disposable fixture commands
 

@@ -302,6 +302,7 @@ fn profile(kind: Kind) -> Profile {
         think: false,
         model: "model".into(),
         effort: None,
+        effort_explicit: None,
         grants: Grants::default(),
     }
 }
@@ -753,6 +754,7 @@ fn a_rejected_or_uncertain_photo_has_one_submission() {
                 media_type: "image/png",
                 dimensions: [1, 1],
                 metadata: Box::default(),
+                preparation_version: crate::photo_text::PREPARATION_VERSION,
                 provider_version: None,
             })))
         });

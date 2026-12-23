@@ -106,7 +106,8 @@ pub fn run(
 }
 
 /// Sampled frames kept for the current run, by item and window.
-pub type FrameCache = Mutex<HashMap<(String, u32), Frame>>;
+type FrameKey = (String, String, u64, u32, u32);
+pub type FrameCache = Mutex<HashMap<FrameKey, Frame>>;
 
 /// Sample each pending video's opening before any profile is resolved, so an
 /// unusable opening settles locally with no provider attempt. Writes the frame
@@ -130,12 +131,28 @@ pub fn sample_videos(
         Err(error) => return ended(error),
     };
     for video in work {
+        let recipe = if video.frames.is_empty() {
+            Some(agr_domain::video_text::PREPARATION_VERSION)
+        } else if video.sampling_version == Some(agr_domain::media::SAMPLING_VERSION) {
+            video.preparation_version
+        } else {
+            None
+        };
+        let key = |ordinal| {
+            (
+                video.item.clone(),
+                video.revision.clone(),
+                recipe.unwrap_or(0),
+                agr_domain::media::SAMPLING_VERSION,
+                ordinal,
+            )
+        };
         let cached = {
             let cache = cache.lock().unwrap();
             !video.frames.is_empty()
                 && video.frames.iter().all(|frame| {
                     cache
-                        .get(&(video.item.clone(), frame.ordinal))
+                        .get(&key(frame.ordinal))
                         .is_some_and(|cached| planned(cached) == *frame)
                 })
         };
@@ -150,7 +167,10 @@ pub fn sample_videos(
             Err(outcome) => return Some(outcome),
         };
         let accept = |png: &[u8]| accept_photo(PhotoFormat::Png, png.to_vec()).is_some();
-        let frames = match media.sample_frames(staged.path(), &|| cancel.is_set(), &accept) {
+        let frames = match recipe
+            .map(|recipe| media.sample_frames(staged.path(), recipe, &|| cancel.is_set(), &accept))
+            .unwrap_or(Sampled::Unusable)
+        {
             Sampled::Stopped => return Some(Outcome::Interrupted(Interruption::NotRunning)),
             Sampled::Unusable => None,
             Sampled::Frames(frames) => Some(frames),
@@ -170,7 +190,7 @@ pub fn sample_videos(
         if let Some(frames) = frames {
             let mut cache = cache.lock().unwrap();
             for frame in frames {
-                cache.insert((video.item.clone(), frame.ordinal), frame);
+                cache.insert(key(frame.ordinal), frame);
             }
         }
     }
@@ -194,22 +214,43 @@ pub fn prepare_frame(
     lease: &Lease,
     profile: &Profile,
 ) -> Result<Preparation, StoreError> {
-    let Some((_, manifest)) = jobs.leased_frame(lease)? else {
+    let Some((_, manifest, preparation_version, sampling_version)) = jobs.leased_frame(lease)?
+    else {
         return Ok(Preparation::Fail);
     };
     let cache = cache.lock().unwrap();
     let Some(frame) = cache
-        .get(&(lease.task.item.clone(), manifest.ordinal))
+        .get(&(
+            lease.task.item.clone(),
+            lease.revision.clone(),
+            preparation_version,
+            sampling_version,
+            manifest.ordinal,
+        ))
         .filter(|frame| planned(frame) == manifest)
     else {
         return Ok(Preparation::Fail);
     };
+    let schema = (profile.kind == ai::Kind::Codex).then(agr_domain::video_text::schema);
+    if !agr_domain::media::describe_request_fits(
+        profile.kind,
+        profile.task,
+        frame.png.len(),
+        &agr_domain::video_text::prompt(frame.offset),
+        schema.as_ref(),
+    ) {
+        return Ok(Preparation::Stop(Outcome::Waiting(
+            WaitReason::Unsupported(ai::Unsupported::Incompatible),
+        )));
+    }
     Ok(Preparation::Send(Box::new(Call::Frame {
         profile: profile.clone(),
         png: frame.png.clone(),
         dimensions: frame.dimensions,
         ordinal: frame.ordinal,
         offset: frame.offset,
+        preparation_version,
+        sampling_version,
         provider_version: None,
     })))
 }
@@ -220,14 +261,47 @@ pub fn prepare(
     profile: &Profile,
     formats: &[PhotoFormat],
 ) -> Preparation {
-    let photo = media.render_original(path, formats, profile.kind, &accept_photo);
+    let schema = matches!(
+        profile.task.shape(profile.kind),
+        Some(ai::Shape::Image { schema: true, .. })
+    )
+    .then(agr_domain::photo_text::schema);
+    let accept = |format, bytes| {
+        let bytes = accept_photo(format, bytes)?;
+        // Reserve space for the optional capture-date clause before metadata
+        // is returned by the native decoder.
+        let prompt =
+            agr_domain::photo_text::prompt(&agr_domain::jobs::tasks::OriginalPhotoMetadata {
+                capture_date: Some("2000-01-01".into()),
+                ..Default::default()
+            });
+        agr_domain::media::describe_request_fits(
+            profile.kind,
+            profile.task,
+            bytes.len(),
+            &prompt,
+            schema.as_ref(),
+        )
+        .then_some(bytes)
+    };
+    let photo = media.render_original(path, formats, profile.kind, &accept);
     photo.map_or(Preparation::Fail, |photo| {
+        if !agr_domain::media::describe_request_fits(
+            profile.kind,
+            profile.task,
+            photo.bytes.len(),
+            &agr_domain::photo_text::prompt(&photo.metadata),
+            schema.as_ref(),
+        ) {
+            return Preparation::Fail;
+        }
         Preparation::Send(Box::new(Call::Photo {
             profile: profile.clone(),
             bytes: photo.bytes,
             media_type: photo.format.mime(),
             dimensions: photo.dimensions,
             metadata: Box::new(photo.metadata),
+            preparation_version: agr_domain::photo_text::PREPARATION_VERSION,
             provider_version: None,
         }))
     })
@@ -356,6 +430,7 @@ mod tests {
         fn sample_frames(
             &self,
             _: &Path,
+            _: u64,
             _: &(dyn Fn() -> bool + Sync),
             _: &dyn Fn(&[u8]) -> bool,
         ) -> agr_domain::media::Sampled {
@@ -391,6 +466,7 @@ mod tests {
             think: false,
             model: "fixture-model".into(),
             effort: None,
+            effort_explicit: None,
             grants: Grants::default(),
         }
     }

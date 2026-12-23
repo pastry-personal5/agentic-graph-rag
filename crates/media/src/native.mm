@@ -98,9 +98,9 @@ NSData* encode_webp(CGContextRef context, size_t width, size_t height) {
 }
 
 // Preserve PNG transparency and composite formats that need opaque pixels over white.
-NSData* encode(CGImageRef image, PhotoFormat format = jpeg) {
-    const size_t width = CGImageGetWidth(image);
-    const size_t height = CGImageGetHeight(image);
+NSData* encode(CGImageRef image, PhotoFormat format = jpeg, size_t target_width = 0, size_t target_height = 0) {
+    const size_t width = target_width ? target_width : CGImageGetWidth(image);
+    const size_t height = target_height ? target_height : CGImageGetHeight(image);
     auto space = own(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
     const auto alpha = format == png ? kCGImageAlphaPremultipliedLast : kCGImageAlphaNoneSkipLast;
     auto context = own(CGBitmapContextCreate(nullptr, width, height, 8, 0, space.get(),
@@ -320,9 +320,9 @@ extern "C" int media_read(const char* path, bool video, uint64_t max_pixels,
 
 // Prepare the verified primary still within the request budget.
 extern "C" bool media_render_original(const char* path, uint8_t formats, bool allow_original,
-    size_t max_side, size_t preserve_below, uint8_t* output_format, bool* reused_original,
+    size_t max_side, uint8_t* output_format, bool* reused_original,
     uint64_t max_pixels,
-    uint8_t* output, size_t capacity, size_t resize_capacity, size_t* length,
+    uint8_t* output, size_t capacity, size_t* length,
     size_t* dimensions, uint8_t* metadata,
     size_t metadata_capacity, size_t* metadata_length) {
     @autoreleasepool {
@@ -362,9 +362,8 @@ extern "C" bool media_render_original(const char* path, uint8_t formats, bool al
             }
             const int orientation = number(values, kCGImagePropertyOrientation).intValue;
             const size_t longest = std::max(width, height);
-            const bool keep_dimensions = longest < preserve_below;
-            const size_t budget = keep_dimensions ? capacity : std::min(capacity, resize_capacity);
-            const size_t initial_side = keep_dimensions ? longest : std::min(longest, max_side);
+            const size_t budget = capacity;
+            const size_t initial_side = std::min(longest, max_side);
             NSNumber* file_size = nil;
             [url getResourceValue:&file_size forKey:NSURLFileSizeKey error:nil];
             if (allow_original && (formats & original) && longest == initial_side
@@ -379,8 +378,10 @@ extern "C" bool media_render_original(const char* path, uint8_t formats, bool al
                 return true;
             }
 
-            size_t side = initial_side;
             const bool turned = orientation >= 5 && orientation <= 8;
+            const uint64_t upright_width = turned ? height : width;
+            const uint64_t upright_height = turned ? width : height;
+            size_t side = initial_side;
             while (side > 0) {
                 @autoreleasepool {
                     auto image = own(CGImageSourceCreateThumbnailAtIndex(source.get(), primary,
@@ -394,17 +395,18 @@ extern "C" bool media_render_original(const char* path, uint8_t formats, bool al
                     }
                     const size_t rendered_width = CGImageGetWidth(image.get());
                     const size_t rendered_height = CGImageGetHeight(image.get());
-                    if (keep_dimensions && (rendered_width != (turned ? height : width)
-                        || rendered_height != (turned ? width : height))) {
+                    if (!rendered_width || !rendered_height || std::max(rendered_width, rendered_height) > initial_side) {
                         return false;
                     }
+                    const size_t target_width = std::max<uint64_t>(1, (upright_width * side + longest / 2) / longest);
+                    const size_t target_height = std::max<uint64_t>(1, (upright_height * side + longest / 2) / longest);
                     uint8_t tried = 0;
                     for (PhotoFormat format : {original, webp, png, jpeg}) {
                         if (!(formats & format) || (tried & format)) {
                             continue;
                         }
                         tried |= format;
-                        NSData* data = encode(image.get(), format);
+                        NSData* data = encode(image.get(), format, target_width, target_height);
                         if (!data) {
                             // A local encoder can be unavailable, for example without the WebP plugin.
                             formats &= ~format;
@@ -413,16 +415,13 @@ extern "C" bool media_render_original(const char* path, uint8_t formats, bool al
                         if (copy(data, output, budget, length)) {
                             *output_format = format;
                             *reused_original = false;
-                            dimensions[0] = rendered_width;
-                            dimensions[1] = rendered_height;
+                            dimensions[0] = target_width;
+                            dimensions[1] = target_height;
                             return true;
                         }
-                        // Keep the preferred format whenever resizing is allowed.
-                        if (!keep_dimensions) {
-                            break;
-                        }
+                        // Try another compatible format before shrinking.
                     }
-                    if (keep_dimensions || !formats) {
+                    if (!formats) {
                         return false;
                     }
                 }
@@ -489,7 +488,7 @@ bool blank(CVPixelBufferRef pixels) {
 
 // Render the exact frame upright as PNG, shrinking it until the sink accepts it.
 int render_frame(AVURLAsset* asset, CMTime time, uint32_t ordinal, size_t max_side,
-    size_t capacity, frame_sink sink, const Limits& limits) {
+    size_t capacity, CGSize displayed, bool exact_dimensions, frame_sink sink, const Limits& limits) {
     AVAssetImageGenerator* generator =
         [[[AVAssetImageGenerator alloc] initWithAsset:asset] autorelease];
     generator.appliesPreferredTrackTransform = YES;
@@ -526,7 +525,23 @@ int render_frame(AVURLAsset* asset, CMTime time, uint32_t ordinal, size_t max_si
             if (!ready || limits.over()) {
                 return stopped;
             }
-            NSData* data = encode(image.get(), png);
+            size_t width = CGImageGetWidth(image.get());
+            size_t height = CGImageGetHeight(image.get());
+            if (exact_dimensions && std::isfinite(displayed.width) && std::isfinite(displayed.height)
+                && displayed.width > 0 && displayed.height > 0) {
+                const double longest = std::max(displayed.width, displayed.height);
+                const double scale = std::min(1.0, static_cast<double>(side) / longest);
+                const size_t target_width = std::max(1LL, std::llround(displayed.width * scale));
+                const size_t target_height = std::max(1LL, std::llround(displayed.height * scale));
+                // Correct AVFoundation's rounding. Preserve its displayed aperture
+                // when the actual image differs from the track's natural size.
+                if (std::abs(static_cast<double>(width) - target_width) <= 1
+                    && std::abs(static_cast<double>(height) - target_height) <= 1) {
+                    width = target_width;
+                    height = target_height;
+                }
+            }
+            NSData* data = exact_dimensions ? encode(image.get(), png, width, height) : encode(image.get(), png);
             if (!data) {
                 return unusable;
             }
@@ -536,7 +551,7 @@ int render_frame(AVURLAsset* asset, CMTime time, uint32_t ordinal, size_t max_si
             if (data.length <= capacity
                 && sink(limits.context, ordinal, time.value, time.timescale,
                     static_cast<const uint8_t*>(data.bytes), data.length,
-                    CGImageGetWidth(image.get()), CGImageGetHeight(image.get()))) {
+                    width, height)) {
                 return sampled;
             }
         }
@@ -549,7 +564,7 @@ int render_frame(AVURLAsset* asset, CMTime time, uint32_t ordinal, size_t max_si
 // Sample the first usable frame of each one-second window of the opening, in
 // presentation order, and pass each rendered frame to `sink`.
 extern "C" int media_sample_frames(const char* path, uint32_t windows, size_t max_side,
-    size_t capacity, double seconds, void* context, frame_sink sink, stop_check stop) {
+    bool exact_dimensions, size_t capacity, double seconds, void* context, frame_sink sink, stop_check stop) {
     @autoreleasepool {
         @try {
             const Limits limits{context, stop, std::chrono::steady_clock::now()
@@ -649,9 +664,10 @@ extern "C" int media_sample_frames(const char* path, uint32_t windows, size_t ma
             if (ended && reader.status != AVAssetReaderStatusCompleted) {
                 return limits.over() ? stopped : unusable;
             }
+            const CGSize displayed = CGRectApplyAffineTransform(CGRectMake(0, 0, track.naturalSize.width, track.naturalSize.height), track.preferredTransform).size;
             for (const CMTime& time : chosen) {
                 const auto ordinal = static_cast<uint32_t>(time.value / time.timescale);
-                const int rendered = render_frame(asset, time, ordinal, max_side, capacity, sink, limits);
+                const int rendered = render_frame(asset, time, ordinal, max_side, capacity, displayed, exact_dimensions, sink, limits);
                 if (rendered != sampled) {
                     return rendered;
                 }

@@ -241,10 +241,11 @@ fn photo_input_scales_to_dimension_and_payload_limits_in_the_qualified_format() 
     let path = fixture("readable-brand.jpg");
     let path = Path::new(&path);
     let formats = [PhotoFormat::Jpeg];
-    let bounded = render_photo(path, &formats, PHOTO_BYTES, 320, 0, &accept).unwrap();
+    let bounded =
+        render_photo(path, &formats, PHOTO_BYTES, 320, PHOTO_MAX_PIXELS, &accept).unwrap();
     assert_eq!(bounded.dimensions, [320, 240]);
     let budget = bounded.bytes.len() / 2;
-    let resized = render_photo(path, &formats, budget, 320, 0, &accept).unwrap();
+    let resized = render_photo(path, &formats, budget, 320, PHOTO_MAX_PIXELS, &accept).unwrap();
     assert_eq!(resized.format, PhotoFormat::Jpeg);
     assert!(resized.bytes.len() <= budget);
     let [width, height] = resized.dimensions;
@@ -253,45 +254,29 @@ fn photo_input_scales_to_dimension_and_payload_limits_in_the_qualified_format() 
 }
 
 #[test]
-fn omlx_preserves_dimensions_and_allows_larger_photo_payloads() {
+fn describe_uses_the_same_long_edge_across_backends_and_preserves_the_omlx_budget() {
     let directory = TempDirectory::new();
     let source = directory.0.join("wide.bmp");
     let formats = [PhotoFormat::Png];
-    fs::write(&source, noisy_bitmap(8191, 192)).unwrap();
-
-    let preserved = render(&source, &formats, Kind::Omlx).unwrap();
-    assert_eq!(preserved.dimensions, [8191, 192]);
-    assert!(preserved.bytes.len() > PHOTO_BYTES);
-    let resized = render(&source, &formats, Kind::Ollama).unwrap();
-    assert_eq!(resized.dimensions[0], PHOTO_SIDE);
-    assert!(resized.bytes.len() <= PHOTO_BYTES);
-    assert!(
-        render_photo(
-            &source,
-            &formats,
-            PHOTO_BYTES,
-            PHOTO_SIDE,
-            OMLX_PRESERVE_BELOW,
-            &accept,
-        )
-        .is_none()
-    );
-
-    let fallback = render_photo(
-        &source,
-        &[PhotoFormat::Png, PhotoFormat::Jpeg],
-        PHOTO_BYTES,
-        PHOTO_SIDE,
-        OMLX_PRESERVE_BELOW,
-        &accept,
-    )
-    .unwrap();
-    assert_eq!(fallback.format, PhotoFormat::Jpeg);
-    assert_eq!(fallback.dimensions, [8191, 192]);
-
-    fs::write(&source, noisy_bitmap(8192, 192)).unwrap();
-    let at_boundary = render(&source, &formats, Kind::Omlx).unwrap();
-    assert_eq!(at_boundary.dimensions, [PHOTO_SIDE, 96]);
+    for (width, height) in [
+        (2179, 96),
+        (2180, 96),
+        (2181, 96),
+        (4360, 2180),
+        (2180, 4360),
+    ] {
+        fs::write(&source, noisy_bitmap(width, height)).unwrap();
+        let photo = render(&source, &formats, Kind::Omlx).unwrap();
+        let longest = width.max(height) as usize;
+        assert_eq!(
+            photo.dimensions.into_iter().max().unwrap(),
+            longest.min(PHOTO_SIDE)
+        );
+        assert!(photo.bytes.len() <= OMLX_PHOTO_BYTES);
+        let ordinary = render(&source, &formats, Kind::Ollama).unwrap();
+        assert!(ordinary.dimensions.into_iter().max().unwrap() <= longest.min(PHOTO_SIDE));
+        assert!(ordinary.bytes.len() <= PHOTO_BYTES);
+    }
 }
 
 // A deterministic 24-bit BMP with enough color variation to exceed the standard PNG budget.
@@ -342,11 +327,13 @@ fn recorded_media_matches_native() {
             NativeMedia.read(&path),
             "input {index}"
         );
-        assert_eq!(
-            recorded.sample_frames(&path, &|| false, &|_| true),
-            NativeMedia.sample_frames(&path, &|| false, &|_| true),
-            "input {index}"
-        );
+        for recipe in [1, agr_domain::video_text::PREPARATION_VERSION] {
+            assert_eq!(
+                recorded.sample_frames(&path, recipe, &|| false, &|_| true),
+                NativeMedia.sample_frames(&path, recipe, &|| false, &|_| true),
+                "input {index}, recipe {recipe}"
+            );
+        }
         for backend in [Kind::Ollama, Kind::Omlx] {
             for mask in 1..8 {
                 let formats: Vec<_> = PhotoFormat::ALL
@@ -371,7 +358,38 @@ fn sample(
     accept: &dyn Fn(&[u8]) -> bool,
 ) -> Sampled {
     let path = Path::new(&fixture(&format!("frames/{name}"))).to_path_buf();
-    NativeMedia.sample_frames(&path, stopped, accept)
+    NativeMedia.sample_frames(
+        &path,
+        agr_domain::video_text::PREPARATION_VERSION,
+        stopped,
+        accept,
+    )
+}
+
+#[test]
+fn frame_preparation_versions_preserve_orientation_and_bound_the_long_edge() {
+    for (file, current, legacy) in [
+        ("wide.mp4", [2180, 1090], [1536, 768]),
+        ("wide-rotated.mov", [1090, 2180], [768, 1536]),
+    ] {
+        let path = fixture(&format!("frames/{file}"));
+        for (recipe, expected) in [
+            (1, legacy),
+            (agr_domain::video_text::PREPARATION_VERSION, current),
+        ] {
+            let Sampled::Frames(frames) =
+                NativeMedia.sample_frames(Path::new(&path), recipe, &|| false, &|_| true)
+            else {
+                panic!("cannot sample {file}")
+            };
+            assert_eq!(frames.len(), 2);
+            for frame in frames {
+                assert_eq!(frame.dimensions, expected);
+                let decoded = decode(&frame.png).unwrap();
+                assert_eq!([decoded.width as usize, decoded.height as usize], expected);
+            }
+        }
+    }
 }
 
 fn offsets(sampled: &Sampled) -> Vec<(u32, String)> {

@@ -9,11 +9,11 @@ use agr_domain::media::{OMLX_PHOTO_REQUEST_BYTES, PhotoFormat};
 use agr_platform::app_log::AppLog;
 use agr_platform::files::private_directory;
 use alt_ai::{
-    ClaudeConfig, CliConfig, Client, CodexConfig, CodexOptions, ConnectorConfig, CredentialError,
-    CredentialRef, CredentialResolver, FinalStatus, MessageShape, ModelReasoning, OllamaConfig,
-    OllamaLocalOptions, OllamaOptions, OmlxConfig, OmlxOptions, OmlxReasoningEffort,
-    OperationShape, PartShape, ProviderOptions, ReasoningEffort, Request, RequestShape, Role,
-    Secret,
+    ClaudeConfig, ClaudeOptions, ClaudeReasoningEffort, CliConfig, Client, CodexConfig,
+    CodexOptions, ConnectorConfig, CredentialError, CredentialRef, CredentialResolver, FinalStatus,
+    MessageShape, ModelReasoning, OllamaConfig, OllamaLocalOptions, OllamaOptions,
+    OllamaReasoningEffort, OmlxConfig, OmlxOptions, OmlxReasoningEffort, OperationShape, PartShape,
+    ProviderOptions, ReasoningEffort, Request, RequestShape, Role, Secret,
 };
 use std::{
     collections::BTreeMap,
@@ -185,35 +185,60 @@ pub async fn list_models(
     })?;
     Ok(models
         .into_iter()
-        .map(|model| descriptor(backend.kind, model))
+        .map(|model| {
+            let mut descriptor = descriptor(backend.kind, model);
+            if backend.kind == Kind::Ollama {
+                descriptor.efforts = ollama_efforts(backend, &descriptor.id, false);
+                descriptor.local_efforts = Some(ollama_efforts(backend, &descriptor.id, true));
+            }
+            descriptor
+        })
         .collect())
 }
 
 fn descriptor(kind: Kind, model: alt_ai::ModelInfo) -> ModelDescriptor {
-    let (efforts, default_effort) = match model.reasoning {
+    let (mut efforts, default_effort) = match model.reasoning {
         ModelReasoning::Codex {
             supported, default, ..
         } => (
             supported.into_iter().filter_map(effort_from).collect(),
             default.and_then(effort_from),
         ),
+        ModelReasoning::Claude { supported } => (
+            supported
+                .into_iter()
+                .filter_map(claude_effort_from)
+                .collect(),
+            None,
+        ),
         _ if kind == Kind::Omlx => {
             let default = Effort::omlx_qwen4(&model.model, None);
-            let efforts = default.map_or_else(Vec::new, |_| Effort::OMLX_QWEN4.to_vec());
+            let efforts = default
+                .as_ref()
+                .map_or_else(Vec::new, |_| Effort::OMLX_QWEN4.to_vec());
             (efforts, default)
         }
         _ => (vec![], None),
     };
+    if kind == Kind::ClaudeCode && claude_off_supported(&model.model, &efforts) {
+        efforts.push(Effort::Off);
+    }
+    efforts.sort();
+    efforts.dedup();
     ModelDescriptor {
         id: model.model,
         display_name: model.display_name,
         efforts,
+        local_efforts: None,
         default_effort,
     }
 }
 
 fn effort_from(effort: ReasoningEffort) -> Option<Effort> {
     Some(match effort {
+        ReasoningEffort::Off => Effort::Off,
+        ReasoningEffort::Minimal => Effort::Minimal,
+        ReasoningEffort::Max => Effort::Max,
         ReasoningEffort::Low => Effort::Low,
         ReasoningEffort::Medium => Effort::Medium,
         ReasoningEffort::High => Effort::High,
@@ -222,13 +247,134 @@ fn effort_from(effort: ReasoningEffort) -> Option<Effort> {
     })
 }
 
-fn effort_to(effort: Effort) -> ReasoningEffort {
-    match effort {
+fn effort_to(effort: Effort) -> Option<ReasoningEffort> {
+    Some(match effort {
+        Effort::Off => ReasoningEffort::Off,
+        Effort::Minimal => ReasoningEffort::Minimal,
         Effort::Low => ReasoningEffort::Low,
         Effort::Medium => ReasoningEffort::Medium,
         Effort::High => ReasoningEffort::High,
         Effort::ExtraHigh => ReasoningEffort::ExtraHigh,
+        Effort::Max => ReasoningEffort::Max,
+        _ => return None,
+    })
+}
+
+/// The app launches the pinned Sonnet through the isolated Claude Code route.
+/// Claude documents disabling extended thinking for this model with
+/// MAX_THINKING_TOKENS=0. An observed effort catalog confirms the model is available.
+fn claude_off_supported(model: &str, efforts: &[Effort]) -> bool {
+    Kind::ClaudeCode.pinned_model() == Some(model) && !efforts.is_empty()
+}
+
+fn claude_effort_from(effort: ClaudeReasoningEffort) -> Option<Effort> {
+    Some(match effort {
+        ClaudeReasoningEffort::Low => Effort::Low,
+        ClaudeReasoningEffort::Medium => Effort::Medium,
+        ClaudeReasoningEffort::High => Effort::High,
+        ClaudeReasoningEffort::ExtraHigh => Effort::ExtraHigh,
+        ClaudeReasoningEffort::Max => Effort::Max,
+        _ => return None,
+    })
+}
+
+fn claude_effort_to(effort: Effort) -> Option<ClaudeReasoningEffort> {
+    Some(match effort {
+        Effort::Off => ClaudeReasoningEffort::Off,
+        Effort::Low => ClaudeReasoningEffort::Low,
+        Effort::Medium => ClaudeReasoningEffort::Medium,
+        Effort::High => ClaudeReasoningEffort::High,
+        Effort::ExtraHigh => ClaudeReasoningEffort::ExtraHigh,
+        Effort::Max => ClaudeReasoningEffort::Max,
+        _ => return None,
+    })
+}
+
+fn ollama_effort(effort: Effort) -> Option<OllamaReasoningEffort> {
+    Some(match effort {
+        Effort::Off => OllamaReasoningEffort::Off,
+        Effort::On => OllamaReasoningEffort::On,
+        Effort::Named(level) => OllamaReasoningEffort::Level(level),
+        _ => return None,
+    })
+}
+
+/// The 6.1.0 public model catalog omits Ollama's explicit thinking values.
+/// Read the same local metadata the connector checks at submission.
+fn ollama_efforts(backend: &Backend, model: &str, local: bool) -> Vec<Effort> {
+    let local_model;
+    let model = if local {
+        let base = model
+            .trim()
+            .rsplit_once(':')
+            .filter(|(_, suffix)| suffix.trim().eq_ignore_ascii_case("local"))
+            .map_or(model.trim(), |(base, _)| base);
+        if base.is_empty()
+            || base.rsplit_once(':').is_some_and(|(_, suffix)| {
+                let suffix = suffix.trim().to_ascii_lowercase();
+                matches!(suffix.as_str(), "local" | "cloud")
+                    || (!suffix.contains('/') && suffix.ends_with("-cloud"))
+            })
+        {
+            return vec![];
+        }
+        local_model = format!("{base}:local");
+        &local_model
+    } else {
+        model
+    };
+    let (host, port) = agr_domain::ai::endpoint_parts(&backend.endpoint);
+    let host = if host.eq_ignore_ascii_case("localhost") {
+        "127.0.0.1"
+    } else {
+        &host
+    };
+    let Ok(endpoint) = agr_domain::ai::ollama_endpoint(host, &port) else {
+        return vec![];
+    };
+    let output = std::process::Command::new("/usr/bin/curl")
+        .args([
+            "--disable",
+            "--silent",
+            "--fail",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "3",
+            "--max-filesize",
+            "1048576",
+            "--header",
+            "Content-Type: application/json",
+            "--data",
+            &serde_json::json!({"model": model}).to_string(),
+            &format!("{endpoint}/api/show"),
+        ])
+        .output();
+    let Ok(output) = output else {
+        return vec![];
+    };
+    if !output.status.success() {
+        return vec![];
     }
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+        return vec![];
+    };
+    let mut efforts: Vec<_> = body["thinking"]["values"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|value| match value {
+            serde_json::Value::Bool(false) => Some(Effort::Off),
+            serde_json::Value::Bool(true) => Some(Effort::On),
+            serde_json::Value::String(level) if !level.is_empty() => {
+                Some(Effort::Named(level.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    efforts.sort();
+    efforts.dedup();
+    efforts
 }
 
 /// Provider settings for a request on a backend type.
@@ -241,13 +387,18 @@ fn options(
     match backend.kind {
         Kind::Codex => {
             let mut options = CodexOptions::default();
-            options.reasoning_effort = effort.map(effort_to);
+            options.reasoning_effort = effort.and_then(effort_to);
             ProviderOptions::Codex(options)
         }
-        Kind::ClaudeCode => ProviderOptions::Default,
+        Kind::ClaudeCode => {
+            let mut options = ClaudeOptions::default();
+            options.reasoning_effort = effort.and_then(claude_effort_to);
+            ProviderOptions::Claude(options)
+        }
         Kind::Ollama => {
             let mut options = OllamaOptions::default();
             options.think = Some(backend.think);
+            options.reasoning_effort = effort.and_then(ollama_effort);
             options.prediction_limit = Some(prediction_limit);
             ProviderOptions::Ollama(options)
         }
@@ -255,6 +406,7 @@ fn options(
             let mut options = OmlxOptions::default();
             options.enable_thinking = Some(backend.think);
             options.reasoning_effort = match Effort::omlx_qwen4(model, effort) {
+                Some(Effort::Off) => Some(OmlxReasoningEffort::Off),
                 Some(Effort::Low) => Some(OmlxReasoningEffort::Low),
                 Some(Effort::High) => Some(OmlxReasoningEffort::High),
                 Some(Effort::ExtraHigh) => Some(OmlxReasoningEffort::ExtraHigh),
@@ -266,7 +418,11 @@ fn options(
 }
 
 fn uses_local_ollama(backend: &Backend, task: Task) -> bool {
-    backend.kind == Kind::Ollama && matches!(task, Task::PhotoDescription | Task::BuildTriples)
+    backend.kind == Kind::Ollama
+        && matches!(
+            task,
+            Task::PhotoDescription | Task::VideoDescription | Task::BuildTriples
+        )
 }
 
 pub fn task_options(
@@ -283,7 +439,7 @@ pub fn task_options(
             (_, true) => 3072,
             (_, false) => 1024,
         };
-        ProviderOptions::OllamaLocal(OllamaLocalOptions::new(
+        let mut options = OllamaLocalOptions::new(
             if task == Task::BuildTriples {
                 16384
             } else {
@@ -293,9 +449,20 @@ pub fn task_options(
             backend.think,
             prediction_limit,
             0.0,
-        ))
+        );
+        options.reasoning_effort = effort.and_then(ollama_effort);
+        ProviderOptions::OllamaLocal(options)
     } else {
-        options(backend, model, effort, 1024)
+        options(
+            backend,
+            model,
+            effort,
+            if backend.kind == Kind::Ollama && backend.think {
+                3072
+            } else {
+                1024
+            },
+        )
     }
 }
 
@@ -349,7 +516,7 @@ pub async fn ask_schema_supported(
 }
 
 /// Asks alt-ai once for a backend and model, then answers each task's shape.
-/// Video tasks have no shape and are left out.
+/// Tasks with no connector path are left out.
 pub async fn support(
     client: &Client,
     host: &Host,
@@ -357,7 +524,11 @@ pub async fn support(
     model: &str,
     tasks: &[(Task, Option<Effort>)],
 ) -> Vec<(Task, Support)> {
-    support_evidence(client, host, backend, model, tasks)
+    let tasks: Vec<_> = tasks
+        .iter()
+        .map(|(task, effort)| (*task, effort.clone(), false))
+        .collect();
+    support_evidence(client, host, backend, model, &tasks)
         .await
         .into_iter()
         .map(|(task, evidence)| (task, evidence.support))
@@ -385,12 +556,12 @@ pub async fn support_evidence(
     host: &Host,
     backend: &Backend,
     model: &str,
-    tasks: &[(Task, Option<Effort>)],
+    tasks: &[(Task, Option<Effort>, bool)],
 ) -> Vec<(Task, TaskSupport)> {
     let mut standard = None;
     let mut local_photo = None;
     let mut results = Vec::with_capacity(tasks.len());
-    for &(task, effort) in tasks {
+    for (task, effort, explicit) in tasks.iter().cloned() {
         let Some(shape) = task.shape(backend.kind) else {
             continue;
         };
@@ -433,8 +604,47 @@ pub async fn support_evidence(
             }
         };
         let version = report.check.provider_version.clone();
-        let check =
-            |shape| convert(report.support(&request_shape(backend, model, shape, effort, task)));
+        if let Some(effort) = &effort {
+            let permitted = match backend.kind {
+                Kind::Codex if explicit || *effort == Effort::Off => {
+                    matches!(&report.reasoning, ModelReasoning::Codex { supported, .. } if effort_to(effort.clone()).is_some_and(|native| supported.contains(&native)))
+                }
+                Kind::Codex => effort_to(effort.clone()).is_some(),
+                Kind::ClaudeCode => match &report.reasoning {
+                    ModelReasoning::Claude { supported } if *effort == Effort::Off => {
+                        let levels: Vec<_> = supported
+                            .iter()
+                            .copied()
+                            .filter_map(claude_effort_from)
+                            .collect();
+                        report.check.authentication == alt_ai::StageStatus::Passed
+                            && claude_off_supported(model, &levels)
+                    }
+                    ModelReasoning::Claude { supported } => claude_effort_to(effort.clone())
+                        .is_some_and(|value| supported.contains(&value)),
+                    _ => false,
+                },
+                Kind::Ollama => ollama_efforts(backend, model, uses_local_ollama(backend, task))
+                    .contains(effort),
+                Kind::Omlx => {
+                    Effort::omlx_qwen4(model, None).is_some() && Effort::OMLX_QWEN4.contains(effort)
+                }
+            };
+            if !permitted {
+                results.push((
+                    task,
+                    TaskSupport {
+                        support: Support::Unsupported(Unsupported::Incompatible),
+                        version,
+                        formats: vec![],
+                    },
+                ));
+                continue;
+            }
+        }
+        let check = |shape| {
+            convert(report.support(&request_shape(backend, model, shape, effort.clone(), task)))
+        };
         let mut support = check(shape);
         let mut formats = Vec::new();
         if task == Task::BuildTriples
@@ -660,7 +870,13 @@ mod tests {
             {
                 let task = Task::PhotoDescription;
                 let effort = (kind == Kind::Codex).then_some(Effort::Low);
-                let shape = request_shape(&row, "vision", task.shape(kind).unwrap(), effort, task);
+                let shape = request_shape(
+                    &row,
+                    "vision",
+                    task.shape(kind).unwrap(),
+                    effort.clone(),
+                    task,
+                );
                 assert_eq!(shape.operation, OperationShape::OneShot);
                 assert_eq!(
                     shape.messages,
@@ -726,7 +942,7 @@ while IFS= read -r line; do
     *'"method":"account/read"'*)
       printf '{{"id":%s,"result":{{"requiresOpenaiAuth":false,"account":null}}}}\n' "$id" ;;
     *'"method":"model/list"'*)
-      printf '{{"id":%s,"result":{{"data":[{{"model":"gpt-5.6-luna","displayName":"Luna","inputModalities":["text","image"],"supportedReasoningEfforts":[{{"reasoningEffort":"low"}},{{"reasoningEffort":"high"}},{{"reasoningEffort":"max"}}],"defaultReasoningEffort":"high"}},{{"model":"plain"}}],"nextCursor":null}}}}\n' "$id" ;;
+      printf '{{"id":%s,"result":{{"data":[{{"model":"gpt-5.6-luna","displayName":"Luna","inputModalities":["text","image"],"supportedReasoningEfforts":[{{"reasoningEffort":"none"}},{{"reasoningEffort":"low"}},{{"reasoningEffort":"high"}},{{"reasoningEffort":"max"}}],"defaultReasoningEffort":"high"}},{{"model":"plain"}}],"nextCursor":null}}}}\n' "$id" ;;
     *'"id":'*)
       printf '{{"id":%s,"result":{{}}}}\n' "$id" ;;
   esac
@@ -790,7 +1006,7 @@ done
                         &backend,
                         model,
                         task.shape(Kind::Omlx).unwrap(),
-                        saved,
+                        saved.clone(),
                         task,
                     );
                     let options = task_options(&backend, model, saved, task);
@@ -802,6 +1018,36 @@ done
                     assert_eq!(options.reasoning_effort, Some(expected));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn explicit_off_reaches_the_provider_options_for_both_media_tasks() {
+        for task in [Task::PhotoDescription, Task::VideoDescription] {
+            let mut row = Backend::new("local".into(), Kind::Omlx);
+            row.think = false;
+            let ProviderOptions::Omlx(options) =
+                task_options(&row, "Qwen4-35B:preset", Some(Effort::Off), task)
+            else {
+                panic!("expected oMLX")
+            };
+            assert_eq!(options.reasoning_effort, Some(OmlxReasoningEffort::Off));
+            assert_eq!(options.enable_thinking, Some(false));
+            row = row.with_kind(Kind::Ollama);
+            let ProviderOptions::OllamaLocal(options) =
+                task_options(&row, "vision", Some(Effort::Off), task)
+            else {
+                panic!("expected local Ollama")
+            };
+            assert_eq!(options.reasoning_effort, Some(OllamaReasoningEffort::Off));
+            assert_eq!(options.prediction_limit, 1024);
+            row = row.with_kind(Kind::Codex);
+            let ProviderOptions::Codex(options) =
+                task_options(&row, "vision", Some(Effort::Off), task)
+            else {
+                panic!("expected Codex")
+            };
+            assert_eq!(options.reasoning_effort, Some(ReasoningEffort::Off));
         }
     }
 
@@ -920,13 +1166,15 @@ done
                 ModelDescriptor {
                     id: "gpt-5.6-luna".into(),
                     display_name: Some("Luna".into()),
-                    efforts: vec![Effort::Low, Effort::High],
+                    efforts: vec![Effort::Off, Effort::Low, Effort::High, Effort::Max],
+                    local_efforts: None,
                     default_effort: Some(Effort::High),
                 },
                 ModelDescriptor {
                     id: "plain".into(),
                     display_name: None,
                     efforts: vec![],
+                    local_efforts: None,
                     default_effort: None,
                 }
             ]
@@ -1018,6 +1266,7 @@ done
                 [
                     (Task::PhotoDescription, Support::Supported),
                     (Task::PhotoDescription, Support::Supported),
+                    (Task::VideoDescription, Support::Supported),
                     (Task::Answer, Support::Supported),
                 ],
                 "{version}"

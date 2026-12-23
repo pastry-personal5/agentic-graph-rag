@@ -17,6 +17,8 @@ pub use task::*;
 pub trait ProfileSnapshots: Send + Sync {
     /// The encoded photo title and description profile, if one is qualified.
     fn describe_snapshot(&self) -> Option<String>;
+    /// The encoded video title and description profile, if qualified.
+    fn video_snapshot(&self) -> Option<String>;
     /// The encoded graph extraction profile, if one is qualified.
     fn analysis_snapshot(&self) -> Option<String>;
     /// Whether the qualified graph extraction backend is metered.
@@ -102,6 +104,7 @@ mod tests {
             id: "gpt-5.6-luna".into(),
             display_name: Some("Luna".into()),
             efforts: efforts.into(),
+            local_efforts: None,
             default_effort: default,
         }
     }
@@ -274,6 +277,7 @@ mod tests {
                 id: "plain".into(),
                 display_name: None,
                 efforts: vec![],
+                local_efforts: None,
                 default_effort: None,
             },
         ];
@@ -331,9 +335,11 @@ mod tests {
             backend: Some("a".into()),
             model: model.map(Into::into),
             effort,
+            effort_explicit: false,
         };
         let models = Ok(vec![luna(&[Effort::Low], Some(Effort::Low))]);
-        let check = |model, effort| listed(&assignment(model, effort), &models);
+        let check =
+            |model, effort| listed(Task::PhotoDescription, &assignment(model, effort), &models);
         assert_eq!(check(Some("gpt-5.6-luna"), Some(Effort::Low)), Ok(()));
         assert_eq!(check(None, None), Err(WaitReason::ChooseModel));
         assert_eq!(
@@ -349,7 +355,11 @@ mod tests {
             Err(WaitReason::EffortNotListed)
         );
         assert_eq!(
-            listed(&assignment(Some("x"), None), &Err(ListError::Unavailable)),
+            listed(
+                Task::PhotoDescription,
+                &assignment(Some("x"), None),
+                &Err(ListError::Unavailable)
+            ),
             Err(WaitReason::ModelList(ListError::Unavailable))
         );
     }
@@ -360,9 +370,9 @@ mod tests {
         for kind in Kind::ALL {
             assert_eq!(
                 Task::VideoDescription.shape(kind),
-                (kind == Kind::Omlx).then_some(Shape::Image {
+                (kind != Kind::ClaudeCode).then_some(Shape::Image {
                     media_type: "image/png",
-                    schema: false
+                    schema: kind == Kind::Codex
                 })
             );
             assert_eq!(Task::Answer.needs(), Grants::default());
@@ -422,7 +432,11 @@ mod tests {
         let all = Task::ALL;
         let title = resolve(&preferences, Task::ReviewTriples, Support::Supported, &all).unwrap();
         assert_eq!(
-            (title.backend.as_str(), title.model.as_str(), title.effort),
+            (
+                title.backend.as_str(),
+                title.model.as_str(),
+                title.effort.clone()
+            ),
             ("a", "gpt-5.6-luna", Some(Effort::Low))
         );
         let description = resolve(
@@ -478,7 +492,6 @@ mod tests {
         );
         preferences.assign(Task::VideoDescription, "c");
         preferences.put_backend(codex("a", "main"));
-        preferences.assign(Task::VideoDescription, "a");
         assert_eq!(
             candidate(&preferences, Task::VideoDescription),
             Err(WaitReason::VideoFrames)
@@ -492,10 +505,52 @@ mod tests {
             ),
             Err(WaitReason::VideoFrames)
         );
+        preferences.assign(Task::VideoDescription, "a");
+        assert_eq!(
+            candidate(&preferences, Task::VideoDescription),
+            Err(WaitReason::ChooseModel)
+        );
         preferences.assign(Task::BuildTriples, "a");
         assert_eq!(
             resolve(&preferences, Task::BuildTriples, Support::Supported, &all),
             Err(WaitReason::ChooseModel)
+        );
+    }
+
+    #[test]
+    fn task_thinking_overrides_the_shared_backend_and_inheritance_can_be_restored() {
+        let mut preferences = Preferences::default();
+        let mut backend = Backend::new("local".into(), Kind::Omlx);
+        backend.think = true;
+        preferences.put_backend(backend.clone());
+        for task in [Task::PhotoDescription, Task::VideoDescription] {
+            preferences.assign(task, "local");
+            preferences.set_model(task, "Qwen4-35B:preset", None);
+        }
+        preferences.set_effort(Task::PhotoDescription, Effort::Off);
+        preferences.set_effort(Task::VideoDescription, Effort::Low);
+        let photo = candidate(&preferences, Task::PhotoDescription).unwrap();
+        let video = candidate(&preferences, Task::VideoDescription).unwrap();
+        assert!(!photo.think && video.think);
+        assert_eq!(photo.effort, Some(Effort::Off));
+        backend.think = false;
+        preferences.put_backend(backend);
+        assert!(
+            candidate(&preferences, Task::VideoDescription)
+                .unwrap()
+                .think
+        );
+        preferences.inherit_effort(Task::VideoDescription);
+        assert!(
+            !candidate(&preferences, Task::VideoDescription)
+                .unwrap()
+                .think
+        );
+        assert_eq!(
+            candidate(&preferences, Task::VideoDescription)
+                .unwrap()
+                .effort,
+            Some(Effort::High)
         );
     }
 
@@ -529,7 +584,7 @@ mod tests {
                  "read_files": false, "run_commands": false},
             ],
             "assignments": {
-                "photo_description": {"backend": "a", "model": "gpt-5.6-luna", "effort": Effort::ExtraHigh.code()},
+                "photo_description": {"backend": "a", "model": "gpt-5.6-luna", "effort": Effort::ExtraHigh.code(), "effort_explicit": true},
                 "answer": {"backend": "gone", "model": null, "effort": null},
             },
         });
@@ -548,7 +603,7 @@ mod tests {
             &|v| v["backends"][1]["read_files"] = json!(true),
             &|v| v["backends"][0]["think"] = json!(true),
             &|v| _ = v["backends"][1].as_object_mut().unwrap().remove("think"),
-            &|v| v["assignments"]["photo_description"]["effort"] = json!("max"),
+            &|v| v["assignments"]["photo_description"]["effort"] = json!("invalid"),
             &|v| v["assignments"]["unknown"] = json!({}),
         ];
         for edit in rejected {

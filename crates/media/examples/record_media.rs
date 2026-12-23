@@ -100,28 +100,33 @@ fn main() {
         }
         let (dimensions, metadata) =
             shape.unwrap_or(([0, 0], "OriginalPhotoMetadata::default()".into()));
-        let frames = match NativeMedia.sample_frames(&path, &|| false, &|_| true) {
-            Sampled::Frames(frames) => format!(
-                "Some(vec![{}])",
-                frames
-                    .iter()
-                    .map(|frame| {
-                        let file = format!("{flat}.frame{}.png", frame.ordinal);
-                        fs::write(Path::new(FIXTURES).join(&file), &frame.png).unwrap();
-                        format!(
-                            "RecordedFrame {{ ordinal: {}, value: {}, timescale: {}, png: include_bytes!(\"../../../../../{FIXTURES}/{file}\"), dimensions: {:?} }}",
-                            frame.ordinal, frame.offset.value, frame.offset.timescale, frame.dimensions
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            Sampled::Unusable => "None".into(),
-            Sampled::Stopped => unreachable!("nothing stops the recording"),
+        let record_frames = |sampled: &Sampled, label: &str| {
+            match sampled {
+                Sampled::Frames(frames) => format!("Some(vec![{}])", frames.iter().map(|frame| {
+                    let file = format!("{flat}.{label}frame{}.png", frame.ordinal);
+                    fs::write(Path::new(FIXTURES).join(&file), &frame.png).unwrap();
+                    format!("RecordedFrame {{ ordinal: {}, value: {}, timescale: {}, png: include_bytes!(\"../../../../../{FIXTURES}/{file}\"), dimensions: {:?} }}", frame.ordinal, frame.offset.value, frame.offset.timescale, frame.dimensions)
+                }).collect::<Vec<_>>().join(", ")),
+                Sampled::Unusable => "None".into(),
+                Sampled::Stopped => unreachable!("nothing stops the recording"),
+            }
+        };
+        let current = NativeMedia.sample_frames(
+            &path,
+            agr_domain::video_text::PREPARATION_VERSION,
+            &|| false,
+            &|_| true,
+        );
+        let legacy = NativeMedia.sample_frames(&path, 1, &|| false, &|_| true);
+        let frames = record_frames(&current, "");
+        let legacy_frames = if current == legacy {
+            frames.clone()
+        } else {
+            record_frames(&legacy, "legacy.")
         };
         writeln!(
             table,
-            "        {name:?} => Recording {{\n            read: {read},\n            renders: [{}],\n            dimensions: {dimensions:?},\n            metadata: {metadata},\n            frames: {frames},\n        }},",
+            "        {name:?} => Recording {{\n            read: {read},\n            renders: [{}],\n            dimensions: {dimensions:?},\n            metadata: {metadata},\n            frames: {frames},\n            legacy_frames: {legacy_frames},\n        }},",
             renders.join(", ")
         )
         .unwrap();

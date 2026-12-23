@@ -66,6 +66,14 @@ Implemented full-width Google account entry, collapsible recent accounts and per
 
 [Overview](milestone-04-import-setup-polish-overview.md) · [Validation evidence](milestone-04-import-setup-polish-overview.md#validation-evidence) · [Architecture](milestone-04-import-setup-polish-architecture.md)
 
+### P2-M5 — Photo and Video Describe Pipelines
+
+Status: Active
+
+Upgrade alt-ai to 6.1.0, add task-level Off reasoning effort, support independent photo and video Describe assignments, and limit newly prepared photos and sampled video frames to a 2,180-pixel long edge while preserving aspect ratio.
+
+[Overview](milestone-05-media-describe-overview.md) · [Architecture](milestone-05-media-describe-architecture.md)
+
 ### P2-M17 — SQLite Preferences
 
 Status: Done

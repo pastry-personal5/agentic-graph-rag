@@ -140,7 +140,7 @@ QtObject {
         case "effort_not_listed": return qsTr("This model no longer offers this effort. Choose another effort.")
         case "list_unavailable": return qsTr("The backend did not list its models, so the saved choices can't be checked.")
         case "list_invalid_profile": return qsTr("The backend could not start. Check that its command is installed and the profile folder is readable.")
-        case "video_frames": return qsTr("Video descriptions currently require a qualified oMLX Chat Completions - Local backend.")
+        case "video_frames": return qsTr("The selected backend does not support video frame requests.")
         case "needs_grants": return qsTr("Turn on Read files and Run commands for this backend in Backend permissions.")
         case "no_connector_path": return qsTr("Not supported: this backend has no way to send this kind of request.")
         case "profile_policy": return qsTr("Not supported: the backend's settings do not allow this request.")

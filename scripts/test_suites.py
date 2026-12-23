@@ -95,7 +95,7 @@ database("db-import", "disposable_neo4j_imports_and_recovers", "crates/workflows
 database("db-receipts", "disposable_neo4j_import_interruptions disposable_neo4j_update_receipts disposable_neo4j_update_preserves_interrupted_order", "crates/library/src/imports crates/library/src/updates crates/library/src/writes")
 database("db-import-repair", "disposable_neo4j_import_duplicate_report disposable_neo4j_import_thumbnail_repair", "crates/library/src/duplicates crates/library/src/writable crates/workflows/src/tests/import/reports crates/workflows/src/tests/import/recovery")
 database("db-jobs", "disposable_neo4j_runs_the_job_queue disposable_neo4j_accounts_for_ai_tasks", "crates/workflows/src/runner src/job_worker crates/workflows/src/import/runner crates/library/src/jobs crates/library/src/tasks crates/library/src/describe crates/domain/src/jobs/")
-database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources disposable_neo4j_describes_takeout_videos disposable_neo4j_waits_for_a_video_assignment_without_holding_photos disposable_neo4j_meters_and_recovers_video_frames disposable_neo4j_fences_video_frames_on_removal_and_cancel disposable_neo4j_describes_videos_from_archives_once disposable_neo4j_stops_video_work_when_the_export_changes", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
+database("db-describe", "disposable_neo4j_publishes_photo_pairs disposable_neo4j_describes_original_sources disposable_neo4j_describes_takeout_videos disposable_neo4j_resumes_legacy_frame_recipe disposable_neo4j_waits_for_a_video_assignment_without_holding_photos disposable_neo4j_meters_and_recovers_video_frames disposable_neo4j_fences_video_frames_on_removal_and_cancel disposable_neo4j_describes_videos_from_archives_once disposable_neo4j_stops_video_work_when_the_export_changes", "crates/workflows/src/describe crates/ai/src/preferences crates/ai/src/backends crates/ai/src/execution crates/library/src/tasks crates/library/src/describe crates/media/")
 database("db-analysis", "disposable_neo4j_analyzes_photos disposable_neo4j_links_corroborated_people disposable_neo4j_repairs_mismatched_claims disposable_neo4j_drops_video_evidence_from_a_superseded_rendition disposable_neo4j_reuses_verified_video_findings_after_repair", "crates/workflows/src/analyze crates/ai/src/execution crates/ai/src/preferences crates/library/src/analysis crates/library/src/tasks crates/library/src/describe crates/domain/src/evidence.rs")
 database("db-places", "disposable_neo4j_resumes_capture_place disposable_neo4j_resolves_sidecar_and_video_places disposable_neo4j_resumes_update_capture_place disposable_neo4j_skips_import_capture_places", "crates/places/ crates/library/src/places crates/workflows/src/import/runner")
 database("status-scale", "disposable_neo4j_measures_status_coverage", "", "expensive-db")
@@ -113,6 +113,7 @@ database("db-update", "disposable_neo4j_updates_the_library", "crates/library/sr
 database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
+database("live-codex", "disposable_neo4j_describes_takeout_videos_with_codex", "", "live-db")
 database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")
 database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx disposable_neo4j_captures_analyze_omlx", "", "live-db")
 SUITES["live-ollama"] = Suite("live-db", ("disposable_neo4j_checks_ollama_photo_input", "disposable_neo4j_describes_original_takeout_with_ollama", "disposable_neo4j_analyzes_with_ollama"), (), "fresh disposable Neo4j, live backend (optional in Phases 1 and 2)")
@@ -324,7 +325,7 @@ class Run:
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
-                        if name in ("live-ask", "live-ollama", "live-omlx"):
+                        if name in ("live-ask", "live-ollama", "live-omlx", "live-codex"):
                             command.append("--show-output")
                         commands.append(command)
                         if suite.level == "live":

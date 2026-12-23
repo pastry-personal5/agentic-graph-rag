@@ -6,6 +6,12 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-22 — Reviewed the P2-M5 plans against the app and alt-ai 6.1.0 release source. Specified capability discovery limits, inheritance and profile migration, actual frame request shapes and Import call estimates, the 2,180-pixel recipe and byte budgets, and cross-version manifest/provenance recovery. [Architecture](milestone-05-media-describe-architecture.md) · [Completion checklist](milestone-05-media-describe-overview.md#completion-checklist)
+
+- 2026-12-22 — Expanded P2-M5 at the owner's request to upgrade the app to alt-ai 6.1.0 first and expose Off in each supported task's Reasoning Effort dropdown. Off disables thinking for that task. [Architecture](milestone-05-media-describe-architecture.md#per-task-off-reasoning-effort)
+
+- 2026-12-22 — Planned P2-M5 at the owner's request. Support independent photo and video title and description backend, model, and reasoning effort assignments, and resize both Describe inputs proportionally to a maximum long edge of 2,180 pixels. Preserve recovery of existing frame manifests. [Overview](milestone-05-media-describe-overview.md)
+
 - 2026-12-22 — Implemented P2-M4 with independent account suggestion removal, SQLite schema version 6 for ordered recent folders, matching disclosure controls and both information overlays. Aggregate validation and disposable history passed. The locked macOS session blocked the remaining native GUI checks after app restart. [Validation evidence](milestone-04-import-setup-polish-overview.md#validation-evidence)
 
 - 2026-12-22 — Planned P2-M4 at the owner's request. Give Google account entry the full card width, add collapsible recent accounts and persistent recent folders with bitmap removal actions, and move the two lower-card explanations into information overlays. [Overview](milestone-04-import-setup-polish-overview.md)

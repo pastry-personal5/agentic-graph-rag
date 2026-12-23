@@ -328,7 +328,7 @@ Item {
             const codex = addSavedBackend("main", "codex")
             const claude = addSavedBackend("claude", "claude_code")
             stub.state.backends[0].models = [
-                {id: "shared", name: "Model with a longer descriptive name", efforts: ["low", "high"], defaultEffort: "high"}
+                {id: "shared", name: "Model with a longer descriptive name", efforts: ["off", "low", "high"], defaultEffort: "high"}
             ]
             stub.publish()
             mouseClick(named("taskSettings"))
@@ -347,6 +347,13 @@ Item {
             tryVerify(() => stub.state.tasks[0].model === "shared")
             compare(lastCall().args, [photo, codex, "shared"])
             tryCompare(named("taskEffortBox"), "currentValue", "high")
+            const effort = named("taskEffortBox")
+            compare(effort.textAt(0), "Off")
+            mouseClick(effort)
+            tryVerify(() => effort.popup.visible)
+            mouseClick(effort.popup.contentItem.itemAtIndex(0))
+            tryCompare(effort, "currentValue", "off")
+            compare(lastCall().args, [photo, "off"])
             verify(named(base + JSON.stringify([codex, "shared"])).selected)
 
             stub.state.backends[0].listing = "list_unavailable"

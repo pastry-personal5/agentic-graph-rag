@@ -50,3 +50,8 @@ ffmpeg("-f", "lavfi", "-i", f"color=c=0x101010:s={SIZE}:r=10:d=2,drawbox=x=40:y=
 ffmpeg(*segments(["black", "black", "black", "red", "green"], extra=",trim=start=0.5,setpts=PTS-STARTPTS"), *ENCODE,
        "blank-start.mp4")
 ffmpeg("-f", "lavfi", "-i", f"color=c=black:s={SIZE}:r=10:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "blank.mp4")
+
+# Large source frames exercise both persisted preparation recipes and rotation.
+ffmpeg("-f", "lavfi", "-i", "color=c=red:s=2880x1440:r=2:d=2,drawbox=x=500:y=300:w=700:h=400:color=white:t=fill",
+       "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p", "wide.mp4")
+ffmpeg("-display_rotation", "90", "-i", "wide.mp4", "-c", "copy", "wide-rotated.mov")

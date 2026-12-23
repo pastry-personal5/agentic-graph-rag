@@ -142,6 +142,8 @@ pub struct Profile {
     pub think: bool,
     pub model: String,
     pub effort: Option<Effort>,
+    /// None identifies the original serialized profile contract.
+    pub effort_explicit: Option<bool>,
     pub grants: Grants,
 }
 
@@ -161,10 +163,19 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
     if !backend.grants.covers(task.needs()) {
         return Err(WaitReason::NeedsGrants);
     }
+    let explicit = assignment.effort_explicit;
+    let think = if backend.kind.has_endpoint() && explicit {
+        assignment
+            .effort
+            .as_ref()
+            .is_some_and(|effort| *effort != Effort::Off)
+    } else {
+        backend.think
+    };
     let effort = match backend.kind {
-        Kind::Omlx => Effort::omlx_qwen4(&model, assignment.effort).or(assignment.effort),
-        kind if kind.pinned_model().is_none() => assignment.effort,
-        _ => None,
+        Kind::Omlx if !explicit => Effort::omlx_qwen4(&model, assignment.effort.clone()),
+        Kind::Ollama if !explicit => None,
+        _ => assignment.effort,
     };
     Ok(Profile {
         task,
@@ -173,9 +184,10 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
         kind: backend.kind,
         profile_home: backend.profile_home.clone(),
         endpoint: backend.endpoint.clone(),
-        think: backend.think,
+        think,
         model,
         effort,
+        effort_explicit: Some(explicit),
         grants: backend.grants,
     })
 }
@@ -245,6 +257,7 @@ pub fn estimate(eligible: Option<u64>, metered_categories: u64) -> Option<u64> {
 
 /// Checks a Codex assignment against the listing of its backend.
 pub fn listed(
+    task: Task,
     assignment: &Assignment,
     models: &Result<Vec<ModelDescriptor>, ListError>,
 ) -> Result<(), WaitReason> {
@@ -258,9 +271,11 @@ pub fn listed(
         .iter()
         .find(|descriptor| &descriptor.id == model)
         .ok_or(WaitReason::ModelNotListed)?;
-    match assignment.effort {
-        None if !descriptor.efforts.is_empty() => Err(WaitReason::ChooseEffort),
-        Some(effort) if !descriptor.efforts.contains(&effort) => Err(WaitReason::EffortNotListed),
+    match &assignment.effort {
+        None if !descriptor.efforts_for(task).is_empty() => Err(WaitReason::ChooseEffort),
+        Some(effort) if !descriptor.efforts_for(task).contains(effort) => {
+            Err(WaitReason::EffortNotListed)
+        }
         _ => Ok(()),
     }
 }

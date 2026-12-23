@@ -210,7 +210,10 @@ pub fn look_up_capture_places() -> bool {
 /// `None` when they cannot be estimated before the items are known.
 pub fn call_setup() -> (u32, Option<u64>) {
     let preferences = saved_preferences();
-    let metered = agr_domain::ai::metered_categories(&preferences, &[Task::PhotoDescription]);
+    let metered = agr_domain::ai::metered_categories(
+        &preferences,
+        &[Task::PhotoDescription, Task::VideoDescription],
+    );
     (
         preferences.call_limit,
         agr_domain::ai::estimate(None, metered),
@@ -251,13 +254,13 @@ struct Draft {
 }
 
 /// A task and the effort its support check covers.
-type TaskEffort = (Task, Option<Effort>);
+type TaskEffort = (Task, Option<Effort>, bool);
 
 /// A model listing, or why it failed.
 type Listing = Result<Vec<ModelDescriptor>, ListError>;
 
 /// Identifies one support question: a task on a backend revision, model, and effort.
-type SupportKey = (String, u64, String, Option<Effort>, Task);
+type SupportKey = (String, u64, String, bool, Option<Effort>, bool, Task);
 
 #[derive(Default)]
 pub struct SettingsControllerRust {
@@ -590,12 +593,33 @@ impl ffi::SettingsController {
         self.view_changed();
     }
 
-    fn set_effort(self: Pin<&mut Self>, task: &QString, effort: &QString) {
-        if let Some(effort) = Effort::parse(&effort.to_string()) {
-            self.change_assignments(&task.to_string(), |preferences, task| {
-                preferences.set_effort(task, effort);
-            });
+    fn set_effort(mut self: Pin<&mut Self>, task: &QString, effort: &QString) {
+        let Some(task) = Task::parse(&task.to_string()) else {
+            return;
+        };
+        let effort = effort.to_string();
+        let qt = self.qt_thread();
+        let mut state = self.as_mut().rust_mut();
+        let view = state.task_view(task);
+        let selectable = view["efforts"].as_array().is_some_and(|options| {
+            options
+                .iter()
+                .any(|option| option.as_str() == Some(&effort))
+        });
+        if !selectable {
+            return;
         }
+        let previous = state.preferences.clone();
+        if effort == "default" {
+            state.preferences.inherit_effort(task);
+        } else if let Some(effort) = Effort::parse(&effort) {
+            state.preferences.set_effort(task, effort);
+        }
+        if state.preferences != previous {
+            state.save(previous);
+            state.request_checks(&qt);
+        }
+        self.view_changed();
     }
 
     fn change_assignments(
@@ -777,7 +801,7 @@ impl SettingsControllerRust {
     fn request_checks(&mut self, qt: &cxx_qt::CxxQtThread<ffi::SettingsController>) {
         for backend in self.preferences.backends.clone() {
             let key = (backend.id.clone(), backend.revision);
-            if backend.kind.pinned_model().is_some() || self.models.contains_key(&key) {
+            if self.models.contains_key(&key) {
                 continue;
             }
             self.models.insert(key.clone(), None);
@@ -796,7 +820,7 @@ impl SettingsControllerRust {
                 })
             }));
         }
-        let mut questions: BTreeMap<(String, u64, String), Vec<TaskEffort>> = BTreeMap::new();
+        let mut questions: BTreeMap<(String, u64, String, bool), Vec<TaskEffort>> = BTreeMap::new();
         for task in Task::ALL {
             let Ok(profile) = candidate(&self.preferences, task) else {
                 continue;
@@ -805,37 +829,64 @@ impl SettingsControllerRust {
                 profile.backend.clone(),
                 profile.revision,
                 profile.model.clone(),
-                profile.effort,
+                profile.think,
+                profile.effort.clone(),
+                profile.effort_explicit == Some(true),
                 task,
             );
             if !self.support.contains_key(&key) {
                 questions
-                    .entry((profile.backend, profile.revision, profile.model))
+                    .entry((
+                        profile.backend,
+                        profile.revision,
+                        profile.model,
+                        profile.think,
+                    ))
                     .or_default()
-                    .push((task, profile.effort));
+                    .push((task, profile.effort, profile.effort_explicit == Some(true)));
             }
         }
-        for ((id, revision, model), tasks) in questions {
-            let Some(backend) = self.preferences.backend(&id).cloned() else {
+        for ((id, revision, model, think), tasks) in questions {
+            let Some(mut backend) = self.preferences.backend(&id).cloned() else {
                 continue;
             };
-            for &(task, effort) in &tasks {
-                self.support
-                    .insert((id.clone(), revision, model.clone(), effort, task), None);
+            backend.think = think;
+            for (task, effort, explicit) in tasks.iter().cloned() {
+                self.support.insert(
+                    (
+                        id.clone(),
+                        revision,
+                        model.clone(),
+                        think,
+                        effort,
+                        explicit,
+                        task,
+                    ),
+                    None,
+                );
             }
             let qt = qt.clone();
             self.send(Box::new(move |client, host| {
                 Box::pin(async move {
                     let answers =
-                        ai_backends::support(&client, &host, &backend, &model, &tasks).await;
+                        ai_backends::support_evidence(&client, &host, &backend, &model, &tasks)
+                            .await;
                     let _ = qt.queue(move |mut controller| {
                         let mut state = controller.as_mut().rust_mut();
-                        for (task, effort) in tasks {
+                        for (task, effort, explicit) in tasks {
                             let answer = answers.iter().find(|(t, _)| *t == task);
-                            let key = (id.clone(), revision, model.clone(), effort, task);
+                            let key = (
+                                id.clone(),
+                                revision,
+                                model.clone(),
+                                think,
+                                effort,
+                                explicit,
+                                task,
+                            );
                             state
                                 .support
-                                .insert(key, answer.map(|&(_, support)| support));
+                                .insert(key, answer.map(|(_, evidence)| evidence.support));
                         }
                         controller.view_changed();
                     });
@@ -955,25 +1006,45 @@ impl SettingsControllerRust {
             .backend
             .as_deref()
             .and_then(|id| self.preferences.backend(id));
-        let listing = backend
-            .filter(|row| row.kind.pinned_model().is_none())
-            .map(|row| {
-                self.models
-                    .get(&(row.id.clone(), row.revision))
-                    .and_then(Option::as_ref)
-            });
+        let listing = backend.map(|row| {
+            self.models
+                .get(&(row.id.clone(), row.revision))
+                .and_then(Option::as_ref)
+        });
         let models: &[ModelDescriptor] = match listing {
             Some(Some(Ok(models))) => models,
             _ => &[],
         };
-        let efforts: Vec<&str> = models
+        let selected_model = backend
+            .and_then(|row| row.kind.pinned_model())
+            .or(assignment.model.as_deref());
+        let local = backend.is_some_and(|row| row.kind.has_endpoint());
+        let mut efforts: Vec<String> = models
             .iter()
-            .find(|model| Some(&model.id) == assignment.model.as_ref())
-            .map(|model| model.efforts.iter().map(|effort| effort.code()).collect())
+            .find(|model| Some(model.id.as_str()) == selected_model)
+            .map(|model| model.efforts_for(task).iter().map(Effort::code).collect())
             .unwrap_or_default();
-        let effort =
-            candidate(&self.preferences, task).map_or(assignment.effort, |profile| profile.effort);
-        let (status, reason) = match self.task_status(task, listing) {
+        if local && (!efforts.is_empty() || assignment.effort_explicit) {
+            efforts.push("default".into());
+        }
+        let effort = if local && !assignment.effort_explicit && !efforts.is_empty() {
+            Some("default".to_owned())
+        } else {
+            candidate(&self.preferences, task)
+                .ok()
+                .and_then(|profile| profile.effort)
+                .or(assignment.effort.clone())
+                .as_ref()
+                .map(Effort::code)
+        };
+        let status_listing = if backend.is_some_and(|row| row.kind.pinned_model().is_some())
+            && assignment.effort.is_none()
+        {
+            None
+        } else {
+            listing
+        };
+        let (status, reason) = match self.task_status(task, status_listing) {
             Ok(Some(true)) => ("supported", ""),
             Ok(Some(false)) => ("checking", ""),
             Ok(None) => ("listing", ""),
@@ -984,7 +1055,8 @@ impl SettingsControllerRust {
             "backend": assignment.backend,
             "type": backend.map(|row| row.kind.code()),
             "model": assignment.model,
-            "effort": effort.map(Effort::code),
+            "effort": effort,
+            "inheritedEffort": if local { backend.map(|row| if !row.think { "off".to_owned() } else { agr_domain::ai::Effort::omlx_qwen4(selected_model.unwrap_or_default(), assignment.effort.clone()).unwrap_or(Effort::On).code() }) } else { None },
             "pinnedModel": backend.and_then(|row| row.kind.pinned_model()),
             "copyReady": self.assignment_pair(task).is_some(),
             "efforts": efforts,
@@ -1009,9 +1081,35 @@ impl SettingsControllerRust {
             Some(Some(models)) => {
                 let mut assignment = self.preferences.assignment(task);
                 if let Ok(profile) = &profile {
-                    assignment.effort = profile.effort;
+                    assignment.effort = profile.effort.clone();
+                    if let Some(pinned) = self
+                        .preferences
+                        .backend(&profile.backend)
+                        .and_then(|row| row.kind.pinned_model())
+                    {
+                        assignment.model = Some(pinned.into());
+                    }
                 }
-                listed(&assignment, models)?;
+                if profile.as_ref().is_ok_and(|profile| {
+                    profile.kind.has_endpoint() && profile.effort_explicit != Some(true)
+                }) {
+                    let model = assignment.model.as_deref().ok_or(WaitReason::ChooseModel)?;
+                    let available = models
+                        .as_ref()
+                        .map_err(|error| WaitReason::ModelList(*error))?;
+                    if !available.iter().any(|entry| entry.id == model) {
+                        return Err(WaitReason::ModelNotListed);
+                    }
+                } else {
+                    // A Claude route may use its default without a settable effort.
+                    if assignment.effort.is_some()
+                        || !profile
+                            .as_ref()
+                            .is_ok_and(|profile| profile.kind == Kind::ClaudeCode)
+                    {
+                        listed(task, &assignment, models)?;
+                    }
+                }
             }
             _ => {}
         }
@@ -1020,7 +1118,9 @@ impl SettingsControllerRust {
             profile.backend,
             profile.revision,
             profile.model,
+            profile.think,
             profile.effort,
+            profile.effort_explicit == Some(true),
             task,
         );
         match self.support.get(&key).copied().flatten() {
@@ -1063,6 +1163,7 @@ mod tests {
             id: id.into(),
             display_name: Some(format!("Model {id}")),
             efforts: vec![Effort::Low, Effort::High],
+            local_efforts: None,
             default_effort: Some(Effort::High),
         }
     }
@@ -1134,6 +1235,7 @@ mod tests {
                 id: preset.into(),
                 display_name: None,
                 efforts: Effort::OMLX_QWEN4.to_vec(),
+                local_efforts: None,
                 default_effort: Some(Effort::High),
             }])),
         );
@@ -1142,14 +1244,19 @@ mod tests {
                 id.into(),
                 row.revision,
                 preset.into(),
+                true,
                 Some(Effort::High),
+                false,
                 task,
             ),
             Some(Support::Supported),
         );
         let view = state.task_view(task);
-        assert_eq!(view["efforts"], json!(["low", "high", "xhigh"]));
-        assert_eq!(view["effort"], "high");
+        assert_eq!(
+            view["efforts"],
+            json!(["off", "low", "high", "xhigh", "default"])
+        );
+        assert_eq!(view["effort"], "default");
         assert_eq!(view["status"], "supported");
 
         let previous = state.preferences.clone();

@@ -4,6 +4,8 @@ Status: Planned
 
 Qualify the browser acquisition boundary before extending the foreground Update workflow. Feed a verified staged rendition into the existing versioned video sampling and Describe paths. [Scope and completion checklist](milestone-26-live-video-descriptions-overview.md)
 
+Inherit the independent video AI assignment and shared 2,180-pixel Describe input limit from [P2-M5](milestone-05-media-describe-architecture.md).
+
 ## Qualify source acquisition
 
 Use the [foreground session and viewer verification rules](../archive/phase-1/milestone-10-update-library-architecture.md#live-viewer-qualification). Verify the active account and timeline item before acquisition and again before using the result. Record the rendition identity and digest. A changed account, item, or rendition must fence pending input. If the browser cannot provide a verified rendition, preserve the current viewer behavior and surface the reason through the existing Update progress and Problems path.

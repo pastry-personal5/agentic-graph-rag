@@ -823,6 +823,10 @@ fn publish_findings(
     args["backend"] = answer["backend"].clone();
     args["model"] = answer["model"].clone();
     args["provider_version"] = answer["provider_version"].clone();
+    args["connector_version"] = answer
+        .get("connector_version")
+        .cloned()
+        .unwrap_or(json!("5.4.0"));
     args["profile_digest"] = json!(Digest::of(input.profile.as_bytes()).to_string());
     args["now"] = json!(jobs::now_ms());
     args["prompt_version"] = json!(analysis::PROMPT.version);
@@ -843,7 +847,7 @@ fn publish_findings(
          CREATE (c:AGRClaim {id: f.id, media_id: $item, description: $description,
                  predicate: f.predicate, slot: f.slot, provisional: f.provisional, source_revision: $revision,
                  origin: 'ai', effective: size(coalesce(f.unresolved, [])) = 0, job_id: $job, created_ms: $now, attempt: $attempt, backend: $backend, model: $model,
-                 provider_version: $provider_version, connector_version: '5.4.0', profile_digest: $profile_digest,
+                 provider_version: $provider_version, connector_version: $connector_version, profile_digest: $profile_digest,
                  prompt_version: $prompt_version, schema_version: $schema_version})
          CREATE (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(value)
          WITH c, f UNWIND f.evidence AS e

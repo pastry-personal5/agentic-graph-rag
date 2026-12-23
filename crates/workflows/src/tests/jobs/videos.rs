@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static FRAMES: Mutex<Vec<(u32, String, String)>> = Mutex::new(vec![]);
 static PHOTOS: Mutex<u32> = Mutex::new(0);
+static LEGACY_RESUME: AtomicBool = AtomicBool::new(false);
 static STOP_AT_FRAME: AtomicBool = AtomicBool::new(false);
 static REPAIR_VIDEO: AtomicBool = AtomicBool::new(false);
 static ANALYZED: Mutex<Vec<String>> = Mutex::new(vec![]);
@@ -16,9 +17,13 @@ fn reply(call: &Call) -> Reply {
             ordinal,
             offset,
             profile,
+            preparation_version,
             ..
         } => {
             assert_eq!(profile.task, Task::VideoDescription);
+            if LEGACY_RESUME.load(Ordering::SeqCst) && *ordinal >= 4 {
+                assert_eq!(*preparation_version, 1);
+            }
             FRAMES
                 .lock()
                 .unwrap()
@@ -153,8 +158,14 @@ fn disposable_neo4j_describes_takeout_videos() {
         [[json!(true), json!(0)]],
         "the stopped video has no partial publication"
     );
+    // Simulate the version-1 manifest left by the previous app. The small
+    // fixtures produce identical PNGs at both targets, and the outstanding
+    // frames must use the persisted recipe on resume.
+    fixture.query("MATCH (p:AGRTask {job_id: 'videos', category:'video_description', state:'framed'}) SET p.preparation_version = 1 RETURN p.key");
+    LEGACY_RESUME.store(true, Ordering::SeqCst);
     queue.resume("videos", stopped.generation).unwrap();
     queue.run_next().unwrap();
+    LEGACY_RESUME.store(false, Ordering::SeqCst);
     let done = job(&queue, "videos");
     assert_eq!(done.state, State::Done, "{done:?}");
     // oMLX is unmetered. The blank and unreadable openings failed without an attempt.
@@ -393,6 +404,136 @@ fn disposable_neo4j_describes_takeout_videos() {
 }
 
 #[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic videos"]
+fn disposable_neo4j_resumes_legacy_frame_recipe() {
+    use agr_domain::media::{MediaDecoder, Sampled, testing::RecordedMedia};
+    static CALLS: Mutex<Vec<(u32, String)>> = Mutex::new(vec![]);
+    fn reply(call: &Call) -> Reply {
+        let Call::Frame {
+            profile,
+            png,
+            dimensions,
+            ordinal,
+            preparation_version,
+            sampling_version,
+            ..
+        } = call
+        else {
+            panic!("expected a frame")
+        };
+        assert_eq!(
+            (*preparation_version, *sampling_version, *dimensions),
+            (1, 1, [1536, 768])
+        );
+        assert_eq!(profile.model, "legacy-vision");
+        assert_eq!(profile.effort, Some(ai::Effort::Low));
+        assert_eq!(profile.effort_explicit, None);
+        let digest = Digest::of(png).to_string();
+        CALLS.lock().unwrap().push((*ordinal, digest.clone()));
+        Reply::Answer(json!({"title":"Large frame", "observation":format!("Frame {ordinal}."), "image_digest":digest,
+            "preparation_version":1,"sampling_version":1,"connector_version":if *ordinal == 0 {"6.0.0"} else {agr_ai::CONNECTOR_VERSION}}).to_string())
+    }
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let prefs = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("fixture-codex".into(), ai::Kind::Codex);
+    backend.alias = "fixture-codex".into();
+    backend.profile_home = "/synthetic/profile".into();
+    preferences.put_backend(backend);
+    agr_ai::preferences::save(&prefs, &preferences, agr_ai::preferences::FileState::Ready).unwrap();
+    let services = || {
+        crate::tests::services(
+            fixture.open("app").unwrap(),
+            Some(agr_ai::Service::with_fixture(
+                prefs.clone(),
+                prefs.join("global_config.yaml"),
+                reply,
+            )),
+        )
+    };
+    let inputs = TempDirectory::new();
+    let root = inputs.0.join("videos");
+    let bytes = include_bytes!("../../../../../tests/fixtures/frames/wide.mp4");
+    let mut files = vec![];
+    pair(&mut files, ENGLISH, "wide.mp4", bytes.to_vec());
+    write_folder(&root, &files);
+    fs::write(
+        root.join("account.yaml"),
+        "account: videos@example.invalid\n",
+    )
+    .unwrap();
+    let source = inputs.0.join("original.mp4");
+    fs::write(&source, bytes).unwrap();
+    let media = RecordedMedia::new(agr_platform::testing::media_fixtures());
+    let Sampled::Frames(legacy) = media.sample_frames(&source, 1, &|| false, &|_| true) else {
+        panic!("legacy recording")
+    };
+    assert_eq!(legacy.len(), 2);
+    let service = services();
+    let queue = open(&service, true);
+    let mut request = request("legacy-video", "videos@example.invalid", &root);
+    request.limit = 1;
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let waiting = job(&queue, "legacy-video");
+    assert_eq!((waiting.state, waiting.calls.used), (State::Stopped, 0));
+    // Seed the committed recipe-1 manifest that the preceding app would have created.
+    for frame in &legacy {
+        fixture.query(&format!("MATCH (p:AGRTask {{job_id:'legacy-video',state:'framed'}}) MATCH (f:AGRTask {{parent:p.key,frame:{}}}) SET p.preparation_version=1,f.frame_digest='{}',f.width={},f.height={} RETURN f.key", frame.ordinal, Digest::of(&frame.png), frame.dimensions[0], frame.dimensions[1]));
+    }
+    preferences.assign(Task::VideoDescription, "fixture-codex");
+    preferences.set_model(Task::VideoDescription, "legacy-vision", None);
+    preferences.set_effort(Task::VideoDescription, ai::Effort::Low);
+    let mut old = ai::candidate(&preferences, Task::VideoDescription).unwrap();
+    old.effort_explicit = None;
+    let old = agr_ai::encode(&old);
+    fixture.query(&format!(
+        "MATCH (j:AGRJob {{id:'legacy-video'}}) SET j.video_description_profile='{}' RETURN j.id",
+        old
+    ));
+    preferences.set_model(Task::VideoDescription, "new-vision", None);
+    preferences.set_effort(Task::VideoDescription, ai::Effort::Off);
+    agr_ai::preferences::save(&prefs, &preferences, agr_ai::preferences::FileState::Ready).unwrap();
+    queue.resume("legacy-video", waiting.generation).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, "legacy-video");
+    assert_eq!((stopped.state, stopped.calls.used), (State::Stopped, 1));
+    drop(queue);
+    drop(service);
+    let service = services();
+    let queue = open(&service, true);
+    let jobs = Jobs(service.library.clone());
+    jobs.apply("legacy-video", stopped.generation, &Event::Limit(2))
+        .unwrap();
+    let raised = job(&queue, "legacy-video");
+    queue.resume("legacy-video", raised.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, "legacy-video");
+    assert_eq!(
+        (done.state, done.calls.used, done.calls.failed),
+        (State::Done, 2, 0)
+    );
+    assert_eq!(
+        *CALLS.lock().unwrap(),
+        legacy
+            .iter()
+            .map(|frame| (frame.ordinal, Digest::of(&frame.png).to_string()))
+            .collect::<Vec<_>>()
+    );
+    let rows = fixture.query("MATCH (m:AGRMedia {kind:'video'}) MATCH (d:AGRGeneratedText {id:m.current_description_id}) RETURN d.preparation_version,d.sampling_version,d.connector_versions,COUNT { (d)-[:AGR_OBSERVES]->() }");
+    assert_eq!(
+        rows,
+        [[
+            json!(1),
+            json!(1),
+            json!(["6.0.0", agr_ai::CONNECTOR_VERSION]),
+            json!(2)
+        ]]
+    );
+}
+
+#[test]
 #[ignore = "requires a disposable Neo4j library and qualified oMLX Local image inference"]
 fn disposable_neo4j_describes_takeout_videos_with_omlx() {
     let fixture = FixtureLibrary::new();
@@ -484,12 +625,85 @@ fn disposable_neo4j_describes_takeout_videos_with_omlx() {
             })
             .collect();
         assert_eq!(observed.join("\n\n"), description);
-        assert_eq!(row[4][3], "5.4.0");
+        assert_eq!(row[4][3], agr_ai::CONNECTOR_VERSION);
         eprintln!(
             "{}: {title}\n{description}\nProvenance: {}\n",
             row[0], row[4]
         );
     }
+}
+
+#[test]
+#[ignore = "requires a disposable Neo4j library and authenticated Codex image inference"]
+fn disposable_neo4j_describes_takeout_videos_with_codex() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let prefs = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("synthetic-codex".into(), ai::Kind::Codex);
+    backend.alias = "fixture-codex".into();
+    backend.profile_home =
+        std::env::var("AGR_FIXTURE_CODEX_HOME").unwrap_or_else(|_| "~/.codex".into());
+    preferences.put_backend(backend);
+    let model = std::env::var("AGR_FIXTURE_CODEX_MODEL").unwrap_or_else(|_| "gpt-5.6-luna".into());
+    preferences.assign(Task::VideoDescription, "synthetic-codex");
+    preferences.set_model(Task::VideoDescription, &model, None);
+    agr_ai::preferences::save(&prefs, &preferences, agr_ai::preferences::FileState::Ready).unwrap();
+    let ai = agr_ai::Service::new(
+        prefs.clone(),
+        prefs.join("global_config.yaml"),
+        Default::default(),
+    )
+    .unwrap();
+    let services = crate::tests::services(fixture.open("app").unwrap(), Some(ai));
+    let inputs = TempDirectory::new();
+    let root = inputs.0.join("videos");
+    let mut files = vec![];
+    pair(
+        &mut files,
+        ENGLISH,
+        "short.mp4",
+        include_bytes!("../../../../../tests/fixtures/frames/short.mp4").to_vec(),
+    );
+    write_folder(&root, &files);
+    fs::write(
+        root.join("account.yaml"),
+        "account: videos@example.invalid\n",
+    )
+    .unwrap();
+    let queue = open(&services, true);
+    let mut request = request("live-codex-video", "videos@example.invalid", &root);
+    request.limit = 1;
+    queue.start(&request).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, "live-codex-video");
+    assert_eq!(
+        (stopped.state, stopped.calls.used),
+        (State::Stopped, 1),
+        "{stopped:?}"
+    );
+    let jobs = Jobs(services.library.clone());
+    jobs.apply("live-codex-video", stopped.generation, &Event::Limit(6))
+        .unwrap();
+    let raised = job(&queue, "live-codex-video");
+    queue.resume("live-codex-video", raised.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, "live-codex-video");
+    assert_eq!(
+        (done.state, done.calls.failed, done.calls.used),
+        (State::Done, 0, 3),
+        "{done:?}"
+    );
+    let rows = fixture.query("MATCH (m:AGRMedia {kind:'video'}) MATCH (d:AGRGeneratedText {id:m.current_description_id}) RETURN d.backend, d.model, d.connector_version, COUNT { (d)-[:AGR_OBSERVES]->() }");
+    assert_eq!(
+        rows,
+        [[
+            json!("codex"),
+            json!(model),
+            json!(agr_ai::CONNECTOR_VERSION),
+            json!(3)
+        ]]
+    );
 }
 
 #[test]

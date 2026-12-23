@@ -241,6 +241,7 @@ pub enum Call {
         media_type: &'static str,
         dimensions: [usize; 2],
         metadata: Box<OriginalPhotoMetadata>,
+        preparation_version: u64,
         provider_version: Option<String>,
     },
     /// One sampled video frame, sent with its elapsed offset.
@@ -250,6 +251,8 @@ pub enum Call {
         dimensions: [usize; 2],
         ordinal: u32,
         offset: crate::media::Offset,
+        preparation_version: u64,
+        sampling_version: u32,
         provider_version: Option<String>,
     },
     /// Always metered, even when the provider is free.

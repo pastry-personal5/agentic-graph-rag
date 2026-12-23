@@ -224,6 +224,7 @@ fn serializer_preserves_ordered_text_schema_options_and_omits_binary() {
         think: false,
         model: "model".into(),
         effort: None,
+        effort_explicit: None,
         grants: Grants::default(),
     };
     let mut request = alt_ai::Request::text("private\n日本語");

@@ -11,10 +11,14 @@ pub use crate::prompts::VIDEO_FRAME as PROMPT;
 /// The reply contract: a title and an observation, validated locally.
 pub const SCHEMA_VERSION: u64 = 1;
 /// How frames are prepared: upright PNG without metadata within the budget.
-pub const PREPARATION_VERSION: u64 = 1;
+pub const PREPARATION_VERSION: u64 = 2;
 pub const OBSERVATION_LIMIT: usize = 450;
 /// Separates observations in the assembled description.
 const SEPARATOR: &str = "\n\n";
+
+pub fn schema() -> serde_json::Value {
+    serde_json::json!({"type":"object","properties":{"title":{"type":"string"},"observation":{"type":"string"}},"required":["title","observation"],"additionalProperties":false})
+}
 
 pub fn prompt(offset: Offset) -> String {
     prompts::render(&PROMPT.template, &[("offset", &offset.label())])

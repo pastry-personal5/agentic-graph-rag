@@ -45,6 +45,7 @@ unsafe extern "C" {
         path: *const c_char,
         windows: u32,
         max_side: usize,
+        exact_dimensions: bool,
         capacity: usize,
         seconds: f64,
         context: *mut c_void,
@@ -65,13 +66,11 @@ unsafe extern "C" {
         formats: u8,
         allow_original: bool,
         max_side: usize,
-        preserve_below: usize,
         format: *mut u8,
         reused_original: *mut bool,
         max_pixels: u64,
         output: *mut u8,
         capacity: usize,
-        resize_capacity: usize,
         length: *mut usize,
         dimensions: *mut usize,
         metadata: *mut u8,
@@ -141,10 +140,10 @@ fn can_reuse(format: PhotoFormat, bytes: &[u8]) -> bool {
     }
 }
 
-const PHOTO_SIDE: usize = 4096;
+const PHOTO_SIDE: usize = agr_domain::media::DESCRIBE_SIDE;
 const PHOTO_MAX_PIXELS: u64 = 64_000_000;
 const OMLX_PHOTO_BYTES: usize = agr_domain::media::OMLX_PHOTO_REQUEST_BYTES / 4 * 3 - 8192;
-const OMLX_PRESERVE_BELOW: usize = 8192;
+const OMLX_MAX_PIXELS: u64 = 8192 * 8192;
 
 /// The native decoder.
 pub struct NativeMedia;
@@ -167,10 +166,11 @@ impl MediaDecoder for NativeMedia {
     fn sample_frames(
         &self,
         path: &Path,
+        preparation_version: u64,
         stopped: &(dyn Fn() -> bool + Sync),
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Sampled {
-        sample_frames(path, stopped, accept)
+        sample_frames(path, preparation_version, stopped, accept)
     }
 }
 
@@ -218,11 +218,17 @@ unsafe extern "C" fn stop_requested(context: *mut c_void) -> bool {
 
 fn sample_frames(
     path: &Path,
+    preparation_version: u64,
     stopped: &(dyn Fn() -> bool + Sync),
     accept: &dyn Fn(&[u8]) -> bool,
 ) -> Sampled {
     let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
         return Sampled::Unusable;
+    };
+    let max_side = match preparation_version {
+        1 => agr_domain::media::LEGACY_FRAME_SIDE,
+        agr_domain::video_text::PREPARATION_VERSION => FRAME_SIDE,
+        _ => return Sampled::Unusable,
     };
     let mut sink = Sink {
         stopped,
@@ -235,7 +241,8 @@ fn sample_frames(
         media_sample_frames(
             path.as_ptr(),
             FRAME_WINDOWS,
-            FRAME_SIDE,
+            max_side,
+            preparation_version != 1,
             FRAME_BYTES,
             SAMPLING_SECONDS,
             (&raw mut sink).cast(),
@@ -257,12 +264,12 @@ fn render_original(
     backend: Kind,
     accept: AcceptPhoto<'_>,
 ) -> Option<PreparedPhoto> {
-    let (capacity, preserve_below) = if backend == Kind::Omlx {
-        (OMLX_PHOTO_BYTES, OMLX_PRESERVE_BELOW)
+    let (capacity, max_pixels) = if backend == Kind::Omlx {
+        (OMLX_PHOTO_BYTES, OMLX_MAX_PIXELS)
     } else {
-        (PHOTO_BYTES, 0)
+        (PHOTO_BYTES, PHOTO_MAX_PIXELS)
     };
-    render_photo(path, formats, capacity, PHOTO_SIDE, preserve_below, accept)
+    render_photo(path, formats, capacity, PHOTO_SIDE, max_pixels, accept)
 }
 
 fn render_photo(
@@ -270,7 +277,7 @@ fn render_photo(
     formats: &[PhotoFormat],
     capacity: usize,
     max_side: usize,
-    preserve_below: usize,
+    max_pixels: u64,
     accept: AcceptPhoto<'_>,
 ) -> Option<PreparedPhoto> {
     let path = CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -279,7 +286,6 @@ fn render_photo(
         .fold(0, |flags, format| flags | *format as u8);
     let mut dimensions = [0; 2];
     let mut metadata = [0; 4096];
-    let max_pixels = PHOTO_MAX_PIXELS.max((preserve_below as u64).pow(2));
     for allow_original in [true, false] {
         let mut output = vec![0; capacity];
         let mut length = 0;
@@ -293,13 +299,11 @@ fn render_photo(
                 flags,
                 allow_original,
                 max_side,
-                preserve_below,
                 &mut format,
                 &mut reused_original,
                 max_pixels,
                 output.as_mut_ptr(),
                 output.len(),
-                PHOTO_BYTES,
                 &mut length,
                 dimensions.as_mut_ptr(),
                 metadata.as_mut_ptr(),

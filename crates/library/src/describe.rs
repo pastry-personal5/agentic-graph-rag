@@ -280,6 +280,8 @@ pub struct VideoWork {
     pub position: u64,
     /// The frame manifest, once written.
     pub frames: Vec<PlannedFrame>,
+    pub preparation_version: Option<u64>,
+    pub sampling_version: Option<u32>,
 }
 
 pub(super) fn describe_problem(
@@ -342,7 +344,7 @@ impl Jobs {
                          digest: f.frame_digest, width: f.width, height: f.height, state: f.state}
                  } AS frames
                  WHERE t.state = 'sampling' OR any(f IN frames WHERE f.state IN ['ready', 'leased', 'waiting'])
-                 RETURN t.item, t.photo_revision, t.photo_position, frames
+                 RETURN t.item, t.photo_revision, t.photo_position, frames, t.preparation_version, t.sampling_version
                  ORDER BY t.photo_position, t.key",
                 json!({"job": claim.job_id}),
             )?;
@@ -353,6 +355,8 @@ impl Jobs {
                         revision: row[1].as_str()?.to_owned(),
                         position: row[2].as_u64()?,
                         frames: frames(&row[3])?,
+                        preparation_version: row[4].as_u64(),
+                        sampling_version: row[5].as_u64().and_then(|value| u32::try_from(value).ok()),
                     })
                 })
                 .collect::<Option<_>>()
@@ -425,16 +429,20 @@ impl Jobs {
     }
 
     /// The manifest entry of a leased frame.
-    pub fn leased_frame(&self, lease: &Lease) -> Result<Option<(u64, PlannedFrame)>, StoreError> {
+    pub fn leased_frame(
+        &self,
+        lease: &Lease,
+    ) -> Result<Option<(u64, PlannedFrame, u64, u32)>, StoreError> {
         self.write(|transaction| {
             let rows = transaction.run(
                 "MATCH (t:AGRTask {key: $key, lease: $generation, state: 'leased'}) WHERE t.frame IS NOT NULL
+                 MATCH (p:AGRTask {key: t.parent})
                  RETURN t.photo_position, [{frame: t.frame, value: t.offset_value, timescale: t.offset_timescale,
-                     digest: t.frame_digest, width: t.width, height: t.height}]",
+                     digest: t.frame_digest, width: t.width, height: t.height}], p.preparation_version, p.sampling_version",
                 json!({"key": lease.task.key(), "generation": lease.generation}),
             )?;
             Ok(rows.first().and_then(|row| {
-                Some((row[0].as_u64()?, frames(&row[1])?.pop()?))
+                Some((row[0].as_u64()?, frames(&row[1])?.pop()?, row[2].as_u64()?, u32::try_from(row[3].as_u64()?).ok()?))
             }))
         })
     }
@@ -462,7 +470,7 @@ pub(super) fn stage_frame(
          WITH p, collect({frame: t.frame, value: t.offset_value, timescale: t.offset_timescale,
              digest: t.frame_digest, width: t.width, height: t.height, done: t.state = 'done',
              attempt: a.id, result: a.result}) AS frames
-         RETURN p.frames, p.photo_source, frames, p.original_capture_date",
+         RETURN p.frames, p.photo_source, frames, p.original_capture_date, p.preparation_version, p.sampling_version",
         json!({"parent": parent, "digest": lease.revision}),
     )?;
     let [row] = rows.as_slice() else {
@@ -470,6 +478,8 @@ pub(super) fn stage_frame(
     };
     let frames = row[2].as_array().ok_or(Failure::Protocol)?;
     let expected = row[0].as_u64().ok_or(Failure::Protocol)?;
+    let preparation = row[4].as_u64().ok_or(Failure::Protocol)?;
+    let sampling = row[5].as_u64().ok_or(Failure::Protocol)?;
     if frames.len() as u64 != expected
         || !frames
             .iter()
@@ -503,8 +513,8 @@ pub(super) fn stage_frame(
                 "start": span.start, "end": span.end, "attempt": frame["attempt"],
                 "image_digest": result.get("image_digest").cloned().unwrap_or(frame["digest"].clone()),
                 "width": frame["width"], "height": frame["height"], "mime": "image/png",
-                "title": result["title"],
-                "key": format!("{}|{}|{}|{}/{}|{}", lease.task.item, lease.revision, SAMPLING_VERSION,
+                "title": result["title"], "connector_version": result["connector_version"], "provider_version": result["provider_version"], "preparation_version": preparation,
+                "key": format!("{}|{}|{}|{}/{}|{}", lease.task.item, lease.revision, sampling,
                     frame["value"], frame["timescale"], frame["frame"]),
             })
         })
@@ -516,7 +526,7 @@ pub(super) fn stage_frame(
         "model": first["model"], "backend_revision": first["backend_revision"],
         "connector_version": first["connector_version"], "provider_version": first["provider_version"],
         "prompt_version": first["prompt_version"], "schema_version": first["schema_version"],
-        "preparation_version": first["preparation_version"], "sampling_version": SAMPLING_VERSION,
+        "preparation_version": preparation, "sampling_version": sampling,
         "original_capture_date": row[3],
         "frames": frames.len(),
     });
@@ -527,7 +537,7 @@ pub(super) fn stage_frame(
         value["text"] = json!(text);
         value
     };
-    let texts = [
+    let mut texts = [
         text(
             &format!("{}|{}|video_title", job.id, lease.task.item),
             "video_title",
@@ -535,6 +545,16 @@ pub(super) fn stage_frame(
         ),
         text(&parent, "video_description", &description),
     ];
+    let versions: std::collections::BTreeSet<_> = results
+        .iter()
+        .filter_map(|result| result["connector_version"].as_str())
+        .collect();
+    let provider_versions: std::collections::BTreeSet<_> = results
+        .iter()
+        .filter_map(|result| result["provider_version"].as_str())
+        .collect();
+    texts[1]["connector_versions"] = json!(versions);
+    texts[1]["provider_versions"] = json!(provider_versions);
     analysis::invalidate(transaction, &lease.task.item)?;
     transaction.run(
         "MATCH (m:AGRMedia {id: $item})
@@ -556,9 +576,11 @@ pub(super) fn stage_frame(
          MERGE (d)-[o:AGR_OBSERVES {field: 'observation_' + toString(observation.frame)}]->(f)
          SET o.start = observation.start, o.end = observation.end, o.attempt_id = observation.attempt,
              o.image_digest = observation.image_digest, o.width = observation.width,
-             o.height = observation.height, o.mime = observation.mime, o.title = observation.title",
+             o.height = observation.height, o.mime = observation.mime, o.title = observation.title,
+             o.connector_version = observation.connector_version, o.provider_version = observation.provider_version,
+             o.preparation_version = observation.preparation_version",
         json!({"item": lease.task.item, "digest": lease.revision, "texts": texts,
-            "observations": observations, "sampling": SAMPLING_VERSION}),
+            "observations": observations, "sampling": sampling}),
     )?;
     transaction.run(
         "MATCH (p:AGRTask {key: $parent}) SET p.state = 'done', p.lease = null

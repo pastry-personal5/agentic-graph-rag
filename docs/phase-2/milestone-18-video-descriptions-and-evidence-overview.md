@@ -20,7 +20,7 @@ On 2026-12-18 the owner added a capture place for videos. Look it up from the lo
 
 On 2026-12-19 the owner made the GPS in Takeout sidecar metadata eligible for capture place lookup for photos and videos. Use the sidecar `geoData` location first, then the location embedded in the verified file, then the sidecar `geoDataExif` location. This replaces the P1-M34 rule that only embedded GPS is sent. **Update library** still uses only embedded location.
 
-The owner approved foreground Peekaboo input in the synthetic app and local oMLX at `127.0.0.1:8196` for native Import and Analyze. The owner deferred live metered video testing until a metered backend supports video descriptions and accepted the controlled database test as interim evidence.
+The owner approved foreground Peekaboo input in the synthetic app and local oMLX at `127.0.0.1:8196` for native Import and Analyze. The owner deferred live metered video testing until a metered backend supports video descriptions and accepted the controlled database test as interim evidence. [P2-M5](milestone-05-media-describe-overview.md#completion-checklist) owns live qualification of the newly enabled metered frame path and the revised preparation recipe.
 
 ## Scope and prerequisites
 

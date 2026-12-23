@@ -8,17 +8,31 @@ pub const ENABLED_TASKS: &[Task] = &[
     Task::Answer,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Effort {
+    Off,
+    On,
+    Minimal,
     Low,
     Medium,
     High,
     ExtraHigh,
+    Max,
+    Named(String),
 }
 
 impl Effort {
-    pub const ALL: [Effort; 4] = [Effort::Low, Effort::Medium, Effort::High, Effort::ExtraHigh];
-    pub const OMLX_QWEN4: [Effort; 3] = [Effort::Low, Effort::High, Effort::ExtraHigh];
+    pub const ALL: [Effort; 8] = [
+        Effort::Off,
+        Effort::On,
+        Effort::Minimal,
+        Effort::Low,
+        Effort::Medium,
+        Effort::High,
+        Effort::ExtraHigh,
+        Effort::Max,
+    ];
+    pub const OMLX_QWEN4: [Effort; 4] = [Effort::Off, Effort::Low, Effort::High, Effort::ExtraHigh];
 
     /// Resolves the native Qwen4 level for a base model or an oMLX preset ID.
     pub fn omlx_qwen4(model: &str, saved: Option<Self>) -> Option<Self> {
@@ -31,17 +45,29 @@ impl Effort {
         })
     }
 
-    pub fn code(self) -> &'static str {
+    pub fn code(&self) -> String {
         match self {
+            Effort::Off => "off",
+            Effort::On => "on",
+            Effort::Minimal => "minimal",
             Effort::Low => "low",
             Effort::Medium => "medium",
             Effort::High => "high",
             Effort::ExtraHigh => "xhigh",
+            Effort::Max => "max",
+            Effort::Named(level) => return format!("level:{level}"),
         }
+        .into()
     }
 
     pub fn parse(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|effort| effort.code() == code)
+        Self::ALL
+            .into_iter()
+            .find(|effort| effort.code() == code)
+            .or_else(|| {
+                let level = code.strip_prefix("level:")?;
+                (!level.is_empty()).then(|| Self::Named(level.into()))
+            })
     }
 }
 
@@ -51,7 +77,23 @@ pub struct ModelDescriptor {
     pub id: String,
     pub display_name: Option<String>,
     pub efforts: Vec<Effort>,
+    /// Ollama local-only request metadata, when this connector has both paths.
+    pub local_efforts: Option<Vec<Effort>>,
     pub default_effort: Option<Effort>,
+}
+
+impl ModelDescriptor {
+    pub fn efforts_for(&self, task: Task) -> &[Effort] {
+        if matches!(
+            task,
+            Task::PhotoDescription | Task::VideoDescription | Task::BuildTriples
+        ) && let Some(local) = &self.local_efforts
+        {
+            local
+        } else {
+            &self.efforts
+        }
+    }
 }
 
 /// AI task categories in workflow order.
@@ -111,20 +153,19 @@ impl Task {
     }
 
     /// The request shape on a backend type, or `None` where it is not
-    /// qualified. A video sends one request per sampled frame, with the
-    /// photo's single-image shape and locally validated JSON, and only oMLX
-    /// has qualified that frame request with the pinned connector.
+    /// implemented. A video sends one image per sampled frame and validates
+    /// the title and observation, using a schema on Codex.
     pub fn shape(self, kind: Kind) -> Option<Shape> {
         let schema = kind.spec().schema;
         match self {
-            Task::VideoDescription if kind == Kind::Omlx => Some(Shape::Image {
+            Task::VideoDescription if kind == Kind::ClaudeCode => None,
+            Task::VideoDescription => Some(Shape::Image {
                 media_type: "image/png",
-                schema: false,
+                schema: kind == Kind::Codex,
             }),
-            Task::VideoDescription => None,
             Task::PhotoDescription | Task::ReviewTriples => Some(Shape::Image {
                 media_type: "image/png",
-                // alt-ai v6.0.0 has no qualified oMLX image and schema combination.
+                // oMLX image requests use locally validated text.
                 schema: schema && kind != Kind::Omlx,
             }),
             Task::BuildTriples => Some(Shape::Text { schema }),

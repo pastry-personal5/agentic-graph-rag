@@ -556,6 +556,9 @@ impl JobStore for Jobs {
         let profiles = (request.payload.kind() == Kind::Import)
             .then(|| photos.map(|service| service.describe_snapshot()))
             .flatten();
+        let video = (request.payload.kind() == Kind::Import)
+            .then(|| photos.and_then(|service| service.video_snapshot()))
+            .flatten();
         let extraction = (request.payload.kind() == Kind::Analyze)
             .then(|| photos.and_then(|service| service.analysis_snapshot()))
             .flatten();
@@ -603,6 +606,12 @@ impl JobStore for Jobs {
             )?;
         }
         seed_photo_profiles(&transaction, &job.id, profiles)?;
+        if let Some(video) = video {
+            transaction.run(
+                "MATCH (j:AGRJob {id: $id}) SET j.video_description_profile = $profile",
+                json!({"id":job.id,"profile":video}),
+            )?;
+        }
         if let Some(profile) = extraction {
             transaction.run(
                 "MATCH (j:AGRJob {id: $id}) SET j.analysis_profile = $profile",

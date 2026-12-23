@@ -18,12 +18,12 @@ Pane {
     required property var effortName
 
     readonly property var effortItems: {
-        if (task.pinnedModel || !task.backend || !task.model)
+        if (!task.backend || !(task.model || task.pinnedModel))
             return []
-        const items = task.efforts.map(effort => ({value: effort, text: effortName(effort)}))
+        const items = task.efforts.map(effort => ({value: effort, text: effort === "default" && task.inheritedEffort ? qsTr("Use backend default (%1)").arg(effortName(task.inheritedEffort)) : effortName(effort)}))
         if (task.effort && !task.efforts.includes(task.effort)) {
             const backend = catalog.find(row => row.id === task.backend)
-            const unknown = !backend || backend.listing || !backend.models.some(model => model.id === task.model)
+            const unknown = !backend || backend.listing || !backend.models.some(model => model.id === (task.model || task.pinnedModel))
             items.unshift({value: task.effort, text: (unknown ? qsTr("%1 (saved)") : qsTr("%1 (not offered)")).arg(effortName(task.effort))})
         }
         if (!task.effort && items.length > 0)
@@ -86,7 +86,7 @@ Pane {
                 ComboBox {
                     objectName: "taskEffortBox"
                     Layout.fillWidth: true
-                    enabled: root.task.efforts.length > 0 && !root.task.pinnedModel
+                    enabled: root.task.efforts.length > 0
                     model: root.effortItems.length > 0 ? root.effortItems : [{value: "", text: "—"}]
                     textRole: "text"
                     valueRole: "value"

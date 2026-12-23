@@ -4,6 +4,8 @@ Status: Active
 
 Use the Takeout worker to sample verified video input and the existing Describe task lifecycle to publish a versioned text pair with frame evidence. Analyze reads the saved text and resolves citations to actual presentation offsets. [Scope and completion checklist](milestone-18-video-descriptions-and-evidence-overview.md)
 
+[P2-M5](milestone-05-media-describe-architecture.md) plans to extend the video frame request to other supported image connectors and raise the initial frame long-edge limit to 2,180 pixels. It carries forward the sampling and evidence contracts below and defines how existing frame manifests resume. The oMLX-only request path and 1,536-pixel preparation recipe below describe the initial P2-M18 implementation and the version-1 manifest contract. Use P2-M5 for subsequent request paths and preparation changes.
+
 Module paths follow the P1-M37 crate layout. Attempt settlement is in `crates/library/src/tasks.rs` and Describe publication in `crates/library/src/describe.rs`. The request lifecycle is in `crates/ai/src/execution.rs`. Media decoding is behind the `MediaDecoder` port in `crates/domain/src/media.rs`, with its macOS adapter in `crates/media/src/lib.rs`. The queued runners are dispatched from `crates/workflows/src/runner.rs`. Frame child tasks need the `TaskStore` key extension described in the [P1-M37 walkthrough](../archive/phase-1/milestone-37-refactoring-architecture.md#extension-walkthroughs).
 
 ## Qualify the single-frame request

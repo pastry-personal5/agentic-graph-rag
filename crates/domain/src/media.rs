@@ -3,7 +3,7 @@
 //! on this contract.
 
 use crate::{
-    ai::Kind,
+    ai::{Kind, Task},
     import::{Issue, Observation},
     jobs::tasks::OriginalPhotoMetadata,
 };
@@ -20,6 +20,27 @@ pub const THUMBNAIL_BYTES: usize = 1 << 20;
 /// Leave room for base64 framing and the prompt in the connector's 4 MiB limit.
 pub const PHOTO_BYTES: usize = 3 * 1024 * 1024 - 8192;
 pub const OMLX_PHOTO_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+
+/// Conservative serialized request bound, including JSON-escaped prompt and
+/// schema, image base64 expansion, and room for connector-specific framing.
+pub fn describe_request_fits(
+    kind: Kind,
+    task: Task,
+    bytes: usize,
+    prompt: &str,
+    schema: Option<&serde_json::Value>,
+) -> bool {
+    let limit = if kind == Kind::Omlx && task == Task::PhotoDescription {
+        OMLX_PHOTO_REQUEST_BYTES
+    } else {
+        4 * 1024 * 1024
+    };
+    let overhead = serde_json::to_string(prompt)
+        .map_or(usize::MAX, |text| text.len())
+        .saturating_add(schema.map_or(0, |value| value.to_string().len()))
+        .saturating_add(4096);
+    bytes.div_ceil(3).saturating_mul(4).saturating_add(overhead) <= limit
+}
 
 /// The flags and preference order match the native encoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +96,9 @@ pub struct Media {
 pub const SAMPLING_VERSION: u32 = 1;
 /// One-second windows from elapsed `0:00`.
 pub const FRAME_WINDOWS: u32 = 8;
-pub const FRAME_SIDE: usize = 1536;
+pub const DESCRIBE_SIDE: usize = 2180;
+pub const LEGACY_FRAME_SIDE: usize = 1536;
+pub const FRAME_SIDE: usize = DESCRIBE_SIDE;
 /// Encoded PNG ceiling per frame. Eight fit the 16 MiB set ceiling, and one
 /// fits the pinned connector's 4 MiB oMLX request after base64 expansion, the
 /// prompt and JSON framing, which is lower than the app's photo budget.
@@ -166,6 +189,7 @@ pub trait MediaDecoder: Send + Sync {
     fn sample_frames(
         &self,
         path: &Path,
+        preparation_version: u64,
         stopped: &(dyn Fn() -> bool + Sync),
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Sampled;

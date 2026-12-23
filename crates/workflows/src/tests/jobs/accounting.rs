@@ -37,6 +37,7 @@ fn codex(_: Task) -> Result<Profile, WaitReason> {
         think: false,
         model: "synthetic".into(),
         effort: None,
+        effort_explicit: None,
         grants: ai::Grants::default(),
     })
 }

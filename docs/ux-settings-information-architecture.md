@@ -61,7 +61,7 @@ Place the standalone **Default call limit** row above the two assignment section
 | Task | Workflow |
 |------|----------|
 | Generate photo title and description | Import and Update library, [P1-M14](archive/phase-1/phase-1.md#p1-m14--photo-titles-and-descriptions) |
-| Generate video title and description | Takeout Import with an oMLX image model in [P2-M18](phase-2/phase-2.md#p2-m18--video-descriptions-and-evidence). [Update library](phase-2/milestone-26-live-video-descriptions-overview.md) follows after viewer rendition qualification. |
+| Generate video title and description | Takeout Import with an image-capable Codex, Ollama, or oMLX assignment under [P2-M5](phase-2/milestone-05-media-describe-architecture.md#video-request-support). [Update library](phase-2/milestone-26-live-video-descriptions-overview.md) follows after viewer rendition qualification. |
 | Build graph triples from descriptions | Analyze, [P1-M15](archive/phase-1/phase-1.md#p1-m15--analyze) |
 | Review graph triples | Review, [P2-M24](phase-2/phase-2.md#p2-m24--review) |
 | Answer questions about the library | Ask, [P1-M22](archive/phase-1/phase-1.md#p1-m22--ask) |
@@ -113,6 +113,8 @@ The model names, backend aliases and effort in the example are illustrative. The
 | 3 | Model name. Selecting a model chooses its backend and model together. A pinned model is shown as the backend's single model leaf. |
 
 Use standard disclosure indicators, aligned indentation and a visible selected row. Expand the assigned model's ancestor nodes when a card is first shown. Keep expansion state independent for each card. Expose model-list loading or errors and keep saved selections visible when temporarily unavailable. The **Reasoning Effort** dropdown follows the selected model's supported options and shows the selected effort or a dash when it is unavailable. **Task status** uses the current readable task readiness reason.
+
+[P2-M5](phase-2/milestone-05-media-describe-architecture.md#per-task-off-reasoning-effort) adds an **Off** choice at the top of the dropdown for models that support disabling thinking. Selecting Off disables thinking for requests from that task, and a supported positive effort enables thinking for the same task. Other task assignments stay independently selectable. Local assignments with inherited effort continue to follow the backend’s **Allow thinking** default. **Use backend default** restores this behavior after an explicit selection. The dropdown also supports a pinned model with advertised or verified controls and retains an explicit saved choice with a readiness reason if its support disappears. See the plan for provider-specific discovery limits and preference migration.
 
 **Copy task assignment.** Place this section below the last task card. Put **Apply selected backend and model to all tasks** in the second row, directly beneath the heading, followed by a list with a radio button column and a task name column. Use one mutually exclusive radio group for all tasks. The action uses the saved pair from the currently selected source task and updates all cards together. Reasoning effort follows each destination's usual assignment rules. Disable the button until a source with a complete selectable pair is selected. The existing per-task status explains restrictions after copying. The [architecture](archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md#copy-operation) defines atomic persistence and validation.
 

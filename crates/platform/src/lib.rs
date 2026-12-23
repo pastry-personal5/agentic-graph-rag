@@ -73,6 +73,8 @@ pub mod testing {
             fixture!("frames/dark.mp4"),
             fixture!("frames/blank-start.mp4"),
             fixture!("frames/blank.mp4"),
+            fixture!("frames/wide.mp4"),
+            fixture!("frames/wide-rotated.mov"),
         ]
     }
 

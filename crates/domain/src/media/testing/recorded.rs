@@ -15,6 +15,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [32, 64],
             metadata: OriginalPhotoMetadata { format: Some("public.jpeg".into()), capture_date: Some("2026-05-04".into()), capture_ms: Some(1777863600250), capture_local_time: None, camera_place: Some(Place { latitude: -33.5, longitude: 126.5, altitude: Some(12.0) }) },
             frames: None,
+            legacy_frames: None,
         },
         "local.heic" => Recording {
             read: Ok(Media { kind: "photo", format: "public.heic".into(), width: 64, height: 32, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: Some("2026-05-04T12:00:00".into()), place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/local.heic.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -22,6 +23,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [64, 32],
             metadata: OriginalPhotoMetadata { format: Some("public.heic".into()), capture_date: Some("2026-05-04".into()), capture_ms: None, capture_local_time: Some("2026-05-04T12:00:00".into()), camera_place: None },
             frames: None,
+            legacy_frames: None,
         },
         "clip.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 64, height: 32, duration_ms: Some(1000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/clip.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -29,6 +31,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 3, timescale: 10, png: include_bytes!("../../../../../tests/fixtures/recorded/clip.mp4.frame0.png"), dimensions: [64, 32] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 3, timescale: 10, png: include_bytes!("../../../../../tests/fixtures/recorded/clip.mp4.frame0.png"), dimensions: [64, 32] }]),
         },
         "clip.mov" => Recording {
             read: Ok(Media { kind: "video", format: "com.apple.quicktime-movie".into(), width: 32, height: 64, duration_ms: Some(1000), original_capture_date: Some("2026-05-04".into()), observation: Observation { origin: Origin::Embedded, instant_ms: Some(1777863600000), local_time: None, place: None, camera_place: Some(Place { latitude: 33.5, longitude: 126.5, altitude: Some(12.0) }), caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/clip.mov.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -36,6 +39,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 3, timescale: 10, png: include_bytes!("../../../../../tests/fixtures/recorded/clip.mov.frame0.png"), dimensions: [32, 64] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 3, timescale: 10, png: include_bytes!("../../../../../tests/fixtures/recorded/clip.mov.frame0.png"), dimensions: [32, 64] }]),
         },
         "broken.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 64, height: 32, duration_ms: Some(1000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: None }),
@@ -43,6 +47,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: None,
+            legacy_frames: None,
         },
         "invalid-gps.jpg" => Recording {
             read: Ok(Media { kind: "photo", format: "public.jpeg".into(), width: 32, height: 64, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: Some(1777863600250), local_time: None, place: None, camera_place: None, caption: Some("Synthetic caption".into()) }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/invalid-gps.jpg.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -50,6 +55,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [32, 64],
             metadata: OriginalPhotoMetadata { format: Some("public.jpeg".into()), capture_date: Some("2026-05-04".into()), capture_ms: Some(1777863600250), capture_local_time: None, camera_place: None },
             frames: None,
+            legacy_frames: None,
         },
         "gps-zero.heic" => Recording {
             read: Ok(Media { kind: "photo", format: "public.heic".into(), width: 64, height: 32, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: Some(Place { latitude: 0.0, longitude: 0.0, altitude: None }), caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/gps-zero.heic.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -57,6 +63,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [64, 32],
             metadata: OriginalPhotoMetadata { format: Some("public.heic".into()), capture_date: None, capture_ms: None, capture_local_time: None, camera_place: Some(Place { latitude: 0.0, longitude: 0.0, altitude: None }) },
             frames: None,
+            legacy_frames: None,
         },
         "no-gps.jpg" => Recording {
             read: Ok(Media { kind: "photo", format: "public.jpeg".into(), width: 64, height: 32, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/no-gps.jpg.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -64,6 +71,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [64, 32],
             metadata: OriginalPhotoMetadata { format: Some("public.jpeg".into()), capture_date: None, capture_ms: None, capture_local_time: None, camera_place: None },
             frames: None,
+            legacy_frames: None,
         },
         "pixel.webp" => Recording {
             read: Ok(Media { kind: "photo", format: "org.webmproject.webp".into(), width: 1, height: 1, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/pixel.webp.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -71,6 +79,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [1, 1],
             metadata: OriginalPhotoMetadata { format: Some("org.webmproject.webp".into()), capture_date: None, capture_ms: None, capture_local_time: None, camera_place: None },
             frames: None,
+            legacy_frames: None,
         },
         "readable-brand.jpg" => Recording {
             read: Ok(Media { kind: "photo", format: "public.jpeg".into(), width: 640, height: 480, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/readable-brand.jpg.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -78,6 +87,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [640, 480],
             metadata: OriginalPhotoMetadata { format: Some("public.jpeg".into()), capture_date: None, capture_ms: None, capture_local_time: None, camera_place: None },
             frames: None,
+            legacy_frames: None,
         },
         "blurred-brand.jpg" => Recording {
             read: Ok(Media { kind: "photo", format: "public.jpeg".into(), width: 640, height: 480, duration_ms: None, original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/blurred-brand.jpg.thumbnail.jpg").to_vec(), frame_ms: None }) }),
@@ -85,6 +95,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [640, 480],
             metadata: OriginalPhotoMetadata { format: Some("public.jpeg".into()), capture_date: None, capture_ms: None, capture_local_time: None, camera_place: None },
             frames: None,
+            legacy_frames: None,
         },
         "xyz.mov" => Recording {
             read: Ok(Media { kind: "video", format: "com.apple.quicktime-movie".into(), width: 64, height: 32, duration_ms: Some(1000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: Some(Place { latitude: 35.6812, longitude: 139.7671, altitude: None }), caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/xyz.mov.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -92,6 +103,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 3, timescale: 10, png: include_bytes!("../../../../../tests/fixtures/recorded/xyz.mov.frame0.png"), dimensions: [64, 32] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 3, timescale: 10, png: include_bytes!("../../../../../tests/fixtures/recorded/xyz.mov.frame0.png"), dimensions: [64, 32] }]),
         },
         "frames/opening.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(10000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -99,6 +111,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 3, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 5, value: 5, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame5.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 6, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame6.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 7, value: 7, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame7.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 3, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 5, value: 5, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame5.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 6, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame6.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 7, value: 7, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-opening.mp4.frame7.png"), dimensions: [160, 120] }]),
         },
         "frames/short.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(2500), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -106,6 +119,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.frame2.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-short.mp4.frame2.png"), dimensions: [160, 120] }]),
         },
         "frames/lowrate.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(10000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -113,6 +127,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 6, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame6.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 6, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-lowrate.mp4.frame6.png"), dimensions: [160, 120] }]),
         },
         "frames/variable.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(8100), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -120,6 +135,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 7, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 18, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 23, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 5, value: 28, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame5.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 34, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame6.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 7, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 18, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 23, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 5, value: 28, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame5.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 34, timescale: 5, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-variable.mp4.frame6.png"), dimensions: [160, 120] }]),
         },
         "frames/delayed.mov" => Recording {
             read: Ok(Media { kind: "video", format: "com.apple.quicktime-movie".into(), width: 160, height: 120, duration_ms: Some(11500), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: None }),
@@ -127,6 +143,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 1, value: 3, timescale: 2, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 3, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 5, value: 5, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame5.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 6, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame6.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 7, value: 7, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame7.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 1, value: 3, timescale: 2, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame1.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 3, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame4.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 5, value: 5, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame5.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 6, value: 6, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame6.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 7, value: 7, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-delayed.mov.frame7.png"), dimensions: [160, 120] }]),
         },
         "frames/rotated.mov" => Recording {
             read: Ok(Media { kind: "video", format: "com.apple.quicktime-movie".into(), width: 120, height: 160, duration_ms: Some(2500), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -134,6 +151,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.frame0.png"), dimensions: [120, 160] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.frame1.png"), dimensions: [120, 160] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.frame2.png"), dimensions: [120, 160] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.frame0.png"), dimensions: [120, 160] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.frame1.png"), dimensions: [120, 160] }, RecordedFrame { ordinal: 2, value: 2, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-rotated.mov.frame2.png"), dimensions: [120, 160] }]),
         },
         "frames/dark.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(2000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-dark.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -141,6 +159,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-dark.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-dark.mp4.frame1.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-dark.mp4.frame0.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-dark.mp4.frame1.png"), dimensions: [160, 120] }]),
         },
         "frames/blank-start.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(4500), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -148,6 +167,7 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: Some(vec![RecordedFrame { ordinal: 2, value: 5, timescale: 2, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 3, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.frame4.png"), dimensions: [160, 120] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 2, value: 5, timescale: 2, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.frame2.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 3, value: 3, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.frame3.png"), dimensions: [160, 120] }, RecordedFrame { ordinal: 4, value: 4, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank-start.mp4.frame4.png"), dimensions: [160, 120] }]),
         },
         "frames/blank.mp4" => Recording {
             read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 160, height: 120, duration_ms: Some(3000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-blank.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
@@ -155,6 +175,23 @@ pub(super) fn recording(name: &str) -> Recording {
             dimensions: [0, 0],
             metadata: OriginalPhotoMetadata::default(),
             frames: None,
+            legacy_frames: None,
+        },
+        "frames/wide.mp4" => Recording {
+            read: Ok(Media { kind: "video", format: "public.mpeg-4".into(), width: 2880, height: 1440, duration_ms: Some(2000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide.mp4.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
+            renders: [[Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }], [Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }]],
+            dimensions: [0, 0],
+            metadata: OriginalPhotoMetadata::default(),
+            frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide.mp4.frame0.png"), dimensions: [2180, 1090] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide.mp4.frame1.png"), dimensions: [2180, 1090] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide.mp4.legacy.frame0.png"), dimensions: [1536, 768] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide.mp4.legacy.frame1.png"), dimensions: [1536, 768] }]),
+        },
+        "frames/wide-rotated.mov" => Recording {
+            read: Ok(Media { kind: "video", format: "com.apple.quicktime-movie".into(), width: 1440, height: 2880, duration_ms: Some(2000), original_capture_date: None, observation: Observation { origin: Origin::Embedded, instant_ms: None, local_time: None, place: None, camera_place: None, caption: None }, gps_accuracy: None, thumbnail: Some(Thumbnail { jpeg: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide-rotated.mov.thumbnail.jpg").to_vec(), frame_ms: Some(0) }) }),
+            renders: [[Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }], [Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }, Render { reuses_original: false, encoded: None }]],
+            dimensions: [0, 0],
+            metadata: OriginalPhotoMetadata::default(),
+            frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide-rotated.mov.frame0.png"), dimensions: [1090, 2180] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide-rotated.mov.frame1.png"), dimensions: [1090, 2180] }]),
+            legacy_frames: Some(vec![RecordedFrame { ordinal: 0, value: 0, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide-rotated.mov.legacy.frame0.png"), dimensions: [768, 1536] }, RecordedFrame { ordinal: 1, value: 1, timescale: 1, png: include_bytes!("../../../../../tests/fixtures/recorded/frames-wide-rotated.mov.legacy.frame1.png"), dimensions: [768, 1536] }]),
         },
         _ => panic!("no recording for {name}"),
     }

@@ -26,6 +26,7 @@ pub struct Recording {
     pub metadata: OriginalPhotoMetadata,
     /// Sampled opening frames, or `None` when sampling finds none.
     pub frames: Option<Vec<RecordedFrame>>,
+    pub legacy_frames: Option<Vec<RecordedFrame>>,
 }
 
 #[derive(Clone)]
@@ -65,16 +66,27 @@ impl MediaDecoder for RecordedMedia {
     fn sample_frames(
         &self,
         path: &Path,
+        preparation_version: u64,
         stopped: &(dyn Fn() -> bool + Sync),
         accept: &dyn Fn(&[u8]) -> bool,
     ) -> Sampled {
         if stopped() {
             return Sampled::Stopped;
         }
-        let Some(frames) = std::fs::read(path)
-            .ok()
-            .and_then(|bytes| self.find(&bytes)?.frames.clone())
-        else {
+        if !matches!(
+            preparation_version,
+            1 | crate::video_text::PREPARATION_VERSION
+        ) {
+            return Sampled::Unusable;
+        }
+        let Some(frames) = std::fs::read(path).ok().and_then(|bytes| {
+            let recording = self.find(&bytes)?;
+            if preparation_version == 1 {
+                recording.legacy_frames.clone()
+            } else {
+                recording.frames.clone()
+            }
+        }) else {
             return Sampled::Unusable;
         };
         // shortcut: a rejected frame fails the set instead of rendering smaller, as no

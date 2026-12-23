@@ -61,6 +61,7 @@ DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
         path TEXT PRIMARY KEY,
         position INTEGER NOT NULL
     ) STRICT;",
+    "ALTER TABLE assignments ADD COLUMN effort_explicit INTEGER NOT NULL DEFAULT 0 CHECK (effort_explicit IN (0, 1));",
 ];
 
 /// What the app found in `preferences.sqlite3`.
@@ -206,7 +207,7 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let assignments = transaction
-        .prepare("SELECT task, backend, model, effort FROM assignments")?
+        .prepare("SELECT task, backend, model, effort, effort_explicit FROM assignments")?
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -214,6 +215,7 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
                     "backend": row.get::<_, Option<String>>(1)?,
                     "model": row.get::<_, Option<String>>(2)?,
                     "effort": row.get::<_, Option<String>>(3)?,
+                    "effort_explicit": row.get::<_, bool>(4)?,
                 }),
             ))
         })?
@@ -255,12 +257,13 @@ fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<
     }
     for (task, assignment) in &preferences.assignments {
         transaction.execute(
-            "INSERT INTO assignments (task, backend, model, effort) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO assignments (task, backend, model, effort, effort_explicit) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 task.id(),
                 assignment.backend,
                 assignment.model,
-                assignment.effort.map(Effort::code),
+                assignment.effort.as_ref().map(Effort::code),
+                assignment.effort_explicit,
             ],
         )?;
     }
@@ -533,6 +536,33 @@ mod tests {
     }
 
     #[test]
+    fn migrates_v6_local_effort_as_inherited_and_persists_explicit_off() {
+        use agr_domain::ai::{Backend, Kind, candidate};
+        let root = TempDirectory::new();
+        let path = root.0.join(FILE);
+        let mut preferences = Preferences::default();
+        let mut backend = Backend::new("local".into(), Kind::Omlx);
+        backend.alias = "local".into();
+        preferences.put_backend(backend);
+        preferences.assign(Task::PhotoDescription, "local");
+        preferences.set_model(Task::PhotoDescription, "Qwen4-35B:preset", None);
+        preferences.set_effort(Task::PhotoDescription, Effort::High);
+        write(&path, &preferences, MIGRATIONS).unwrap();
+        sql(
+            &path,
+            "ALTER TABLE assignments DROP COLUMN effort_explicit; PRAGMA user_version = 6;",
+        );
+        let mut migrated = read(&path, MIGRATIONS).unwrap();
+        let profile = candidate(&migrated, Task::PhotoDescription).unwrap();
+        assert!(!profile.think);
+        assert_eq!(profile.effort, Some(Effort::High));
+        assert_eq!(profile.effort_explicit, Some(false));
+        migrated.set_effort(Task::PhotoDescription, Effort::Off);
+        write(&path, &migrated, MIGRATIONS).unwrap();
+        assert_eq!(read(&path, MIGRATIONS), Ok(migrated));
+    }
+
+    #[test]
     fn migrates_in_order_and_keeps_rows() {
         let root = TempDirectory::new();
         let path = root.0.join(FILE);
@@ -571,6 +601,7 @@ mod tests {
         sql(
             &path,
             "DROP TABLE recent_folders;
+             ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN throttle;
              INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
@@ -578,6 +609,9 @@ mod tests {
              PRAGMA user_version = 1;",
         );
         let mut expected = preferences.clone();
+        for assignment in expected.assignments.values_mut() {
+            assignment.effort_explicit = false;
+        }
         expected.throttle = agr_domain::ai::Throttle::Off;
         expected.look_up_capture_places = true;
         expected.assignments.insert(
@@ -586,6 +620,7 @@ mod tests {
                 backend: None,
                 model: None,
                 effort: Some(Effort::High),
+                effort_explicit: false,
             },
         );
         assert_eq!(read(&path, MIGRATIONS), Ok(expected));
@@ -603,6 +638,7 @@ mod tests {
         sql(
             &path,
             "DROP TABLE recent_folders;
+             ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
              INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
@@ -610,6 +646,9 @@ mod tests {
              PRAGMA user_version = 3;",
         );
         let mut expected = preferences.clone();
+        for assignment in expected.assignments.values_mut() {
+            assignment.effort_explicit = false;
+        }
         expected.look_up_capture_places = true;
         expected.assignments.insert(
             Task::VideoDescription,
@@ -617,6 +656,7 @@ mod tests {
                 backend: Some("o".into()),
                 model: Some("y".into()),
                 effort: None,
+                effort_explicit: false,
             },
         );
         assert_eq!(read(&path, MIGRATIONS), Ok(expected));

@@ -36,13 +36,13 @@ pub fn request(profile: &Profile, request: &Request, call: Option<&Call>, second
             json!({"type":"codex","effort":options.reasoning_effort.map(|v|format!("{v:?}"))})
         }
         ProviderOptions::Ollama(options) => {
-            json!({"type":"ollama","think":options.think,"prediction_limit":options.prediction_limit})
+            json!({"type":"ollama","think":options.think,"effort":options.reasoning_effort.as_ref().map(|v|format!("{v:?}")),"prediction_limit":options.prediction_limit})
         }
         ProviderOptions::Omlx(options) => {
-            json!({"type":"omlx","enable_thinking":options.enable_thinking})
+            json!({"type":"omlx","enable_thinking":options.enable_thinking,"effort":options.reasoning_effort.map(|v|format!("{v:?}"))})
         }
         ProviderOptions::OllamaLocal(options) => {
-            json!({"type":"ollama_local","num_ctx":options.num_ctx,"keep_alive":options.keep_alive,"think":options.think,"prediction_limit":options.prediction_limit,"temperature":options.temperature})
+            json!({"type":"ollama_local","num_ctx":options.num_ctx,"keep_alive":options.keep_alive,"think":options.think,"effort":options.reasoning_effort.as_ref().map(|v|format!("{v:?}")),"prediction_limit":options.prediction_limit,"temperature":options.temperature})
         }
         ProviderOptions::OllamaWarmup(options) => {
             json!({"type":"ollama_warmup","num_ctx":options.num_ctx,"keep_alive":options.keep_alive})
@@ -61,23 +61,26 @@ pub fn request(profile: &Profile, request: &Request, call: Option<&Call>, second
         }
         Some(Call::Photo {
             dimensions,
+            preparation_version,
             provider_version,
             ..
         }) => {
-            json!({"dimensions":dimensions,"provider_version":provider_version,"prompt_version":agr_domain::photo_text::PROMPT.version,"preparation_version":agr_domain::photo_text::PREPARATION_VERSION,"schema_version":agr_domain::photo_text::SCHEMA_VERSION})
+            json!({"dimensions":dimensions,"provider_version":provider_version,"prompt_version":agr_domain::photo_text::PROMPT.version,"preparation_version":preparation_version,"schema_version":agr_domain::photo_text::SCHEMA_VERSION})
         }
         Some(Call::Frame {
             dimensions,
             ordinal,
             offset,
+            preparation_version,
+            sampling_version,
             provider_version,
             ..
         }) => {
-            json!({"dimensions":dimensions,"ordinal":ordinal,"offset_value":offset.value,"offset_timescale":offset.timescale,"provider_version":provider_version,"prompt_version":agr_domain::video_text::PROMPT.version,"preparation_version":agr_domain::video_text::PREPARATION_VERSION,"schema_version":agr_domain::video_text::SCHEMA_VERSION})
+            json!({"dimensions":dimensions,"ordinal":ordinal,"offset_value":offset.value,"offset_timescale":offset.timescale,"provider_version":provider_version,"prompt_version":agr_domain::video_text::PROMPT.version,"preparation_version":preparation_version,"sampling_version":sampling_version,"schema_version":agr_domain::video_text::SCHEMA_VERSION})
         }
         _ => Value::Null,
     };
-    json!({"version":1,"application_version":env!("CARGO_PKG_VERSION"),"connector_version":"5.4.0","profile":serde_json::from_str::<Value>(&crate::encode(profile)).ok(),
+    json!({"version":1,"application_version":env!("CARGO_PKG_VERSION"),"connector_version":crate::CONNECTOR_VERSION,"profile":serde_json::from_str::<Value>(&crate::encode(profile)).ok(),
         "messages":messages,"requested_model":request.model,"output":output,"options":options,
         "limits":{"wall_time":request.limits.wall_time,"stop_wait":request.limits.stop_wait,"cleanup":request.limits.cleanup,"application_seconds":seconds},
         "provenance":provenance})
