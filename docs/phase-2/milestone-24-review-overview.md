@@ -41,4 +41,4 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 - [x] Review uses the ordinary queue, call limits, Stop, Resume and Cancel, and saved changes remain.
 - [ ] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current.
 - [x] Upgrade, canonical merge, removal and frame preview cleanup pass on disposable fixtures.
-- [x] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).
+- [ ] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).
