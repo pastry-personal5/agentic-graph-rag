@@ -9,13 +9,13 @@ Settle imagery and model quality first, then make fixes survive reanalysis befor
 ## Stages
 
 - [x] **1. Contracts and image checks.** Confirm that the P2-M20 to P2-M23 contracts are delivered, and record the schema version to upgrade from. Run the assigned model on a labeled synthetic set on 512-pixel previews, covering supported claims, wrong claims, missing claims, small details and unreadable text. Record wrong removals and wrong corrections separately, and agree on a limit with the owner before continuing.
-- [ ] **2. Frame previews.** Save, verify, restore and remove previews. Test a new video, backfill from the same export, a digest mismatch, a missing export, a description that never publishes, canonical merge, removal and shared files.
-- [ ] **3. Scope and jobs.** Add the job kind, both scopes, counts, estimate, frozen work and child frame tasks. Test account copies, day bounds in the chosen time zone, unknown dates, historical items, zero eligible items, an analysis with no claims, removal and reanalysis before execution, and a repeated start with another scope. Exercise Stop, Resume, Cancel, restart and call limits, including a limit reached between two frames.
-- [ ] **4. Checking and publication.** Add the prompt, validator, frame combination and atomic publication with change records. Script every verdict, frames that do not show a claim, a video capture date, conflicting frames, missing or repeated verdicts, unknown handles, owner conflicts, identity cases and prohibited merges. Test event corrections with location claims, merge survivor rules, the merge bound, a lost commit reply and input that changes once and twice.
-- [ ] **5. Holds and lifecycle.** Extend reconciliation, the event cascades, removal and canonical merge. Reanalyze after each kind of fix with the same quote, an overlapping quote, a separate passage, a changed description and a changed neighbor. Include an added claim that Analyze later finds itself, a new location for a corrected and a removed event, a merge followed by reanalysis of both items, and a canonical merge with unfinished review work.
-- [ ] **6. Undo.** Add undo for one change and for a review. Test each kind, a newer owner edit, a newer review, a partly superseded merge, a canceled job, interruption between chunks, a repeated command, and reanalysis after undo. Verify that a later review cannot repeat an undone merge in either direction.
-- [ ] **7. Readers.** Apply the [reader changes](milestone-24-review-architecture.md#reader-changes). Test Status totals, the removed label, **View change**, and an Ask citation of a photo and a video review observation.
-- [ ] **8. Desktop.** Add setup, history, progress, Changes, undo and the links from Browse, Search and Traverse. Test counts and empty states, waiting items, selected items, position retention while rows arrive, unavailable undo and the confirmation sheet.
+- [x] **2. Frame previews.** Save, verify, restore and remove previews. Test a new video, backfill from the same export, a digest mismatch, a missing export, a description that never publishes, canonical merge, removal and shared files.
+- [x] **3. Scope and jobs.** Add the job kind, both scopes, counts, estimate, frozen work and child frame tasks. Test account copies, day bounds in the chosen time zone, unknown dates, historical items, zero eligible items, an analysis with no claims, removal and reanalysis before execution, and a repeated start with another scope. Exercise Stop, Resume, Cancel, restart and call limits, including a limit reached between two frames.
+- [x] **4. Checking and publication.** Add the prompt, validator, frame combination and atomic publication with change records. Script every verdict, frames that do not show a claim, a video capture date, conflicting frames, missing or repeated verdicts, unknown handles, owner conflicts, identity cases and prohibited merges. Test event corrections with location claims, merge survivor rules, the merge bound, a lost commit reply and input that changes once and twice.
+- [x] **5. Holds and lifecycle.** Extend reconciliation, the event cascades, removal and canonical merge. Reanalyze after each kind of fix with the same quote, an overlapping quote, a separate passage, a changed description and a changed neighbor. Include an added claim that Analyze later finds itself, a new location for a corrected and a removed event, a merge followed by reanalysis of both items, and a canonical merge with unfinished review work.
+- [x] **6. Undo.** Add undo for one change and for a review. Test each kind, a newer owner edit, a newer review, a partly superseded merge, a canceled job, interruption between chunks, a repeated command, and reanalysis after undo. Verify that a later review cannot repeat an undone merge in either direction.
+- [x] **7. Readers.** Apply the [reader changes](milestone-24-review-architecture.md#reader-changes). Test Status totals, the removed label, **View change**, and an Ask citation of a photo and a video review observation.
+- [x] **8. Desktop.** Add setup, history, progress, Changes, undo and the links from Browse, Search and Traverse. Test counts and empty states, waiting items, selected items, position retention while rows arrive, unavailable undo and the confirmation sheet.
 - [ ] **9. Closeout.** Run the checks below, then update the product behavior, software architecture, user guide, UX documents, action catalog and changelog.
 
 ## Stage 1 evidence
@@ -24,27 +24,58 @@ Measured on 2026-12-24. The owner accepted the result the same day and set the l
 
 **Contracts.** P2-M22 is delivered and included in this branch, so Review upgrades from schema 16. P2-M20, P2-M21 and P2-M23 are still planned and have no code. Review can run on local evidence without P2-M21. The Themes, web evidence and shortcut registry checks stay open until those milestones land.
 
-**Request.** `Task::ReviewTriples` now declares JPEG, so the retained thumbnail is sent as saved. The prompt is `assets/prompts/review_claims.yaml` version 3, checked by `crates/domain/src/review.rs`.
+**Request.** `Task::ReviewTriples` now declares JPEG, so the retained thumbnail is sent as saved. The prompt is `assets/prompts/review_claims.yaml` version 5, checked by `crates/domain/src/review.rs`.
 
-**Method.** The owner's assigned model, `Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl` at high effort on local oMLX, checked 37 [drawn scenes](../../tests/fixtures/review/generate.py) through the production request path. The previews used the production 512-pixel recipe.
+**Method.** The owner's assigned model, `Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl` at high effort on local oMLX, checked 45 [drawn scenes](../../tests/fixtures/review/generate.py) through the production request path. The previews used the production 512-pixel recipe.
 
 | Claims | Count | Result |
 | --- | --- | --- |
-| True: visible, worded differently, small, unreadable, saved text only, or in another frame | 78 | 0 removed, 0 corrected. 2 marked uncertain, 7 not shown, 69 kept. |
-| Wrong, with a large contradiction | 8 | 6 corrected to the right value, 2 removed. |
+| True: visible, worded differently, small, unreadable, saved text only, or in another frame | 97 | 0 removed, 0 corrected. 4 marked uncertain, 14 not shown, 79 kept. |
+| Wrong, with a large contradiction | 11 | 8 corrected, 3 removed. |
 | Main subject missing from the findings | 4 | 4 added. |
 
-- 36 of 37 replies were valid on the first attempt and the other after one repair. The median check took 12 seconds with two requests at once.
-- No errors in 78 true claims is consistent with a real error rate of up to about 4% (95% confidence).
+- All 45 replies were valid on the first attempt.
+- No errors in 97 true claims is consistent with a real error rate of up to about 3% (95% confidence).
 - The scenes are simple drawings with one or two large subjects. They are weaker evidence than photographs. No wrong claim was subtle, and identity confirmation was not measured.
 - Two of three unreadable signs were kept on the strength of the saved text, not marked uncertain.
 - Some additions were minor details, such as candles on a cake. One reply merged "puppy" and "pet".
 
+**Measured again.** The owner accepted 37 scenes with 78 true and 8 wrong claims on version 3. The live review of a photo and a video then showed two faults that this set had missed:
+
+- A frame could not contradict its own finding, because the request did not say which findings came from that frame. An elephant that was not there stayed in the video. Version 4 marks each finding as from this or another frame.
+- One run replaced the true place "room" with "solid brown ground against a light beige background". Version 5, and a check in Rust, now change a place or event only on a saved text other than the item's own description.
+
+The set gained eight scenes for both faults, and the table shows version 5.
+
 **Changes from version 1 and 2 of the prompt.** A video frame must answer not shown for a finding it does not show, because a keep from an unrelated frame would protect a wrong finding. An addition that fails validation is left out instead of costing another call, and one reply can add at most three.
 
-## Stage 2 evidence
+## Stage 2 to 8 evidence
 
-Checked on 2026-12-24 with `make test-focused`: `core`, `media`, `db-init`, `db-import`, `db-import-repair`, `db-describe`, `db-removal` and `db-upgrade` (16 to 17) pass. `db-describe` covers a new video, a lost file, backfill from the same export, one frame whose digest changed, and removal with a shared preview. A canonical merge and a description that never publishes still need their own cases, so the stage stays open.
+Checked on 2026-12-24 with `make test-focused` on disposable Neo4j and offscreen QML.
+
+| Stage | Evidence |
+| --- | --- |
+| 2 | `db-describe` covers a new video, a lost file, backfill from the same export, one frame whose digest changed, and removal with a shared preview. `db-review` covers a canonical merge and a preview that no description published. `db-upgrade` covers 16 to 17. |
+| 3 | `db-review`: counts, account copies, inclusive days, unknown dates, historical items, a frozen set, a repeated start with another scope, Stop, Resume, Cancel, and a limit between items and between frames. The time zone uses the date rule that Browse tests. |
+| 4 | Domain tests cover the validator and frame rule. `db-review` covers each verdict, owner conflicts, event locations, the 200-claim merge bound, a lost commit reply and input that changes once and twice. |
+| 5 | `db-review`: reanalysis with the same, overlapping and separate passages, a changed description, a changed neighbor, a new location for a corrected and a removed event, and unfinished work in a canonical merge. |
+| 6 | `db-review`: undo of each kind, newer edits, a partial merge, a canceled job, an interruption between batches, a repeated command, and a merge that cannot return. |
+| 7 | `db-status`, `db-browse`, `db-search`, `db-graph` and `db-ask`, with an Ask citation of a photo and a video observation. |
+| 8 | `qml-review` (25 cases), `qml-shell` for the links from other views, and the native walkthrough below. |
+
+The prohibition on merging people is tested in the domain validator only.
+
+## Stage 9 evidence
+
+Checked on 2026-12-24.
+
+- `make check`: pass, 17 suites.
+- All 20 database suites together: 48 tests pass and 2 fail. `db-init` (`fixture_tests.rs:190`) found the vector index ready earlier than it expects. `db-index` (`tests/index.rs:155`) got no page of similar photos. Each then passed five of five runs alone, which points to timing under parallel load. The cause is not proven. Schema 17 adds eight definitions to the setup that `db-init` times, so it may make that race more likely. The code that `db-index` tests is unchanged.
+- `db-upgrade` failed once earlier with a permission error while it walked a library folder that Neo4j was writing to (`crates/platform/src/files.rs`), and passed in every later run.
+- `make test-focused SUITES=live-omlx`: 5 pass. The review corrected a dog to a cat in the photo, removed the elephant from the video, kept its dog, and used no metered call.
+- **Native.** A Peekaboo walkthrough of the debug app in the background, on a disposable library filled by that live review: setup, history, results, evidence, **Show in Browse**, **View change**, undo of one change and of the whole review, and **Review…** from Browse. It found that a history row could not be opened through accessibility, which was fixed. The shared setup, navigation, settings and restart cases also pass.
+- **Not checked natively:** scrolling, keyboard use, **View change** in Traverse, the entry in Search, and a review started from the window. Their QML tests pass.
+- **Open:** the Themes, web evidence and shortcut registry checks, until P2-M20, P2-M21 and P2-M23 land.
 
 ## Validation
 

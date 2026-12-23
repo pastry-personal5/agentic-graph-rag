@@ -1170,6 +1170,25 @@ fn disposable_neo4j_undoes_reviews() {
     );
     assert_eq!(world.findings("u4"), ["boat owner", "skiff ai"]);
 
+    // A named person whose name and detail are both in view, and back.
+    world.photo("u5", Some(5), "A rower.", vec![thing("rower", "A rower")]);
+    world.analyze("rower", false);
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'u5'})<-[:AGR_CLAIM_OF]-(c)-[:AGR_CLAIM_VALUE]->(v)
+         SET c.provisional = true, v.kind = 'people', v.text = 'Alex', v.identity_context = 'Harbor Rowing'",
+    );
+    script(
+        "u5",
+        [json!({"observation": "A badge reads Alex, Harbor Rowing.",
+            "verdicts": {"Alex": {"verdict": "confirm_identity",
+                "evidence": [{"input": 0, "quote": "Alex, Harbor Rowing"}]}}})],
+    );
+    world.review("identity", &["u5"]);
+    assert_eq!(world.findings("u5"), ["Alex review"]);
+    let confirmed = world.change("identity", "confirmed");
+    assert_eq!(world.undo("doubt", &confirmed).restored, 1);
+    assert_eq!(world.findings("u5"), ["Alex? owner"]);
+
     // A canceled review keeps its changes, and they can be undone. A running
     // one refuses.
     script(

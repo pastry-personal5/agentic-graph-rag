@@ -13,7 +13,7 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 - **Person identity.** On 2026-12-20 the owner approved independent person identification and confirmation of identity findings by Review under evidence rules. Apply the existing requirements for corroborating identity evidence, preserve uncertainty when evidence is insufficient, and keep owner decisions authoritative. Automatic merges of people remain prohibited.
 - **Image source.** On 2026-12-23 the owner chose saved previews. Photos use the retained 512-pixel thumbnail. Describe also saves a 512-pixel preview of each sampled video frame, at most eight per video. Review marks findings uncertain when they depend on detail that a preview cannot show. Videos described earlier gain previews when their export is imported again. Reopening the export and saving larger previews were not chosen.
 - **Kinds of change.** On 2026-12-23 the owner approved listing **Marked uncertain** and **Identity confirmed** in Changes, with undo, beside Corrected, Removed, Added and Merged.
-- **Error limit.** On 2026-12-24 the owner accepted the [stage 1 measurement](milestone-24-review-execution-plan.md#stage-1-evidence) and set the limit at zero wrong removals or corrections on that labeled set. Measure again when the prompt or the assigned model changes.
+- **Error limit.** On 2026-12-24 the owner accepted the [stage 1 measurement](milestone-24-review-execution-plan.md#stage-1-evidence) and set the limit at zero wrong removals or corrections on that labeled set. Measure again when the prompt or the assigned model changes. The prompt changed twice after that, and the larger set again had none.
 - **Delivery order.** On 2026-12-24 the owner chose to build P2-M24 before P2-M20, P2-M21 and P2-M23. Review uses local evidence and the existing menu actions. The Themes, web evidence and shortcut registry checks stay open, and P2-M24 is not Done until they pass.
 
 ## Scope
@@ -31,14 +31,14 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 
 ## Completion checklist
 
-- [ ] The exact model and image shape passed the measured image checks.
-- [ ] Setup counts separate eligible items, items waiting for analysis, items without imagery and unknown dates. The first run freezes the ordered work set, and a repeated start cannot change its scope.
-- [ ] Photos and videos are checked with verified imagery. A missing image leaves the item unchanged and not reviewed, with a Problem. A video publishes only after every saved frame has a valid reply.
-- [ ] Every verdict, the frame combination rule, identity rules and disagreements with the owner behave as specified. Unsupported changes and merges of people are rejected.
-- [ ] Each successful item records its reviewed analysis, including one with no fixes. Interrupted, replayed or stale work cannot publish twice.
-- [ ] Reanalysis of an unchanged item keeps corrections, removals, additions and merges when a finding cites the same or an overlapping passage. The same value from a separate passage is a new occurrence. Changed media, descriptions or cited neighbors release a fix.
-- [ ] Undo of one change and of a whole review preserves newer edits, restores merged links and event locations, reports what it skipped, and survives restart and reanalysis.
-- [ ] Review uses the ordinary queue, call limits, Stop, Resume and Cancel, and saved changes remain.
+- [x] The exact model and image shape passed the measured image checks.
+- [x] Setup counts separate eligible items, items waiting for analysis, items without imagery and unknown dates. The first run freezes the ordered work set, and a repeated start cannot change its scope.
+- [x] Photos and videos are checked with verified imagery. A missing image leaves the item unchanged and not reviewed, with a Problem. A video publishes only after every saved frame has a valid reply.
+- [x] Every verdict, the frame combination rule, identity rules and disagreements with the owner behave as specified. Unsupported changes and merges of people are rejected.
+- [x] Each successful item records its reviewed analysis, including one with no fixes. Interrupted, replayed or stale work cannot publish twice.
+- [x] Reanalysis of an unchanged item keeps corrections, removals, additions and merges when a finding cites the same or an overlapping passage. The same value from a separate passage is a new occurrence. Changed media, descriptions or cited neighbors release a fix.
+- [x] Undo of one change and of a whole review preserves newer edits, restores merged links and event locations, reports what it skipped, and survives restart and reanalysis.
+- [x] Review uses the ordinary queue, call limits, Stop, Resume and Cancel, and saved changes remain.
 - [ ] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current.
-- [ ] Upgrade, canonical merge, removal and frame preview cleanup pass on disposable fixtures.
-- [ ] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).
+- [x] Upgrade, canonical merge, removal and frame preview cleanup pass on disposable fixtures.
+- [x] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).
