@@ -177,6 +177,7 @@ fn import(
     }
     report(Phase::Verifying, progress(&attempt));
     while attempt.repair_thumbnails(library)? > 0 {}
+    attempt.restore_previews(library)?;
     settled(&cancel, || attempt.finish(library, total, "finish"))?;
     Ok(Outcome::Finished)
 }

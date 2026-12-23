@@ -179,6 +179,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "13-populated" => (13, true),
         "14-populated" => (14, true),
         "15-populated" => (15, true),
+        "16-populated" => (16, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -299,6 +300,9 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         if from >= 15 {
             fixture.query("CREATE (:AGRAnswerCache {key:'prior-answer'})");
         }
+        if from >= 16 {
+            fixture.query("CREATE (:AGRTransfer {key:'prior-transfer'})");
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
@@ -327,6 +331,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             13 => 536,
             14 => 537,
             15 => 538,
+            16 => 539,
             _ if populated => 5,
             _ => 0,
         }
@@ -393,6 +398,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_transfer_key",
             "DROP CONSTRAINT agr_transfer_key",
             "AGRTransfer",
+        ),
+        16 => (
+            "agr_video_frame_preview",
+            "DROP INDEX agr_video_frame_preview",
+            "AGRReviewWork",
         ),
         _ => (
             "agr_media_unknown",
@@ -628,7 +638,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=15 => 521,
+            3 | 5..=16 => 521,
             _ => 1,
         };
         assert_eq!(

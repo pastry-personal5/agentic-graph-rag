@@ -384,7 +384,7 @@ class Run:
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "15-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "16-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

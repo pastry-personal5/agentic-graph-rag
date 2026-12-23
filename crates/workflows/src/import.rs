@@ -6,7 +6,7 @@ pub mod runner;
 use agr_domain::{
     import::{Account, Digest, Hasher, Interruption, Issue, Receipt},
     jobs::Claim,
-    media::{Media, MediaDecoder, extension},
+    media::{Media, MediaDecoder, PhotoFormat, SAMPLING_VERSION, Sampled, extension},
 };
 use agr_library::{Batch, ImportError, Outcome, Prepared, Session, Writable};
 use agr_takeout::source::{CopyError, Item, Limits, Selection, Source, Work};
@@ -248,6 +248,64 @@ impl Attempt {
             }
         }
         Ok(repaired)
+    }
+
+    /// Give videos that were described without previews the ones this export
+    /// can supply. A frame that no longer matches its saved digest is skipped.
+    pub fn restore_previews(&mut self, library: &Writable) -> Result<(), ImportError> {
+        let mut after = String::new();
+        loop {
+            let videos = library.missing_previews(&self.session, &after)?;
+            let Some(last) = videos.last() else {
+                return Ok(());
+            };
+            after = last.media.clone();
+            for video in videos {
+                if self.source.canceled() {
+                    return Err(Interruption::NotRunning.into());
+                }
+                self.restore_video(library, &video)?;
+                self.originals.clear();
+            }
+        }
+    }
+
+    fn restore_video(
+        &mut self,
+        library: &Writable,
+        video: &agr_library::MissingPreviews,
+    ) -> Result<(), ImportError> {
+        let found = self.source.work.iter().position(|work| {
+            work.locator == video.locator
+                && matches!(&work.item, Item::Media { digest, .. } if digest.to_string() == video.revision)
+        });
+        let Some(position) = found else {
+            return Ok(());
+        };
+        if video.sampling_version != SAMPLING_VERSION {
+            return Ok(());
+        }
+        let staged = self.copy_original(library, position, &video.revision)?;
+        let sampled = self.media.sample_frames(
+            staged.path(),
+            video.preparation_version,
+            &|| self.source.canceled(),
+            &|png| agr_ai::accept_photo(PhotoFormat::Png, png.to_vec()).is_some(),
+        );
+        let frames = match sampled {
+            Sampled::Frames(frames) => frames,
+            Sampled::Stopped => return Err(Interruption::NotRunning.into()),
+            Sampled::Unusable => return Ok(()),
+        };
+        let same = frames
+            .into_iter()
+            .filter(|frame| video.frames.contains(&crate::describe::planned(frame)))
+            .collect::<Vec<_>>();
+        let previews = crate::describe::frame_previews(library, &*self.media, &same)?;
+        if !previews.is_empty() {
+            library.restore_previews(&self.claim, video, &previews)?;
+        }
+        Ok(())
     }
 
     #[cfg(test)]

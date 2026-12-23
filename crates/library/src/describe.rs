@@ -309,7 +309,7 @@ pub(super) fn describe_problem(
     Ok(())
 }
 
-fn frames(row: &Value) -> Option<Vec<PlannedFrame>> {
+pub(super) fn frames(row: &Value) -> Option<Vec<PlannedFrame>> {
     row.as_array()?
         .iter()
         .map(|frame| {
@@ -468,7 +468,8 @@ pub(super) fn stage_frame(
          OPTIONAL MATCH (a:AGRAttempt {id: t.photo_stage, task: t.key, revision: $digest, settled: 'used'})
          WITH p, t, a ORDER BY t.frame
          WITH p, collect({frame: t.frame, value: t.offset_value, timescale: t.offset_timescale,
-             digest: t.frame_digest, width: t.width, height: t.height, done: t.state = 'done',
+             digest: t.frame_digest, width: t.width, height: t.height,
+             preview: t.preview, preview_bytes: t.preview_bytes, done: t.state = 'done',
              attempt: a.id, result: a.result}) AS frames
          RETURN p.frames, p.photo_source, frames, p.original_capture_date, p.preparation_version, p.sampling_version",
         json!({"parent": parent, "digest": lease.revision}),
@@ -513,6 +514,7 @@ pub(super) fn stage_frame(
                 "start": span.start, "end": span.end, "attempt": frame["attempt"],
                 "image_digest": result.get("image_digest").cloned().unwrap_or(frame["digest"].clone()),
                 "width": frame["width"], "height": frame["height"], "mime": "image/png",
+                "preview": frame["preview"], "preview_bytes": frame["preview_bytes"],
                 "title": result["title"], "connector_version": result["connector_version"], "provider_version": result["provider_version"], "preparation_version": preparation,
                 "key": format!("{}|{}|{}|{}/{}|{}", lease.task.item, lease.revision, sampling,
                     frame["value"], frame["timescale"], frame["frame"]),
@@ -573,6 +575,8 @@ pub(super) fn stage_frame(
          ON CREATE SET f.media_id = m.id, f.rendition = $digest, f.sampling_version = $sampling,
              f.offset_value = observation.value, f.offset_timescale = observation.timescale,
              f.ordinal = observation.frame
+         SET f.preview = coalesce(observation.preview, f.preview),
+             f.preview_bytes = coalesce(observation.preview_bytes, f.preview_bytes)
          MERGE (d)-[o:AGR_OBSERVES {field: 'observation_' + toString(observation.frame)}]->(f)
          SET o.start = observation.start, o.end = observation.end, o.attempt_id = observation.attempt,
              o.image_digest = observation.image_digest, o.width = observation.width,
@@ -585,7 +589,7 @@ pub(super) fn stage_frame(
     transaction.run(
         "MATCH (p:AGRTask {key: $parent}) SET p.state = 'done', p.lease = null
          WITH p MATCH (t:AGRTask {parent: p.key}) OPTIONAL MATCH (a:AGRAttempt {id: t.photo_stage})
-         REMOVE a.result, t.photo_stage",
+         REMOVE a.result, t.photo_stage, t.preview, t.preview_bytes",
         json!({"parent": parent}),
     )?;
     transaction.run(

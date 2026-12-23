@@ -13,7 +13,7 @@ use agr_domain::{
     },
     media::{MediaDecoder, PhotoFormat},
 };
-use agr_library::{Failure, Jobs, PlannedFrame, Staged, VideoWork, Writable};
+use agr_library::{Failure, FramePreview, Jobs, PlannedFrame, Staged, VideoWork, Writable};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -188,6 +188,13 @@ pub fn sample_videos(
             return ended(error);
         }
         if let Some(frames) = frames {
+            let previews = match frame_previews(library, media, &frames) {
+                Ok(previews) => previews,
+                Err(_) => return Some(Outcome::Storage),
+            };
+            if let Err(error) = store.save_frame_previews(claim, &video.item, &previews) {
+                return ended(error);
+            }
             let mut cache = cache.lock().unwrap();
             for frame in frames {
                 cache.insert(key(frame.ordinal), frame);
@@ -197,7 +204,29 @@ pub fn sample_videos(
     None
 }
 
-fn planned(frame: &Frame) -> PlannedFrame {
+/// The library thumbnail of each frame. A frame that cannot be read back has
+/// no preview: the video keeps its description, and Review reports it.
+pub(crate) fn frame_previews(
+    library: &Writable,
+    media: &dyn MediaDecoder,
+    frames: &[Frame],
+) -> Result<Vec<FramePreview>, Failure> {
+    let mut previews = Vec::with_capacity(frames.len());
+    for frame in frames {
+        let file = write_original(library, &frame.png)?;
+        if let Ok(read) = media.read(file.path())
+            && let Some(thumbnail) = read.thumbnail
+        {
+            previews.push(FramePreview {
+                ordinal: frame.ordinal,
+                jpeg: thumbnail.jpeg,
+            });
+        }
+    }
+    Ok(previews)
+}
+
+pub(crate) fn planned(frame: &Frame) -> PlannedFrame {
     PlannedFrame {
         ordinal: frame.ordinal,
         offset: frame.offset,

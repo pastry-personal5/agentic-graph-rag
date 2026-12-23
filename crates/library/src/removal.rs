@@ -113,6 +113,8 @@ impl RemovalStore for Writable {
             return Err(Problem::Missing);
         }
         let thumbnail = row[2].as_str();
+        let mut assets = super::previews::of_item(&transaction, &request.media_id)?;
+        assets.extend(thumbnail.map(str::to_owned));
         let accounts = row[3].as_array().ok_or(Failure::Protocol)?;
         let mut removed_ids = row[4].as_array().ok_or(Failure::Protocol)?.clone();
         removed_ids.push(json!(request.media_id));
@@ -197,7 +199,8 @@ impl RemovalStore for Writable {
             "MATCH (t:AGRTask {item: $media}) WHERE t.state <> 'done'
              SET t.state = 'failed', t.lease = null, t.wait = null",
             "MATCH (t:AGRTask {item: $media})
-             REMOVE t.photo_source, t.photo_stage, t.photo_revision, t.photo_position, t.analysis_feedback
+             REMOVE t.photo_source, t.photo_stage, t.photo_revision, t.photo_position, t.analysis_feedback,
+                 t.preview, t.preview_bytes
              WITH t MATCH (a:AGRAttempt {task: t.key}) SET a.revision = '' REMOVE a.result",
         ] {
             transaction.run(
@@ -209,15 +212,7 @@ impl RemovalStore for Writable {
         updates::positions(&transaction, &boundaries, position.removed_ms)?;
         // The file lock prevents a new reference between this check and unlink.
         // Decide before commit so a failed graph read cannot mask a committed removal.
-        let orphan = if let Some(digest) = thumbnail {
-            let referenced = transaction.run(
-                "MATCH (m:AGRMedia {thumbnail: $digest}) RETURN m.id LIMIT 1",
-                json!({"digest": digest}),
-            )?;
-            referenced.is_empty().then_some(digest)
-        } else {
-            None
-        };
+        let orphans = super::previews::unused(&transaction, &assets)?;
         writes::advance_suppression(&transaction)?;
         settle(self, transaction, &key, &binding)?;
         if let Some(sink) = &self.exchanges {
@@ -226,10 +221,10 @@ impl RemovalStore for Writable {
             }
         }
         // Recovery retries orphan cleanup on reopen, including failed unlinks.
-        if interrupt(Fault::StoppedAfterCommit).is_ok()
-            && let Some(digest) = orphan
-        {
-            let _ = self.unlink_thumbnail(digest);
+        if interrupt(Fault::StoppedAfterCommit).is_ok() {
+            for digest in &orphans {
+                let _ = self.unlink_thumbnail(digest);
+            }
         }
         drop(_files);
         let _ = self.clean_place_cache();

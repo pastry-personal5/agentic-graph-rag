@@ -267,7 +267,47 @@ fn disposable_neo4j_describes_takeout_videos() {
         2
     );
 
-    // A reimport reuses every saved pair.
+    // Every published frame keeps a preview for Review, and no task does.
+    let library = &services.library;
+    let previews = |name: &str| -> Vec<Option<String>> {
+        fixture
+            .query(&format!(
+                "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE s.path ENDS WITH '/{name}'
+                 MATCH (f:AGRVideoFrame {{media_id: m.id}}) RETURN f.preview ORDER BY f.ordinal"
+            ))
+            .iter()
+            .map(|row| row[0].as_str().map(str::to_owned))
+            .collect()
+    };
+    let saved = previews("opening.mp4");
+    assert_eq!(saved.len(), 8);
+    assert!(
+        saved
+            .iter()
+            .chain(&previews("short.mp4"))
+            .all(|digest| library.thumbnail_intact(digest.as_ref().unwrap()))
+    );
+    assert_eq!(
+        fixture.query("MATCH (t:AGRTask) WHERE t.preview IS NOT NULL RETURN count(t)"),
+        [[json!(0)]]
+    );
+    // Recovery keeps previews in use and forgets one whose file was lost.
+    let lost = saved[7].clone().unwrap();
+    fs::remove_file(library.root().join(Writable::thumbnail_reference(&lost))).unwrap();
+    library.recover().unwrap();
+    let recovered = previews("opening.mp4");
+    assert_eq!(recovered[7], None);
+    assert_eq!(recovered[..7], saved[..7]);
+    assert!(library.thumbnail_intact(saved[0].as_ref().unwrap()));
+    // An older library has no previews. One frame no longer matches its digest.
+    fixture.query("MATCH (f:AGRVideoFrame) REMOVE f.preview, f.preview_bytes");
+    fixture.query(
+        "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE s.path ENDS WITH '/short.mp4'
+         MATCH (:AGRGeneratedText {id: m.current_description_id})-[o:AGR_OBSERVES]->(f:AGRVideoFrame {ordinal: 1})
+         SET o.image_digest = 'changed'",
+    );
+
+    // A reimport reuses every saved pair and restores the previews.
     let again = Request {
         id: "videos-again".into(),
         ..request.clone()
@@ -276,6 +316,11 @@ fn disposable_neo4j_describes_takeout_videos() {
     queue.run_next().unwrap();
     assert_eq!(job(&queue, "videos-again").state, State::Done);
     assert_eq!(FRAMES.lock().unwrap().len(), 11);
+    assert_eq!(previews("opening.mp4"), saved);
+    assert!(library.thumbnail_intact(&lost));
+    let short_previews = previews("short.mp4");
+    assert!(short_previews[0].is_some() && short_previews[2].is_some());
+    assert_eq!(short_previews[1], None);
 
     // Analyze cites one observation and resolves it to that frame.
     let store = queue.store();
@@ -348,7 +393,11 @@ fn disposable_neo4j_describes_takeout_videos() {
     use agr_domain::removal::{AllowReimport, RemovalStore, Remove};
     let short = fixture.query("MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia), (l:AGRLibrary) WHERE s.path ENDS WITH '/short.mp4' RETURN m.id, l.revision LIMIT 1");
     let short_id = short[0][0].as_str().unwrap();
-    let library = &services.library;
+    // The opening shares one preview, so removing the short clip keeps it.
+    fixture.query(&format!(
+        "MATCH (f:AGRVideoFrame {{media_id: '{opening_id}', ordinal: 7}}) SET f.preview = '{}'",
+        short_previews[0].as_ref().unwrap()
+    ));
     let removed = library
         .remove(&Remove {
             command_id: "remove-short".into(),
@@ -358,6 +407,12 @@ fn disposable_neo4j_describes_takeout_videos() {
         })
         .unwrap();
     assert_eq!(fixture.query(&format!("RETURN COUNT {{ (:AGRVideoFrame {{media_id: '{short_id}'}}) }}, COUNT {{ (:AGRClaim {{media_id: '{short_id}'}}) }}")), [[json!(0), json!(0)]]);
+    assert!(library.thumbnail_intact(short_previews[0].as_ref().unwrap()));
+    let only_short = short_previews[2].as_ref().unwrap();
+    assert_eq!(
+        library.thumbnail_intact(only_short),
+        saved.contains(&short_previews[2])
+    );
     library
         .allow_reimport(&AllowReimport {
             command_id: "allow-short".into(),

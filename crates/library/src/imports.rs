@@ -761,6 +761,7 @@ impl Writable {
                 }
             }
         }
+        self.recover_previews(&mut referenced)?;
         self.remove_orphans(&referenced)?;
         for ids in broken.chunks(500) {
             let transaction = store.lock(&self.library_id)?;

@@ -42,6 +42,10 @@ Measured on 2026-12-24. The owner accepted the result the same day and set the l
 
 **Changes from version 1 and 2 of the prompt.** A video frame must answer not shown for a finding it does not show, because a keep from an unrelated frame would protect a wrong finding. An addition that fails validation is left out instead of costing another call, and one reply can add at most three.
 
+## Stage 2 evidence
+
+Checked on 2026-12-24 with `make test-focused`: `core`, `media`, `db-init`, `db-import`, `db-import-repair`, `db-describe`, `db-removal` and `db-upgrade` (16 to 17) pass. `db-describe` covers a new video, a lost file, backfill from the same export, one frame whose digest changed, and removal with a shared preview. A canonical merge and a description that never publishes still need their own cases, so the stage stays open.
+
 ## Validation
 
 - `make test-quick`

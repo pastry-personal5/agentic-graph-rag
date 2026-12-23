@@ -110,6 +110,24 @@ impl MediaDecoder for RecordedMedia {
 
     fn read(&self, path: &Path) -> Result<Media, Issue> {
         let bytes = std::fs::read(path).map_err(|_| Issue::UnsupportedMedia)?;
+        // A sampled frame is read back for its preview. Any stable bytes that
+        // differ between frames stand in for the rendered JPEG.
+        if bytes.starts_with(b"\x89PNG") && self.find(&bytes).is_none() {
+            return Ok(Media {
+                kind: "photo",
+                format: "public.png".into(),
+                width: 1,
+                height: 1,
+                duration_ms: None,
+                original_capture_date: None,
+                observation: crate::import::Observation::new(crate::import::Origin::Embedded),
+                gps_accuracy: None,
+                thumbnail: Some(super::Thumbnail {
+                    jpeg: bytes,
+                    frame_ms: None,
+                }),
+            });
+        }
         self.find(&bytes)
             .ok_or(Issue::UnsupportedMedia)?
             .read

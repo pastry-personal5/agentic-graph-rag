@@ -30,8 +30,8 @@ The [owner chose saved previews](milestone-24-review-overview.md#owner-decisions
 | Video described earlier | Previews restored when the same export is imported again, alongside the existing thumbnail repair. Resample with the recorded recipe and require each frame digest to match. |
 | Thumbnail or previews missing | No request. The item fails with a Problem that says how to restore the image, and stays not reviewed. |
 
-- Store frame previews as private content-addressed files with the thumbnail recipe. Write them in `sample_videos`, where the pixels are still available, and keep each digest in the frame manifest. Publication copies it beside the frame digest on `AGR_OBSERVES`. Delete previews whose pair never publishes. Extend asset repair, orphan cleanup, removal, canonical merge and the backup manifest.
-- `Task::ReviewTriples` declares PNG input, and the thumbnail is JPEG. Convert it through the media port, or change the declared format when the exact shape is qualified.
+- Store frame previews as private content-addressed files with the thumbnail recipe. Write them in `sample_videos`, where the pixels are still available, and keep each digest on the frame task. Publication copies it to the `AGRVideoFrame`, which canonical merge and removal already carry. The next library open deletes previews whose pair never published. Asset repair, orphan cleanup and removal cover them. The repository has no backup manifest to extend: the offline dump holds the digests, and the owner copies the asset folder.
+- `Task::ReviewTriples` declares JPEG input, so the thumbnail is sent as saved.
 - A small image can show that something is present more reliably than that it is absent. Tell the model the pixel size. Do not accept a removal or correction whose only reason is that small text, a face or a fine detail cannot be seen. Record **uncertain** instead.
 
 ## Work selection
