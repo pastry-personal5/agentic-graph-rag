@@ -1043,6 +1043,9 @@ impl SettingsControllerRust {
             listing
         };
         let (status, reason) = match self.task_status(task, status_listing) {
+            Ok(Some(true)) if !agr_domain::ai::ENABLED_TASKS.contains(&task) => {
+                ("waiting", WaitReason::NotEnabled.code())
+            }
             Ok(Some(true)) => ("supported", ""),
             Ok(Some(false)) => ("checking", ""),
             Ok(None) => ("listing", ""),
@@ -1266,6 +1269,50 @@ mod tests {
         assert_eq!(profile.model, preset);
         assert_eq!(profile.effort, Some(Effort::ExtraHigh));
         assert_eq!(state.task_view(task)["effort"], "xhigh");
+    }
+
+    #[test]
+    fn a_supported_task_without_a_workflow_reports_why_it_waits() {
+        let model = "Qwen4-35B-A3B-oQ6e-mtp";
+        let mut row = backend("local", Kind::Omlx);
+        row.think = true;
+        let mut state = SettingsControllerRust::default();
+        state.preferences.put_backend(row.clone());
+        state.models.insert(
+            ("local".into(), row.revision),
+            Some(Ok(vec![ModelDescriptor {
+                id: model.into(),
+                display_name: None,
+                efforts: Effort::OMLX_QWEN4.to_vec(),
+                local_efforts: None,
+                default_effort: Some(Effort::High),
+            }])),
+        );
+        for (task, status, reason) in [
+            (Task::VideoDescription, "supported", ""),
+            (Task::ReviewTriples, "waiting", "not_enabled"),
+        ] {
+            state.preferences.assign(task, "local");
+            state.preferences.set_model(task, model, None);
+            state.support.insert(
+                (
+                    "local".into(),
+                    row.revision,
+                    model.into(),
+                    true,
+                    Some(Effort::High),
+                    false,
+                    task,
+                ),
+                Some(Support::Supported),
+            );
+            let view = state.task_view(task);
+            assert_eq!(
+                (view["status"].as_str(), view["reason"].as_str()),
+                (Some(status), Some(reason)),
+                "{task:?}"
+            );
+        }
     }
 
     #[test]

@@ -41,7 +41,7 @@ ColumnLayout {
 
     function statusText(task: var): string {
         switch (task.status) {
-        case "supported": return qsTr("Supported. Dispatch starts when this task's workflow is available.")
+        case "supported": return qsTr("Supported.")
         case "checking": return qsTr("Checking support…")
         case "listing": return qsTr("Waiting for the model list…")
         }

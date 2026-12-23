@@ -346,6 +346,7 @@ Item {
             mouseClick(named(base + JSON.stringify([codex, "shared"])))
             tryVerify(() => stub.state.tasks[0].model === "shared")
             compare(lastCall().args, [photo, codex, "shared"])
+            tryCompare(named("taskStatus"), "text", "Supported.")
             tryCompare(named("taskEffortBox"), "currentValue", "high")
             const effort = named("taskEffortBox")
             compare(effort.textAt(0), "Off")

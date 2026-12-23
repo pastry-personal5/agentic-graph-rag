@@ -557,7 +557,35 @@ fn denies_people(text: &str, start: usize, end: usize) -> bool {
             .collect();
         let absence = |word: &str| matches!(word, "no" | "without");
         let presence = |word: &str| matches!(word, "visible" | "present" | "shown" | "seen");
-        words.windows(2).any(|w| absence(w[0]) && person(w[1]))
+        // "No text, animals, or people" denies each noun before the "or" and the
+        // one it introduces. Later words belong to another phrase, as in "No cars
+        // or trucks, only two people".
+        let denied_list = |(start, _): (usize, &&str)| {
+            let list: Vec<&str> = words[start + 1..]
+                .iter()
+                .copied()
+                .take_while(|word| {
+                    !matches!(
+                        *word,
+                        "a" | "an" | "the" | "and" | "but" | "is" | "are" | "with" | "while"
+                    )
+                })
+                .collect();
+            let or = |word: &str| matches!(word, "or" | "nor");
+            list.iter()
+                .position(|word| or(word))
+                .is_some_and(|first| list[..first].iter().any(|word| person(word)))
+                || list.windows(2).any(|w| or(w[0]) && person(w[1]))
+                || list.windows(3).any(|w| {
+                    or(w[0]) && matches!(w[1], "any" | "other" | "visible") && person(w[2])
+                })
+        };
+        words
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| absence(word))
+            .any(denied_list)
+            || words.windows(2).any(|w| absence(w[0]) && person(w[1]))
             || words.windows(3).any(|w| {
                 (absence(w[0]) && matches!(w[1], "visible" | "any") && person(w[2]))
                     || (person(w[0]) && matches!(w[1], "are" | "is") && w[2] == "absent")
@@ -876,6 +904,52 @@ mod tests {
             (
                 "Three people stand by the door.",
                 "Three people stand by the door",
+                true,
+            ),
+            (
+                "No text or people are visible.",
+                "people are visible",
+                false,
+            ),
+            ("No text, people, or animals appear.", "people", false),
+            (
+                "A box without labels, animals, or people nearby.",
+                "people nearby",
+                false,
+            ),
+            (
+                "There is no text or logo, but two people stand by the box.",
+                "two people stand by the box",
+                true,
+            ),
+            (
+                "No text or logo is visible near the person.",
+                "the person",
+                true,
+            ),
+            (
+                "There are no other objects, people, or text visible in the image.",
+                "people, or text visible",
+                false,
+            ),
+            (
+                "There are no other objects, people, or textures visible in the frame.",
+                "people, or textures visible",
+                false,
+            ),
+            (
+                "No cars or trucks, only two people crossing.",
+                "two people crossing",
+                true,
+            ),
+            (
+                "Without hats or gloves, two people walk by.",
+                "two people walk by",
+                true,
+            ),
+            (
+                "No text or logos visible near two people.",
+                "two people",
                 true,
             ),
         ] {
