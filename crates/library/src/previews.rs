@@ -3,6 +3,7 @@
 //! names its preview until the description publishes, then the frame does.
 use super::{
     Failure, Writable,
+    browse::{ThumbnailFailure, verified_thumbnail},
     describe::{PlannedFrame, frames},
     imports::{ImportError, Session},
     jobs::{self, Jobs},
@@ -11,8 +12,11 @@ use super::{
 };
 use agr_domain::{
     ai::Task,
+    browse::ThumbnailRef,
     import::Digest,
     jobs::{Claim, StoreError, tasks},
+    media::THUMBNAIL_RECIPE,
+    similarity::Input,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -130,7 +134,8 @@ impl Writable {
     }
 
     /// Add every frame preview in use, and forget those whose file is missing
-    /// or damaged so that an import restores them. Previews of unpublished
+    /// or damaged so that an import restores them. One that cannot be read now
+    /// stays, as a photo's thumbnail does. Previews of unpublished
     /// descriptions are left out: resuming their job samples them again.
     pub(super) fn recover_previews(&self, referenced: &mut HashSet<String>) -> Result<(), Failure> {
         let store = self.store();
@@ -139,17 +144,29 @@ impl Writable {
         loop {
             let rows = store.select(
                 "MATCH (f:AGRVideoFrame) WHERE f.key > $after AND f.preview IS NOT NULL
-                 RETURN f.key, f.preview ORDER BY f.key LIMIT 5000",
+                 RETURN f.key, f.preview, f.preview_bytes ORDER BY f.key LIMIT 5000",
                 json!({"after": after}),
             )?;
             let Some(last) = rows.last() else { break };
             after = last[0].as_str().ok_or(Failure::Protocol)?.to_owned();
             for row in &rows {
                 let digest = row[1].as_str().ok_or(Failure::Protocol)?;
-                if referenced.contains(digest) || self.thumbnail_intact(digest) {
-                    referenced.insert(digest.to_owned());
-                } else {
+                let thumbnail = ThumbnailRef {
+                    digest: digest.to_owned(),
+                    recipe: THUMBNAIL_RECIPE,
+                    bytes: row[2].as_u64().ok_or(Failure::Protocol)?,
+                };
+                let lost = !referenced.contains(digest)
+                    && Input::new(thumbnail).is_none_or(|input| {
+                        matches!(
+                            verified_thumbnail(self.root(), &input),
+                            Err(ThumbnailFailure::Missing | ThumbnailFailure::Damaged)
+                        )
+                    });
+                if lost {
                     broken.push(row[0].clone());
+                } else {
+                    referenced.insert(digest.to_owned());
                 }
             }
         }

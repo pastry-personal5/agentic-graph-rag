@@ -73,7 +73,7 @@ pub struct Checked {
     pub verdicts: Vec<(Verdict, String)>,
     pub additions: Vec<(Value, String)>,
     /// Claim positions to retire and to keep, with the reason.
-    pub merges: Vec<(usize, usize, String)>,
+    pub merges: Vec<Merged>,
 }
 
 #[derive(Deserialize)]
@@ -118,7 +118,12 @@ struct Merge {
     from: String,
     into: String,
     reason: String,
+    #[serde(default)]
+    evidence: Vec<Value>,
 }
+
+/// Two findings of one thing: retired, kept, reason and quotes.
+pub type Merged = (usize, usize, String, Vec<String>);
 
 fn handle(position: usize) -> String {
     format!("c{}", position + 1)
@@ -266,7 +271,7 @@ pub fn validate(reply: &str, request: &Request) -> Result<Checked, Vec<String>> 
         .take(MAX_ADDITIONS)
         .collect();
 
-    let mut merges: Vec<(usize, usize, String)> = Vec::new();
+    let mut merges: Vec<Merged> = Vec::new();
     for merge in &reply.merges {
         let label = format!("merge {} into {}", merge.from, merge.into);
         let (Some(&from), Some(&into)) = (handles.get(&merge.from), handles.get(&merge.into))
@@ -289,11 +294,20 @@ pub fn validate(reply: &str, request: &Request) -> Result<Checked, Vec<String>> 
             problems.push(format!("{label}: contradicts another verdict"));
         } else if merges
             .iter()
-            .any(|(other, kept, _)| *other == from || *other == into || *kept == from)
+            .any(|(other, kept, ..)| *other == from || *other == into || *kept == from)
         {
             problems.push(format!("{label}: a finding is merged twice"));
-        } else {
-            merges.push((from, into, merge.reason.trim().to_owned()));
+        } else if let Ok(evidence) = cited(&merge.evidence, &inputs)
+            && sourced(a, &merge.evidence, &inputs)
+        {
+            // Optional like an addition, so one without evidence is left out.
+            let quotes = evidence.iter().filter_map(|cite| cite["quote"].as_str());
+            merges.push((
+                from,
+                into,
+                merge.reason.trim().to_owned(),
+                quotes.map(str::to_owned).collect(),
+            ));
         }
     }
     if !problems.is_empty() {
@@ -304,6 +318,23 @@ pub fn validate(reply: &str, request: &Request) -> Result<Checked, Vec<String>> 
         verdicts: verdicts.into_iter().flatten().collect(),
         additions,
         merges,
+    })
+}
+
+/// Whether the cited saved texts may settle a claim of this kind. An image
+/// cannot settle where, when or at which event it was taken, and the finding
+/// itself came from the description.
+fn sourced(claim: &Claim, cites: &[Value], inputs: &[Evidence]) -> bool {
+    let fields: &[&str] = match claim.kind.as_str() {
+        "place" | "event" => &["title", "nearby_description"],
+        "date" => &["capture_date"],
+        _ => return true,
+    };
+    cites.iter().any(|cite| {
+        let input = cite["input"].as_u64().and_then(|i| usize::try_from(i).ok());
+        input
+            .and_then(|i| inputs.get(i))
+            .is_some_and(|input| fields.contains(&input.field) && input.text != claim.value)
     })
 }
 
@@ -319,36 +350,46 @@ fn verdict(
         return Err("give a short reason".into());
     }
     let cites = answer.evidence.as_deref().unwrap_or_default();
-    // An image cannot settle where or at which event it was taken, and the
-    // finding itself came from the description.
-    let sourced = !matches!(claim.kind.as_str(), "place" | "event")
-        || cites.iter().any(|cite| {
-            let input = cite["input"].as_u64().and_then(|i| usize::try_from(i).ok());
-            input.and_then(|i| inputs.get(i)).is_some_and(|input| {
-                !matches!(input.field, OBSERVATION | "description" | "observation")
-            })
-        });
     match answer.verdict.as_str() {
         "keep" => Ok(Verdict::Keep),
         "uncertain" => Ok(Verdict::Uncertain),
         "not_shown" if request.offset.is_some() => Ok(Verdict::NotShown),
         // A preview cannot show that a small detail is absent.
-        "correct" | "remove" if answer.clear != Some(true) || !sourced => Ok(Verdict::Uncertain),
+        "correct" | "remove" if answer.clear != Some(true) || !sourced(claim, cites, inputs) => {
+            Ok(Verdict::Uncertain)
+        }
         "correct" => {
             let value = answer.value.as_deref().ok_or("give the corrected value")?;
             if value.to_lowercase() == claim.value.to_lowercase() {
                 return Err("the corrected value is unchanged; use keep".into());
             }
-            finding(
+            // A name needs more evidence than a correction can carry.
+            if claim.kind == "people" && value != "people" {
+                return Ok(Verdict::Uncertain);
+            }
+            // The saved texts settle these, and the image need not name them.
+            let saved = matches!(claim.kind.as_str(), "place" | "event" | "date");
+            if !saved && !cites.iter().any(|cite| cite["input"] == 0) {
+                return Err("quote your observation, input 0".into());
+            }
+            let texts: Vec<_> = cites
+                .iter()
+                .filter(|cite| !saved || cite["input"] != 0)
+                .cloned()
+                .collect();
+            let checked = finding(
                 &claim.predicate,
                 &claim.kind,
                 value,
                 claim.subject.as_deref(),
-                cites,
+                &texts,
                 inputs,
                 media,
-            )
-            .map(Verdict::Correct)
+            );
+            match checked {
+                Err(_) if saved => Ok(Verdict::Uncertain),
+                checked => checked.map(Verdict::Correct),
+            }
         }
         "remove" => cited(cites, inputs).map(Verdict::Remove),
         "confirm_identity"
@@ -357,15 +398,25 @@ fn verdict(
             let evidence = cited(cites, inputs)?;
             // Both the name and the separate detail must be visible here.
             // Appearance alone never confirms who someone is.
-            let seen = |text: &str| {
-                evidence.iter().any(|cite| {
-                    cite["field"] == OBSERVATION
-                        && cite["quote"].as_str().is_some_and(|quote| {
-                            quote.to_lowercase().contains(&text.to_lowercase())
-                        })
-                })
+            let seen = |text: &str| -> Vec<(u64, u64)> {
+                evidence
+                    .iter()
+                    .filter(|cite| cite["field"] == OBSERVATION)
+                    .filter_map(|cite| Some((cite["start"].as_u64()?, cite["quote"].as_str()?)))
+                    .flat_map(|(start, quote)| {
+                        evidence::occurrences(quote, text)
+                            .into_iter()
+                            .map(move |(from, to)| (start + from as u64, start + to as u64))
+                    })
+                    .collect()
             };
-            if !seen(&claim.value) || !claim.identity_context.as_deref().is_some_and(seen) {
+            let names = seen(&claim.value);
+            let details = claim.identity_context.as_deref().map(seen);
+            let apart = details
+                .into_iter()
+                .flatten()
+                .any(|(start, end)| names.iter().any(|&(from, to)| to <= start || from >= end));
+            if !apart {
                 return Ok(Verdict::Uncertain);
             }
             Ok(Verdict::ConfirmIdentity(evidence))
@@ -413,7 +464,7 @@ pub struct Outcome {
 pub struct Combined {
     pub outcomes: Vec<Outcome>,
     pub additions: Vec<(Value, String, usize)>,
-    pub merges: Vec<(usize, usize, String, usize)>,
+    pub merges: Vec<(Merged, usize)>,
 }
 
 /// Combine the checked replies, one per image. A photo has one.
@@ -425,7 +476,7 @@ pub fn combine(claims: &[Claim], replies: &[Checked]) -> Combined {
         .collect();
     let lower = |value: &Value| value.as_str().unwrap_or_default().to_lowercase();
     let mut additions: Vec<(Value, String, usize)> = Vec::new();
-    let mut merges: Vec<(usize, usize, String, usize)> = Vec::new();
+    let mut merges: Vec<(Merged, usize)> = Vec::new();
     for (image, reply) in replies.iter().enumerate() {
         for (finding, reason) in &reply.additions {
             let same = |other: &Value| {
@@ -439,11 +490,12 @@ pub fn combine(claims: &[Claim], replies: &[Checked]) -> Combined {
                 additions.push((finding.clone(), reason.clone(), image));
             }
         }
-        for (from, into, reason) in &reply.merges {
+        for merge in &reply.merges {
+            let (from, into, ..) = merge;
             let used = |i: &usize| {
                 merges
                     .iter()
-                    .any(|(other, kept, ..)| other == i || kept == i)
+                    .any(|((other, kept, ..), _)| other == i || kept == i)
             };
             // Both findings must be visible somewhere, and no image may
             // contradict either.
@@ -457,7 +509,7 @@ pub fn combine(claims: &[Claim], replies: &[Checked]) -> Combined {
                     })
             });
             if agreed && !used(from) && !used(into) {
-                merges.push((*from, *into, reason.clone(), image));
+                merges.push((merge.clone(), image));
             }
         }
     }
@@ -579,8 +631,8 @@ pub fn schema() -> Value {
                 json!({"predicate": text, "type": text, "value": text, "reason": text, "evidence": evidence}),
             )},
             "merges": {"type": "array", "items": object(
-                &["from", "into", "reason"],
-                json!({"from": text, "into": text, "reason": text}),
+                &["from", "into", "reason", "evidence"],
+                json!({"from": text, "into": text, "reason": text, "evidence": evidence}),
             )},
         }),
     )
@@ -715,10 +767,100 @@ mod tests {
     }
 
     #[test]
+    fn weak_changes_are_left_uncertain_instead_of_failing_the_item() {
+        let mut request = request();
+        for (field, text) in [("video_title", "A wall"), ("capture_date", "2026-06-01")] {
+            request.inputs.push(Evidence {
+                field,
+                text: text.into(),
+                ..request.inputs[0].clone()
+            });
+        }
+        let mut check = |kind: &str,
+                         value: &str,
+                         verdict: &str,
+                         new: &str,
+                         input: usize,
+                         quote: &str| {
+            request.claims[0].kind = kind.into();
+            request.claims[0].value = value.into();
+            let text = reply(
+                json!([{"claim": "c1", "verdict": verdict, "value": new, "clear": true, "reason": "r",
+                    "evidence": [{"input": 0, "quote": "leans on a wall"}, {"input": input, "quote": quote}]},
+                    keep("c2"), keep("c3")]),
+                json!([]),
+                json!([]),
+            );
+            validate(&text, &request).unwrap().verdicts[0].0.clone()
+        };
+        // A capture date or a video's title says nothing about a place.
+        for verdict in ["correct", "remove"] {
+            assert_eq!(
+                check("place", "Harbor", verdict, "wall", 2, "A wall"),
+                Verdict::Uncertain
+            );
+            assert_eq!(
+                check("event", "Regatta", verdict, "wall", 3, "2026-06-01"),
+                Verdict::Uncertain
+            );
+        }
+        // A date is not contradicted by itself, only by another saved date.
+        assert_eq!(
+            check("date", "2026-06-01", "remove", "", 3, "2026-06-01"),
+            Verdict::Uncertain
+        );
+        assert_ne!(
+            check("date", "2026-06-02", "remove", "", 3, "2026-06-01"),
+            Verdict::Uncertain
+        );
+        assert_eq!(
+            check("people", "Alex", "correct", "Sam", 2, "A wall"),
+            Verdict::Uncertain
+        );
+    }
+
+    #[test]
+    fn merges_need_evidence_and_never_join_people() {
+        let mut request = request();
+        let merges = |request: &Request, evidence: Value| {
+            validate(
+                &reply(
+                    json!([keep("c1"), keep("c2"), keep("c3")]),
+                    json!([]),
+                    json!([{"from": "c1", "into": "c2", "reason": "same", "evidence": evidence}]),
+                ),
+                request,
+            )
+            .map(|checked| checked.merges.len())
+        };
+        let seen = json!([{"input": 0, "quote": "A red bicycle"}]);
+        assert_eq!(merges(&request, seen.clone()), Ok(1));
+        assert_eq!(merges(&request, json!([])), Ok(0));
+        for (kind, expected) in [
+            ("place", Ok(0)),
+            ("event", Ok(0)),
+            ("people", Err(())),
+            ("date", Err(())),
+            ("theme", Err(())),
+        ] {
+            for claim in &mut request.claims[..2] {
+                claim.kind = kind.into();
+            }
+            assert_eq!(
+                merges(&request, seen.clone()).map_err(|_| ()),
+                expected,
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_incomplete_contradictory_and_unsupported_replies() {
         let all = || json!([keep("c1"), keep("c2"), keep("c3")]);
-        let merge =
-            |from: &str, into: &str| json!([{"from": from, "into": into, "reason": "same"}]);
+        let merge = |from: &str, into: &str| {
+            json!([{"from": from, "into": into, "reason": "same",
+                "evidence": [{"input": 0, "quote": "A red bicycle"}]}])
+        };
         for (reply, problem) in [
             (
                 reply(json!([keep("c1"), keep("c2")]), json!([]), json!([])),
@@ -805,7 +947,7 @@ mod tests {
             validate(&reply(all(), json!([]), merge("c2", "c1")), &request())
                 .unwrap()
                 .merges,
-            [(1, 0, "same".to_owned())]
+            [(1, 0, "same".to_owned(), vec!["A red bicycle".to_owned()])]
         );
     }
 
@@ -857,6 +999,15 @@ mod tests {
         ));
         assert_eq!(confirm("badge reads Alex"), Verdict::Uncertain);
         assert_eq!(confirm("A person"), Verdict::Uncertain);
+        // Part of a word, or of the detail itself, is not the name.
+        for name in ["Lex", "Harbor"] {
+            request.claims[0].value = name.into();
+            let text = json!({"observation": "A person whose badge reads Alex, Harbor Rowing.",
+                "verdicts": [{"claim": "c1", "verdict": "confirm_identity", "reason": "badge",
+                    "evidence": [{"input": 0, "quote": "badge reads Alex, Harbor Rowing"}]}, keep("c2"), keep("c3")]});
+            let checked = validate(&text.to_string(), &request).unwrap();
+            assert_eq!(checked.verdicts[0].0, Verdict::Uncertain, "{name}");
+        }
     }
 
     #[test]
@@ -925,13 +1076,13 @@ mod tests {
     #[test]
     fn a_merge_needs_both_findings_in_view_and_no_contradiction() {
         let claims = &request().claims[..2];
-        let frame = |a: Verdict, b: Verdict, merges: Vec<(usize, usize, String)>| Checked {
+        let frame = |a: Verdict, b: Verdict, merges: Vec<Merged>| Checked {
             observation: "o".into(),
             verdicts: vec![(a, "r".into()), (b, "r".into())],
             additions: vec![],
             merges,
         };
-        let proposal = || vec![(0, 1, "same".to_owned())];
+        let proposal = || vec![(0, 1, "same".to_owned(), vec![])];
         let merged = |frames: &[Checked]| combine(claims, frames).merges.len();
         use Verdict::{Keep, NotShown};
         assert_eq!(merged(&[frame(Keep, Keep, proposal())]), 1);

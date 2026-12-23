@@ -185,6 +185,9 @@ DetailCard {
 
         required property var change
         property bool expanded: false
+        readonly property string itemName: change.title
+            || (!change.media ? qsTr("Removed item")
+                : change.media_kind === "video" ? qsTr("Untitled video") : qsTr("Untitled photo"))
         readonly property bool undoable: change.undone !== true && change.current > 0
         signal expandedRequested(bool value)
 
@@ -214,8 +217,9 @@ DetailCard {
                 font.weight: Font.DemiBold
             }
             Label {
+                objectName: "reviewChangeItem"
                 Layout.fillWidth: true
-                text: [row.change.title || row.change.filename || qsTr("Removed item"),
+                text: [row.itemName,
                     row.change.predicate ? GraphLabels.relation(row.change.predicate) : "",
                     row.change.kind === "merged" ? qsTr("Items affected: %L1").arg(row.change.affected) : ""]
                     .filter(part => part !== "").join(" · ")
@@ -281,7 +285,7 @@ DetailCard {
                     visible: Boolean(row.change.media)
                     compact: true
                     text: qsTr("Show in Browse")
-                    Accessible.name: qsTr("%1, %2").arg(text).arg(row.change.title || row.change.filename || "")
+                    Accessible.name: qsTr("%1, %2").arg(text).arg(row.itemName)
                     onClicked: root.browseRequested(row.change.media)
                 }
                 ShellButton {

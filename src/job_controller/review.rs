@@ -299,7 +299,7 @@ impl JobController {
             // New rows arrive above the loaded ones, which stay loaded.
             let new = total.saturating_sub(changes.seen) as usize;
             changes.seen = total;
-            CHANGES_PAGE.max(changes.rows.len() + new)
+            page_size(changes.rows.len(), new)
         };
         review.changes_request += 1;
         let command = Command::ReviewChanges {
@@ -442,5 +442,26 @@ impl JobController {
             }
             _ => {}
         }
+    }
+}
+
+/// Rows to read again: the loaded ones and those that arrived above them. The
+/// first read takes one page.
+fn page_size(loaded: usize, new: usize) -> usize {
+    match loaded {
+        0 => CHANGES_PAGE,
+        _ => CHANGES_PAGE.max(loaded + new),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_a_long_review_reads_one_page() {
+        assert_eq!(page_size(0, 5000), CHANGES_PAGE);
+        assert_eq!(page_size(CHANGES_PAGE, 7), CHANGES_PAGE + 7);
+        assert_eq!(page_size(3, 2), CHANGES_PAGE);
     }
 }

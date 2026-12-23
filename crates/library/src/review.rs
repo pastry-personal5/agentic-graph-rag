@@ -346,6 +346,7 @@ struct Item {
     /// Effective findings in request order.
     claims: Vec<Value>,
     /// Effective decisions that a finding is wrong.
+    /// Values decided against here, each with the claim that says so.
     rejected: Vec<Value>,
     inputs: Vec<Evidence>,
     images: Vec<Image>,
@@ -465,6 +466,13 @@ fn item(tx: &Transaction<'_>, job: &str, id: &str) -> Result<Option<Item>, Failu
                          MATCH (c)-[:AGR_SUPPORTED_BY]->(f:AGRVideoFrame {{media_id: m.id, rendition: m.photo_input}})
                          RETURN f.ordinal ORDER BY f.ordinal
                      }}}}
+             }}, COLLECT {{
+                 // Values that the owner replaced or took back.
+                 MATCH (m)<-[:AGR_CLAIM_OF]-(o:AGRClaim {{effective: true, origin: 'owner'}})-[:AGR_CLAIM_VALUE]->(now)
+                 MATCH (o)-[:AGR_SUPERSEDES*1..]->(:AGRClaim)-[:AGR_CLAIM_VALUE]->(v)
+                 WHERE toLower(v.text) <> toLower(now.text)
+                 WITH DISTINCT o, v ORDER BY o.id, v.key
+                 RETURN {{id: o.id, slot: o.slot, predicate: o.predicate, value: v.text, origin: o.origin}}
              }}"
         ),
         json!({"job": job, "item": id}),
@@ -482,13 +490,14 @@ fn item(tx: &Transaction<'_>, job: &str, id: &str) -> Result<Option<Item>, Failu
         .into_iter()
         .filter(|field| field.field != "candidate")
         .collect();
-    let (rejected, mut claims): (Vec<_>, Vec<_>) = row[2]
+    let (mut rejected, mut claims): (Vec<_>, Vec<_>) = row[2]
         .as_array()
         .ok_or(Failure::Protocol)?
         .iter()
         .cloned()
         .partition(|claim| claim["rejected"] == true);
     claims.truncate(MAX_CLAIMS);
+    rejected.extend(row[3].as_array().ok_or(Failure::Protocol)?.iter().cloned());
     let profile = row[0].as_str().unwrap_or_default().to_owned();
     let texts: Vec<_> = inputs
         .iter()
@@ -526,11 +535,12 @@ pub(super) fn plan_page(
     failures: &mut Vec<FailureCause>,
 ) -> Result<bool, Failure> {
     let rows = tx.run(
-        "MATCH (w:AGRReviewWork {job_id: $job, state: 'frozen'})
+        "MATCH (j:AGRJob {id: $job})
          WHERE NOT EXISTS {
              MATCH (t:AGRTask {job_id: $job})
              WHERE t.state = 'ready' OR (t.state = 'leased' AND t.lease <> $generation)
          }
+         MATCH (w:AGRReviewWork {job_id: $job, state: 'frozen'})
          WITH w ORDER BY w.position LIMIT $page SET w.state = 'pending' RETURN w.item",
         json!({"job": claim.job_id, "generation": claim.generation, "page": PAGE}),
     )?;

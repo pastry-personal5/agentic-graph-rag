@@ -109,13 +109,17 @@ fn reviewed(script: &Value, request: &agr_domain::review::Request) -> String {
             verdict
         })
         .collect();
+    let observation = script["observation"].as_str().unwrap_or("A calm lake.");
     let merges: Vec<_> = script["merges"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|pair| json!({"from": handle(&pair[0]), "into": handle(&pair[1]), "reason": "One thing."}))
+        .map(|pair| {
+            json!({"from": handle(&pair[0]), "into": handle(&pair[1]), "reason": "One thing.",
+            "evidence": [{"input": 0, "quote": observation}]})
+        })
         .collect();
-    json!({"observation": script["observation"].as_str().unwrap_or("A calm lake."),
+    json!({"observation": observation,
         "verdicts": verdicts, "merges": merges, "additions": script["additions"].as_array().cloned().unwrap_or_default()})
     .to_string()
 }
@@ -804,6 +808,24 @@ fn disposable_neo4j_reviews_video_frames() {
     world.review("again", &["v1"]);
     assert!(world.findings("v1").contains(&"raft? review".into()));
 
+    // The owner rejects a finding between two frames. The whole video is
+    // checked again instead of waiting for a reply that cannot come.
+    video("v3");
+    world.analyze("more", false);
+    let (queue, stopped) = world.start("moved", selected(&["v3"]), 2);
+    assert_eq!(stopped.reason, Some(Reason::CallLimit));
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'v3'})<-[:AGR_CLAIM_OF]-(c)-[:AGR_CLAIM_VALUE]->({text: 'dog'})
+         SET c.origin = 'owner', c.rejected = true",
+    );
+    queue.limit("moved", stopped.generation, 9).unwrap();
+    queue.resume("moved", stopped.generation).unwrap();
+    queue.run_next().unwrap();
+    let done = job(&queue, "moved");
+    assert_eq!((done.state, done.calls.used), (State::Done, 6));
+    assert_eq!(done.analysis.unwrap().succeeded, 1);
+    drop(queue);
+
     // One missing preview fails the whole video without a request.
     fixture.query("MATCH (f:AGRVideoFrame {key: 'v2|1'}) REMOVE f.preview");
     let failed = world.review("missing", &["v2"]);
@@ -1211,6 +1233,68 @@ fn disposable_neo4j_undoes_reviews() {
         library.undo_review("busy", "canceled", None),
         Err(Failure::Occupied)
     );
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_review_never_returns_refused_values() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    // The owner rejected a canoe here, and replaced the dog with a cat.
+    world.photo(
+        "o1",
+        Some(1),
+        "A boat. A dog.",
+        vec![thing("boat", "A boat"), thing("dog", "A dog")],
+    );
+    // The owner rejected a kayak on the second of two photos of a canoe.
+    world.photo(
+        "o2",
+        Some(2),
+        "A kayak. A canoe.",
+        vec![thing("kayak", "A kayak"), thing("canoe", "A canoe")],
+    );
+    world.photo("o3", Some(3), "A canoe.", vec![thing("canoe", "A canoe")]);
+    world.analyze("seed", false);
+    let owner = |media: &str, id: &str, value: &str, rejected: bool| {
+        fixture.query(&format!(
+            "MATCH (m:AGRMedia {{id: '{media}'}})
+             CREATE (c:AGRClaim {{id: '{id}', media_id: m.id, slot: '{id}', predicate: 'depicts', origin: 'owner',
+                 effective: true, rejected: {rejected}, description: m.current_description_id}})-[:AGR_CLAIM_OF]->(m),
+                 (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key: '{id}', kind: 'thing', text: '{value}'}})"
+        ))
+    };
+    owner("o1", "no-canoe", "canoe", true);
+    owner("o1", "a-cat", "cat", false);
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'o1'})<-[:AGR_CLAIM_OF]-(old)-[:AGR_CLAIM_VALUE]->({text: 'dog'}), (new:AGRClaim {id: 'a-cat'})
+         SET old.effective = false, new.slot = old.slot CREATE (new)-[:AGR_SUPERSEDES]->(old)",
+    );
+    owner("o3", "no-kayak", "Kayak", true);
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'o3'})<-[:AGR_CLAIM_OF]-(c {origin: 'ai'})-[link:AGR_CLAIM_VALUE]->({text: 'canoe'})
+         MATCH (:AGRMedia {id: 'o2'})<-[:AGR_CLAIM_OF]-()-[:AGR_CLAIM_VALUE]->(v {text: 'canoe'})
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(v) DELETE link",
+    );
+    // The kayak would survive the merge.
+    fixture.query("MATCH (v:AGRClaimValue {text: 'kayak'}) SET v.owner_name = 'Kayak'");
+    script(
+        "o1",
+        [
+            json!({"observation": "A canoe. A dog.", "verdicts": {"boat": correct("canoe", "A canoe")},
+            "additions": [{"predicate": "depicts", "type": "thing", "value": "dog", "reason": "Visible.",
+                "evidence": [{"input": 0, "quote": "A dog"}]}]}),
+        ],
+    );
+    script("o2", [json!({"merges": [["canoe", "Kayak"]]})]);
+    let done = world.review("review", &["o1", "o2"]);
+    assert_eq!(done.analysis.unwrap().kept, 2);
+    assert_eq!(
+        world.findings("o1"),
+        ["boat? review", "canoe removed owner", "cat owner"]
+    );
+    assert_eq!(world.findings("o2"), ["canoe ai", "kayak ai"]);
+    assert_eq!(world.findings("o3"), ["Kayak removed owner", "canoe ai"]);
 }
 
 #[test]

@@ -121,10 +121,7 @@ pub(crate) fn publish(
     let Some(replies) = replies(tx, lease, &item)? else {
         return used(tx);
     };
-    if replies
-        .iter()
-        .any(|(_, answer, _)| answer["signature"] != item.signature.as_str())
-    {
+    if replies.is_empty() {
         *failure = changed(tx, lease)?;
         return used(tx);
     }
@@ -139,7 +136,7 @@ fn answer(result: Option<&str>) -> Value {
 }
 
 /// Each image's attempt, answer and checked reply in image order, or `None`
-/// while a frame has none.
+/// while a frame has none. Empty when a frame was checked against other input.
 type Replies = Vec<(String, Value, Checked)>;
 
 fn replies(tx: &Transaction<'_>, lease: &Lease, item: &Item) -> Result<Option<Replies>, Failure> {
@@ -149,25 +146,36 @@ fn replies(tx: &Transaction<'_>, lease: &Lease, item: &Item) -> Result<Option<Re
          WHERE a.result IS NOT NULL RETURN t.frame, a.id, a.result",
         json!({"job": lease.task.job_id, "item": lease.task.item}),
     )?;
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|row| (&row[0], &row[1], answer(row[2].as_str())))
+        .collect();
+    // Before reading the replies: a finding added or rejected since then makes
+    // an earlier frame's reply invalid.
+    if rows
+        .iter()
+        .any(|(.., answer)| answer["signature"] != item.signature.as_str())
+    {
+        return Ok(Some(vec![]));
+    }
     let mut replies = Vec::with_capacity(item.images.len());
     for image in &item.images {
         let ordinal = json!(image.ordinal);
-        let Some(row) = rows.iter().find(|row| row[0] == ordinal) else {
+        let Some((_, attempt, answer)) = rows.iter().find(|(frame, ..)| **frame == ordinal) else {
             return Ok(None);
         };
-        let answer = answer(row[2].as_str());
-        // Checked before it was staged; another signature is caught by the caller.
+        // It was valid when it was staged, unless the app changed since.
         let checked = review::validate(
             answer["reply"].as_str().unwrap_or_default(),
             &item.request(image),
         )
         .ok();
         let Some(checked) = checked else {
-            return Ok(None);
+            return Ok(Some(vec![]));
         };
         replies.push((
-            row[1].as_str().ok_or(Failure::Protocol)?.to_owned(),
-            answer,
+            attempt.as_str().ok_or(Failure::Protocol)?.to_owned(),
+            answer.clone(),
             checked,
         ));
     }
@@ -181,6 +189,8 @@ struct Change {
     image: usize,
     versions: Vec<Value>,
     merged: Value,
+    /// The evidence of a merge. Other changes keep theirs on the claims.
+    quotes: Vec<String>,
     affected: usize,
 }
 
@@ -253,6 +263,7 @@ impl Writer<'_> {
             image: outcome.image,
             versions,
             merged: Value::Null,
+            quotes: vec![],
             affected: 1,
         });
     }
@@ -288,6 +299,14 @@ fn write(
                     && item.claims[i]["subject_key"] == event["key"]
             })
             .collect()
+    };
+    // An earlier decision on this item against the value of a new finding.
+    let refused = |finding: &Value| {
+        item.rejected.iter().find(|row| {
+            row["predicate"] == finding["predicate"]
+                && row["value"].as_str().map(str::to_lowercase)
+                    == finding["value"].as_str().map(str::to_lowercase)
+        })
     };
     let mut moved = std::collections::HashSet::new();
     // Events first, so a location follows its event in the same change.
@@ -325,7 +344,15 @@ fn write(
         if owned(row) || moved.contains(&i) {
             continue;
         }
-        match &outcome.verdict {
+        // A refused value cannot return as a correction, but the doubt stands.
+        let verdict = match &outcome.verdict {
+            Verdict::Correct(finding) if let Some(decision) = refused(finding) => {
+                kept += usize::from(owned(decision));
+                &Verdict::Uncertain
+            }
+            verdict => verdict,
+        };
+        match verdict {
             Verdict::Keep | Verdict::NotShown => {}
             Verdict::Correct(finding) => {
                 let mut version = writer.found(finding, image);
@@ -376,19 +403,15 @@ fn write(
         }
     }
     for (finding, reason, image) in &combined.additions {
-        let same = item.rejected.iter().find(|row| {
-            row["predicate"] == finding["predicate"]
-                && row["value"].as_str().map(str::to_lowercase)
-                    == finding["value"].as_str().map(str::to_lowercase)
-        });
         let mut version = writer.found(finding, *image);
-        match same {
+        match refused(finding) {
             None => writer.changes.push(Change {
                 kind: "added",
                 reason: reason.clone(),
                 image: *image,
                 versions: vec![version],
                 merged: Value::Null,
+                quotes: vec![],
                 affected: 1,
             }),
             Some(row) if owned(row) => {
@@ -410,9 +433,10 @@ fn write(
     }
     versions.extend(competing);
     save_versions(tx, &writer, &versions)?;
-    for (from, into, reason, image) in combined.merges {
+    for ((from, into, reason, quotes), image) in combined.merges {
         let (a, b) = (&item.claims[from]["key"], &item.claims[into]["key"]);
-        if let Some(change) = merge(tx, &mut writer, a, b, reason, image)? {
+        if let Some(mut change) = merge(tx, &mut writer, a, b, reason, image)? {
+            change.quotes = quotes;
             writer.changes.push(change);
             let last = writer.changes.len() - 1;
             writer.name(last);
@@ -563,7 +587,8 @@ fn merge(
          MATCH (v:AGRClaimValue {key: pair[0]}), (w:AGRClaimValue {key: pair[1]})
          RETURN v.key, v.kind,
              v.owner_name IS NOT NULL OR EXISTS {
-                 MATCH (v)<-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]-(:AGRClaim {effective: true, origin: 'owner'})
+                 MATCH (v)<-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]-(c:AGRClaim {effective: true, origin: 'owner'})
+                 WHERE NOT coalesce(c.rejected, false)
              },
              COUNT { MATCH (v)<-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]-(c:AGRClaim {effective: true})
                  WHERE NOT coalesce(c.rejected, false) RETURN DISTINCT c },
@@ -619,7 +644,17 @@ fn merge(
                  MATCH (c)-[e:AGR_CITES]->(source:AGRMedia)
                  RETURN {media: source.id, version: e.version, field: e.field, start: e.start,
                      end: e.end, quote: e.quote}
-             }}",
+             }},
+             // This item's owner or an earlier review decided against the survivor.
+             EXISTS {
+                 MATCH (m)<-[:AGR_CLAIM_OF]-(r:AGRClaim {effective: true, rejected: true})-[:AGR_CLAIM_VALUE]->(x)
+                 WHERE r.predicate = c.predicate AND (x.key = keep.key OR toLower(x.text) = toLower(keep.text))
+             } OR EXISTS {
+                 MATCH (m)<-[:AGR_CLAIM_OF]-(o:AGRClaim {effective: true, origin: 'owner'})-[:AGR_CLAIM_VALUE]->(now)
+                 MATCH (o)-[:AGR_SUPERSEDES*1..]->(:AGRClaim)-[:AGR_CLAIM_VALUE]->(x)
+                 WHERE o.predicate = c.predicate AND toLower(now.text) <> toLower(keep.text)
+                   AND (x.key = keep.key OR toLower(x.text) = toLower(keep.text))
+             }",
         json!({"retired": merged[0], "survivor": merged[1], "limit": MAX_MERGED + 1}),
     )?;
     if rows.len() > MAX_MERGED {
@@ -628,6 +663,9 @@ fn merge(
              SET i.code = 'review_merge_limit', i.import_id = $job, i.media_id = $item, i.position = 0",
             json!({"job": writer.lease.task.job_id, "item": writer.lease.task.item}),
         )?;
+        return Ok(None);
+    }
+    if rows.iter().any(|row| row[1] == true) {
         return Ok(None);
     }
     let mut media = std::collections::HashSet::new();
@@ -644,6 +682,7 @@ fn merge(
         image,
         versions,
         merged,
+        quotes: vec![],
         affected: media.len(),
     }))
 }
@@ -668,7 +707,7 @@ fn finish(
                 "claims": change.versions.iter().map(|version| &version["id"]).collect::<Vec<_>>(),
                 "retired": change.merged[0], "survivor": change.merged[1],
                 "names": change.merged.as_array().map(|merged| &merged[2..]), "affected": change.affected,
-                "offset": i})
+                "quotes": change.quotes, "offset": i})
         })
         .collect();
     let args = json!({"job": job, "item": id, "changes": changes, "count": changes.len(),
@@ -680,7 +719,7 @@ fn finish(
              sequence: coalesce(j.review_sequence, 0) + change.offset, created_ms: $now,
              reason: change.reason, observation: change.observation, priors: change.priors,
              claims: change.claims, retired: change.retired, survivor: change.survivor,
-             names: change.names,
+             names: change.names, quotes: change.quotes,
              affected: change.affected, undone: false})",
         args.clone(),
     )?;

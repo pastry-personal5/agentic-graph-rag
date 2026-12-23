@@ -6,7 +6,7 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
-- 2026-12-24 — Built P2-M24 with schema 17: saved frame previews, the Review job, its changes and undo, and the **Review** view. A live review of a photo and a video exposed two faults that the labeled set had missed, so frames now know which findings are theirs, and a place or event changes only on a saved text. The set grew to 45 scenes with no wrong removal or correction in 97 true findings. The Themes, web evidence and shortcut registry checks stay open, so the milestone is not Done. [Evidence](milestone-24-review-execution-plan.md#stage-9-evidence)
+- 2026-12-24 — Built P2-M24 with schema 17: saved frame previews, the Review job, its changes and undo, and the **Review** view. A live review of a photo and a video exposed two faults that the labeled set had missed, so frames now know which findings are theirs, and a place or event changes only on a saved text. The set grew to 45 scenes with no wrong removal or correction in 97 true findings. A review of the branch then fixed eight more defects, including ways that a refused value could return. The Themes, web evidence and shortcut registry checks stay open, so the milestone is not Done. [Evidence](milestone-24-review-execution-plan.md#stage-9-evidence)
 
 - 2026-12-24 — Started P2-M24 before P2-M20, P2-M21 and P2-M23 at the owner's direction. The assigned model made no wrong removal or correction on 78 true findings in the labeled set, and the owner accepted that as the limit. [Owner decisions](milestone-24-review-overview.md#owner-decisions) · [Evidence](milestone-24-review-execution-plan.md#stage-1-evidence)
 

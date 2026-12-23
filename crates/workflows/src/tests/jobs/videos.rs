@@ -1,7 +1,10 @@
 //! Takeout video Describe, frame evidence and Analyze citations.
 
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    os::unix::fs::PermissionsExt,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 static FRAMES: Mutex<Vec<(u32, String, String)>> = Mutex::new(vec![]);
 static PHOTOS: Mutex<u32> = Mutex::new(0);
@@ -292,6 +295,16 @@ fn disposable_neo4j_describes_takeout_videos() {
         [[json!(0)]]
     );
     // Recovery keeps previews in use and forgets one whose file was lost.
+    // One that a restored copy left readable by others is not lost.
+    let loose = library
+        .root()
+        .join(Writable::thumbnail_reference(saved[0].as_ref().unwrap()));
+    let mode = |bits| fs::set_permissions(&loose, fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o644);
+    library.recover().unwrap();
+    assert!(loose.exists());
+    assert_eq!(previews("opening.mp4"), saved);
+    mode(0o600);
     let lost = saved[7].clone().unwrap();
     fs::remove_file(library.root().join(Writable::thumbnail_reference(&lost))).unwrap();
     library.recover().unwrap();

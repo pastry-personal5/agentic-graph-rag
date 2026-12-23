@@ -51,7 +51,7 @@ impl Writable {
                  MATCH (t:AGRTask {job_id: $job, category: 'review_triples', state: 'leased'})
                  MATCH (m:AGRMedia {id: t.item})
                  RETURN coalesce(m.owner_title, head(COLLECT {
-                     MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text }), m.filename)
+                     MATCH (g:AGRGeneratedText {id: m.current_title_id}) RETURN g.text }))
                  LIMIT 1
              })",
             json!({"job": job}),
@@ -80,14 +80,15 @@ impl Writable {
                  created: x.created_ms, claims: size(x.claims), current: current,
                  title: coalesce(m.owner_title, head(COLLECT {{
                      MATCH (t:AGRGeneratedText {{id: m.current_title_id}}) RETURN t.text }})),
-                 filename: m.filename, media_kind: m.kind, media: m.id,
+                 media_kind: m.kind, media: m.id,
                  predicate: next.predicate,
                  from: coalesce(retired.owner_name, retired.text, old.owner_name, old.text),
                  to: coalesce(survivor.owner_name, survivor.text, value.owner_name, value.text),
                  observation: g.text,
                  offset: head(COLLECT {{
                      MATCH (g)-[:AGR_OBSERVES]->(f:AGRVideoFrame) RETURN [f.offset_value, f.offset_timescale] }}),
-                 quotes: COLLECT {{ MATCH (next)-[e:AGR_CITES]->() RETURN DISTINCT e.quote ORDER BY e.quote LIMIT 6 }},
+                 quotes: CASE WHEN size(coalesce(x.quotes, [])) > 0 THEN x.quotes
+                     ELSE COLLECT {{ MATCH (next)-[e:AGR_CITES]->() RETURN DISTINCT e.quote ORDER BY e.quote LIMIT 6 }} END,
                  replaced: CASE WHEN current > 0 OR x.undone THEN null
                      WHEN next IS NULL THEN 'removed'
                      ELSE coalesce(head(COLLECT {{

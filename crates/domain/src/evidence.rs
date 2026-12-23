@@ -617,7 +617,7 @@ fn ascii_word_boundaries(text: &str, start: usize, end: usize) -> bool {
 }
 
 // Compare case-insensitively without moving offsets into a lowercased copy.
-fn occurrences(quote: &str, value: &str) -> Vec<(usize, usize)> {
+pub(crate) fn occurrences(quote: &str, value: &str) -> Vec<(usize, usize)> {
     let lower = value.to_lowercase();
     let characters = value.chars().count();
     quote

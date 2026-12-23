@@ -14,7 +14,7 @@ Item {
 
     function change(sequence: int, extra: var): var {
         return Object.assign({id: "c" + sequence, sequence: sequence, kind: "corrected", reason: "Reason " + sequence,
-            affected: 1, undone: false, job: "r", item: "m", media: "m", claims: 1, current: 1, title: "Beach", filename: "a.jpg",
+            affected: 1, undone: false, job: "r", item: "m", media: "m", claims: 1, current: 1, title: "Beach",
             predicate: "depicts", from: "cat", to: "dog", observation: "A dog on sand", offset: null,
             quotes: ["dog"], replaced: null}, extra)
     }
@@ -257,6 +257,21 @@ Item {
             verify(findChild(findChild(pane, "reviewShownChange"), "reviewObservation").visible)
             findChild(pane, "dismissReviewChange").clicked()
             compare(dismissed.count, 1)
+        }
+
+        function test_itemsWithoutATitleHaveANeutralName_data() {
+            return [
+                { tag: "photo", change: { title: "", media_kind: "photo" }, name: "Untitled photo" },
+                { tag: "video", change: { title: "", media_kind: "video" }, name: "Untitled video" },
+                { tag: "removed", change: { title: "", media: null }, name: "Removed item" }
+            ]
+        }
+
+        function test_itemsWithoutATitleHaveANeutralName(row: var) {
+            const pane = createTemporaryObject(progressPane, stage, {changes: stage.page([stage.change(1, row.change)], {})})
+            const list = findChild(pane, "reviewChangesList")
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            verify(findChild(list.itemAtIndex(0), "reviewChangeItem").text.startsWith(row.name + " · "))
         }
 
         function test_undoingEverythingNeedsConfirmation() {

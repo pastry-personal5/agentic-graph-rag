@@ -1,6 +1,6 @@
 # Image check of saved findings for Review (crates/domain/src/review.rs).
 # Raise version when the rendered prompt changes: it is stored with each change.
-version: 5
+version: 6
 variables: [width, height, claims, inputs, pairs, max_evidence]
 template: >-
   Check saved findings about one photo or video against the attached image.
@@ -25,7 +25,7 @@ template: >-
 
   Judge dates, places and events against the saved texts, because an image rarely
   settles them. Use correct or remove for a place or event only when a saved text
-  other than a description or observation says so, and also quote that text. Otherwise
+  that is a title or a nearby description says so, and also quote that text. Otherwise
   keep it, or answer uncertain when the image plainly disagrees. A different word for
   the same thing is not a contradiction. Keep a finding that is general but true.
   For correct and remove, set clear to true only if the finding describes something
@@ -45,11 +45,12 @@ template: >-
   decorations of a covered thing, and anything you are unsure of. Do not name people.
   Allowed predicate and type pairs: {pairs}.
   In merges, list two findings of the same type that mean the same single thing,
-  with from as the finding to retire and into as the one to keep. Never merge
-  people, dates or themes. Use empty lists when there is nothing to add or merge.
+  with from as the finding to retire and into as the one to keep. Quote the one thing
+  that both name from input 0, and for a place or event also a title or a nearby
+  description. Never merge people, dates or themes. Use empty lists when there is nothing to add or merge.
 
   Return one JSON object with only these keys, for example
-  {"observation":"A red kayak rests on a pebble beach with a kayak paddle and a gray gull beside it.","verdicts":[{"claim":"c1","verdict":"keep","reason":"A kayak is visible."},{"claim":"c3","verdict":"keep","reason":"It names the same kayak."},{"claim":"c2","verdict":"correct","value":"kayak paddle","clear":true,"reason":"It is a paddle, not a surfboard.","evidence":[{"input":0,"quote":"a kayak paddle"}]}],"additions":[{"predicate":"depicts","type":"thing","value":"gull","reason":"No finding covers it.","evidence":[{"input":0,"quote":"a gray gull beside it"}]}],"merges":[{"from":"c3","into":"c1","reason":"Both name the same kayak."}]}.
+  {"observation":"A red kayak rests on a pebble beach with a kayak paddle and a gray gull beside it.","verdicts":[{"claim":"c1","verdict":"keep","reason":"A kayak is visible."},{"claim":"c3","verdict":"keep","reason":"It names the same kayak."},{"claim":"c2","verdict":"correct","value":"kayak paddle","clear":true,"reason":"It is a paddle, not a surfboard.","evidence":[{"input":0,"quote":"a kayak paddle"}]}],"additions":[{"predicate":"depicts","type":"thing","value":"gull","reason":"No finding covers it.","evidence":[{"input":0,"quote":"a gray gull beside it"}]}],"merges":[{"from":"c3","into":"c1","reason":"Both name the same kayak.","evidence":[{"input":0,"quote":"A red kayak"}]}]}.
   Findings: {claims}. Saved texts: {inputs}
 sections:
   # Appended for a video frame.

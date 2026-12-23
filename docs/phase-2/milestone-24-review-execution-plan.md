@@ -24,17 +24,17 @@ Measured on 2026-12-24. The owner accepted the result the same day and set the l
 
 **Contracts.** P2-M22 is delivered and included in this branch, so Review upgrades from schema 16. P2-M20, P2-M21 and P2-M23 are still planned and have no code. Review can run on local evidence without P2-M21. The Themes, web evidence and shortcut registry checks stay open until those milestones land.
 
-**Request.** `Task::ReviewTriples` now declares JPEG, so the retained thumbnail is sent as saved. The prompt is `assets/prompts/review_claims.yaml` version 5, checked by `crates/domain/src/review.rs`.
+**Request.** `Task::ReviewTriples` now declares JPEG, so the retained thumbnail is sent as saved. The prompt is `assets/prompts/review_claims.yaml` version 6, checked by `crates/domain/src/review.rs`.
 
 **Method.** The owner's assigned model, `Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl` at high effort on local oMLX, checked 45 [drawn scenes](../../tests/fixtures/review/generate.py) through the production request path. The previews used the production 512-pixel recipe.
 
 | Claims | Count | Result |
 | --- | --- | --- |
-| True: visible, worded differently, small, unreadable, saved text only, or in another frame | 97 | 0 removed, 0 corrected. 4 marked uncertain, 14 not shown, 79 kept. |
-| Wrong, with a large contradiction | 11 | 8 corrected, 3 removed. |
+| True: visible, worded differently, small, unreadable, saved text only, or in another frame | 97 | 0 removed, 0 corrected. 5 marked uncertain, 14 not shown, 78 kept. |
+| Wrong, with a large contradiction | 11 | 10 corrected, 1 removed. |
 | Main subject missing from the findings | 4 | 4 added. |
 
-- All 45 replies were valid on the first attempt.
+- 44 of 45 replies were valid on the first attempt and the other after a repair.
 - No errors in 97 true claims is consistent with a real error rate of up to about 3% (95% confidence).
 - The scenes are simple drawings with one or two large subjects. They are weaker evidence than photographs. No wrong claim was subtle, and identity confirmation was not measured.
 - Two of three unreadable signs were kept on the strength of the saved text, not marked uncertain.
@@ -45,7 +45,7 @@ Measured on 2026-12-24. The owner accepted the result the same day and set the l
 - A frame could not contradict its own finding, because the request did not say which findings came from that frame. An elephant that was not there stayed in the video. Version 4 marks each finding as from this or another frame.
 - One run replaced the true place "room" with "solid brown ground against a light beige background". Version 5, and a check in Rust, now change a place or event only on a saved text other than the item's own description.
 
-The set gained eight scenes for both faults, and the table shows version 5.
+The set gained eight scenes for both faults, and version 5 had no wrong change on it. The branch review then led to version 6, which asks for evidence with a merge and names the texts that can settle a place or event. The table shows version 6.
 
 **Changes from version 1 and 2 of the prompt.** A video frame must answer not shown for a finding it does not show, because a keep from an unrelated frame would protect a wrong finding. An addition that fails validation is left out instead of costing another call, and one reply can add at most three.
 
@@ -58,19 +58,30 @@ Checked on 2026-12-24 with `make test-focused` on disposable Neo4j and offscreen
 | 2 | `db-describe` covers a new video, a lost file, backfill from the same export, one frame whose digest changed, and removal with a shared preview. `db-review` covers a canonical merge and a preview that no description published. `db-upgrade` covers 16 to 17. |
 | 3 | `db-review`: counts, account copies, inclusive days, unknown dates, historical items, a frozen set, a repeated start with another scope, Stop, Resume, Cancel, and a limit between items and between frames. The time zone uses the date rule that Browse tests. |
 | 4 | Domain tests cover the validator and frame rule. `db-review` covers each verdict, owner conflicts, event locations, the 200-claim merge bound, a lost commit reply and input that changes once and twice. |
-| 5 | `db-review`: reanalysis with the same, overlapping and separate passages, a changed description, a changed neighbor, a new location for a corrected and a removed event, and unfinished work in a canonical merge. |
+| 5 | `db-review`: reanalysis with the same, overlapping and separate passages, a changed description, a removed neighbor that a fix cites, a new location for a corrected and a removed event, and unfinished work in a canonical merge. A neighbor whose description changes retires a fix through the statement that Analyze uses, which `db-analysis` tests on Analyze findings only. |
 | 6 | `db-review`: undo of each kind, newer edits, a partial merge, a canceled job, an interruption between batches, a repeated command, and a merge that cannot return. |
 | 7 | `db-status`, `db-browse`, `db-search`, `db-graph` and `db-ask`, with an Ask citation of a photo and a video observation. |
 | 8 | `qml-review` (25 cases), `qml-shell` for the links from other views, and the native walkthrough below. |
 
-The prohibition on merging people is tested in the domain validator only.
+Domain tests cover the prohibition on merging people. `db-review` does not repeat it.
+
+**Branch review.** A separate review of the whole branch found eight Important defects. Each was fixed. New `db-review` and `db-describe` cases for the first, second and fifth failed on the old code and pass now:
+
+- A finding that the owner added or rejected between two frames left a video job that could never finish.
+- A correction, addition or merge could bring back a value that the owner had rejected, replaced or undone.
+- Places and events could change on an unrelated date, merge without evidence, or fail a whole video.
+- An identity could be confirmed by part of a word.
+- Opening the library deleted frame previews whose files had looser permissions, as after a restore.
+- Opening **Changes** read every change at once, and planning repeated a job-wide lookup for each waiting item.
+
+The review also led to neutral names in place of filenames.
 
 ## Stage 9 evidence
 
 Checked on 2026-12-24.
 
 - `make check`: pass, 17 suites.
-- All 20 database suites together: 48 tests pass and 2 fail. `db-init` (`fixture_tests.rs:190`) found the vector index ready earlier than it expects. `db-index` (`tests/index.rs:155`) got no page of similar photos. Each then passed five of five runs alone, which points to timing under parallel load. The cause is not proven. Schema 17 adds eight definitions to the setup that `db-init` times, so it may make that race more likely. The code that `db-index` tests is unchanged.
+- All 20 database suites together: 48 tests pass and 2 fail. `db-init` (`fixture_tests.rs:190`) found the vector index ready earlier than it expects. `db-index` (`tests/index.rs:155`) got no page of similar photos. Each then passed five of five runs alone, which points to timing under parallel load. The cause is not proven. `db-init` asserts that a new vector index is not ready yet, which is a race in the test itself. The code that `db-index` tests is unchanged.
 - `db-upgrade` failed once earlier with a permission error while it walked a library folder that Neo4j was writing to (`crates/platform/src/files.rs`), and passed in every later run.
 - `make test-focused SUITES=live-omlx`: 5 pass. The review corrected a dog to a cat in the photo, removed the elephant from the video, kept its dog, and used no metered call.
 - **Native.** A Peekaboo walkthrough of the debug app in the background, on a disposable library filled by that live review: setup, history, results, evidence, **Show in Browse**, **View change**, undo of one change and of the whole review, and **Review…** from Browse. It found that a history row could not be opened through accessibility, which was fixed. The shared setup, navigation, settings and restart cases also pass.
