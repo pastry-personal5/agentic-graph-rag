@@ -203,4 +203,7 @@ This section covers current and planned components. Use these names and labels i
 | Stop button | Stop | `stopButton` | `stop_button` | Stops the running job and keeps its checkpoint so it can be resumed. |
 | Resume button | Resume | `resumeButton` | `resume_button` | Puts a stopped job at the front of the queue. |
 | Cancel job button | Cancel job… | `cancelJobButton` | `cancel_job_button` | Opens a confirmation before ending the job permanently. Saved results stay. |
-| Transfer confirmation | Confirm moves and copies | `transferConfirmation` | `transfer_confirmation` | Confirms possible moves and copies between Google accounts. |
+| Transfer confirmation | Confirm moves and copies | `transferConfirmation` | `transfer_confirmation` | Planned view for reviewing possible moves and copies between Google accounts and past decisions. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) |
+| Transfer confirmation sheet | — | `transferConfirmationSheet` | `transfer_confirmation_sheet` | Planned sheet that records a batch of clear matches as moves or copies, or undoes a batch of decisions. |
+| Historical record badge | Historical record | `historicalRecordBadge` | `historical_record_badge` | Planned label on an item that a confirmed move left behind in its old account. |
+| Historical records notice | — | `historicalRecordsNotice` | `historical_records_notice` | Planned notice in each view while historical records are shown. |

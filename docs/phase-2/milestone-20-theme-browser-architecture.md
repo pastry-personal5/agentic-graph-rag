@@ -134,7 +134,7 @@ When the visible revision changes, keep the current rows and read again in the b
 
 ## Related milestones
 
-- **P2-M22** adds the historical-record filter. Its plan lists Browse, Search, Traverse, similarity and Ask. Include theme counts and items when it is delivered.
+- **P2-M22** tracks historical state on each account's copy and adds one **Show historical records** command for every view. It extends theme counts and items with its [shared visibility rule](milestone-22-confirm-moves-and-copies-architecture.md#visibility).
 - **P2-M23** registers **Browse by theme** in the action catalog.
 - **P2-M24** publishes corrected, added and merged findings that change themes through the same revision.
 - **P2-M27** reruns `themes-scale` with the delivered feature set.

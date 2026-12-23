@@ -23,7 +23,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 
 ## Action catalog
 
-**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, **Ask about this item**, the Review setup and undo commands, and **Confirm moves and copies** describe planned workflows. **Open Review** already opens the placeholder.
+**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, **Ask about this item**, the Review setup and undo commands, and the **Confirm moves and copies** and historical-record commands describe planned workflows. **Open Review** already opens the placeholder.
 
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|
@@ -88,4 +88,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Choose Export… | `replace_export` | Job stopped by an export problem | None | Choose the export again for the stopped job. |
 | Resume | `resume_job` | Selected job | None | Put the stopped job at the front of the queue. |
 | Cancel job… | `cancel_job` | Selected job | None | Open the confirmation sheet for ending the job permanently. |
-| Confirm moves and copies | `confirm_moves_and_copies` | Job with possible transfers | None | Open the list of possible moves or copies found by the job for confirmation. |
+| Confirm moves and copies | `confirm_moves_and_copies` | Finished import or update | None | Open the possible moves and copies for the job's items. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) |
+| Confirm all clear matches… | `confirm_clear_transfers` | Confirm moves and copies | None | Open the confirmation sheet for recording every clear match as a move or a copy. |
+| Undo | `undo_transfer` | Item details or decided moves and copies | None | Undo the selected decisions and make their sources current again. |
+| Show historical records | `show_historical_records` | Main window | None | Show or hide records that confirmed moves left behind, in every view. |

@@ -64,7 +64,7 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Status · Overall ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
 | Status · Per-account ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
 
-Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) adds historical-record filtering. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
+Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) adds one **Show historical records** command in a **View** menu that applies to every view. The Browse view bar chooses the timeline's order or opens **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 
 Item details show the preview, title, source accounts, metadata, description, and findings as available. The toolbar offers **Find similar photos** for photos, **Show in Graph**, and **Remove from library…**. Browse item details use a toolbar with bitmap icons and text, followed by cards for the media preview, findings, capture information, what the item shows, and other metadata. **Show in Graph** opens the same item in Traverse.
 
@@ -83,7 +83,7 @@ See the [Graph information architecture](ux-graph-information-architecture.md) f
 
 ## Other destination details
 
-Import setup places the account and export fields in separate cards, each with an information button. **Choose Export…** sits beside the read-only export field. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. The planned **Confirm moves and copies** view opens from the job that found possible transfers. Import setup places **Call limit** and its estimate in the **AI call budget** card above **Start Import**.
+Import setup places the account and export fields in separate cards, each with an information button. **Choose Export…** sits beside the read-only export field. Update setup uses the open item in the Google Photos browser and shows its source account. Import and update progress show the checkpoint, items added, descriptions written, call usage and available controls. The planned **Confirm moves and copies** view opens from the progress of a finished import or update. It holds the source and destination accounts, **To review** and **Decided** lists, and a way back to the job. Import setup places **Call limit** and its estimate in the **AI call budget** card above **Start Import**.
 
 Index setup places the account choice and photo coverage above **Start indexing**. Index history and progress reuse the shared job controls.
 

@@ -22,7 +22,7 @@ On 2026-12-23 the owner approved these decisions for cases the rules left open:
 
 1. **Identical files.** Let the owner confirm byte-identical files too, although both accounts share one record. A move applies to the source account's copy only. The item leaves that account's views and stays current in every other account that holds it.
 2. **Undo.** Offer **Undo** for one decision or a selection. It makes the source current again and keeps the earlier decision in the history.
-3. **Filter placement.** Add one **Show Historical Records** command in a new **View** menu. It is off at each launch, applies to every view, and shows a notice while it is on.
+3. **Filter placement.** Add one **Show historical records** command in a new **View** menu. It is off at each launch, applies to every view, and shows a notice while it is on.
 4. **Removing the destination.** Removal deletes the movement records that name the item. Make the hidden source current again and say so in the removal confirmation.
 5. **Source seen again.** When a later update finds the item still in its old account, keep the owner's decision and show **Seen again in** that account with **Undo** beside it. Importing the same old export again is not a new sighting.
 

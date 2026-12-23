@@ -20,7 +20,7 @@ Find possible transfers on demand, store only the owner's decisions, and derive 
 
 ## Matches
 
-Compute matches when the owner opens the review, as **Likely copies** does today, and store none. Stored pairs would go stale after a merge, removal or metadata change and would miss vectors added later. Decided pairs drop out of the query, so an interrupted batch needs no resume state. This replaces the stored candidate pairs in the [movement contract](../software-architecture.md#bulk-movement-between-accounts).
+Compute matches when the owner opens the review, as **Likely copies** does today, and store none. Stored pairs would go stale after a merge, removal or metadata change and would miss vectors added later. Decided pairs drop out of the query, so an interrupted batch needs no resume state. The [movement contract](../software-architecture.md#bulk-movement-between-accounts) follows this design.
 
 Start from the items of one finished import, selected by account and export as **Duplicates** does, or from the items visited by one update session. The job's account is the initial destination and **All other accounts** the initial source. The owner can narrow the source or swap the two, because the destination may have been imported first.
 
@@ -142,7 +142,7 @@ Import or Update progress → Confirm moves and copies…
 - **Confirm all clear matches…** and a selection of clear pairs open one sheet that offers **Move** or **Copy**, with **Cancel** as the default button. Pairs outside the clear group have only their own buttons and join no batch.
 - **Decided** lists decisions newest first and offers **Undo** for one row, a selection or all decisions in the current account filter, through the same frozen batch path.
 - Returning to the job restores the filters, selection and scroll position.
-- Title the menu command **Show Historical Records** or **Hide Historical Records** to match the current state, as macOS does for View menu items.
+- Title the menu command **Show historical records** or **Hide historical records** to match the current state, as macOS does for View menu items.
 - Item details show **Historical record**, **Moved to** or **Moved from** with the account and date, a link to the other record, and **Undo**. When only one account's copy is historical, name that account.
 - Rename the **Confirmed copies** heading in Update progress to **Identical items**. It lists shared records, which the owner has not confirmed as copies.
 
@@ -166,14 +166,14 @@ Import or Update progress → Confirm moves and copies…
 | `crates/library/src/` `browse.rs`, `viewer_browse.rs`, `search.rs`, `similarity.rs`, `ask.rs`, `graph.rs`, `graph/evidence.rs`, `status.rs`, `analysis.rs`, `duplicates.rs`, and P2-M20's `themes.rs` | The shared visibility rule. |
 | `crates/domain/src/ask.rs`, `browse.rs` | The filter value in scopes and cursors. |
 | `src/browse_worker.rs`, `src/browse_controller.rs`, `src/browse_controller/`, `src/graph_controller.rs`, `src/ask_controller.rs` | Review actions, chunked commits and the shared filter value. |
-| New `qml/TransferReview.qml`, `qml/TransferSheet.qml` | The review and its confirmation. |
+| New `qml/TransferConfirmation.qml`, `qml/TransferConfirmationSheet.qml` | The review and its confirmation. |
 | `qml/ImportProgress.qml`, `UpdateProgress.qml`, `ImportDuplicates.qml`, `BrowseDetails.qml`, `BrowseTimeline.qml`, `MainMenu.qml`, `RemoveItemSheet.qml`, `BulkRemovalSheet.qml` | Entry points, badge, history, gap rows, filter command and removal notice. |
 | `scripts/test_suites.py` | `db-transfers`, `transfers-scale` and the new QML path. |
 
 ## Related milestones
 
 - **P2-M20** delivers Themes first. This milestone adds its filter parameter.
-- **P2-M23** registers `confirm_moves_and_copies` and a new `show_historical_records` action.
+- **P2-M23** registers `confirm_moves_and_copies`, `confirm_clear_transfers`, `undo_transfer` and `show_historical_records` from the [action catalog](../ux-actions.md#action-catalog).
 - **P2-M24** uses the shared visibility rule and never reviews historical records.
 - **P2-M27** includes transfer decisions and both historical flags in its corpus and restore comparison.
 
@@ -194,4 +194,4 @@ Run `db-transfers`, `transfers-scale`, `db-browse`, `db-search`, `db-index`, `db
 
 ## Documentation
 
-Update these with the implementation: [product behavior](../product-behavior.md#bulk-movement-between-accounts), [software architecture](../software-architecture.md#bulk-movement-between-accounts) (its movement section and records table describe stored candidates, reviewed revisions and a historical record instead of a historical copy), [information architecture](../ux-information-architecture.md#other-destination-details), [GUI specification](../ux-gui.md#importing-and-updating-the-library), [graph GUI](../ux-graph-gui.md), [UX terms](../ux-terms.md), [action catalog](../ux-actions.md#action-catalog), [user guide](../user-guide.md#duplicates-between-accounts), the [test suite table](../contribution-guide.md#test-data), the documentation index, the phase document and the changelog.
+The [product behavior](../product-behavior.md#bulk-movement-between-accounts), [software architecture](../software-architecture.md#bulk-movement-between-accounts), [information architecture](../ux-information-architecture.md#other-destination-details), [GUI specification](../ux-gui.md#importing-and-updating-the-library), [graph GUI](../ux-graph-gui.md#browse-and-graph-links), [UX terms](../ux-terms.md#destination-components) and [action catalog](../ux-actions.md#action-catalog) already describe this design. With the implementation, remove their planned wording, correct any departures, and update the [user guide](../user-guide.md#duplicates-between-accounts), the [test suite table](../contribution-guide.md#test-data), the documentation index, the phase document and the changelog.

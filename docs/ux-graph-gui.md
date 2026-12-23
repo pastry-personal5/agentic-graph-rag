@@ -39,7 +39,7 @@ The [Traverse workspace](ux-graph-information-architecture.md#traverse-workspace
 ## Browse and graph links
 
 - **Show in Graph** opens Traverse focused on the same photo or video. In **Graph details**, **Show in Browse** opens the selected or supporting media item. **Go to Index** opens indexing setup when a photo needs indexing.
-- Resolve **Show in Graph** and **Show in Browse** by item ID. Scroll the target node or timeline row into view and focus it. In Browse, reveal the item in capture time across all accounts, clearing the date tree selection. Use the item’s account as the Google Photos order account. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) adds historical-record filtering. Give each link icon a tooltip and an accessible name that identifies both the destination and the item. Support keyboard activation.
+- Resolve **Show in Graph** and **Show in Browse** by item ID. Scroll the target node or timeline row into view and focus it. In Browse, reveal the item in capture time across all accounts, clearing the date tree selection. Use the item’s account as the Google Photos order account. [P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) hides historical records in Traverse and Browse unless **Show historical records** is on. A link to a hidden record opens its details with the **Historical record** badge and offers to show them. Give each link icon a tooltip and an accessible name that identifies both the destination and the item. Support keyboard activation.
 
 ## Visual similarity
 

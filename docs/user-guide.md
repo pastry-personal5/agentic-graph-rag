@@ -190,7 +190,7 @@ Counts update as local library changes commit. Choose **Refresh** to recheck cov
 
 ## Manage your library
 
-[P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts and a filter for historical source records. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
+[P2-M22](phase-2/phase-2.md#p2-m22--confirm-moves-and-copies) will add **Confirm moves and copies** for possible transfers between accounts, including identical files. After you confirm a move, the item no longer appears under its old account unless you choose **View → Show historical records**. You will be able to undo a decision. The app will only record what you already moved in Google Photos. [Bulk movement between accounts](product-behavior.md#bulk-movement-between-accounts)
 
 In **Browse** or **Search**, select an item and choose **Remove from library…** above its preview. The confirmation lists every affected account.
 
