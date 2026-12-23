@@ -190,6 +190,16 @@ pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String 
 
 /// The checked reply, or every problem the model has to repair.
 pub fn validate(reply: &str, request: &Request) -> Result<Checked, Vec<String>> {
+    check(reply, request, false)
+}
+
+/// The checked reply when no attempt is left. A verdict with bad evidence
+/// becomes uncertain, so it does not cost the item its other verdicts.
+pub fn settle(reply: &str, request: &Request) -> Result<Checked, Vec<String>> {
+    check(reply, request, true)
+}
+
+fn check(reply: &str, request: &Request, last: bool) -> Result<Checked, Vec<String>> {
     let reply: Reply = reply_json(reply)
         .ok_or_else(|| "the reply is too long or wrapped in other text".to_owned())
         .and_then(|json| serde_json::from_str(json).map_err(|error| error.to_string()))
@@ -229,7 +239,9 @@ pub fn validate(reply: &str, request: &Request) -> Result<Checked, Vec<String>> 
         }
         let checked = verdict(answer, request, position, &inputs, &media);
         let checked = checked.unwrap_or_else(|problem| {
-            problems.push(format!("{}: {problem}", answer.claim));
+            if !last {
+                problems.push(format!("{}: {problem}", answer.claim));
+            }
             Verdict::Uncertain
         });
         verdicts[position] = Some((checked, answer.reason.trim().to_owned()));
@@ -821,6 +833,20 @@ mod tests {
             check("people", "Alex", "correct", "Sam", 2, "A wall"),
             Verdict::Uncertain
         );
+    }
+
+    #[test]
+    fn the_last_attempt_keeps_the_verdicts_that_hold() {
+        let text = |verdicts: Value| reply(verdicts, json!([]), json!([]));
+        let bad = json!({"claim": "c1", "verdict": "remove", "clear": true, "reason": "r",
+            "evidence": [{"input": 0, "quote": "not there"}]});
+        let whole = text(json!([bad, keep("c2"), keep("c3")]));
+        assert!(validate(&whole, &request()).is_err());
+        let settled = settle(&whole, &request()).unwrap();
+        assert_eq!(settled.verdicts[0].0, Verdict::Uncertain);
+        assert_eq!(settled.verdicts[1].0, Verdict::Keep);
+        // A missing answer still fails the item.
+        assert!(settle(&text(json!([bad, keep("c2")])), &request()).is_err());
     }
 
     #[test]

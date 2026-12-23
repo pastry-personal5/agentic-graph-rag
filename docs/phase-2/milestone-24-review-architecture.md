@@ -61,7 +61,7 @@ Recheck eligibility and the frozen revisions before preparing a request and befo
 
 **Requests.** A photo uses one request. A video uses a parent task with one child per saved frame, using the existing `frame_key`. Each request carries one image and all of the item's claims. Attempts, the call limit, Stop and Resume work as they do for Describe frames. Publish nothing until every frame has a valid reply. Add a `Call::Review` variant and treat an unknown outcome as spent, as the other image calls do.
 
-**Reply.** Require a short description of what the image shows, one answer per supplied claim, and optional additions and merges, each with a reason and evidence. Reject the reply when a claim is missing or repeated, a handle is unknown, or two operations contradict each other. Repair within the existing three attempts per task. Keep the prompt in `assets/prompts/review_claims.yaml`.
+**Reply.** Require a short description of what the image shows, one answer per supplied claim, and optional additions and merges, each with a reason and evidence. Reject the reply when a claim is missing or repeated, a handle is unknown, or two operations contradict each other. Repair within the existing three attempts per task. After the last one, a verdict whose evidence still fails is left uncertain and the others count. Keep the prompt in `assets/prompts/review_claims.yaml`.
 
 ### Verdicts
 

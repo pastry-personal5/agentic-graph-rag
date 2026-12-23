@@ -80,12 +80,14 @@ The review also led to neutral names in place of filenames.
 
 Checked on 2026-12-24.
 
-- `make check`: pass, 17 suites.
-- All 20 database suites together: 48 tests pass and 2 fail. `db-init` (`fixture_tests.rs:190`) found the vector index ready earlier than it expects. `db-index` (`tests/index.rs:155`) got no page of similar photos. Each then passed five of five runs alone, which points to timing under parallel load. The cause is not proven. `db-init` asserts that a new vector index is not ready yet, which is a race in the test itself. The code that `db-index` tests is unchanged.
+- `make check` on the final code: pass, 540 tests in 17 suites.
+- The nine database suites that read or write findings pass on the final code, with 24 tests. Before the branch review, all 20 database suites together: 48 tests pass and 2 fail. `db-init` (`fixture_tests.rs:190`) found the vector index ready earlier than it expects. `db-index` (`tests/index.rs:155`) got no page of similar photos. Each then passed five of five runs alone, which points to timing under parallel load. The cause is not proven. `db-init` asserts that a new vector index is not ready yet, which is a race in the test itself. The code that `db-index` tests is unchanged.
 - `db-upgrade` failed once earlier with a permission error while it walked a library folder that Neo4j was writing to (`crates/platform/src/files.rs`), and passed in every later run.
-- `make test-focused SUITES=live-omlx`: 5 pass. The review corrected a dog to a cat in the photo, removed the elephant from the video, kept its dog, and used no metered call.
-- **Native.** A Peekaboo walkthrough of the debug app in the background, on a disposable library filled by that live review: setup, history, results, evidence, **Show in Browse**, **View change**, undo of one change and of the whole review, and **Review…** from Browse. It found that a history row could not be opened through accessibility, which was fixed. The shared setup, navigation, settings and restart cases also pass.
-- **Not checked natively:** scrolling, keyboard use, **View change** in Traverse, the entry in Search, and a review started from the window. Their QML tests pass.
+- **Live review.** One photo and one two-frame video with four wrong and four true findings, run eight times on local oMLX with the last prompt. No true finding changed, and no metered call was used. Of 32 wrong findings, 31 were corrected, removed or marked uncertain, and a wrong activity was missed once. An earlier run left the photo unreviewed after three misquoted replies. Now only the misquoted finding is left uncertain. The live test requires the true findings to stay and the wrong objects to lose their trust, and it only prints the wrong activities.
+- One live run turned "stands" into "stands in profile". More detail no longer counts as a correction.
+- The live Describe test for a brand label (`describe.rs:516`) failed in 3 of the last 10 runs of the suite. It does not use Review, and this milestone does not change its prompt or code.
+- **Native.** A Peekaboo walkthrough of the debug app in the background, on a disposable library filled by that live review: setup, history, results, evidence, **Show in Browse**, **View change**, undo of one change and of the whole review, and **Review…** from Browse. The complete walkthrough passed again after the branch review. It found that a history row could not be opened through accessibility, which was fixed. The shared setup, navigation, settings and restart cases also pass.
+- **Not checked natively:** scrolling, keyboard use, **View change** in the **Shows** card, which needs scrolling, **View change** in Traverse, the entry in Search, and a review started from the window. Their QML tests pass.
 - **Open:** the Themes, web evidence and shortcut registry checks, until P2-M20, P2-M21 and P2-M23 land.
 
 ## Validation

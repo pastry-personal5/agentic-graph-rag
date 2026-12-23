@@ -108,10 +108,12 @@ pub(crate) fn publish(
                  WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result",
                 json!({"key": lease.task.key(), "feedback": feedback.to_string()}),
             )?;
-        } else {
-            *failure = fail(tx, job_id, id, FailureCause::InvalidResponse)?;
+            return used(tx);
         }
-        return used(tx);
+        if review::settle(reply, &item.request(image)).is_err() {
+            *failure = fail(tx, job_id, id, FailureCause::InvalidResponse)?;
+            return used(tx);
+        }
     }
     tx.run(
         "MATCH (t:AGRTask {key: $key}) SET t.state = 'done', t.photo_stage = $attempt
@@ -164,8 +166,8 @@ fn replies(tx: &Transaction<'_>, lease: &Lease, item: &Item) -> Result<Option<Re
         let Some((_, attempt, answer)) = rows.iter().find(|(frame, ..)| **frame == ordinal) else {
             return Ok(None);
         };
-        // It was valid when it was staged, unless the app changed since.
-        let checked = review::validate(
+        // It passed when it was staged, unless the app changed since.
+        let checked = review::settle(
             answer["reply"].as_str().unwrap_or_default(),
             &item.request(image),
         )
