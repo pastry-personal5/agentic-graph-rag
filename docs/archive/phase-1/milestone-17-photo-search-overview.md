@@ -13,7 +13,7 @@ Plan: [Architecture](milestone-17-photo-search-architecture.md)
 - Require every word in a multiword query. The words can appear in any order and in different fields. Rank by relevance, giving title matches the most weight. Break ties by newest capture date.
 - Reuse the Browse bulk removal confirmation and queued removal for selected Search results.
 - Measure text search on a synthetic library of approximately 100,000 items. Add an index in M17 if the existing schema cannot meet the response target.
-- Proceed with M17 while the [M16 native acceptance rerun](../../phase-2/milestone-18-video-descriptions-and-evidence-overview.md#implementation-evidence) remains open.
+- Proceed with M17 while the [M16 native acceptance rerun](../phase-2/milestone-18-video-descriptions-and-evidence-overview.md#implementation-evidence) remains open.
 - Compare `Wuliangye`, `Woman`, and `Tea` in the app and Google Photos. The app passes when the expected photo is reachable anywhere in the results for each query. Record Google Photos outcomes for comparison. On 2026-12-19 the owner deferred this comparison to [P1-M64](../../phase-2/phase-2.md#p2-m28--version-100-acceptance).
 
 ## Scope

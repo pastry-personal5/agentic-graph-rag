@@ -84,11 +84,11 @@ Verified on the target Mac that Settings opens with defaults, removes the legacy
 
 ### P2-M18 — Video Descriptions and Evidence
 
-Status: Active
+Status: Done
 
-Finish the blocked native Takeout Import, Analyze, and Browse walkthrough with a synthetic clip and the qualified oMLX backend. Check progress, Problems, timestamps, selection refresh, and minimum-width rendering.
+Described Takeout videos from up to eight opening frames and showed the supporting timestamps beside their findings in Browse. Qualified Import, Analyze, Browse, reanalysis and Settings status on the target Mac with synthetic clips and local oMLX.
 
-[Overview](milestone-18-video-descriptions-and-evidence-overview.md) · [Architecture](milestone-18-video-descriptions-and-evidence-architecture.md)
+[Overview](../archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md) · [Closeout evidence](../archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md#native-closeout) · [Architecture](../archive/phase-2/milestone-18-video-descriptions-and-evidence-architecture.md)
 
 ### P2-M19 — Status
 

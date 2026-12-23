@@ -2,7 +2,7 @@
 
 Status: Done
 
-Add read-only neighborhood and evidence queries to the existing library reader and mount **Traverse** in the main window. The qualified renderer presents a bounded subgraph and a synchronized Relationships list. The plan builds on [Analyze](milestone-15-analyze-architecture.md), [video evidence](../../phase-2/milestone-18-video-descriptions-and-evidence-architecture.md), [Search](milestone-17-photo-search-architecture.md), and the existing viewer order. The owner chose to complete M19 before [visual similarity (M18)](milestone-18-visual-similarity-architecture.md).
+Add read-only neighborhood and evidence queries to the existing library reader and mount **Traverse** in the main window. The qualified renderer presents a bounded subgraph and a synchronized Relationships list. The plan builds on [Analyze](milestone-15-analyze-architecture.md), [video evidence](../phase-2/milestone-18-video-descriptions-and-evidence-architecture.md), [Search](milestone-17-photo-search-architecture.md), and the existing viewer order. The owner chose to complete M19 before [visual similarity (M18)](milestone-18-visual-similarity-architecture.md).
 
 ## Runtime boundaries and graph projection
 

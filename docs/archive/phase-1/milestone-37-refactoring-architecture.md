@@ -168,7 +168,7 @@ These walkthroughs check the delivered contracts against the next planned featur
   - Input preparation and reply parsing follow the [Describe workflow](../../../crates/workflows/src/describe.rs) `prepare` and the [photo text contract](../../../crates/domain/src/photo_text.rs) `texts` pattern.
   - Atomic pair publication goes next to photo publication in [describe.rs](../../../crates/library/src/describe.rs).
   - Evidence spans reuse the byte-span validation in the core [evidence](../../../crates/domain/src/evidence.rs) module.
-- The [P1-M16 plan](../../phase-2/milestone-18-video-descriptions-and-evidence-architecture.md) uses these module paths.
+- The [P1-M16 plan](../phase-2/milestone-18-video-descriptions-and-evidence-architecture.md) uses these module paths.
 
 **Review and follow-up jobs (P1-M25, P1-M26).**
 - A new queued kind adds a `jobs::Kind` and `Payload` variant in the core. It also adds one match arm each in `Runner::run` and `Runner::source_ready` in the [workflow runner](../../../crates/workflows/src/runner.rs), and its own runner module following the [Analyze runner](../../../crates/workflows/src/analyze/runner.rs).

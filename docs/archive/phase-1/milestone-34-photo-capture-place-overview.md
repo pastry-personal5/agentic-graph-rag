@@ -12,7 +12,7 @@ Plan: [Architecture](milestone-34-photo-capture-place-architecture.md) · [M14 G
 - Keep a persistent, geography-aware cache with a hard 128 GB limit per library. Reuse verified place boundaries across photos to reduce Geoapify requests.
 - Read the API key from `GEOAPIFY_API_KEY` first, then `config.backend.geoapify.api_key` in `config/global_config.yaml`. The file and field match the existing private configuration.
 - Save the title and description from the existing Describe request. Add a place when the verified photo supplies usable embedded GPS and the lookup returns a usable result. [Product behavior](../../product-behavior.md#owner-approved-constraints)
-- On 2026-12-19 the owner made Takeout sidecar GPS eligible as well. P1-M16 plans that change, and this milestone records the embedded-only behavior it shipped with. [P1-M16 owner decisions](../../phase-2/milestone-18-video-descriptions-and-evidence-overview.md#owner-decisions)
+- On 2026-12-19 the owner made Takeout sidecar GPS eligible as well. P1-M16 plans that change, and this milestone records the embedded-only behavior it shipped with. [P1-M16 owner decisions](../phase-2/milestone-18-video-descriptions-and-evidence-overview.md#owner-decisions)
 - If a required lookup is blocked, save the valid title and description with the place pending, then automatically set the job to **Stopped**. Keep a checkpoint so the owner can select **Resume** later and finish the lookup without generating the texts again.
 
 ## Scope

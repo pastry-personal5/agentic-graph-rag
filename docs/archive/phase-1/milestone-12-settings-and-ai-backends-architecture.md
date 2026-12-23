@@ -47,7 +47,7 @@ alt-ai decides whether a backend can carry a task's request. The app records tha
 | Task | Codex | Claude Code | Qwen Code ACP | Ollama - Local |
 |---|---|---|---|---|
 | Photo title, photo description, review graph triples | Text followed by one `image/png` part, JSON Schema output | Unsupported. alt-ai's Claude Code connector has no image input path. | Text followed by one `image/png` part; alt-ai's Qwen ACP connector is text-only | Text followed by one `image/png` part, with text output that the app validates |
-| Video title, video description | Waits for [P1-M16](phase-1.md#p1-m16--video-descriptions-and-evidence) to define the frame shape. The owner subsequently chose [up to eight opening frames](../../phase-2/milestone-18-video-descriptions-and-evidence-overview.md#owner-decisions). | Waits for P1-M16, as the owner chose for every backend | Waits for P1-M16 | Waits for P1-M16 |
+| Video title, video description | Waits for [P1-M16](phase-1.md#p1-m16--video-descriptions-and-evidence) to define the frame shape. The owner subsequently chose [up to eight opening frames](../phase-2/milestone-18-video-descriptions-and-evidence-overview.md#owner-decisions). | Waits for P1-M16, as the owner chose for every backend | Waits for P1-M16 | Waits for P1-M16 |
 | Build graph triples, answer questions | Text with JSON Schema output | Text with JSON Schema output | Text output that the app validates | Text output that the app validates |
 
 These shapes match the scopes qualified on 2026-12-16 by [alt-ai P4-M1](https://github.com/pastry-personal5/alt-ai):

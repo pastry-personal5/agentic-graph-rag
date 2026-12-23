@@ -2,7 +2,7 @@
 
 Status: Planned
 
-Generate a title and description when foreground Update library encounters a video whose Google Photos rendition can be verified. This is the follow-up specified in the [owner's video decisions](milestone-18-video-descriptions-and-evidence-overview.md#owner-decisions).
+Generate a title and description when foreground Update library encounters a video whose Google Photos rendition can be verified. This is the follow-up specified in the [owner's video decisions](../archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md#owner-decisions).
 
 [Architecture](milestone-26-live-video-descriptions-architecture.md) · [Phase 2](phase-2.md#p2-m26--live-video-descriptions)
 

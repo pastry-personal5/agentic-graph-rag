@@ -6,6 +6,8 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-23 — Completed P2-M18 with a native Import, Analyze and Browse walkthrough on synthetic clips. The plan review corrected the request-path, preparation-version and Browse refresh descriptions. Video analysis now rejects people citations from coordinated absence lists, and Settings reports supported tasks and unavailable workflows accurately. [Closeout evidence](../archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md#native-closeout)
+
 - 2026-12-23 — Reviewed the P2-M20 plans against the current claim, correction, search and Browse code. Defined theme membership by finding label, since Analyze gives most findings their own graph node, and added correction rules, bounded reads, a measurement gate, interface states and delivery order. The owner approved all seven design decisions, including keeping text and visual matches out of theme results, which replaces the earlier plan to show them as tentative. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions) · [Architecture](milestone-20-theme-browser-architecture.md)
 
 - 2026-12-22 — Reviewed the P2-M5 plans against the app and alt-ai 6.1.0 release source. Specified capability discovery limits, inheritance and profile migration, actual frame request shapes and Import call estimates, the 2,180-pixel recipe and byte budgets, and cross-version manifest/provenance recovery. [Architecture](milestone-05-media-describe-architecture.md) · [Completion checklist](milestone-05-media-describe-overview.md#completion-checklist)
