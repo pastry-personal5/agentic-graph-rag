@@ -46,6 +46,7 @@ Use the suite runner from the repository root. `make test-list` prints the canon
 | `make test-quick EXCLUDE=evidence` | Omit the evidence tests from the core aggregate explicitly. |
 | `make test-changed BASE=HEAD` | Choose suites from staged, unstaged and new files. The report includes path-to-suite reasons. Shared or unknown paths expand coverage. |
 | `make test-automated` | All ordinary Rust tests and Qt Quick suites, including the loopback browser. |
+| `make test-focused SUITES=native` | Drive the real app with Peekaboo. Needs an unlocked macOS session. [Scripted native suites](#scripted-native-suites) |
 | `make test-full` | Ordinary automated suites and the deterministic disposable Neo4j integration scenarios. |
 | `make check` | Rust formatting, Clippy, documentation links, module boundaries and `test-automated`. |
 | `make check-docs` / `make check-boundaries` | Independent documentation validation, or the crate layer check against Cargo metadata. |
@@ -133,15 +134,60 @@ The media files in `tests/fixtures` are synthetic. `tests/fixtures/recorded` hol
 
 ## GUI verification with Peekaboo
 
-After changing QML layouts, bindings, or UI state, run the automated tests and use Peekaboo to verify the affected behavior in the macOS app. Use it for rendered appearance and interactions that depend on native windows or menus. [Peekaboo skill](../.agents/skills/peekaboo/SKILL.md) · [GUI acceptance checks](ux-gui.md#gui-acceptance-checks)
+After changing QML layouts, bindings, or UI state, run the automated tests, then the scripted native suites, then check by hand only what they don't cover. Use Peekaboo for rendered appearance and interactions that depend on native windows or menus. [Peekaboo skill](../.agents/skills/peekaboo/SKILL.md) · [GUI acceptance checks](ux-gui.md#gui-acceptance-checks)
 
-If the CLI reports a capture or input permission problem, compare its hosts with `peekaboo bridge status --verbose --json` and `peekaboo permissions status --all-sources --json`. Check permissions on the host that runs the operation.
+### Scripted native suites
 
-1. **Launch and target the app.** Run `cargo run &` or launch the rebuilt `.app` with synthetic data. Identify the app's PID and poll `peekaboo window list --pid "$APP_PID" --json` until the intended window appears. Resolve the ID of each new window or dialog before interacting.
-2. **Inspect before acting.** Set `CAPTURE_DIR=$(mktemp -d)` and run `peekaboo see --window-id "$WINDOW_ID" --fresh --path "$CAPTURE_DIR/window.png" --json`. Inspect the screenshot and use the accessibility tree to find controls. In P2-M28, also check that interactive controls expose a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
-3. **Exercise the change.** Prefer background input using element IDs and a fresh snapshot, such as `peekaboo click --on "$ELEMENT_ID" --snapshot "$SNAPSHOT_ID"`. Confirm field focus with a fresh snapshot before typing. For custom canvas or shader content without an accessible target, use window-relative coordinates from a fresh screenshot of that exact window. Use foreground input only when authorized and needed.
-4. **Verify the result.** Capture again after each action and compare the layout, focus, and state with the expected result. A dispatched action may have changed the UI even if Peekaboo could not confirm it. Observe the window before retrying, and record any checks that remain unverified.
-5. **Clean up.** Even if verification fails, quit only the app instance you launched. Never use a name-wide `pkill`.
+`make test-focused SUITES=native` builds the app, starts it on a disposable library and drives it in the background. You can keep using the Mac, because the app never takes focus and works while other windows cover it. The suites share one app, so running the group costs one startup. Each suite also runs alone.
+
+| Suite | Covered behavior |
+| --- | --- |
+| `native-setup` | First launch initializes an empty library through the setup prompt. |
+| `native-navigation` | Each sidebar destination opens its page, with a screenshot of each. |
+| `native-settings` | Settings opens as its own window and keeps its category when reopened. |
+| `native-restart` | Quitting and relaunching opens the library without setup and restores the window frame and sidebar. |
+
+The suites run only when named. They need an unlocked macOS session and Peekaboo's Screen Recording and Accessibility permissions, so `make check`, `test-full` and `test-changed` leave them out. Screenshots, `native-session.log` and the report are saved in the run's `target/test-runs/run-*` directory. Look at the screenshots, because the suites check controls and not appearance.
+
+A `blocked` result names the missing prerequisite. Fix it, or ask the owner to, and rerun. A `failed` result means the build broke or the app didn't reach the expected state. Read the log and `native-timeout.png` or `native-*-failed.png` before rerunning. Don't rerun a failure until it passes.
+
+In Claude Code, give the exact `make` command to the `test-runner` agent, without a `model`, and tell it to use a Bash timeout of 600000 ms. The default timeout can end the run early.
+
+### Checks the suites don't cover
+
+Don't write new shell commands to launch the app, find windows or wait. Use the [native helper](../scripts/test_native.py), which handles the timing problems listed below and cleans up after itself. Save the script outside the repository, and put related checks in one script so that they share one app.
+
+```python
+import sys, tempfile
+sys.path.insert(0, "scripts")
+from test_native import MAIN, NativeApp
+
+directory = tempfile.mkdtemp()
+with NativeApp(directory) as app:
+    app.click(MAIN, "open_import", lambda: app.selected(MAIN, "open_import"))
+    print(sorted(app.controls(MAIN)))
+    app.capture(MAIN, "import")
+print(directory)
+```
+
+Follow these rules, with the helper or with the CLI:
+
+1. **Use disposable data.** Never point a check at the owner's library.
+2. **Name controls by QML `objectName`.** It is the last part of the accessibility `identifier`. If a control has none, add one in QML. Peekaboo's `elem_N` IDs are valid only for the snapshot that returned them.
+3. **Name windows by exact title.** The window list can be empty while the app starts, or begin with an untitled placeholder.
+4. **Wait for a state, not for a time.** Poll for the control or window you need. Don't use a fixed `sleep`.
+5. **Retry reads freely, and clicks only when nothing was sent.** Repeat a click at once if the reply has `mutation_dispatched: false`, using a new snapshot. Otherwise observe the window, because the click may have worked. Peekaboo reports successful Qt clicks as `dispatched_unverified`.
+6. **Stay in the background.** A normally launched app stops drawing when other windows cover it and ignores commands while it is inactive. The helper loads [a small library](../scripts/test_native_background.m) into its own app to prevent both. It therefore can't test activation, switching between apps or the visible menu bar, so check those by hand.
+7. **Ask for foreground input early.** Scrolling, dragging, shortcuts, menus and app switching can need the real mouse and keyboard. As soon as you know a check needs them, ask the owner one short question with a yes or no choice. In Claude Code, use `AskUserQuestion`. Name the checks, say how long you will use the mouse and keyboard, and cover every foreground check in that one question. Continue the background checks first if any remain.
+   - **Yes** covers only the checks you named, in the app you started with disposable data. Use a normally launched app for activation and menu checks. Tell the owner when you finish.
+   - **No, or no answer:** don't use `--foreground`. Record the checks as unverified.
+8. **Look at every screenshot.** With a normally launched app, a screenshot can show an old frame even when the accessibility tree is current.
+9. **Quit only the app you started.** Never use a name-wide `pkill`.
+10. **Turn a repeated check into a suite.** Add a function to `CASES` in the helper when a check will be needed again and an offscreen Qt Quick test can't make it. It becomes `native-<name>` automatically. Add it to the table above.
+
+For custom canvas or shader content without an accessible control, use window-relative coordinates from a fresh screenshot of that exact window. In P2-M28, also check that interactive controls have a meaningful `Accessible.name` and the correct `Accessible.role`. Set them explicitly where Qt defaults fall short.
+
+If Peekaboo reports a permission problem, compare its hosts with `peekaboo bridge status --verbose --json` and `peekaboo permissions status --all-sources --json`. Check permissions on the host that runs the operation. Record any check that remains unverified.
 
 ## Documentation
 

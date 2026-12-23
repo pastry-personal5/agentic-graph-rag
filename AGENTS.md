@@ -26,7 +26,12 @@ Run existing Qt Quick tests using the [project validation commands](docs/contrib
 
 ## UI testing and visual verification with Peekaboo
 
-After changing QML layouts, bindings, or UI state, follow the [GUI verification workflow](docs/contribution-guide.md#gui-verification-with-peekaboo).
+After changing QML layouts, bindings, or UI state, follow the [GUI verification workflow](docs/contribution-guide.md#gui-verification-with-peekaboo):
+
+- Run `make test-focused SUITES=native` first and look at its screenshots.
+- For anything the suites don't cover, use the helper in `scripts/test_native.py` and follow the [rules for manual checks](docs/contribution-guide.md#checks-the-suites-dont-cover). Don't write new launch, wait or retry commands.
+- If a check needs the real mouse or keyboard, ask the owner right away with one short yes or no question that covers all such checks. Don't use `--foreground` without a yes, and don't skip the check without asking.
+- Report `blocked` and `failed` results as they are. Don't rerun a failure until it passes.
 
 ## Documentation
 

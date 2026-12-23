@@ -4,7 +4,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_suites as suites
 
@@ -122,6 +122,90 @@ class Neo4jStart(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     with test_neo4j.disposable_neo4j(None):
                         pass
+
+
+class Native(unittest.TestCase):
+    """The Peekaboo suites' selection and retry rules, with a scripted Peekaboo."""
+
+    def setUp(self):
+        import test_native
+        self.native = test_native
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.app = test_native.NativeApp(directory.name)
+        self.app.process = Mock(pid=1, **{"poll.return_value": None})
+        self.app.log = Mock()
+        self.clicks = []
+        for patcher in (patch.object(test_native, "peekaboo", self.peekaboo), patch.object(test_native, "POLL", 0),
+                        patch.object(test_native, "CAPTURE_SECONDS", 0),
+                        patch.object(test_native, "preflight")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def peekaboo(self, *arguments):
+        if arguments[:2] == ("window", "list"):
+            return {"data": {"windows": [{"window_title": "", "window_id": 1}, {"window_title": "Main", "window_id": 2}]}}
+        if arguments[0] == "see":
+            self.assertIn(2, arguments)
+            return {"data": {"snapshot_id": "s", "ui_elements": [{"identifier": "Main_QMLTYPE_9.go", "id": "elem_1", "is_enabled": True}]}}
+        self.clicks.append(arguments)
+        return self.replies.pop(0)
+
+    def test_runs_only_when_named(self):
+        for group in ("automated", "full", "quick", "desktop", "integration"):
+            self.assertFalse(set(suites.NATIVE) & set(suites.expand(group)))
+        self.assertFalse(set(suites.NATIVE) & set(suites.select_paths(["qml/MainWindow.qml", "scripts/test_native.py"])[0]))
+        self.assertEqual(suites.expand("native"), list(suites.NATIVE))
+
+    def test_click_repeats_only_when_it_never_reached_the_app(self):
+        refused, sent = ({"outcome": {"mutation_dispatched": value}} for value in (False, True))
+        self.replies = [refused, sent]
+        self.app.click("Main", "go", lambda: True)
+        self.assertEqual(len(self.clicks), 2)
+        for reply in (sent, {"success": False, "error": {"message": "timed out"}}):
+            self.clicks.clear()
+            self.replies = [reply]
+            with self.assertRaises(AssertionError):
+                self.app.click("Main", "go", lambda: False, timeout=0)
+            self.assertEqual(len(self.clicks), 1)
+        self.replies = [refused] * self.native.CLICK_ATTEMPTS
+        with self.assertRaises(RuntimeError):
+            self.app.click("Main", "go", lambda: True)
+
+    def test_broken_build_fails_with_its_output(self):
+        with self.assertRaisesRegex(AssertionError, "(?s)failed with 3.*synthetic compile error"):
+            self.app.build(sys.executable, "-c", "print('synthetic compile error'); raise SystemExit(3)")
+
+    def test_screenshot_is_retried(self):
+        def flaky(*arguments):
+            if arguments[0] == "see":
+                attempts.append(1)
+                if len(attempts) == 2:
+                    arguments[-1].write_bytes(b"png")
+            return self.peekaboo(*arguments) if arguments[0] == "window" else {}
+        attempts = []
+        with patch.object(self.native, "peekaboo", flaky), patch.object(self.native, "CAPTURE_SECONDS", 5):
+            self.assertEqual(self.app.capture("Main", "shot").read_bytes(), b"png")
+        self.assertEqual(len(attempts), 2)
+
+    def test_wait_stops_when_the_app_exits(self):
+        self.app.process.poll.return_value = 3
+        with self.assertRaisesRegex(AssertionError, "exited"):
+            self.app.wait("anything", lambda: True)
+
+    def test_missing_prerequisite_blocks_and_failure_discards_the_app(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(suites, "ROOT", Path(directory)):
+            run = suites.Run(False, set())
+            for error, status in ((RuntimeError("locked"), "blocked"), (AssertionError("wrong"), "failed")):
+                with patch.object(suites.NativeApp, "__enter__", side_effect=error):
+                    self.assertEqual(run.run_suite("native-setup")[0]["status"], status)
+            app = Mock()
+            app.__enter__ = Mock(return_value=app)
+            with patch.object(suites, "NativeApp", return_value=app), \
+                 patch.dict(suites.CASES, setup=Mock(side_effect=AssertionError("wrong"))):
+                self.assertEqual(run.run_suite("native-setup")[0]["status"], "failed")
+            app.close.assert_called_once()
+            self.assertIsNone(run.native)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import threading
 import time
 from functools import cache
 
+from test_native import CASES, MAIN, NativeApp
 from test_neo4j import disposable_neo4j
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +57,7 @@ class Suite:
     package: str | None = None
 
 
-# Native selectors are case names (Neo4j), test prefixes (Rust), or QML files.
+# Native selectors are case names (Neo4j, Peekaboo), test prefixes (Rust), or QML files.
 SUITES = {
     "core": Suite("core", ("",), ("crates/",), "Rust only"),
     "queue": Suite("core", ("jobs::",), ("crates/domain/src/jobs/",), "Rust only"),
@@ -123,9 +125,14 @@ SUITES["live-ollama"] = Suite("live-db", ("disposable_neo4j_checks_ollama_photo_
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
 SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")
 
+# These drive the visible desktop, so they run only when named: no paths select them.
+for case in CASES:
+    SUITES[f"native-{case}"] = Suite("native", (case,), (), "Peekaboo, unlocked macOS session, fresh disposable Neo4j")
+
+NATIVE = tuple(name for name, suite in SUITES.items() if suite.level == "native")
 QML = tuple(name for name, suite in SUITES.items() if suite.level == "qml")
 DB = tuple(name for name, suite in SUITES.items() if suite.level in ("database", "upgrade") and name not in ("db-receipts", "db-import-repair"))
-GROUPS = {"quick": ("core",), "desktop": QML + ("browser",), "integration": DB,
+GROUPS = {"quick": ("core",), "desktop": QML + ("browser",), "integration": DB, "native": NATIVE,
           "automated": ("core", "rust-desktop") + QML + ("browser",),
           "full": ("core", "rust-desktop") + QML + ("browser",) + DB}
 
@@ -209,6 +216,33 @@ class Run:
         # Set on Ctrl-C so running suites stop before their next scenario.
         self.stopping = threading.Event()
         self.cargo = os.environ.get("CARGO", "cargo")
+        self.native = None
+
+    def close(self):
+        if self.native:
+            self.native, session = None, self.native
+            session.close()
+
+    def run_native(self, case, log, failures):
+        """Run one case in the app that selected native suites share."""
+        try:
+            if self.native is None:
+                self.native = NativeApp(self.directory).__enter__()
+            CASES[case](self.native)
+            log.write(b"test result: ok. 1 passed; 0 failed; 0 ignored;\n")
+            return 0
+        except BaseException as error:
+            # The next suite starts from a fresh app instead of this one's leftovers.
+            if self.native and isinstance(error, AssertionError):
+                self.native.capture(MAIN, f"native-{case}-failed")
+            self.close()
+            if not isinstance(error, (AssertionError, KeyError)):
+                raise
+            text = f"{type(error).__name__}: {error}"
+            log.write(f"{text}\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n".encode())
+            failures.append({"command": ["make", "test-focused", f"SUITES=native-{case}"],
+                             "excerpt": f"{text}\n  screenshots and native-session.log: {self.directory}"})
+            return 1
 
     def cargo_command(self, level, selector="", ignored=False, package=None):
         command = [self.cargo, "test", "--quiet"]
@@ -325,6 +359,9 @@ class Run:
                             command = [sys.executable, "tests/viewer_server.py", *command]
                         commands.append(command)
                         result = self.execute(command, log, failures, dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen")))
+                    elif suite.level == "native":
+                        commands.append(["native", selector])
+                        result = self.run_native(selector, log, failures)
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
@@ -385,6 +422,8 @@ class Run:
 def main():
     os.chdir(ROOT)
     os.umask(0o077)
+    # A timed-out caller sends SIGTERM; clean up servers and apps as Ctrl-C does.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("list", "quick", "focused", "changed", "full"))
     parser.add_argument("--suites", default="")
@@ -424,17 +463,20 @@ def main():
     if excluded:
         print("Excluded:", ", ".join(sorted(excluded)), flush=True)
     results = []
-    for names, parallel in phases(selected):
-        if parallel:
-            done = runner.run_phase(names, args.jobs)
-            results += [result for result, _ in done]
-            for _, text in done:
-                print(text, flush=True)
-        else:
-            for name in names:
-                result, text = runner.run_phase([name], 1)[0]
-                results.append(result)
-                print(text, flush=True)
+    try:
+        for names, parallel in phases(selected):
+            if parallel:
+                done = runner.run_phase(names, args.jobs)
+                results += [result for result, _ in done]
+                for _, text in done:
+                    print(text, flush=True)
+            else:
+                for name in names:
+                    result, text = runner.run_phase([name], 1)[0]
+                    results.append(result)
+                    print(text, flush=True)
+    finally:
+        runner.close()
     report = runner.directory / "report.json"
     report.write_text(json.dumps({"mode": args.mode, "selected": selected, "omitted": omitted,
                                   "selection_reasons": reasons, "results": results}, indent=2) + "\n")
