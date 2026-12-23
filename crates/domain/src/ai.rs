@@ -518,6 +518,25 @@ mod tests {
     }
 
     #[test]
+    fn a_new_backend_type_drops_the_old_types_effort() {
+        let mut preferences = Preferences::default();
+        preferences.put_backend(codex("a", "main"));
+        preferences.assign(Task::Answer, "a");
+        preferences.set_model(Task::Answer, "gpt-5.6-luna", None);
+        preferences.set_effort(Task::Answer, Effort::ExtraHigh);
+        let claude = preferences.backends[0].with_kind(Kind::ClaudeCode);
+        preferences.put_backend(claude);
+        assert_eq!(candidate(&preferences, Task::Answer).unwrap().effort, None);
+        // An assignment migrated from schema 6 can hold one that was never explicit.
+        preferences
+            .assignments
+            .get_mut(&Task::Answer)
+            .unwrap()
+            .effort = Some(Effort::Medium);
+        assert_eq!(candidate(&preferences, Task::Answer).unwrap().effort, None);
+    }
+
+    #[test]
     fn task_thinking_overrides_the_shared_backend_and_inheritance_can_be_restored() {
         let mut preferences = Preferences::default();
         let mut backend = Backend::new("local".into(), Kind::Omlx);

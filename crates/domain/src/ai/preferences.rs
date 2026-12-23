@@ -115,10 +115,19 @@ impl Preferences {
     }
 
     /// Adds or replaces a validated row. A new type or profile home clears its
-    /// grants and moves it to a new revision.
+    /// grants and moves it to a new revision. A new type also clears the
+    /// efforts of its assignments, which name levels of the old type.
     pub fn put_backend(&mut self, mut backend: Backend) {
         match self.backends.iter_mut().find(|row| row.id == backend.id) {
             Some(row) => {
+                if row.kind != backend.kind {
+                    for assignment in self.assignments.values_mut() {
+                        if assignment.backend.as_deref() == Some(&backend.id) {
+                            assignment.effort = None;
+                            assignment.effort_explicit = false;
+                        }
+                    }
+                }
                 if row.kind != backend.kind || row.profile_home != backend.profile_home {
                     backend.grants = Grants::default();
                     backend.revision = row.revision + 1;

@@ -175,6 +175,9 @@ pub async fn list_models(
     if backend.kind.has_home() && host.profile_home(&backend.profile_home).is_err() {
         return Err(ListError::InvalidProfile);
     }
+    if let Some(model) = backend.kind.pinned_model() {
+        return pinned_model(client, host, backend, model).await;
+    }
     let profile = host.profile(backend, PLACEHOLDER_MODEL);
     let trace = CallTrace::start(host, backend, "list_models", String::new);
     let result = client.list_models(&profile).await;
@@ -183,21 +186,72 @@ pub async fn list_models(
         alt_ai::Error::InvalidProfile => ListError::InvalidProfile,
         _ => ListError::Unavailable,
     })?;
-    Ok(models
+    let mut models: Vec<_> = models
         .into_iter()
         .map(|model| {
-            let mut descriptor = descriptor(backend.kind, model);
-            if backend.kind == Kind::Ollama {
-                descriptor.efforts = ollama_efforts(backend, &descriptor.id, false);
-                descriptor.local_efforts = Some(ollama_efforts(backend, &descriptor.id, true));
-            }
-            descriptor
+            descriptor(
+                backend.kind,
+                model.model,
+                model.display_name,
+                model.reasoning,
+            )
         })
-        .collect())
+        .collect();
+    if backend.kind == Kind::Ollama {
+        // Each probe blocks for up to three seconds, so run them together.
+        let probes: Vec<_> = models
+            .iter()
+            .map(|model| {
+                let (backend, id) = (backend.clone(), model.id.clone());
+                tokio::task::spawn_blocking(move || {
+                    [false, true].map(|local| ollama_efforts(&backend, &id, local))
+                })
+            })
+            .collect();
+        for (model, probe) in models.iter_mut().zip(probes) {
+            let [efforts, local] = probe.await.unwrap_or_default();
+            model.efforts = efforts;
+            model.local_efforts = Some(local);
+        }
+    }
+    Ok(models)
 }
 
-fn descriptor(kind: Kind, model: alt_ai::ModelInfo) -> ModelDescriptor {
-    let (mut efforts, default_effort) = match model.reasoning {
+/// The Claude listing names picker aliases such as `sonnet`. The capability
+/// report resolves the pinned full ID to its effort levels.
+async fn pinned_model(
+    client: &Client,
+    host: &Host,
+    backend: &Backend,
+    model: &str,
+) -> Result<Vec<ModelDescriptor>, ListError> {
+    let trace = CallTrace::start(host, backend, "list_models", String::new);
+    let result = client
+        .capabilities(&host.profile(backend, model), None)
+        .await;
+    trace.finish_result(&result, |_| "model_count=1".into());
+    let report = result.map_err(|error| match error {
+        alt_ai::Error::InvalidProfile => ListError::InvalidProfile,
+        _ => ListError::Unavailable,
+    })?;
+    if report.check.transport != alt_ai::StageStatus::Passed {
+        return Err(ListError::Unavailable);
+    }
+    Ok(vec![descriptor(
+        backend.kind,
+        model.into(),
+        None,
+        report.reasoning,
+    )])
+}
+
+fn descriptor(
+    kind: Kind,
+    id: String,
+    display_name: Option<String>,
+    reasoning: ModelReasoning,
+) -> ModelDescriptor {
+    let (mut efforts, default_effort) = match reasoning {
         ModelReasoning::Codex {
             supported, default, ..
         } => (
@@ -212,7 +266,7 @@ fn descriptor(kind: Kind, model: alt_ai::ModelInfo) -> ModelDescriptor {
             None,
         ),
         _ if kind == Kind::Omlx => {
-            let default = Effort::omlx_qwen4(&model.model, None);
+            let default = Effort::omlx_qwen4(&id, None);
             let efforts = default
                 .as_ref()
                 .map_or_else(Vec::new, |_| Effort::OMLX_QWEN4.to_vec());
@@ -220,14 +274,14 @@ fn descriptor(kind: Kind, model: alt_ai::ModelInfo) -> ModelDescriptor {
         }
         _ => (vec![], None),
     };
-    if kind == Kind::ClaudeCode && claude_off_supported(&model.model, &efforts) {
+    if kind == Kind::ClaudeCode && claude_off_supported(&id, &efforts) {
         efforts.push(Effort::Off);
     }
     efforts.sort();
     efforts.dedup();
     ModelDescriptor {
-        id: model.model,
-        display_name: model.display_name,
+        id,
+        display_name,
         efforts,
         local_efforts: None,
         default_effort,
@@ -604,6 +658,13 @@ pub async fn support_evidence(
             }
         };
         let version = report.check.provider_version.clone();
+        let failed = [
+            report.check.configuration,
+            report.check.transport,
+            report.check.authentication,
+            report.check.model,
+        ]
+        .contains(&alt_ai::StageStatus::Failed);
         if let Some(effort) = &effort {
             let permitted = match backend.kind {
                 Kind::Codex if explicit || *effort == Effort::Off => {
@@ -634,7 +695,12 @@ pub async fn support_evidence(
                 results.push((
                     task,
                     TaskSupport {
-                        support: Support::Unsupported(Unsupported::Incompatible),
+                        // A failed check reports no levels, which says nothing about the effort.
+                        support: if failed {
+                            Support::Unknown(Unknown::ObservationFailed)
+                        } else {
+                            Support::Unsupported(Unsupported::Incompatible)
+                        },
                         version,
                         formats: vec![],
                     },
@@ -647,15 +713,7 @@ pub async fn support_evidence(
         };
         let mut support = check(shape);
         let mut formats = Vec::new();
-        if task == Task::BuildTriples
-            && [
-                report.check.configuration,
-                report.check.transport,
-                report.check.authentication,
-                report.check.model,
-            ]
-            .contains(&alt_ai::StageStatus::Failed)
-        {
+        if task == Task::BuildTriples && failed {
             support = Support::Unknown(Unknown::ObservationFailed);
         } else if task == Task::VideoDescription {
             // Frames are always PNG.
@@ -1218,6 +1276,45 @@ done
         }
         assert!(!log.contains("gpt-5.6-luna"));
         assert!(!log.contains("codex home"));
+    }
+
+    #[test]
+    fn lists_the_pinned_claude_model_efforts_behind_a_picker_alias() {
+        let fixture = fixture();
+        let row = Backend::new("claude".into(), Kind::ClaudeCode);
+        let path = fixture.host.search_path[0].join("claude");
+        let control = r#"{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[{"value":"sonnet","resolvedModel":"claude-sonnet-4-6","supportedEffortLevels":["low","high"]}]}}}"#;
+        fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.334 (Claude Code)'; exit ;;\nauth) echo '{{\"loggedIn\":true}}'; exit ;;\nesac\nIFS= read -r line || exit 1\nprintf '%s\\n' '{control}'\ncat >/dev/null\n"
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        let client = fixture.host.client();
+        let models = block_on(list_models(&client, &fixture.host, &row)).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(Some(models[0].id.as_str()), Kind::ClaudeCode.pinned_model());
+        assert_eq!(models[0].efforts, [Effort::Off, Effort::Low, Effort::High]);
+
+        fs::write(&path, "#!/bin/sh\nexit 1\n").unwrap();
+        assert_eq!(
+            block_on(list_models(&client, &fixture.host, &row)),
+            Err(ListError::Unavailable)
+        );
+        let evidence = block_on(support_evidence(
+            &client,
+            &fixture.host,
+            &row,
+            &models[0].id,
+            &[(Task::Answer, Some(Effort::Off), true)],
+        ));
+        assert_eq!(
+            evidence[0].1.support,
+            Support::Unknown(Unknown::ObservationFailed),
+            "a failed check is not an incompatible effort"
+        );
     }
 
     #[test]

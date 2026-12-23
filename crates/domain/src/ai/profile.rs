@@ -174,7 +174,8 @@ pub fn candidate(preferences: &Preferences, task: Task) -> Result<Profile, WaitR
     };
     let effort = match backend.kind {
         Kind::Omlx if !explicit => Effort::omlx_qwen4(&model, assignment.effort.clone()),
-        Kind::Ollama if !explicit => None,
+        // A pinned model has no inherited effort, only one left by an earlier type.
+        Kind::Ollama | Kind::ClaudeCode if !explicit => None,
         _ => assignment.effort,
     };
     Ok(Profile {

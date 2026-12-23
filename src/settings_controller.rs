@@ -1031,9 +1031,7 @@ impl SettingsControllerRust {
             Some("default".to_owned())
         } else {
             candidate(&self.preferences, task)
-                .ok()
-                .and_then(|profile| profile.effort)
-                .or(assignment.effort.clone())
+                .map_or(assignment.effort.clone(), |profile| profile.effort)
                 .as_ref()
                 .map(Effort::code)
         };

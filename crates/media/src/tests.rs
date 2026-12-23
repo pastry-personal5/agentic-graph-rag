@@ -279,6 +279,21 @@ fn describe_uses_the_same_long_edge_across_backends_and_preserves_the_omlx_budge
     }
 }
 
+#[test]
+fn describe_keeps_the_displayed_shape_of_non_square_pixels() {
+    let directory = TempDirectory::new();
+    let source = directory.0.join("fax.bmp");
+    let mut bitmap = noisy_bitmap(3000, 2000);
+    // Pixels per meter: 204 by 98 dots per inch, as in a fax.
+    bitmap[38..42].copy_from_slice(&8031u32.to_le_bytes());
+    bitmap[42..46].copy_from_slice(&3858u32.to_le_bytes());
+    fs::write(&source, bitmap).unwrap();
+    let photo = render(&source, &[PhotoFormat::Jpeg], Kind::Omlx).unwrap();
+    let [width, height] = photo.dimensions;
+    assert_eq!(height, PHOTO_SIDE);
+    assert!((1569..=1573).contains(&width), "{width}");
+}
+
 // A deterministic 24-bit BMP with enough color variation to exceed the standard PNG budget.
 fn noisy_bitmap(width: u32, height: u32) -> Vec<u8> {
     let row = (width * 3).next_multiple_of(4);

@@ -398,8 +398,15 @@ extern "C" bool media_render_original(const char* path, uint8_t formats, bool al
                     if (!rendered_width || !rendered_height || std::max(rendered_width, rendered_height) > initial_side) {
                         return false;
                     }
-                    const size_t target_width = std::max<uint64_t>(1, (upright_width * side + longest / 2) / longest);
-                    const size_t target_height = std::max<uint64_t>(1, (upright_height * side + longest / 2) / longest);
+                    size_t target_width = std::max<uint64_t>(1, (upright_width * side + longest / 2) / longest);
+                    size_t target_height = std::max<uint64_t>(1, (upright_height * side + longest / 2) / longest);
+                    // Correct ImageIO's rounding only. It also applies the pixel aspect
+                    // ratio, and forcing the stored dimensions would stretch that image.
+                    if (std::abs(static_cast<double>(rendered_width) - target_width) > 1
+                        || std::abs(static_cast<double>(rendered_height) - target_height) > 1) {
+                        target_width = rendered_width;
+                        target_height = rendered_height;
+                    }
                     uint8_t tried = 0;
                     for (PhotoFormat format : {original, webp, png, jpeg}) {
                         if (!(formats & format) || (tried & format)) {
