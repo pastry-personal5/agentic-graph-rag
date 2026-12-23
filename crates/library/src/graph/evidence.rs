@@ -6,7 +6,7 @@ use agr_domain::graph::{
 };
 
 const CLAIM_RECORD: &str = "c {.id, .predicate, .origin, .effective, .rejected,
-    .provisional, .job_id, .attempt, .model, .prompt_version, .created_ms, value: coalesce(v.owner_name, v.text)}";
+    .provisional, .job_id, .attempt, .model, .prompt_version, .change, .created_ms, value: coalesce(v.owner_name, v.text)}";
 
 impl Browse {
     /// The inner None indicates a missing relationship. The outer None invalidates the read.
@@ -181,11 +181,12 @@ impl Browse {
         id: &str,
     ) -> Result<(Vec<ClaimRecord>, bool), Failure> {
         let rows = self.query(
-            "MATCH (:AGRMedia {id: $id})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective:true, rejected:true, origin:'owner'})
+            "MATCH (:AGRMedia {id: $id})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective:true, rejected:true})
+             WHERE c.origin IN ['owner', 'review']
              WITH DISTINCT c ORDER BY c.id LIMIT $limit
              OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              RETURN c {.id, .predicate, .origin, .effective, .rejected, .provisional,
-                       .job_id, .attempt, .model, .prompt_version, .created_ms,
+                       .job_id, .attempt, .model, .prompt_version, .change, .created_ms,
                        value:coalesce(v.owner_name,v.text), support: COLLECT {
                            MATCH (c)<-[:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(other)-[cite:AGR_CITES]->()
                            RETURN DISTINCT cite.quote AS quote ORDER BY quote LIMIT 8
@@ -233,7 +234,7 @@ impl Browse {
                  WHERE key > $after
                  ORDER BY key LIMIT $limit
                  RETURN [c {.id, .predicate, .origin, .effective, .rejected, .provisional, .job_id,
-                     .attempt, .model, .prompt_version, .created_ms, value:label,
+                     .attempt, .model, .prompt_version, .change, .created_ms, value:label,
                      unresolved:relation = 'AGR_UNRESOLVED_WITH', support: COLLECT {
                          MATCH (anchor:AGRClaim {id:$id})<-[l:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-
                                (same:AGRClaim)-[cite:AGR_CITES]->()
@@ -272,7 +273,7 @@ impl Browse {
              OPTIONAL MATCH (candidate)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              OPTIONAL MATCH (o:AGRObservation {key: version})-[:AGR_OBSERVED_IN]->(:AGRSource)-[:AGR_SOURCE_OF]->(source)
              OPTIONAL MATCH (g)-[span:AGR_OBSERVES]->(frame:AGRVideoFrame {media_id: source.id})<-[:AGR_SUPPORTED_BY]-(c)
-             WHERE field = 'observation' AND span.start <= start AND end <= span.end
+             WHERE field IN ['observation', 'review_observation'] AND span.start <= start AND end <= span.end
              WITH source, version, field, start, end, quote, g, v, o, edit, frame ORDER BY frame.key
              WITH source, version, field, start, end, quote, g, v, o, edit, head(collect(frame)) AS frame
              RETURN {media: source.id, version: version, field: field, start: start, end: end, quote: quote,
@@ -284,6 +285,7 @@ impl Browse {
                     WHEN field = 'video_title' AND g.kind = 'video_title' THEN g.text
                     WHEN field IN ['description', 'nearby_description'] AND g.kind IN ['photo_description', 'video_description'] THEN g.text
                     WHEN field = 'observation' AND g.kind = 'video_description' AND frame IS NOT NULL THEN g.text
+                    WHEN field = 'review_observation' AND g.kind = field THEN g.text
                 END, offset: frame.offset_value, timescale: frame.offset_timescale} AS result
              ORDER BY source.id, version, field, start, end, quote".replace("{visible}", &visible("source")),
             json!({"id": id, "offset": offset, "limit": PAGE_SIZE + 1}),
@@ -311,6 +313,7 @@ fn read_claim(value: &Value) -> Result<ClaimRecord, Failure> {
         origin: string(&value["origin"])?,
         effective: value["effective"].as_bool().unwrap_or(false),
         rejected: value["rejected"].as_bool().unwrap_or(false),
+        change: optional_string(&value["change"]),
         provisional: value["provisional"].as_bool().unwrap_or(false),
         job: optional_string(&value["job_id"]),
         attempt: optional_string(&value["attempt"]),

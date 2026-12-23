@@ -260,6 +260,8 @@ pub struct ClaimRecord {
     pub origin: String,
     pub effective: bool,
     pub rejected: bool,
+    /// The review change that wrote this version.
+    pub change: Option<String>,
     pub provisional: bool,
     pub job: Option<String>,
     pub attempt: Option<String>,

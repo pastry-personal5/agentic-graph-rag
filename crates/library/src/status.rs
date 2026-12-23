@@ -59,8 +59,8 @@ impl Browse {
                     evidence AND analysis_waiting AS analysis_eligible,
                     texts AND place_state IN ['saved','unavailable','skipped'] AS described,
                     COUNT {{
-                        MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true,origin:'ai'}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                        WHERE NOT coalesce(c.rejected,false)
+                        MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                        WHERE c.origin IN ['ai','review'] AND NOT coalesce(c.rejected,false)
                         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                         RETURN DISTINCT subject.key,c.predicate,v.key
                     }} AS analysis_triples,
@@ -317,8 +317,8 @@ mod tests {
              WITH count(m) AS changed
              MATCH (l:AGRLibrary) SET l.revision=l.revision+1"
         ));
-        // Several claim records can describe one logical triple. Owner,
-        // retired and rejected findings do not contribute to Analyze totals.
+        // Several claim records can describe one logical triple. Review fixes
+        // contribute. Owner, retired and rejected findings do not contribute to Analyze totals.
         fixture.query(
             "MATCH (m:AGRMedia {id:'shared'})
              CREATE (v:AGRClaimValue {key:'shared-finding'}),
@@ -331,6 +331,8 @@ mod tests {
                  {id:'new-entity-subject',origin:'ai',effective:true,rejected:false},
                  {id:'old',origin:'ai',effective:false,rejected:false},
                  {id:'rejected',origin:'ai',effective:true,rejected:true},
+                 {id:'review',origin:'review',effective:true,rejected:false},
+                 {id:'review-removed',origin:'review',effective:true,rejected:true},
                  {id:'owner',origin:'owner',effective:true,rejected:false}
              ] AS finding
              CREATE (c:AGRClaim {id:finding.id,origin:finding.origin,effective:finding.effective,
@@ -341,9 +343,12 @@ mod tests {
                  CREATE (c)-[:AGR_CLAIM_SUBJECT]->(subject))"
         );
         let with_shared = fixture.browse(3).status_coverage().unwrap();
-        assert_eq!(with_shared.unique.analysis_triples, 4);
-        assert_eq!(with_shared.accounts[0].counts.analysis_triples, 3);
-        assert_eq!(with_shared.accounts[1].counts.analysis_triples, 3);
+        assert_eq!(
+            with_shared.unique.analysis_triples, 5,
+            "review fixes count, removals do not"
+        );
+        assert_eq!(with_shared.accounts[0].counts.analysis_triples, 4);
+        assert_eq!(with_shared.accounts[1].counts.analysis_triples, 4);
         assert_eq!(with_shared.accounts[2].counts.analysis_triples, 0);
 
         // An identical file that moved counts only where it is current.

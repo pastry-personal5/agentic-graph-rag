@@ -56,7 +56,7 @@ const FINDINGS: &str = "findings: COLLECT {
     }, COLLECT {
         MATCH (c)<-[:AGR_UNRESOLVED_WITH]-(:AGRClaim)-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
         RETURN DISTINCT value.text AS label ORDER BY label LIMIT 24
-    }] AS finding ORDER BY c.predicate, v.text
+    }, c.change] AS finding ORDER BY c.predicate, v.text
 }";
 
 /// What `read_row` expects for item `m`.
@@ -87,7 +87,7 @@ pub struct DateFilter {
 
 /// An item's capture date as `YYYY-MM-DD`: its local capture time, else its
 /// instant in `$zone`.
-fn date(m: &str) -> String {
+pub(super) fn date(m: &str) -> String {
     format!(
         "coalesce(left({m}.local_time, 10), CASE WHEN {m}.capture_ms IS NULL THEN null
             ELSE toString(date(datetime({{epochMillis: {m}.capture_ms, timezone: $zone}}))) END)"
@@ -1030,6 +1030,7 @@ fn findings(value: &Value) -> Result<Vec<Finding>, Failure> {
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect();
+            finding.change = optional_string(&row[7]);
             Ok(finding)
         })
         .collect()

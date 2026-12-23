@@ -39,14 +39,16 @@ fn claim_scope(claim: &str, media: &str) -> String {
                             OPTIONAL MATCH (candidate)-[:AGR_CLAIM_VALUE]->(citation_value:AGRClaimValue)
                             OPTIONAL MATCH (o:AGRObservation {{key:citation.version}})-[:AGR_OBSERVED_IN]->(:AGRSource)-[:AGR_SOURCE_OF]->(source)
                             OPTIONAL MATCH (g)-[span:AGR_OBSERVES]->(frame:AGRVideoFrame {{media_id:source.id}})<-[:AGR_SUPPORTED_BY]-({claim})
-                            WHERE citation.field='observation' AND span.start<=citation.start AND citation.end<=span.end
+                            WHERE citation.field IN ['observation','review_observation'] AND span.start<=citation.start AND citation.end<=span.end
                             WITH citation, CASE WHEN citation.field='owner' THEN e.value
                                 WHEN citation.field='candidate' THEN citation_value.text
                                 WHEN citation.field='capture_date' THEN coalesce(g.original_capture_date,substring(o.local_time,0,10))
                                 WHEN citation.field='title' AND g.kind='photo_title' THEN g.text
                                 WHEN citation.field='video_title' AND g.kind='video_title' THEN g.text
                                 WHEN citation.field IN ['description','nearby_description'] AND g.kind IN ['photo_description','video_description'] THEN g.text
-                                WHEN citation.field='observation' AND g.kind='video_description' AND frame.offset_timescale>0 THEN g.text END AS text
+                                WHEN citation.field='observation' AND g.kind='video_description' AND frame.offset_timescale>0 THEN g.text
+                                WHEN citation.field='review_observation' AND g.kind=citation.field
+                                    AND (source.kind='photo' OR frame.offset_timescale>0) THEN g.text END AS text
                             WHERE text IS NOT NULL AND citation.start>=0 AND citation.end>citation.start
                                 AND citation.quote<>'' AND text CONTAINS citation.quote
                             WITH citation,text,reduce(p={{bytes:0,idx:0,start:null,end:null}}, ch IN split(text,'') |
@@ -446,7 +448,7 @@ impl Browse {
              OPTIONAL MATCH (candidate)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              OPTIONAL MATCH (o:AGRObservation {{key:cite.version}})-[:AGR_OBSERVED_IN]->(:AGRSource)-[:AGR_SOURCE_OF]->(source)
              OPTIONAL MATCH (g)-[span:AGR_OBSERVES]->(frame:AGRVideoFrame {{media_id:source.id}})<-[:AGR_SUPPORTED_BY]-(c)
-             WHERE cite.field='observation' AND span.start<=cite.start AND cite.end<=span.end
+             WHERE cite.field IN ['observation','review_observation'] AND span.start<=cite.start AND cite.end<=span.end
              WITH source,cite,g,e,v,o,frame ORDER BY frame.key
              WITH source,cite,g,e,v,o,head(collect(frame)) AS frame
              RETURN {{media:{media},version:cite.version,field:cite.field,quote:cite.quote,start:cite.start,
@@ -458,7 +460,9 @@ impl Browse {
                     WHEN cite.field='title' AND g.kind='photo_title' THEN g.text
                     WHEN cite.field='video_title' AND g.kind='video_title' THEN g.text
                     WHEN cite.field IN ['description','nearby_description'] AND g.kind IN ['photo_description','video_description'] THEN g.text
-                    WHEN cite.field='observation' AND g.kind='video_description' AND frame IS NOT NULL THEN g.text END}} AS result
+                    WHEN cite.field='observation' AND g.kind='video_description' AND frame IS NOT NULL THEN g.text
+                    WHEN cite.field='review_observation' AND g.kind=cite.field
+                        AND (source.kind='photo' OR frame IS NOT NULL) THEN g.text END}} AS result
              ORDER BY cite.version,cite.start"),
             json!({"claim":claim,"account":scope.account,"zone":scope.zone}),
         )?;
@@ -790,6 +794,36 @@ mod tests {
         assert_eq!(cite.version, "video-text");
         assert_eq!(cite.frame_key.as_deref(), Some("frame"));
         assert_eq!(cite.frame_ms, Some(3500));
+
+        // A review cites what it saw: a frame of a video, or the photo itself.
+        fixture.query("MATCH (m:AGRMedia {id:'v'}), (f:AGRVideoFrame {key:'frame'}), (p:AGRMedia {id:'m1'})
+            CREATE (g:AGRGeneratedText {id:'video-seen',kind:'review_observation',text:'a heron wades'})-[:AGR_TEXT_OF]->(m),
+                (g)-[:AGR_OBSERVES {field:'review_observation',start:0,end:13}]->(f),
+                (c:AGRClaim {id:'video-fix',effective:true,origin:'review',predicate:'depicts'})-[:AGR_CLAIM_OF]->(m),
+                (c)-[:AGR_SUPPORTED_BY]->(f),
+                (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:'heron',kind:'thing',text:'heron'}),
+                (c)-[:AGR_CITES {version:g.id,field:'review_observation',start:2,end:7,quote:'heron'}]->(m),
+                (seen:AGRGeneratedText {id:'photo-seen',kind:'review_observation',text:'a stork stands'})-[:AGR_TEXT_OF]->(p),
+                (d:AGRClaim {id:'photo-fix',effective:true,origin:'review',predicate:'depicts'})-[:AGR_CLAIM_OF]->(p),
+                (d)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:'stork',kind:'thing',text:'stork'}),
+                (d)-[:AGR_CITES {version:seen.id,field:'review_observation',start:2,end:7,quote:'stork'}]->(p)");
+        for (value, version, frame) in [
+            ("heron", "video-seen", Some(3500)),
+            ("stork", "photo-seen", None),
+        ] {
+            let mut fixed = plan.clone();
+            fixed.claims[0].value = value.into();
+            let page = db.ask_page(&fixed, &scope, None).unwrap().value;
+            assert_eq!(page.coverage.total, 1, "{value}");
+            let cite = page
+                .facts
+                .iter()
+                .flat_map(|fact| &fact.citations)
+                .find(|cite| cite.version == version)
+                .unwrap();
+            assert_eq!((cite.quote.as_str(), cite.frame_ms), (value, frame));
+        }
+        fixture.query("MATCH (c:AGRClaim {origin:'review'}) DETACH DELETE c");
 
         fixture.query("MATCH (m:AGRMedia {id:'m3'})<-[:AGR_CLAIM_OF]-(prior:AGRClaim {id:'c3'}),
                 (rejected:AGRClaim {id:'c4'})
