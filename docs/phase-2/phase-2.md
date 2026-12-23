@@ -149,7 +149,7 @@ Add the command registry, SQLite overrides, and shortcut editor. Verify equivale
 
 ### P2-M24 — Review
 
-Status: Planned
+Status: Active
 
 Publish evidence-backed triple fixes over frozen work sets, honor owner corrections, and support individual and whole-review undo.
 

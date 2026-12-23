@@ -255,6 +255,16 @@ pub enum Call {
         sampling_version: u32,
         provider_version: Option<String>,
     },
+    /// One saved preview, checked against an item's claims.
+    Review {
+        profile: Profile,
+        jpeg: Vec<u8>,
+        request: Box<crate::review::Request>,
+        /// The rejected reply and its problems, when the model repairs it.
+        feedback: Option<(String, Vec<String>)>,
+        signature: String,
+        provider_version: Option<String>,
+    },
     /// Always metered, even when the provider is free.
     Search(String),
 }
@@ -265,6 +275,7 @@ impl Call {
             Self::Model(profile)
             | Self::Photo { profile, .. }
             | Self::Frame { profile, .. }
+            | Self::Review { profile, .. }
             | Self::Analysis { profile, .. } => profile.kind.spec().metered,
             Self::Search(_) => true,
         }
@@ -398,7 +409,10 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             Reply::Unknown
                 if matches!(
                     call,
-                    Call::Photo { .. } | Call::Frame { .. } | Call::Analysis { .. }
+                    Call::Photo { .. }
+                        | Call::Frame { .. }
+                        | Call::Analysis { .. }
+                        | Call::Review { .. }
                 ) =>
             {
                 self.store.settle(&attempt.id, None)?;

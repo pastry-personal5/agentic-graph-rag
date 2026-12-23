@@ -78,6 +78,15 @@ pub fn request(profile: &Profile, request: &Request, call: Option<&Call>, second
         }) => {
             json!({"dimensions":dimensions,"ordinal":ordinal,"offset_value":offset.value,"offset_timescale":offset.timescale,"provider_version":provider_version,"prompt_version":agr_domain::video_text::PROMPT.version,"preparation_version":preparation_version,"sampling_version":sampling_version,"schema_version":agr_domain::video_text::SCHEMA_VERSION})
         }
+        Some(Call::Review {
+            request,
+            signature,
+            provider_version,
+            feedback,
+            ..
+        }) => {
+            json!({"signature":signature,"dimensions":request.dimensions,"offset":request.offset.map(|offset|[offset.value,i64::from(offset.timescale)]),"provider_version":provider_version,"prompt_version":agr_domain::review::PROMPT.version,"schema_version":agr_domain::review::SCHEMA_VERSION,"repair":feedback.is_some()})
+        }
         _ => Value::Null,
     };
     json!({"version":1,"application_version":env!("CARGO_PKG_VERSION"),"connector_version":crate::CONNECTOR_VERSION,"profile":serde_json::from_str::<Value>(&crate::encode(profile)).ok(),

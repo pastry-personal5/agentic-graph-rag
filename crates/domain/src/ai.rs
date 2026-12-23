@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(
             Task::ReviewTriples.shape(Kind::Ollama),
             Some(Shape::Image {
-                media_type: "image/png",
+                media_type: "image/jpeg",
                 schema: false
             })
         );

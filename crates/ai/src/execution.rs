@@ -18,7 +18,7 @@ use agr_domain::{
     },
     media::PhotoFormat,
     photo_text::{self, PROMPT, SCHEMA_VERSION},
-    video_text,
+    review, video_text,
 };
 use agr_platform::app_log::AppLog;
 use alt_ai::{Client, Diagnostic, Error, FinalStatus, OutputMode, Part, Request};
@@ -386,6 +386,72 @@ impl Service {
                 provider_version,
                 cancel,
                 (context, call),
+            );
+        }
+        if let Call::Review {
+            profile,
+            jpeg,
+            request: item,
+            feedback,
+            signature,
+            provider_version,
+        } = call
+        {
+            let Some(Shape::Image { media_type, schema }) = profile.task.shape(profile.kind) else {
+                return (Reply::UnsentPermanent, None);
+            };
+            let feedback = feedback
+                .as_ref()
+                .map(|(reply, problems)| (reply.as_str(), problems.as_slice()));
+            let mut request = Request::text(review::prompt(item, feedback));
+            request.messages[0].parts.push(Part::Image {
+                media_type: media_type.into(),
+                bytes: jpeg.clone(),
+            });
+            request.options = ai_backends::task_options(
+                &backend(profile),
+                &profile.model,
+                effective_effort(profile),
+                profile.task,
+            );
+            if schema {
+                request.output = OutputMode::JsonSchema(review::schema());
+            }
+            let digest = Digest::of(jpeg).to_string();
+            // The worker validates the reply, so it can ask for a repair.
+            return self.request(
+                host,
+                profile,
+                request,
+                cancel,
+                300,
+                (context, call),
+                |answer| {
+                    let reply = if schema {
+                        answer
+                            .structured
+                            .map(|value| value.to_string())
+                            .unwrap_or_default()
+                    } else {
+                        answer.text
+                    };
+                    Reply::Answer(
+                    json!({
+                        "signature": signature,
+                        "reply": if reply.len() <= evidence::MAX_REPLY_BYTES { &reply } else { "" },
+                        "backend": profile.kind.code(),
+                        "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
+                        "backend_revision": profile.revision,
+                        "connector_version": crate::CONNECTOR_VERSION,
+                        "provider_version": provider_version,
+                        "prompt_version": review::PROMPT.version,
+                        "schema_version": review::SCHEMA_VERSION,
+                        "image_digest": digest, "mime": media_type,
+                        "width": item.dimensions[0], "height": item.dimensions[1],
+                    })
+                    .to_string(),
+                )
+                },
             );
         }
         let Call::Photo {
@@ -895,6 +961,9 @@ impl Service {
         })
     }
 }
+
+#[cfg(test)]
+mod review_tests;
 
 #[cfg(test)]
 mod ask_tests {

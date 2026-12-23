@@ -163,7 +163,12 @@ impl Task {
                 media_type: "image/png",
                 schema: kind == Kind::Codex,
             }),
-            Task::PhotoDescription | Task::ReviewTriples => Some(Shape::Image {
+            // Review sends saved previews, which are JPEG.
+            Task::ReviewTriples => Some(Shape::Image {
+                media_type: "image/jpeg",
+                schema: schema && kind != Kind::Omlx,
+            }),
+            Task::PhotoDescription => Some(Shape::Image {
                 media_type: "image/png",
                 // oMLX image requests use locally validated text.
                 schema: schema && kind != Kind::Omlx,

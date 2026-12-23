@@ -208,7 +208,7 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
 }
 
 /// An outer error identifies a validation rule. An inner error describes a text mismatch.
-fn finding(
+pub(crate) fn finding(
     claim: &Value,
     inputs: &[Evidence],
     primary: &str,
@@ -371,7 +371,7 @@ fn finding(
         // Both paths above locate an exact quote within the source text.
         let end = start + quote.len();
         if kind == "people"
-            && input.field == "observation"
+            && matches!(input.field, "observation" | crate::review::OBSERVATION)
             && denies_people(&input.text, start, end)
         {
             mismatch.get_or_insert_with(|| {

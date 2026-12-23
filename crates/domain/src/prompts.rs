@@ -35,6 +35,8 @@ pub static GRAPH_CLAIMS: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/graph_claims.yaml")));
 pub static PHOTO_TEXT: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/photo_text.yaml")));
+pub static REVIEW_CLAIMS: LazyLock<Prompt> =
+    LazyLock::new(|| parse(include_str!("../../../assets/prompts/review_claims.yaml")));
 pub static VIDEO_FRAME: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/video_frame.yaml")));
 
@@ -77,6 +79,7 @@ mod tests {
             &*GRAPH_CLAIMS,
             &*PHOTO_TEXT,
             &*VIDEO_FRAME,
+            &*REVIEW_CLAIMS,
             &*ASK_PLAN,
             &*ASK_INVESTIGATE,
             &*ASK_ANSWER,

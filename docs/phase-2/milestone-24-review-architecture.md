@@ -1,6 +1,6 @@
 # P2-M24 — Review Architecture
 
-Status: Planned
+Status: Active
 
 Add a queued Review job that checks each analyzed item against its saved imagery and evidence. Every fix is a new claim version in an existing slot, so publication, later analyses and undo use the write paths that owner corrections already use.
 

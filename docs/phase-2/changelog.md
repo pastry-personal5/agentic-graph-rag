@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Started P2-M24 before P2-M20, P2-M21 and P2-M23 at the owner's direction. The assigned model made no wrong removal or correction on 78 true findings in the labeled set, and the owner accepted that as the limit. [Owner decisions](milestone-24-review-overview.md#owner-decisions) · [Evidence](milestone-24-review-execution-plan.md#stage-1-evidence)
+
 - 2026-12-24 — Renamed P2-M6 from GUI Polish to Import Activity and Statistics, because it now adds two windows and AI request settings and several earlier milestones share the old name. The number and scope are unchanged. [Overview](milestone-06-import-activity-statistics-overview.md)
 
 - 2026-12-24 — The owner moved the P2-M6 parallel requests setting to **Settings → AI backends**, next to **Throttling**, so it covers Analyze as well as Describe. Both now default to 1. This replaces the placement and the Analyze exception noted below. [Overview](milestone-06-import-activity-statistics-overview.md#parallel-requests)

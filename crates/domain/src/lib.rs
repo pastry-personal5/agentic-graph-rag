@@ -12,6 +12,7 @@ pub mod media;
 pub mod photo_text;
 pub mod prompts;
 pub mod removal;
+pub mod review;
 pub mod search;
 pub mod similarity;
 pub mod transfers;
