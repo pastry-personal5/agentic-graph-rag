@@ -6,6 +6,8 @@ Decisions and plan changes for completing and qualifying v1.0.0.
 
 ## Entries
 
+- 2026-12-23 — Reviewed the P2-M20 plans against the current claim, correction, search and Browse code. Defined theme membership by finding label, since Analyze gives most findings their own graph node, and added correction rules, bounded reads, a measurement gate, interface states and delivery order. The owner approved all seven design decisions, including keeping text and visual matches out of theme results, which replaces the earlier plan to show them as tentative. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions) · [Architecture](milestone-20-theme-browser-architecture.md)
+
 - 2026-12-22 — Reviewed the P2-M5 plans against the app and alt-ai 6.1.0 release source. Specified capability discovery limits, inheritance and profile migration, actual frame request shapes and Import call estimates, the 2,180-pixel recipe and byte budgets, and cross-version manifest/provenance recovery. [Architecture](milestone-05-media-describe-architecture.md) · [Completion checklist](milestone-05-media-describe-overview.md#completion-checklist)
 
 - 2026-12-22 — Expanded P2-M5 at the owner's request to upgrade the app to alt-ai 6.1.0 first and expose Off in each supported task's Reasoning Effort dropdown. Off disables thinking for that task. [Architecture](milestone-05-media-describe-architecture.md#per-task-off-reasoning-effort)

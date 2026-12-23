@@ -110,7 +110,7 @@ Repaired invalid event claims, enforced event subjects in structured output, and
 
 Status: Planned
 
-Resolve navigation, grouping, and evidence choices with the owner. Browse bounded themes from current text and effective claims, with tentative visual candidates clearly labeled.
+Browse photos and videos by shared subject. Group them by the labels of their effective findings, with owner corrections applied, and leave text and visual matches to Search. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions)
 
 [Overview](milestone-20-theme-browser-overview.md) · [Architecture](milestone-20-theme-browser-architecture.md)
 
