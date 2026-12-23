@@ -325,7 +325,22 @@ fn disposable_neo4j_describes_takeout_videos() {
         id: "videos-again".into(),
         ..request.clone()
     };
+    // Without the export the job stops, and no preview is restored.
+    let moved = root.with_extension("moved");
+    fs::rename(&root, &moved).unwrap();
     queue.start(&again).unwrap();
+    queue.run_next().unwrap();
+    let stopped = job(&queue, "videos-again");
+    assert_eq!(
+        (stopped.state, stopped.reason),
+        (
+            State::Stopped,
+            Some(Reason::Source(Interruption::SourceUnavailable))
+        )
+    );
+    assert!(previews("opening.mp4").iter().all(Option::is_none));
+    fs::rename(&moved, &root).unwrap();
+    queue.resume("videos-again", stopped.generation).unwrap();
     queue.run_next().unwrap();
     assert_eq!(job(&queue, "videos-again").state, State::Done);
     assert_eq!(FRAMES.lock().unwrap().len(), 11);

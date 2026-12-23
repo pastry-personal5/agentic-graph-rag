@@ -368,6 +368,19 @@ fn disposable_neo4j_reviews_photos() {
     let days = Some(("2026-06-01", "2026-06-02"));
     assert_eq!(estimate(filter(None, false, days)), [2, 2, 0, 0, 0, 1, 2]);
     assert_eq!(estimate(selected(&["p1", "p5"])), [1, 1, 0, 0, 0, 0, 1]);
+    let days = Some(("2030-01-01", "2030-01-02"));
+    assert_eq!(estimate(filter(None, false, days)), [0, 0, 0, 0, 0, 1, 0]);
+    // Without a local time, the day depends on the chosen zone.
+    fixture.query("MATCH (m:AGRMedia {id: 'p2'}) SET m.saved = m.local_time, m.local_time = null, m.capture_ms = 1780326000000");
+    for (zone, count) in [("UTC", 1), ("Asia/Seoul", 0)] {
+        let mut scope = filter(None, false, Some(("2026-06-01", "2026-06-01")));
+        if let ReviewScope::Filter { zone: chosen, .. } = &mut scope {
+            *chosen = zone.into();
+        }
+        // p1 is on 1 June in both.
+        assert_eq!(estimate(scope)[1], 1 + count, "{zone}");
+    }
+    fixture.query("MATCH (m:AGRMedia {id: 'p2'}) SET m.local_time = m.saved, m.capture_ms = 172800000 REMOVE m.saved");
 
     script(
         "p1",
@@ -1117,6 +1130,20 @@ fn disposable_neo4j_undoes_reviews() {
     assert_eq!(world.undo("two", &removed).restored, 0);
     assert!(world.findings("u1").contains(&"canoe owner".into()));
     assert_eq!(world.change("review", "removed")["undone"], true);
+    // Browse labels it as restored, not as a typed value.
+    let browse = fixture.browse(1);
+    let agr_domain::browse::Located::Found(shown) = browse.details(None, "u1").unwrap() else {
+        panic!("u1 is missing")
+    };
+    let marked = |value: &str| {
+        shown
+            .findings
+            .iter()
+            .find(|f| f.value == value)
+            .unwrap()
+            .restored
+    };
+    assert!(marked("canoe") && !marked("raft"));
     assert_eq!(
         world.number("MATCH (e:AGROwnerEdit {kind: 'undo_review'}) RETURN count(e)"),
         1
@@ -1390,6 +1417,37 @@ fn disposable_neo4j_bounds_review_merges() {
         world.change("nearby-review", "corrected")["replaced"],
         "removed"
     );
+
+    // A fix that cites a nearby description goes when that text changes.
+    world.photo("h2", Some(9), "A lamp.", vec![thing("lamp", "A lamp")]);
+    world.photo("near2", Some(9), "A desk.", vec![]);
+    world.analyze("described", false);
+    script(
+        "h2",
+        [json!({"observation": "A candle.", "verdicts": {"lamp": correct("candle", "A candle")}})],
+    );
+    world.review("described-review", &["h2"]);
+    fixture.query(
+        "MATCH (:AGRMedia {id: 'h2'})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true}), (n:AGRMedia {id: 'near2'})
+         CREATE (c)-[:AGR_CITES {version: 'near2-text', field: 'nearby_description', start: 0, end: 6, quote: 'A desk'}]->(n)",
+    );
+    assert_eq!(world.findings("h2"), ["candle review"]);
+    // The nearby photo takes a newer description from a merged copy.
+    world.photo("newer", Some(9), "A shelf.", vec![]);
+    fixture.query(
+        "MATCH (n:AGRMedia {id: 'near2'}), (newer:AGRMedia {id: 'newer'})
+         SET n.described_input = 'old', newer.described_input = n.digest",
+    );
+    library
+        .fixture_merge_viewer_media("newer", "near2")
+        .unwrap();
+    assert_eq!(
+        fixture.query("MATCH (n:AGRMedia {id: 'near2'}) RETURN n.current_description_id"),
+        [[json!("newer-text")]]
+    );
+    assert_eq!(world.findings("h2"), Vec::<String>::new());
+    world.analyze("described-again", false);
+    assert_eq!(world.findings("h2"), ["lamp ai"]);
 }
 
 /// Draws the labeled scenes and returns 512-pixel JPEG previews of some.

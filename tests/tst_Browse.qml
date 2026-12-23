@@ -211,6 +211,19 @@ Item {
             tryVerify(() => findChild(app.details, "browseFindingTimestamps")?.lineCount > 1)
         }
 
+        function test_ownerFindingsSayWhatTheOwnerDid() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            const finding = extra => Object.assign({predicate: "depicts", value: "canoe", timestamps: [], owner: true}, extra)
+            app.stub.update({details: {
+                row: {id: "p", kind: "photo", accounts: ["fixture@example.invalid"], instant: null}, duration: null, poster: null,
+                findings: [finding({}), finding({restored: true}), finding({restored: true, rejected: true})]
+            }})
+            tryVerify(() => findChild(app.details, "browseFinding2") !== null)
+            compare([0, 1, 2].map(i => findChild(findChild(app.details, "browseFinding" + i), "browseFindingOwner").text),
+                ["Owner correction · authoritative", "Restored by you", "Rejected by owner"])
+        }
+
         function test_capturePlaceShowsServiceAndSourceAttribution() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)

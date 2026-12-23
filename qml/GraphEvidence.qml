@@ -77,7 +77,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
-                text: root.claim ? GraphLabels.status(root.claim.origin, root.claim.provisional)
+                text: root.claim ? GraphLabels.status(root.claim.origin, root.claim.provisional, root.claim.restored && !root.claim.rejected)
                     : root.relation?.kind === "similarity" ? qsTr("Visual resemblance · cosine %1").arg(Number(root.relation.score).toFixed(3))
                     : root.relation?.kind === "next" ? root.relation.accountAddress ?? qsTr("Observed in Google Photos") : ""
                 color: palette.placeholderText
@@ -267,7 +267,7 @@ ColumnLayout {
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: [modelData.value || GraphLabels.relation(modelData.kind),
-                        GraphLabels.status(modelData.origin, modelData.provisional),
+                        GraphLabels.status(modelData.origin, modelData.provisional, modelData.restored && !modelData.rejected),
                         modelData.rejected ? qsTr("Rejected")
                             : modelData.unresolved ? qsTr("Unresolved occurrence")
                             : disclosure.modelData === "history" && !modelData.effective ? qsTr("Retired") : "",

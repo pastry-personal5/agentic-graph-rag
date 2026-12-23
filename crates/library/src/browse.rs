@@ -56,7 +56,7 @@ const FINDINGS: &str = "findings: COLLECT {
     }, COLLECT {
         MATCH (c)<-[:AGR_UNRESOLVED_WITH]-(:AGRClaim)-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
         RETURN DISTINCT value.text AS label ORDER BY label LIMIT 24
-    }, c.change] AS finding ORDER BY c.predicate, v.text
+    }, c.change, c.restores IS NOT NULL] AS finding ORDER BY c.predicate, v.text
 }";
 
 /// What `read_row` expects for item `m`.
@@ -1031,6 +1031,7 @@ fn findings(value: &Value) -> Result<Vec<Finding>, Failure> {
                 .map(str::to_owned)
                 .collect();
             finding.change = optional_string(&row[7]);
+            finding.restored = row[8] == true;
             Ok(finding)
         })
         .collect()

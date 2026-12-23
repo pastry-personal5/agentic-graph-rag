@@ -195,6 +195,8 @@ pub struct Finding {
     pub offsets: Vec<crate::media::Offset>,
     pub owner: bool,
     pub rejected: bool,
+    /// An undo brought this value back.
+    pub restored: bool,
     /// The review change that wrote this version.
     pub change: Option<String>,
     pub competing: Vec<String>,
@@ -216,6 +218,7 @@ impl Finding {
             offsets,
             owner: false,
             rejected: false,
+            restored: false,
             change: None,
             competing: vec![],
             unresolved: vec![],

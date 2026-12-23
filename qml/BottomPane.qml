@@ -15,6 +15,7 @@ Pane {
     property var jobs: []
     property var problems: []
     property bool jobsAvailable: true
+    property string undoingReview: ""
 
     readonly property var tabs: [
         {show: "show_activity", label: qsTr("Activity")},
@@ -257,6 +258,7 @@ Pane {
                 jobs: root.jobs
                 geoapify: root.geoapify
                 available: root.jobsAvailable
+                undoingReview: root.undoingReview
                 onCommandRequested: (command, job) => root.jobCommandRequested(command, job)
             }
 

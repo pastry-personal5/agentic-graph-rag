@@ -439,6 +439,19 @@ Item {
             findChild(shell, "confirmUndoReview").clicked();
             tryCompare(shell, "consentOpen", false);
             verify(jobs.calls.includes("undoReview r "));
+
+            // A stopped review cannot resume until its undo ends.
+            const stopped = Object.assign({}, job, {state: "stopped", reason: "owner", actions: {resume: true, cancel: true}});
+            jobs.active = JSON.stringify({jobs: [stopped], problems: []});
+            shell.run("show_jobs", null);
+            const resume = () => findChild(findChild(shell.contentItem, "jobList"), "resumeButton");
+            tryVerify(() => resume()?.enabled ?? false);
+            for (const [state, enabled] of [["running", false], ["done", true]]) {
+                jobs.reviewChanges = JSON.stringify(Object.assign(JSON.parse(jobs.reviewChanges), {undo: {state: state, change: "",
+                    job: "r", undone: 1, restored: 1, skipped: 0}}));
+                tryCompare(resume(), "enabled", enabled);
+            }
+            jobs.active = JSON.stringify({jobs: [], problems: []});
         }
 
         function test_settingsGatesMainCommandsAndDoesNotPresentPassiveConsent() {

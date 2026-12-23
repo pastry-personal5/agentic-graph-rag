@@ -177,10 +177,11 @@ Native.MenuBar {
             onTriggered: root.shell.runJob("stop_job", root.shell.selectedJob)
         }
         Native.MenuItem {
+            objectName: "resumeJobMenuItem"
             text: qsTr("Resume")
             // Update sessions resume from their saved item in the browser, not the queue.
             enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.resume ?? false)
-                && root.shell.selectedJob?.kind !== "update"
+                && root.shell.selectedJob?.kind !== "update" && root.shell.selectedJob?.id !== root.shell.undoingReview
             onTriggered: root.shell.runJob("resume_job", root.shell.selectedJob)
         }
         Native.MenuItem {

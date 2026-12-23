@@ -1259,7 +1259,10 @@ impl ffi::JobController {
     }
 
     fn resume(self: Pin<&mut Self>, id: &QString, generation: i32) {
-        self.act(id, generation, Act::Resume);
+        // It would add changes while they are being undone.
+        if !self.review.undoes(&id.to_string()) {
+            self.act(id, generation, Act::Resume);
+        }
     }
 
     fn continue_without_capture_places(self: Pin<&mut Self>, id: &QString, generation: i32) {
@@ -2849,6 +2852,9 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     else {
         panic!("expected the next batch");
     };
+    // The review cannot resume between two batches.
+    with_controller(&mut |controller| controller.resume(&id, 0));
+    assert!(commands.try_recv().is_err());
     // A lost reply repeats the same batch under the same key.
     deliver(Update::ReviewUndone {
         epoch: 1,

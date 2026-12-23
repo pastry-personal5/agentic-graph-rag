@@ -119,7 +119,7 @@ The owner starts a review on a set of photos and videos. An AI agent checks each
 
 Only analyzed items can be reviewed. Show how many selected items are left out because they are waiting for analysis. An item counts as reviewed until it is analyzed again.
 
-**Checking.** For each item, the agent looks at a saved preview of the photo or of each sampled video frame. It compares each triple with the image, saved title and description, metadata, nearby photos and saved web findings. It makes no new web searches. An image alone never changes a place or event. That needs a saved text other than the item's own description. If the image is unavailable, leave the item unchanged and not reviewed, and list it as failed.
+**Checking.** For each item, the agent looks at a saved preview of the photo or of each sampled video frame. It compares each triple with the image, saved title and description, metadata, nearby photos and saved web findings. It makes no new web searches. An image alone never changes a place or event. That needs a saved text other than the item's own description: a photo's title or a nearby description. A video has neither, so a review leaves its places and events as they are. If the image is unavailable, leave the item unchanged and not reviewed, and list it as failed.
 
 **Fixing.** The agent applies fixes as it goes.
 

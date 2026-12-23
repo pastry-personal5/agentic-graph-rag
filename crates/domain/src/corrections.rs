@@ -63,6 +63,8 @@ pub struct Claim {
     pub value: String,
     pub owner: bool,
     pub rejected: bool,
+    /// An undo brought this value back.
+    pub restored: bool,
     pub entity: Option<String>,
     pub entity_revision: u64,
     pub shared: bool,

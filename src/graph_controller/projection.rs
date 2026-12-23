@@ -97,7 +97,7 @@ fn relationship_value(relation: &Relationship) -> Value {
 fn claim_value(claim: &ClaimRecord) -> Value {
     json!({"id": claim.id, "key": edge_key(&RelationId::Claim(claim.id.clone())), "kind": claim.predicate,
         "value": claim.value, "origin": claim.origin, "effective": claim.effective,
-        "rejected": claim.rejected, "change": claim.change, "provisional": claim.provisional,
+        "rejected": claim.rejected, "restored": claim.restored, "change": claim.change, "provisional": claim.provisional,
         "job": claim.job, "attempt": claim.attempt, "model": claim.model,
         "prompt": claim.prompt_version, "created": claim.created_ms,
         "support": claim.support, "unresolved": claim.unresolved})

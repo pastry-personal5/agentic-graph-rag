@@ -190,7 +190,9 @@ Item {
             Label {
                 Layout.fillWidth: true
                 visible: entry.modelData.finding.owner ?? false
-                text: entry.modelData.finding.rejected ? qsTr("Rejected by owner") : qsTr("Owner correction · authoritative")
+                objectName: "browseFindingOwner"
+                text: entry.modelData.finding.rejected ? qsTr("Rejected by owner")
+                    : entry.modelData.finding.restored ? qsTr("Restored by you") : qsTr("Owner correction · authoritative")
                 color: palette.placeholderText
             }
 

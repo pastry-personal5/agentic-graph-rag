@@ -762,6 +762,8 @@ ScaffoldWindow {
         chooseReviewView("history")
     }
 
+    /// The review whose changes are being undone. It cannot resume meanwhile.
+    readonly property string undoingReview: reviewUndoState === "running" ? reviewChanges.undo.job : ""
     readonly property string reviewUndoState: reviewChanges.undo?.state ?? ""
     onReviewUndoStateChanged: if (reviewUndoState === "done") refreshAfterTransfers(null)
 
@@ -1595,6 +1597,7 @@ ScaffoldWindow {
             problems: root.activeJobs.problems
             geoapify: root.geoapify
             jobsAvailable: root.jobsAvailable
+            undoingReview: root.undoingReview
             onJobCommandRequested: (command, job) => root.runJob(command, job)
             onCommandRequested: command => root.run(command, bottom)
             onRecoveryRequested: setup.focusRecovery(false)

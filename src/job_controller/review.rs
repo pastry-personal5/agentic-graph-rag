@@ -30,6 +30,12 @@ pub(super) struct Review {
     undo: Undo,
 }
 
+impl Review {
+    pub fn undoes(&self, job: &str) -> bool {
+        self.undo.state == "running" && self.undo.job == job
+    }
+}
+
 struct Start {
     id: String,
     scope: Value,

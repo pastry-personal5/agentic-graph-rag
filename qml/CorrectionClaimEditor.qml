@@ -69,7 +69,8 @@ ColumnLayout {
     Label {
         visible: root.claim.owner || root.claim.rejected
         Layout.fillWidth: true
-        text: !root.claim.owner ? qsTr("Removed by review") : root.claim.rejected ? qsTr("Rejected by owner") : qsTr("Owner correction · authoritative")
+        text: !root.claim.owner ? qsTr("Removed by review") : root.claim.rejected ? qsTr("Rejected by owner")
+            : root.claim.restored ? qsTr("Restored by you") : qsTr("Owner correction · authoritative")
         color: palette.placeholderText
     }
 

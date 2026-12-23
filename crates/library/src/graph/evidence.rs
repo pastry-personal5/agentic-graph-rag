@@ -6,7 +6,7 @@ use agr_domain::graph::{
 };
 
 const CLAIM_RECORD: &str = "c {.id, .predicate, .origin, .effective, .rejected,
-    .provisional, .job_id, .attempt, .model, .prompt_version, .change, .created_ms, value: coalesce(v.owner_name, v.text)}";
+    .provisional, .job_id, .attempt, .model, .prompt_version, .change, .created_ms, restored: c.restores IS NOT NULL, value: coalesce(v.owner_name, v.text)}";
 
 impl Browse {
     /// The inner None indicates a missing relationship. The outer None invalidates the read.
@@ -186,7 +186,7 @@ impl Browse {
              WITH DISTINCT c ORDER BY c.id LIMIT $limit
              OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              RETURN c {.id, .predicate, .origin, .effective, .rejected, .provisional,
-                       .job_id, .attempt, .model, .prompt_version, .change, .created_ms,
+                       .job_id, .attempt, .model, .prompt_version, .change, .created_ms, restored: c.restores IS NOT NULL,
                        value:coalesce(v.owner_name,v.text), support: COLLECT {
                            MATCH (c)<-[:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-(other)-[cite:AGR_CITES]->()
                            RETURN DISTINCT cite.quote AS quote ORDER BY quote LIMIT 8
@@ -234,7 +234,7 @@ impl Browse {
                  WHERE key > $after
                  ORDER BY key LIMIT $limit
                  RETURN [c {.id, .predicate, .origin, .effective, .rejected, .provisional, .job_id,
-                     .attempt, .model, .prompt_version, .change, .created_ms, value:label,
+                     .attempt, .model, .prompt_version, .change, .created_ms, restored: c.restores IS NOT NULL, value:label,
                      unresolved:relation = 'AGR_UNRESOLVED_WITH', support: COLLECT {
                          MATCH (anchor:AGRClaim {id:$id})<-[l:AGR_COMPETES_WITH|AGR_UNRESOLVED_WITH]-
                                (same:AGRClaim)-[cite:AGR_CITES]->()
@@ -313,6 +313,7 @@ fn read_claim(value: &Value) -> Result<ClaimRecord, Failure> {
         origin: string(&value["origin"])?,
         effective: value["effective"].as_bool().unwrap_or(false),
         rejected: value["rejected"].as_bool().unwrap_or(false),
+        restored: value["restored"] == true,
         change: optional_string(&value["change"]),
         provisional: value["provisional"].as_bool().unwrap_or(false),
         job: optional_string(&value["job_id"]),

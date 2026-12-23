@@ -47,6 +47,7 @@ impl Browse {
                          MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
                          RETURN {{id:c.id, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name, v.text),
                            owner:c.origin = 'owner', rejected:coalesce(c.rejected, false),
+                           restored:c.restores IS NOT NULL,
                            entity:CASE WHEN v.kind <> 'date' THEN v.key END,
                            entity_revision:coalesce(v.owner_revision, 0), shared:coalesce(v.shared, false),
                            links:COUNT {{

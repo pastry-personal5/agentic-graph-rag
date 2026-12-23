@@ -13,6 +13,7 @@ ListView {
 
     required property var jobs
     property bool available: true
+    property string undoingReview: ""
     signal commandRequested(string command, var job)
 
     function openCurrent(): void {
@@ -81,7 +82,7 @@ ListView {
 
             JobControls {
                 job: row.job
-                available: root.available
+                available: root.available && row.job.id !== root.undoingReview
                 onCommandRequested: (command, job) => root.commandRequested(command, job)
                 onFocusLeft: root.forceActiveFocus()
             }

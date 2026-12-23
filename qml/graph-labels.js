@@ -66,7 +66,9 @@ function title(node) {
     return node?.title || node?.time || category(node?.kind ?? "")
 }
 
-function status(origin, provisional) {
+function status(origin, provisional, restored) {
+    if (restored)
+        return qsTr("Restored by you")
     if (origin === "owner")
         return qsTr("Owner correction · authoritative")
     if (provisional)

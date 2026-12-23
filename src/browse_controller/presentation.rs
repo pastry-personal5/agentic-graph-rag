@@ -96,7 +96,7 @@ pub(super) fn details_json(
             // the same displayed millisecond.
             timestamps.dedup();
             json!({"predicate": finding.predicate, "value": finding.value, "timestamps": timestamps,
-                "owner":finding.owner, "rejected":finding.rejected, "change":finding.change, "competing":finding.competing, "unresolved":finding.unresolved})
+                "owner":finding.owner, "rejected":finding.rejected, "restored":finding.restored, "change":finding.change, "competing":finding.competing, "unresolved":finding.unresolved})
         }).collect::<Vec<_>>(),
     })
 }
