@@ -1403,10 +1403,9 @@ fn drawn<const N: usize>(root: &std::path::Path, names: [&str; N]) -> [Vec<u8>; 
 #[test]
 #[ignore = "requires disposable Neo4j, qualified oMLX image inference and Pillow"]
 fn disposable_neo4j_reviews_with_omlx() {
-    let fixture = FixtureLibrary::new();
-    fixture.initialize();
-    fixture.query("CREATE (:AGRAccount {id: 'a', address: 'one@example.invalid', key: 'one@example.invalid'})");
-    let directory = fixture.root.join("app");
+    // Fixed findings, so that only Review depends on the model.
+    let mut world = World::new();
+    let directory = world.fixture.root.join("app");
     let mut preferences = ai::Preferences::default();
     let mut backend = ai::Backend::new("fixture-omlx".into(), ai::Kind::Omlx);
     backend.alias = "fixture-omlx".into();
@@ -1415,24 +1414,8 @@ fn disposable_neo4j_reviews_with_omlx() {
     preferences.put_backend(backend.clone());
     let model = std::env::var("AGR_FIXTURE_OMLX_MODEL")
         .unwrap_or_else(|_| "Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl".into());
-    for task in [Task::BuildTriples, Task::ReviewTriples] {
-        preferences.assign(task, &backend.id);
-        preferences.set_model(task, &model, None);
-    }
-    agr_ai::preferences::save(
-        &directory,
-        &preferences,
-        agr_ai::preferences::FileState::Ready,
-    )
-    .unwrap();
-    let service = agr_ai::Service::new(
-        directory.clone(),
-        directory.join("global_config.yaml"),
-        Default::default(),
-    )
-    .unwrap();
-    let services = crate::tests::services(fixture.open("app").unwrap(), Some(service));
-    let world = World { fixture, services };
+    preferences.assign(Task::ReviewTriples, &backend.id);
+    preferences.set_model(Task::ReviewTriples, &model, None);
     let fixture = &world.fixture;
     let previews = drawn(&fixture.root, ["cat_not_dog", "frame_dog", "bike"]);
     let [cat, dog, bike] = previews.map(|bytes| {
@@ -1445,8 +1428,12 @@ fn disposable_neo4j_reviews_with_omlx() {
     world.photo(
         "p",
         Some(1),
-        "A large dog stands in the middle of the room.",
-        vec![],
+        "A large dog is swimming in the middle of the room.",
+        vec![
+            thing("dog", "A large dog"),
+            claim("shows_activity", "activity", "swimming", "is swimming"),
+            claim("taken_at", "place", "room", "of the room"),
+        ],
     );
     fixture.query(&format!(
         "MATCH (m:AGRMedia {{id: 'p'}}) SET m.thumbnail = '{}', m.thumbnail_bytes = {}",
@@ -1454,7 +1441,7 @@ fn disposable_neo4j_reviews_with_omlx() {
     ));
     let texts = [
         "A dog stands on the grass.",
-        "A large elephant stands in the middle of the street.",
+        "A large elephant is dancing in the middle of the street.",
     ];
     fixture.query(&format!(
         "MATCH (a:AGRAccount {{id: 'a'}})
@@ -1481,7 +1468,37 @@ fn disposable_neo4j_reviews_with_omlx() {
         ));
         start += text.len() + 1;
     }
-    world.analyze("live-analysis", false);
+    let seen = |mut claim: Value, input: u64| {
+        claim["evidence"][0]["input"] = json!(input);
+        claim
+    };
+    script(
+        "analyze:v",
+        [json!([
+            seen(thing("dog", "A dog"), 0),
+            seen(claim("taken_at", "place", "grass", "the grass"), 0),
+            seen(thing("elephant", "A large elephant"), 1),
+            seen(
+                claim("shows_activity", "activity", "dancing", "is dancing"),
+                1
+            ),
+            seen(claim("taken_at", "place", "street", "the street"), 1),
+        ])],
+    );
+    world.analyze("seed", false);
+    agr_ai::preferences::save(
+        &directory,
+        &preferences,
+        agr_ai::preferences::FileState::Ready,
+    )
+    .unwrap();
+    let service = agr_ai::Service::new(
+        directory.clone(),
+        directory.join("global_config.yaml"),
+        Default::default(),
+    )
+    .unwrap();
+    world.services.ai = Some(service);
     let before = [world.findings("p"), world.findings("v")];
     let review = world.review("live-review", &["p", "v"]);
     let after = [world.findings("p"), world.findings("v")];
@@ -1500,7 +1517,20 @@ fn disposable_neo4j_reviews_with_omlx() {
             .iter()
             .any(|text| text.contains(word) && !text.contains(" removed"))
     };
-    assert!(current(&before[0], "dog") && !current(&after[0], "dog"));
-    assert!(current(&before[1], "elephant") && !current(&after[1], "elephant"));
-    assert!(current(&after[1], "dog"));
+    for wrong in ["dog", "swimming"] {
+        assert!(
+            current(&before[0], wrong) && !current(&after[0], wrong),
+            "{wrong}"
+        );
+    }
+    assert!(current(&after[0], "room"));
+    for wrong in ["elephant", "dancing"] {
+        assert!(
+            current(&before[1], wrong) && !current(&after[1], wrong),
+            "{wrong}"
+        );
+    }
+    for kept in ["dog", "grass", "street"] {
+        assert!(current(&after[1], kept), "{kept}");
+    }
 }

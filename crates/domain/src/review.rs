@@ -363,6 +363,10 @@ fn verdict(
             if value.to_lowercase() == claim.value.to_lowercase() {
                 return Err("the corrected value is unchanged; use keep".into());
             }
+            // More detail about the same thing does not contradict it.
+            if !evidence::occurrences(value, &claim.value).is_empty() {
+                return Ok(Verdict::Keep);
+            }
             // A name needs more evidence than a correction can carry.
             if claim.kind == "people" && value != "people" {
                 return Ok(Verdict::Uncertain);
@@ -817,6 +821,22 @@ mod tests {
             check("people", "Alex", "correct", "Sam", 2, "A wall"),
             Verdict::Uncertain
         );
+    }
+
+    #[test]
+    fn more_detail_is_not_a_correction() {
+        for (old, kept) in [("bicycle", true), ("cycle", false)] {
+            let mut request = request();
+            request.claims[0].value = old.into();
+            let text = reply(
+                json!([{"claim": "c1", "verdict": "correct", "value": "red bicycle", "clear": true,
+                    "reason": "r", "evidence": [{"input": 0, "quote": "A red bicycle"}]}, keep("c2"), keep("c3")]),
+                json!([]),
+                json!([]),
+            );
+            let checked = validate(&text, &request).unwrap();
+            assert_eq!(checked.verdicts[0].0 == Verdict::Keep, kept, "{old}");
+        }
     }
 
     #[test]
