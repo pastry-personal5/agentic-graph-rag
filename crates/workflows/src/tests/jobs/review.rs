@@ -71,7 +71,7 @@ fn mock(call: &Call) -> Reply {
     };
     Reply::Answer(
         json!({"signature": signature, "reply": reply, "model": "fixture-model", "backend": "fixture",
-            "prompt_version": 3, "schema_version": 1, "connector_version": "fixture"})
+            "prompt_version": agr_domain::review::PROMPT.version, "schema_version": 1, "connector_version": "fixture"})
         .to_string(),
     )
 }
@@ -1255,4 +1255,132 @@ fn disposable_neo4j_bounds_review_merges() {
         world.change("nearby-review", "corrected")["replaced"],
         "removed"
     );
+}
+
+/// Draws the labeled scenes and returns 512-pixel JPEG previews of some.
+fn drawn<const N: usize>(root: &std::path::Path, names: [&str; N]) -> [Vec<u8>; N] {
+    let run = |command: &mut std::process::Command| {
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/review/generate.py"
+    );
+    let out = root.join("review-scenes");
+    run(std::process::Command::new("python3").arg(script).arg(&out));
+    names.map(|name| {
+        let jpeg = out.join(format!("{name}.jpg"));
+        run(std::process::Command::new("sips")
+            .args(["-Z", "512", "-s", "format", "jpeg"])
+            .arg(out.join(format!("scenes/{name}.png")))
+            .arg("--out")
+            .arg(&jpeg));
+        std::fs::read(jpeg).unwrap()
+    })
+}
+
+#[test]
+#[ignore = "requires disposable Neo4j, qualified oMLX image inference and Pillow"]
+fn disposable_neo4j_reviews_with_omlx() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    fixture.query("CREATE (:AGRAccount {id: 'a', address: 'one@example.invalid', key: 'one@example.invalid'})");
+    let directory = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("fixture-omlx".into(), ai::Kind::Omlx);
+    backend.alias = "fixture-omlx".into();
+    backend.endpoint = std::env::var("AGR_FIXTURE_OMLX_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:8196".into());
+    preferences.put_backend(backend.clone());
+    let model = std::env::var("AGR_FIXTURE_OMLX_MODEL")
+        .unwrap_or_else(|_| "Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl".into());
+    for task in [Task::BuildTriples, Task::ReviewTriples] {
+        preferences.assign(task, &backend.id);
+        preferences.set_model(task, &model, None);
+    }
+    agr_ai::preferences::save(
+        &directory,
+        &preferences,
+        agr_ai::preferences::FileState::Ready,
+    )
+    .unwrap();
+    let service = agr_ai::Service::new(
+        directory.clone(),
+        directory.join("global_config.yaml"),
+        Default::default(),
+    )
+    .unwrap();
+    let services = crate::tests::services(fixture.open("app").unwrap(), Some(service));
+    let world = World { fixture, services };
+    let fixture = &world.fixture;
+    let previews = drawn(&fixture.root, ["cat_not_dog", "frame_dog", "bike"]);
+    let [cat, dog, bike] = previews.map(|bytes| {
+        let digest = Digest::of(&bytes).to_string();
+        publish_thumbnail(&world.services.library, &digest, &bytes).unwrap();
+        (digest, bytes.len())
+    });
+
+    // The photo shows a cat. The video shows a dog, then a bicycle.
+    world.photo(
+        "p",
+        Some(1),
+        "A large dog stands in the middle of the room.",
+        vec![],
+    );
+    fixture.query(&format!(
+        "MATCH (m:AGRMedia {{id: 'p'}}) SET m.thumbnail = '{}', m.thumbnail_bytes = {}",
+        cat.0, cat.1
+    ));
+    let texts = [
+        "A dog stands on the grass.",
+        "A large elephant stands in the middle of the street.",
+    ];
+    fixture.query(&format!(
+        "MATCH (a:AGRAccount {{id: 'a'}})
+         CREATE (m:AGRMedia {{id: 'v', digest: 'v', photo_input: 'v', described_input: 'v', kind: 'video',
+             filename: 'v.mp4', viewer_capture: 'x', viewer_local: 'x', local_time: '2026-06-20T12:00:00',
+             capture_ms: 1781956800000, thumbnail: '{}', thumbnail_recipe: 1, thumbnail_bytes: {},
+             current_title_id: 'v-title', current_description_id: 'v-text'}}),
+             (:AGRGeneratedText {{id: 'v-title', kind: 'video_title', text: 'A short walk', source_digest: 'v'}})-[:AGR_TEXT_OF]->(m),
+             (d:AGRGeneratedText {{id: 'v-text', kind: 'video_description', text: '{}', source_digest: 'v', frames: 2}})-[:AGR_TEXT_OF]->(m),
+             (:AGRCopy {{key: 'v:a', media_id: 'v', account_id: 'a'}})-[:AGR_COPY_OF]->(m)",
+        dog.0, dog.1, texts.join("\\n")
+    ));
+    let mut start = 0;
+    for (i, (text, preview)) in texts.iter().zip([&dog, &bike]).enumerate() {
+        fixture.query(&format!(
+            "MATCH (d:AGRGeneratedText {{id: 'v-text'}})
+             CREATE (d)-[:AGR_OBSERVES {{field: 'observation_{i}', start: {start}, end: {}, image_digest: 'x'}}]->
+                 (:AGRVideoFrame {{key: 'v|{i}', media_id: 'v', rendition: 'v', ordinal: {i},
+                     offset_value: {}, offset_timescale: 1, preview: '{}', preview_bytes: {}}})",
+            start + text.len(),
+            i * 4,
+            preview.0,
+            preview.1
+        ));
+        start += text.len() + 1;
+    }
+    world.analyze("live-analysis", false);
+    let before = [world.findings("p"), world.findings("v")];
+    let review = world.review("live-review", &["p", "v"]);
+    let after = [world.findings("p"), world.findings("v")];
+    eprintln!("oMLX Review: {:?}\n{before:?}\n{after:?}", review.analysis);
+    for change in world.changes("live-review") {
+        eprintln!(
+            "{} {} -> {}: {}",
+            change["kind"], change["from"], change["to"], change["reason"]
+        );
+    }
+    let outcome = review.analysis.unwrap();
+    assert_eq!((outcome.succeeded, outcome.failed), (2, 0));
+    assert_eq!(review.calls.used, 0);
+    let current = |findings: &[String], word: &str| {
+        findings
+            .iter()
+            .any(|text| text.contains(word) && !text.contains(" removed"))
+    };
+    assert!(current(&before[0], "dog") && !current(&after[0], "dog"));
+    assert!(current(&before[1], "elephant") && !current(&after[1], "elephant"));
+    assert!(current(&after[1], "dog"));
 }

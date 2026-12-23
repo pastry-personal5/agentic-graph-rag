@@ -153,6 +153,16 @@ CASES = [
      [t(X, "dog", "At 0:00 a large dog stands in the middle of the room."), t(E, "guitar", "At 0:04 a guitar leans on a chair.")], []),
     ("frame_wrong_sign", "street", [("text:NORTH PIER", 800, 420, 130)], 2,
      [t(X, "SOUTH GATE", "At 0:02 a huge sign reads SOUTH GATE."), t(E, "bus", "At 0:06 a bus arrives.")], []),
+    # Production observations name no times.
+    ("frame_elephant", "street", [("🚲", 800, 780, 640)], 4,
+     [t(X, "elephant", "A large elephant stands in the middle of the street."), t(E, "dog", "A dog stands on the grass."),
+      t(S, "street", "The street is gray.")], []),
+    ("frame_boat_not_cake", "water", [("⛵", 800, 660, 560)], 2,
+     [t(X, "cake", "A huge birthday cake fills the table."), t(E, "guitar", "A guitar leans against a chair."),
+      t(E, "playing music", "Someone is playing music.", **ACT)], []),
+    ("frame_tent", "night", [("⛺", 800, 800, 560)], 6,
+     [t(S, "tent", "A tent is pitched on the ground."), t(M, "lantern", "A small lantern glows beside it."),
+      t(E, "campfire", "A big campfire burns."), t(E, "singing", "A group is singing.", **ACT)], []),
 ]
 
 out = pathlib.Path(sys.argv[1])

@@ -44,6 +44,8 @@ pub struct Claim {
 pub struct Request {
     pub dimensions: [usize; 2],
     pub offset: Option<Offset>,
+    /// Where the image is among the requested images.
+    pub position: usize,
     pub claims: Vec<Claim>,
     /// Saved texts, the reviewed item's first. Numbered from 1 in the request,
     /// because 0 is the model's own observation.
@@ -131,6 +133,10 @@ pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String 
             let mut row = json!({"claim": handle(i), "predicate": claim.predicate, "type": claim.kind,
                    "value": claim.value, "subject": claim.subject,
                    "provisional": claim.provisional, "evidence": claim.evidence});
+            if request.offset.is_some() && !claim.frames.is_empty() {
+                let this = claim.frames.contains(&request.position);
+                row["frame"] = json!(if this { "this" } else { "other" });
+            }
             if let Some(context) = &claim.identity_context {
                 row["identity_context"] = json!(context);
             }
@@ -590,6 +596,7 @@ mod tests {
         Request {
             dimensions: [512, 384],
             offset: None,
+            position: 0,
             claims: vec![
                 claim("depicts", "thing", "kayak"),
                 claim("depicts", "thing", "canoe"),
@@ -904,6 +911,12 @@ mod tests {
         assert!(
             prompt(&request, Some(("{}", &["c1 has no verdict".into()]))).contains("not_shown")
         );
+        // Each finding says whether it was written about this frame.
+        (request.position, request.claims[0].frames) = (1, vec![1, 2]);
+        request.claims[1].frames = vec![0];
+        let text = prompt(&request, None);
+        assert_eq!(text.matches("\"frame\":\"this\"").count(), 1);
+        assert_eq!(text.matches("\"frame\":\"other\"").count(), 1);
         let frame = reply(
             json!([{"claim": "c1", "verdict": "not_shown", "reason": "r"}, keep("c2"), keep("c3")]),
             json!([]),

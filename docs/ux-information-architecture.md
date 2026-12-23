@@ -60,7 +60,8 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Index | Index history | Index setup, coverage or progress for a selected Index job. |
 | Analyze · New analysis | Side bar: Analyze view bar. List pane: hidden. | Analysis setup. |
 | Analyze · Analysis history | Side bar: Analyze view bar. List pane: analysis history. | Progress for the selected analysis. |
-| Review | Hidden | Placeholder. [P2-M24](phase-2/phase-2.md#p2-m24--review) adds a history list and setup, progress, and changes views. |
+| Review · New review | Side bar: Review view bar. List pane: hidden. | Review setup. |
+| Review · Review history | Side bar: Review view bar. List pane: review history. | Progress and changes for the selected review. |
 | Status · Overall ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
 | Status · Per-account ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
 
@@ -89,7 +90,7 @@ Index setup places the account choice and photo coverage above **Start indexing*
 
 Analysis setup places the **Account** choice above the **Items** options and shows the matching item count beside **Start analysis**. Analysis progress shows items analyzed, triples published, failed items, call usage and available controls.
 
-The planned Review setup places the **Items**, **Account** and capture date choices above the matching item count and **Start review**. It also opens from selected items in Browse or Search. Review progress shows the items reviewed, counts for each kind of fix, call usage and available controls above the **Changes** list. Each change links to its item and evidence.
+Review setup places the **Items**, **Account** and capture date choices above the matching item count and **Start review**. It also opens from selected items in Browse or Search. Review progress shows the items reviewed, counts for each kind of fix, call usage and available controls above the **Changes** list. Each change links to its item and evidence.
 
 From **Activity** or **Jobs** in the bottom pane, **View progress** opens the referenced job in its destination with that job selected. Queue jobs share [job controls](ux-gui.md#job-controls). A stopped update session opens its saved item in the browser for resuming.
 

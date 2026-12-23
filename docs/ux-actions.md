@@ -15,7 +15,7 @@ This catalog defines app command IDs, display names, target contexts, explanatio
 
 **App** actions are available while the app is active, subject to modal and editing rules. **Main window** actions require the main window to be active. A context that names a destination, pane, or setup requires that part of the main window to be visible and available for interaction. For example, **Collapse bottom pane** requires the pane to be expanded, and **Close Google Photos** requires the browser to be open.
 
-Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. The Job menu uses the job selected in Import History, Index history, Analysis history, or Update history. Foreground updates resume from the saved item in the browser. Planned Review job actions use the selected review. **Review…** uses every item selected in the list, or the item shown in Item details. **Start Import** and **Start slideshow** have their own [setup prerequisites](ux-gui.md#importing-and-updating-the-library), as do [Index](ux-gui.md#indexing-photos), [Analyze](ux-gui.md#analyzing-the-library), and planned [Review](ux-gui.md#reviewing-the-graph). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, the Browse list selection from the header or **More** menu, or the Search selection from the toolbar above the preview area. It opens the same sheet with a count from every entry point.
+Resolve the target from the current view when invoking an action. **View progress** opens the job or update session referenced by the current entry. Item actions use the item shown in Item details or selected in Removed items. The Job menu uses the job selected in Import History, Index history, Analysis history, Review history, or Update history. Foreground updates resume from the saved item in the browser. **Review…** uses every item selected in the list, or the item shown in Item details. **Start Import** and **Start slideshow** have their own [setup prerequisites](ux-gui.md#importing-and-updating-the-library), as do [Index](ux-gui.md#indexing-photos), [Analyze](ux-gui.md#analyzing-the-library), and [Review](ux-gui.md#reviewing-the-graph). **Cancel job…** opens the same [confirmation sheet](ux-gui.md#job-controls) from every entry point. **Remove from library…** opens the same [confirmation sheet](ux-gui.md#search-browse-and-graph) from every entry point. **Remove selected from library…** uses the selected **Date groups** nodes from the header's **Date group actions** menu, the Browse list selection from the header or **More** menu, or the Search selection from the toolbar above the preview area. It opens the same sheet with a count from every entry point.
 
 The native menu places graph commands under **Navigate → Graph**. **Show in Graph** uses the active Browse or Search item. Graph controls require Traverse, and each action checks the state it needs. For example, **Back to previous root** needs a previous scene, and **Focus here** needs a selected node other than the root. Node controls and supporting media links supply their own target. [Graph links](ux-graph-gui.md#browse-and-graph-links)
 
@@ -23,7 +23,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 
 ## Action catalog
 
-**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question**, **Ask about this item**, and the Review setup and undo commands describe planned workflows. **Open Review** already opens the placeholder.
+**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question** and **Ask about this item** describe planned workflows.
 
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|
@@ -51,7 +51,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Open Update | `open_update_library` | Main window | None | Open the library update destination. |
 | Open Index | `open_index` | Main window | None | Open the photo indexing destination. |
 | Open Analyze | `open_analyze` | Main window | None | Open the analysis destination. |
-| Open Review | `open_review` | Main window | None | Open the Review placeholder. [P2-M24](phase-2/phase-2.md#p2-m24--review) adds the review workflow. |
+| Open Review | `open_review` | Main window | None | Open Review. |
 | Open Status | `open_status` | Main window | None | Open the account coverage dashboard. [P2-M19](phase-2/phase-2.md#p2-m19--status) |
 | Open Google Photos | `open_google_photos` | Main window | None | Open the embedded Google Photos browser. |
 | Open Item | `open_update_item` | Update progress | None | Open the stopped update’s last saved item, or its starting item if no step was saved, in the embedded browser. |
@@ -65,6 +65,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Find similar photos | `find_similar_photos` | Item details | None | Search for photos similar to the single selected photo, with indexing guidance when its vector is unavailable. |
 | Correct details… | `correct_details` | Item details or Graph details for a media item or claim | None | Open the correction sheet for one photo or video and its findings. [P1-M20](archive/phase-1/milestone-20-owner-corrections-overview.md) |
 | Review… | `review_items` | Item details or multiple selection | None | Open the review setup with the selected items. |
+| View change | `view_review_change` | Finding in Item details or Graph details | None | Open the review change behind a finding. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
 | Remove selected from library… | `remove_selected_from_library` | Browse or Search selection | None | Open the confirmation sheet for removing items from the selected date groups or list results in one job. |
 | Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
@@ -82,6 +83,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Start analysis | `start_analysis` | Analysis setup | None | Start analyzing the selected items. |
 | New review | `new_review` | Review | None | Open the setup for a review. |
 | Start review | `start_review` | Review setup | None | Start reviewing the matching items. |
+| Undo | `undo_review_change` | Review change | None | Reverse one change and record that as the owner's decision. |
 | Undo all changes… | `undo_review` | Selected review | None | Open the confirmation sheet for undoing the review's changes. |
 | Stop slideshow | `stop_update` | Active foreground update | None | Stop playback and keep the committed photos. |
 | Stop | `stop_job` | Selected job | None | Stop the running job so it can be resumed later. |

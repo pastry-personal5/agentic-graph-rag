@@ -26,6 +26,7 @@ fn item(case: &Value, dimensions: [usize; 2]) -> Item {
         offset: case["offset"]
             .as_i64()
             .map(|seconds| Offset::new(seconds, 1).unwrap()),
+        position: 0,
         claims: case["claims"]
             .as_array()
             .unwrap()
@@ -39,7 +40,12 @@ fn item(case: &Value, dimensions: [usize; 2]) -> Item {
                 evidence: vec![text(&claim["evidence"])],
                 saved_only: false,
                 identity_context: None,
-                frames: vec![],
+                // The image is the first of two frames.
+                frames: if case["offset"].is_null() {
+                    vec![]
+                } else {
+                    vec![usize::from(claim["class"] == "elsewhere")]
+                },
             })
             .collect(),
         inputs: inputs

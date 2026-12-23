@@ -105,6 +105,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-transfers`, `transfers-scale` | Match groups, decisions, undo and per-copy historical state, and the explicit 100,000-item synthetic match benchmark. |
 | `db-corrections` | Owner edits, correction replay, Analyze publication races, and the canonical merge picker contract. |
 | `db-analysis` | Frozen work, publication, invalidation, quote repair and corroborated people. |
+| `db-review` | Review scope, image checks, publication, holds through reanalysis, merges and undo. |
 | `db-index`, `similarity-scale` | Recoverable local Index work, similarity retrieval, account scope, index recovery, and the 100,000-vector production reader benchmark. |
 | `db-places` | Scripted Geoapify lookups, quota stop/resume and continuation without places. |
 | `db-browse` | Capture order, account filters, date tree, snapshot isolation and query plans. |

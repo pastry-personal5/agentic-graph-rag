@@ -27,7 +27,7 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Library update destination | Update | `libraryUpdateDestination` | `library_update_destination` | Apply incremental changes from the signed-in Google Photos account. |
 | Index destination | Index | `indexDestination` | `index_destination` | Index retained photo thumbnails for local visual similarity. |
 | Analyze destination | Analyze | `analyzeDestination` | `analyze_destination` | Build graph triples from saved titles and descriptions. |
-| Review destination | Review | `reviewDestination` | `review_destination` | Placeholder for checking and automatically fixing graph triples in the planned Review workflow. |
+| Review destination | Review | `reviewDestination` | `review_destination` | Checks and automatically fixes graph triples. |
 | Status destination | Status | `statusDestination` | `status_destination` | Account-level coverage and processing status. [P2-M19](phase-2/phase-2.md#p2-m19--status) |
 | Status view bar | Status views | `statusViewBar` | `status_view_bar` | Bitmap buttons for Overall and Per-account. |
 | Overall table | Overall | `statusOverallTable` | `status_overall_table` | Sortable account counts and unique-library summary. |
@@ -45,7 +45,7 @@ A dash indicates no prescribed label or identifier in that column. The ID column
 
 | Term | Meaning |
 |------|---------|
-| Job | A Takeout import, Index, analysis, bulk removal, or planned Review that the owner starts and controls. |
+| Job | A Takeout import, Index, analysis, bulk removal, or review that the owner starts and controls. |
 | Update session | A foreground Google Photos slideshow run controlled through the browser bar. |
 | Job queue | The order in which jobs run, one at a time. [Queue rules](product-behavior.md#jobs-and-the-job-queue) |
 | Task | One unit of work inside a job, such as describing one photo. Use this term in code and architecture docs, not in the UI. |
@@ -183,7 +183,7 @@ This section covers current and planned components. Use these names and labels i
 | Analyze view bar | Analyze views | `analysisViewBar` | `analysis_view_bar` | Bitmap buttons for **New analysis** and **Analysis history**. |
 | Analysis history | Analysis history | `analysisHistory` | `analysis_history` | Current and previous analysis jobs. |
 | Analysis progress | Analysis progress | `analysisProgress` | `analysis_progress` | Status, item counts, call usage and controls for the selected analysis job. |
-| Review command | Review… | `reviewItemsAction` | `review_items_action` | Opens Review setup with the items selected in Browse or Search. |
+| Review command | Review…, Review selected… | `reviewItemsAction` | `review_items_action` | Opens Review setup with the item in Item details, or with every item selected in Browse or Search. |
 | Review setup | New review | `reviewSetup` | `review_setup` | Item, account and capture date choices for the next review. |
 | Selected items option | Selected items | `selectedItemsOption` | `selected_items_option` | Reviews the items selected in Browse or Search. |
 | Not reviewed option | Not reviewed | `notReviewedOption` | `not_reviewed_option` | Reviews items whose current analysis has not been reviewed. |
@@ -195,7 +195,7 @@ This section covers current and planned components. Use these names and labels i
 | Review changes | Changes | `reviewChanges` | `review_changes` | Fixes made by a review, with before and after values, reasons and evidence. |
 | Undo change button | Undo | `undoChangeButton` | `undo_change_button` | Reverses one review change and records that as the owner's decision. |
 | Undo all changes button | Undo all changes… | `undoReviewButton` | `undo_review_button` | Opens a confirmation before reversing all remaining changes from a review. |
-| View change button | View change | `viewChangeButton` | `view_change_button` | Opens the review change behind a value in Traverse. |
+| View change button | View change | `viewChangeButton` | `view_change_button` | Opens the review change behind a finding in Browse or Traverse. |
 | Job call limit field | Call limit | `jobCallLimitField` | `job_call_limit_field` | Call limit for one job, shown in setup and while the job is queued or stopped. |
 | Analyze when done checkbox | Analyze new items when done | `analyzeWhenDoneCheckbox` | `analyze_when_done_checkbox` | Adds an analysis job for the new items after an import or update is done. |
 | Follow-up call limit field | Follow-up call limit | `followUpCallLimitField` | `follow_up_call_limit_field` | Call limit for the follow-up job, shown in setup when a follow-up checkbox is on. |

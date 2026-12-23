@@ -362,6 +362,11 @@ impl Item {
         review::Request {
             dimensions: [0, 0],
             offset: image.offset,
+            position: self
+                .images
+                .iter()
+                .position(|other| other.ordinal == image.ordinal)
+                .unwrap_or_default(),
             claims: self.claims.iter().map(|row| self.claim(row)).collect(),
             inputs: self.inputs.clone(),
         }

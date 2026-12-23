@@ -2,7 +2,7 @@
 
 Status: Active
 
-Agentic Graph RAG combines photos and videos from multiple Google accounts in a local Neo4j library. The macOS app queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. Browse imported items by capture time or verified Google Photos order. Use Basic Search for saved text, Ask for questions with citations, and Traverse to explore saved relationships. Index computes vectors from retained thumbnails for visual similarity. Use Correct details to edit metadata and graph findings. Review is planned. [Roadmap](roadmap.md)
+Agentic Graph RAG combines photos and videos from multiple Google accounts in a local Neo4j library. The macOS app queues Google Takeout imports, generates photo and video titles and descriptions, and runs Analyze on saved descriptions. Browse imported items by capture time or verified Google Photos order. Use Basic Search for saved text, Ask for questions with citations, and Traverse to explore saved relationships. Index computes vectors from retained thumbnails for visual similarity. Use Correct details to edit metadata and graph findings, and Review to check findings against the images. [Roadmap](roadmap.md)
 
 ## Try the search preview
 
@@ -22,7 +22,7 @@ To back up the library, stop Neo4j and run `scripts/backup-neo4j.sh`. It dumps e
 
 ### Use the main window
 
-- Choose a destination in the sidebar or the **Navigate** menu. Use Search, Browse and Traverse to explore the library. Use Import, Update, and Analyze to build the library, and Index to enable visual similarity. Review is planned.
+- Choose a destination in the sidebar or the **Navigate** menu. Use Search, Browse and Traverse to explore the library. Use Import, Update, and Analyze to build the library, and Index to enable visual similarity. Use Review to check and fix saved findings.
 - Open **Settings** with the sidebar gear, the app menu, or Command–Comma. The window remembers the selected category until you quit. **Import**, **AI Task**, and **AI backends** have controls; the other categories arrive in later milestones.
 - Select **Activity**, **Jobs**, or **Problems** to expand the bottom pane. Use **Collapse bottom pane** to close it. Drag the top divider, or focus **Resize bottom pane** and press Up or Down Arrow. **Activity** records library and job changes for the session. **Jobs** lists running, queued and stopped jobs. **Problems** lists what needs your attention.
 - The next session opens with the window size and position, the list pane widths, navigation sidebar state, and the bottom pane height, state and tab you left. Traverse restores its layout mode, inspector width, and saved claim, entity category, and Observed Next filters. The window returns to its default position when its screen is gone. The app saves the layout in `layout.ini` in `~/Library/Application Support/Agentic Graph RAG`. To reset it, quit the app and delete that file.
@@ -151,9 +151,17 @@ Select an item in **Browse** or **Search**, or select a media node or claim in *
 
 If an import stops for conflicting owner edits, select **Resolve corrections…** in **Problems**. Save a choice for each conflict and resume the import.
 
-## Planned Review workflow
+## Review findings
 
-In [P2-M24](phase-2/phase-2.md#p2-m24--review), open **Review** and choose a set with filters, or select items in **Browse** or **Search** and choose **Review…**. Select **Start review** to check the findings against the media and apply fixes. Open **Changes** to see the evidence and reasons. Use **Undo** on a change or **Undo all changes…** after the job stops or finishes. Owner corrections take precedence over AI findings. [Review](product-behavior.md#review)
+Review compares the saved findings of analyzed photos and videos with their images and fixes them automatically. Your own corrections are always kept.
+
+1. In **Settings → AI Task → Task assignments**, assign a backend that accepts images to **Review graph triples**. It receives a saved preview of each photo and of each sampled video frame.
+2. Open **Review** and choose **Not reviewed** or **All analyzed items**, an account and optional capture dates as `YYYY-MM-DD`. To review particular items, select them in **Browse** or **Search** and choose **Review selected…**, or choose **Review…** in the item's details.
+3. Check the matching count and select **Start review**. Items waiting for analysis are left out. Videos imported by an earlier version have no saved frame previews. Import their export again to add them.
+
+**Review history** shows the progress of each run and its **Changes** as they are saved. Each change gives the values before and after and the reason. Select **Show evidence** for the supporting text, or **Show in Browse** for the item. **View change** beside a finding in Browse or Traverse opens the change behind it.
+
+Select **Undo** to reverse one change. After the job stops or finishes, **Undo all changes…** reverses the rest. Newer edits are kept. Later analyses and reviews don't repeat a change that you undid. [Review](product-behavior.md#review)
 
 ## Index photos for visual similarity
 

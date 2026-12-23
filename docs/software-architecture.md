@@ -263,7 +263,7 @@ Import jobs and update sessions run steps 1 and 2 and commit a title and descrip
 
 ### Review and repair
 
-A review job runs one task per item from its recorded list, with one child task per frame for a video. [P2-M24](phase-2/milestone-24-review-architecture.md) delivers this workflow. It checks the retained thumbnail or saved video frame previews, as the [owner decided](phase-2/milestone-24-review-overview.md#owner-decisions). Step 1 above covers the review profile. The limits on reads, output and untrusted text in step 3 also apply, without the search operations.
+A review job runs one task per item from its recorded list, with one child task per frame for a video. [Design](phase-2/milestone-24-review-architecture.md). It checks the retained thumbnail or saved video frame previews, as the [owner decided](phase-2/milestone-24-review-overview.md#owner-decisions). Step 1 above covers the review profile. The limits on reads, output and untrusted text in step 3 also apply, without the search operations.
 
 1. **Gather.** Read the item's effective AI claims, locked owner corrections, undone changes, analysis evidence, a bounded set of nearby photos and the entities its claims link to. Use the photo's retained thumbnail or the video's saved frame previews. Fail the item if they are unavailable, and mark a finding uncertain when it depends on detail they cannot show.
 2. **Check.** Ask the review backend for a verdict on every AI claim: keep, correct, remove or uncertain. It may also propose missing claims and entity merges. Each proposal names its claim or entity ID, the typed new value, a short reason and its evidence. Record what the agent saw in the image as a new observation linked to the task, frame and input digest.

@@ -122,7 +122,7 @@ database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_r
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
 database("live-codex", "disposable_neo4j_describes_takeout_videos_with_codex", "", "live-db")
 database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")
-database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx disposable_neo4j_captures_analyze_omlx", "", "live-db")
+database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx disposable_neo4j_captures_analyze_omlx disposable_neo4j_reviews_with_omlx", "", "live-db")
 SUITES["live-ollama"] = Suite("live-db", ("disposable_neo4j_checks_ollama_photo_input", "disposable_neo4j_describes_original_takeout_with_ollama", "disposable_neo4j_analyzes_with_ollama"), (), "fresh disposable Neo4j, live backend (optional in Phases 1 and 2)")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
 SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")

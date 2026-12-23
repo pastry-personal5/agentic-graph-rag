@@ -1,6 +1,6 @@
 # Image check of saved findings for Review (crates/domain/src/review.rs).
 # Raise version when the rendered prompt changes: it is stored with each change.
-version: 3
+version: 4
 variables: [width, height, claims, inputs, pairs, max_evidence]
 template: >-
   Check saved findings about one photo or video against the attached image.
@@ -54,13 +54,15 @@ sections:
   frame:
     variables: [offset]
     template: >-
-      The image is one frame of a video, shown at {offset} elapsed. A finding may
-      describe another moment. For a video, keep means that this frame itself shows
-      the finding, or that a date, place or event finding rests on a saved text.
-      Answer not_shown when this frame does not show the finding, including when the
-      saved texts place it at another moment. Not seeing a thing in this frame is
-      not a contradiction. Use correct or remove only when the saved texts describe
-      this moment and the frame shows something else in its place.
+      The image is one frame of a video, shown at {offset} elapsed. A finding whose
+      frame is "this" was written about this same image. One whose frame is "other"
+      was written about another moment. For a video, keep means that this frame itself
+      shows the finding, or that a date, place or event finding rests on a saved text.
+      Answer not_shown when this frame does not show a finding about another moment,
+      because that is not a contradiction. Never use correct or remove for it. A finding
+      about this frame is contradicted when it names something that would be large and
+      unmistakable here and the image shows something else instead. Use correct or
+      remove for that, and not_shown when the thing could be small, hidden or unclear.
   # Appended when the last reply was rejected.
   repair:
     variables: [reply, problems]

@@ -117,10 +117,8 @@ See [visual similarity in Traverse](ux-graph-gui.md#visual-similarity) for graph
 
 ## Reviewing the graph
 
-The **Review** destination currently shows a placeholder. The requirements below apply to [P2-M24](phase-2/phase-2.md#p2-m24--review).
-
 - In **Review**, show **New review** with an **Items** choice of **Not reviewed** or **All analyzed items**, an **Account** choice and optional **From** and **To** capture dates. Default to items not reviewed across all accounts. Show the matching count beside **Start review**.
-- **Review…** in Browse or Search opens the same setup with **Selected items** chosen and hides the account and date filters. Show the count, and offer **Choose by filter** to return to the filters. The review starts only from **Start review**.
+- **Review…** in item details, or **Review selected…** in Browse or Search, opens the same setup with **Selected items** chosen and hides the account and date filters. Show the count, and offer **Choose by filter** to return to the filters. The review starts only from **Start review**.
 - State beside **Start review** that fixes are applied automatically, owner corrections are kept and every change can be undone. Mention that the review backend receives saved previews of the images.
 - When chosen items are waiting for analysis, show how many are left out and offer **Go to Analyze**. When nothing matches, disable **Start review** and give the reason.
 - The progress view shows items reviewed out of the total with a determinate indicator, the item being checked, triples checked, counts for each kind of fix, owner corrections kept, failed items and call usage. Once enough items have finished, add an estimate of the time remaining and label it as an estimate.
@@ -133,7 +131,7 @@ The **Review** destination currently shows a placeholder. The requirements below
 
 ## Job controls
 
-Apply the shared queue controls to Takeout imports, Index, Analyze, bulk removal, and planned Review jobs. Google Photos updates run as foreground sessions with separate slideshow controls. [States and queue rules](product-behavior.md#jobs-and-the-job-queue)
+Apply the shared queue controls to Takeout imports, Index, Analyze, bulk removal, and Review jobs. Google Photos updates run as foreground sessions with separate slideshow controls. [States and queue rules](product-behavior.md#jobs-and-the-job-queue)
 
 - Show the state as text on every job: **Queued**, **Running**, **Stopped**, **Done**, **Failed** or **Canceled**. Add the position to a queued job, such as “Queued · 2nd”.
 - In Takeout Import and Analyze setup, and in the browser bar before starting an update, place a **Call limit** field filled with the default above the Start button. Beside it, show the estimated calls, such as “At least 120 calls”, or explain why there is no estimate yet. Warn without blocking when the limit is below the estimate. Offer **Use default** after the owner changes it.
