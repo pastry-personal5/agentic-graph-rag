@@ -1,8 +1,8 @@
-# P2-M28 — Version 1.0.0 Acceptance Architecture
+# P2-M28 — Version 2.0.0 Acceptance Architecture
 
 Status: Planned
 
-Qualify the delivered workflow through the macOS app and existing validation entry points. Use isolated fixtures for destructive and recovery cases and owner-approved inputs for live checks. [Completion checklist](milestone-28-version-100-acceptance-overview.md)
+Qualify the delivered workflow through the macOS app and existing validation entry points. Use isolated fixtures for destructive and recovery cases and owner-approved inputs for live checks. [Completion checklist](milestone-28-version-200-acceptance-overview.md)
 
 ## Run order
 

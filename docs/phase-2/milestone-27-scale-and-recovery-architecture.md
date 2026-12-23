@@ -2,7 +2,7 @@
 
 Status: Planned
 
-Use deterministic fixtures and the existing production readers and job paths to measure the delivered v1.0.0 feature set at target scale. Pair the offline Neo4j dump with a verified private asset manifest and qualify restoration on a separate service.
+Use deterministic fixtures and the existing production readers and job paths to measure the delivered v2.0.0 feature set at target scale. Pair the offline Neo4j dump with a verified private asset manifest and qualify restoration on a separate service.
 
 [Overview](milestone-27-scale-and-recovery-overview.md) · [Execution plan](milestone-27-scale-and-recovery-execution-plan.md)
 

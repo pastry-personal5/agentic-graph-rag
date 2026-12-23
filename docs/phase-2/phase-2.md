@@ -1,14 +1,15 @@
-# Phase 2 — Complete and qualify v1.0.0
+# Phase 2 — Complete and release v2.0.0
 
 Status: Active
 
-Finish the photo graph workflows carried over from Phase 1 and qualify v1.0.0 on the owner's Mac. Close out the implemented features first, then deliver the remaining workflows before synthetic scale, recovery, and live acceptance.
+Finish the photo graph workflows carried over from Phase 1, qualify v2.0.0 on the owner's Mac, and release it. Close out the implemented features first, then deliver the remaining workflows before synthetic scale, recovery, and live acceptance.
 
 ## Exit criteria
 
 - Each milestone has recorded acceptance evidence or an owner-approved disposition under the [development process](../development-process.md#definition-of-done).
 - A reproducible run with approximately 100,000 synthetic items records import and retrieval behavior. An isolated restore preserves library identity, durable work, and evidence.
-- The owner verifies the complete [v1.0.0 workflow](../product-behavior.md#intended-capabilities), including account-bound import and update, Browse, Analyze, graph correction, Review, and cited Ask answers. The final run covers deferred keyboard, accessibility, and full-size live checks under the [validation scope](../contribution-guide.md#test-scope-by-milestone).
+- The owner verifies the complete [v2.0.0 workflow](../product-behavior.md#intended-capabilities), including account-bound import and update, Browse, Analyze, graph correction, Review, and cited Ask answers. The final run covers deferred keyboard, accessibility, and full-size live checks under the [validation scope](../contribution-guide.md#test-scope-by-milestone).
+- v2.0.0 is published as a Git tag and GitHub release, with all nine workspace crates at `2.0.0`, after every other Phase 2 milestone is `Done` or `Dropped`. [P2-M64](#p2-m64--release-v200)
 
 ## Phase 1 handoff
 
@@ -26,7 +27,7 @@ Phase 1 closed on 2026-12-21 with 32 milestones done, three in progress, and eig
 | P1-M25 | Planned | [P2-M24 Review](#p2-m24--review) |
 | P1-M26 | Planned | [P2-M25 Automatic Follow-up Jobs](#p2-m25--automatic-follow-up-jobs) |
 | P1-M27 | Planned | [P2-M27 Scale and Recovery](#p2-m27--scale-and-recovery) |
-| P1-M64 | Planned | [P2-M28 Version 1.0.0 Acceptance](#p2-m28--version-100-acceptance) |
+| P1-M64 | Planned | [P2-M28 Version 2.0.0 Acceptance](#p2-m28--version-200-acceptance) |
 
 The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--live-video-descriptions). Video similarity and frame indexing stay deferred pending an owner decision on scope.
 
@@ -170,10 +171,18 @@ Run the approximately 100,000-item synthetic import and retrieval workload again
 
 [Overview](milestone-27-scale-and-recovery-overview.md) · [Architecture](milestone-27-scale-and-recovery-architecture.md) · [Execution plan](milestone-27-scale-and-recovery-execution-plan.md)
 
-### P2-M28 — Version 1.0.0 Acceptance
+### P2-M28 — Version 2.0.0 Acceptance
 
 Status: Planned
 
 Complete the deferred checks and qualify one end-to-end owner workflow on the target Mac after synthetic scale and recovery pass. Record the release acceptance evidence and any owner-approved exclusions.
 
-[Overview](milestone-28-version-100-acceptance-overview.md) · [Architecture](milestone-28-version-100-acceptance-architecture.md)
+[Overview](milestone-28-version-200-acceptance-overview.md) · [Architecture](milestone-28-version-200-acceptance-architecture.md)
+
+### P2-M64 — Release v2.0.0
+
+Status: Planned
+
+Publish Phase 2 as v2.0.0 after every other Phase 2 milestone is finished. Verify the upgrade from a v1.0.0 library, set the crate version, validate the release commit, and publish the tag and GitHub release.
+
+[Overview](milestone-64-release-v200-overview.md) · [Architecture](milestone-64-release-v200-architecture.md)

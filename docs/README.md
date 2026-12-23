@@ -73,8 +73,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M27 overview](phase-2/milestone-27-scale-and-recovery-overview.md) | Synthetic target-size qualification and backup/restore checks. |
 | [P2-M27 architecture](phase-2/milestone-27-scale-and-recovery-architecture.md) | Corpus, measurement budgets, asset manifest and isolated recovery. |
 | [P2-M27 execution plan](phase-2/milestone-27-scale-and-recovery-execution-plan.md) | Scale runs, recovery faults and acceptance evidence. |
-| [P2-M28 overview](phase-2/milestone-28-version-100-acceptance-overview.md) | Deferred checks and owner acceptance for v1.0.0. |
-| [P2-M28 architecture](phase-2/milestone-28-version-100-acceptance-architecture.md) | Qualification environments, run order, and release evidence. |
+| [P2-M28 overview](phase-2/milestone-28-version-200-acceptance-overview.md) | Deferred checks and owner acceptance for v2.0.0. |
+| [P2-M28 architecture](phase-2/milestone-28-version-200-acceptance-architecture.md) | Qualification environments, run order, and release evidence. |
+| [P2-M64 overview](phase-2/milestone-64-release-v200-overview.md) | Release gate, scope and completion checks for v2.0.0. |
+| [P2-M64 architecture](phase-2/milestone-64-release-v200-architecture.md) | Upgrade check, version change, validation and publishing order. |
 
 ## Phase 1 archive
 

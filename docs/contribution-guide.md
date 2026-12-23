@@ -69,7 +69,7 @@ The [owner approved](product-behavior.md#owner-approved-constraints) milestone t
 - **Long-running live tests are exempt until P2-M28.** This covers checks that need a prolonged run of the live app, a live service or a full-size library. Keep running short live checks of the changed behavior. Record a deferred check in the milestone evidence.
 - **Live Ollama tests are exempt throughout Phases 1 and 2.** The owner decided this on 2026-12-21, including P2-M28. Omit `live-ollama` from required completion validation. It remains available for explicitly requested diagnostics. Keep deterministic tests of shared AI behavior and the other applicable live provider suites.
 - **Skip Neo4j tests that are unrelated to the milestone.** Run a disposable Neo4j test only when the milestone changes what it covers, as listed under [test data](#test-data). Record a skipped test as not applicable in the milestone evidence.
-- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P2-M28")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P2-M28](phase-2/phase-2.md#p2-m28--version-100-acceptance).
+- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P2-M28")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P2-M28](phase-2/phase-2.md#p2-m28--version-200-acceptance).
 - **Keep one test per behavior.** Remove a test when another test already checks the same behavior.
 
 ### Qt Quick validation

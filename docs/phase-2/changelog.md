@@ -2,9 +2,11 @@
 
 Status: Active
 
-Decisions and plan changes for completing and qualifying v1.0.0.
+Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
+
+- 2026-12-24 — Planned P2-M64 to release v2.0.0. Phase 2 now targets v2.0.0, since v1.0.0 was published on 2026-12-21, and P2-M28 became the v2.0.0 acceptance milestone. The owner decided that v2.0.0 waits for all unfinished Phase 2 milestones. [Overview](milestone-64-release-v200-overview.md)
 
 - 2026-12-24 — Completed P2-M22 with schema 16, the **Confirm moves and copies** review, undo, and one historical-record rule for every view. The owner approved a target of one second at the warm p95 for a page of matches found on demand, which measured 132 ms on 100,000 items, and moved the Themes part of the rule and its checks to P2-M20. The native Peekaboo walkthrough found two defects in Browse, a false missing-item message and stale date tree counts, which were fixed. The owner approved the results. [Evidence](../archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md#implementation-evidence)
 

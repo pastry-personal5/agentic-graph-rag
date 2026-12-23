@@ -2,7 +2,7 @@
 
 Status: Active
 
-The goal for v1.0.0 is to let the owner build and manage a graph of their Google Photos library on their current Mac. The design target is approximately 100,000 photos. This document records the owner's current project decisions and deferred choices.
+The goal for v2.0.0 is to let the owner build and manage a graph of their Google Photos library on their current Mac. The design target is approximately 100,000 photos. This document records the owner's current project decisions and deferred choices.
 
 ## Owner-approved constraints
 
