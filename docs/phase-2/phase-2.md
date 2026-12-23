@@ -61,11 +61,11 @@ Redesigned Import History with progress cards, bitmap information overlays and a
 
 ### P2-M4 — Import Photos GUI Polish
 
-Status: Active
+Status: Done
 
-Implemented full-width Google account entry, collapsible recent accounts and persistent recent folders with bitmap removal actions, and both lower-card information overlays. Aggregate and disposable history checks passed. Finish the native Clear all, scrolling, and post-restart display walkthrough when the macOS GUI session is available.
+Implemented full-width Google account entry, collapsible recent accounts and persistent recent folders with bitmap removal actions, and both lower-card information overlays. Aggregate and disposable history checks passed. The owner moved the remaining native Clear all, scrolling, and post-restart display checks to [P2-M6](#p2-m6--gui-polish), which replaces these lists, and approved closing this milestone on 2026-12-24.
 
-[Overview](milestone-04-import-setup-polish-overview.md) · [Validation evidence](milestone-04-import-setup-polish-overview.md#validation-evidence) · [Architecture](milestone-04-import-setup-polish-architecture.md)
+[Overview](../archive/phase-2/milestone-04-import-setup-polish-overview.md) · [Validation evidence](../archive/phase-2/milestone-04-import-setup-polish-overview.md#validation-evidence) · [Architecture](../archive/phase-2/milestone-04-import-setup-polish-architecture.md)
 
 ### P2-M5 — Photo and Video Describe Pipelines
 

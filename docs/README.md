@@ -39,8 +39,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M2 architecture](archive/phase-2/milestone-02-relaxed-ai-qualification-architecture.md) | Shared connector policy, readiness and dispatch. |
 | [P2-M3 overview](archive/phase-2/milestone-03-import-progress-overview.md) | Import History redesign, foreground Update progress and acceptance checks. |
 | [P2-M3 architecture](archive/phase-2/milestone-03-import-progress-architecture.md) | Import cards, information overlays, live previews and Update checkpoints. |
-| [P2-M4 overview](phase-2/milestone-04-import-setup-polish-overview.md) | Import Photos card polish, manageable recent selections and acceptance checks. |
-| [P2-M4 architecture](phase-2/milestone-04-import-setup-polish-architecture.md) | Disclosure lists, durable account removal, SQLite folder recents and information overlays. |
+| [P2-M4 overview](archive/phase-2/milestone-04-import-setup-polish-overview.md) | Import Photos card polish, manageable recent selections and acceptance checks. |
+| [P2-M4 architecture](archive/phase-2/milestone-04-import-setup-polish-architecture.md) | Disclosure lists, durable account removal, SQLite folder recents and information overlays. |
 | [P2-M5 overview](phase-2/milestone-05-media-describe-overview.md) | alt-ai 6.1.0, task-level Off reasoning effort, independent photo and video AI assignments, and a 2,180-pixel long-edge limit. |
 | [P2-M5 architecture](phase-2/milestone-05-media-describe-architecture.md) | Reasoning controls, image connector paths, shared input preparation, request budgets and manifest recovery. |
 | [P2-M6 overview](phase-2/milestone-06-gui-polish-overview.md) | Recent selection dialogs, matching import activity, and the Statistics and Activity Details windows. |

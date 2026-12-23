@@ -62,7 +62,7 @@ CREATE TABLE assignments (
 
 ### Versions 2–6
 
-The [current migration list](../../../crates/ai/src/preferences.rs) removes Qwen Code ACP backends and clears their backend and model assignments in version 2, adds throttling in version 3, merges title task rows into the corresponding description tasks in version 4, adds the capture-place lookup preference in version 5, and adds the ordered recent Takeout folder table in version 6. [P2-M4](../../phase-2/milestone-04-import-setup-polish-architecture.md#recent-folders)
+The [current migration list](../../../crates/ai/src/preferences.rs) removes Qwen Code ACP backends and clears their backend and model assignments in version 2, adds throttling in version 3, merges title task rows into the corresponding description tasks in version 4, adds the capture-place lookup preference in version 5, and adds the ordered recent Takeout folder table in version 6. [P2-M4](milestone-04-import-setup-polish-architecture.md#recent-folders)
 
 ## Core
 

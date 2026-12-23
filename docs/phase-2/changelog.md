@@ -16,6 +16,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 - 2026-12-24 — The owner added a **Settings → Import** switch to P2-M6 for original photos in Activity Details. It is on by default, and off shows a resized photo. [Overview](milestone-06-gui-polish-overview.md#activity-details)
 
+- 2026-12-24 — The owner approved closing P2-M4. [Validation evidence](../archive/phase-2/milestone-04-import-setup-polish-overview.md#validation-evidence)
+
 - 2026-12-24 — After an interview, the owner chose the full original photo with zoom and scrolling, and **Previous**, **Next** and **Latest** buttons, for the P2-M6 Activity Details window. Imports must save where each photo sits in its export, so earlier imports show a preview only. [Owner decisions](milestone-06-gui-polish-overview.md#owner-decisions)
 
 - 2026-12-24 — The owner added timing and inference details to the P2-M6 Activity Details window. Photo conversion time is a new measurement saved with each logged request. [Overview](milestone-06-gui-polish-overview.md#activity-details)
@@ -46,9 +48,9 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 - 2026-12-22 — Planned P2-M5 at the owner's request. Support independent photo and video title and description backend, model, and reasoning effort assignments, and resize both Describe inputs proportionally to a maximum long edge of 2,180 pixels. Preserve recovery of existing frame manifests. [Overview](milestone-05-media-describe-overview.md)
 
-- 2026-12-22 — Implemented P2-M4 with independent account suggestion removal, SQLite schema version 6 for ordered recent folders, matching disclosure controls and both information overlays. Aggregate validation and disposable history passed. The locked macOS session blocked the remaining native GUI checks after app restart. [Validation evidence](milestone-04-import-setup-polish-overview.md#validation-evidence)
+- 2026-12-22 — Implemented P2-M4 with independent account suggestion removal, SQLite schema version 6 for ordered recent folders, matching disclosure controls and both information overlays. Aggregate validation and disposable history passed. The locked macOS session blocked the remaining native GUI checks after app restart. [Validation evidence](../archive/phase-2/milestone-04-import-setup-polish-overview.md#validation-evidence)
 
-- 2026-12-22 — Planned P2-M4 at the owner's request. Give Google account entry the full card width, add collapsible recent accounts and persistent recent folders with bitmap removal actions, and move the two lower-card explanations into information overlays. [Overview](milestone-04-import-setup-polish-overview.md)
+- 2026-12-22 — Planned P2-M4 at the owner's request. Give Google account entry the full card width, add collapsible recent accounts and persistent recent folders with bitmap removal actions, and move the two lower-card explanations into information overlays. [Overview](../archive/phase-2/milestone-04-import-setup-polish-overview.md)
 
 - 2026-12-22 — Reviewed P2-M29. Advanced the prompt and output schema versions, recovered unusable numeric quotation offsets, tightened event-subject validation and evidence boundaries, and added regression coverage for ambiguous event links. [Review evidence](../archive/phase-2/milestone-29-analyze-response-repair-overview.md#review-and-follow-up-validation)
 
