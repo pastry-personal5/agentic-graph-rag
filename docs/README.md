@@ -57,8 +57,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M21 architecture](phase-2/milestone-21-web-research-architecture.md) | Search ports, typed agent lookups, accounting and evidence cache. |
 | [P2-M21 execution plan](phase-2/milestone-21-web-research-execution-plan.md) | Provider selection, agent protocol, accounting, evidence lifecycle and qualification sequence. |
 | [P2-M21 provider research](phase-2/milestone-21-web-search-providers-research.md) | Current text and visual candidates, terms and retention gaps, costs, and qualification criteria. |
-| [P2-M22 overview](phase-2/milestone-22-confirm-moves-and-copies-overview.md) | Cross-account transfer review, historical records and acceptance checks. |
-| [P2-M22 architecture](phase-2/milestone-22-confirm-moves-and-copies-architecture.md) | Candidates, confirmation commits and the historical filter. |
+| [P2-M22 overview](phase-2/milestone-22-confirm-moves-and-copies-overview.md) | Cross-account transfer review, owner decisions and acceptance checks. |
+| [P2-M22 architecture](phase-2/milestone-22-confirm-moves-and-copies-architecture.md) | On-demand matches, decisions and undo, per-copy historical state, visibility rule and delivery order. |
 | [P2-M23 overview](phase-2/milestone-23-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |
 | [P2-M23 architecture](phase-2/milestone-23-keyboard-shortcuts-architecture.md) | Action registry, SQLite overrides and native command dispatch. |
 | [P2-M23 execution plan](phase-2/milestone-23-keyboard-shortcuts-execution-plan.md) | Command inventory, migration, UI and validation sequence. |

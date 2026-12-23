@@ -126,7 +126,7 @@ Select text and visual providers after the research and owner review. Deliver me
 
 Status: Planned
 
-Confirm likely cross-account transfers, preserve history, and apply historical-record visibility consistently across Browse, Search, Traverse, and Ask before Review depends on it.
+Confirm likely cross-account transfers in batches, with undo, and preserve both accounts' history. Track historical state on each account's copy and apply one visibility rule across Browse, Search, Themes, Traverse, and Ask before Review depends on it. [Owner decisions](milestone-22-confirm-moves-and-copies-overview.md#owner-decisions)
 
 [Overview](milestone-22-confirm-moves-and-copies-overview.md) · [Architecture](milestone-22-confirm-moves-and-copies-architecture.md)
 
