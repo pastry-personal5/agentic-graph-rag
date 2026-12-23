@@ -1,10 +1,10 @@
-# P2-M6 — GUI Polish
+# P2-M6 — Import Activity and Statistics
 
 Status: Planned
 
 Polish the Import screens at the owner's request: move the recent lists into dialogs, show a photo and text that belong together, add Statistics and Activity Details windows, and add settings for original photos and parallel requests.
 
-[Architecture and delivery](milestone-06-gui-polish-architecture.md) · [Phase 2](phase-2.md#p2-m6--gui-polish)
+[Architecture and delivery](milestone-06-import-activity-statistics-architecture.md) · [Phase 2](phase-2.md#p2-m6--import-activity-and-statistics)
 
 ## Owner decisions
 

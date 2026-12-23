@@ -63,7 +63,7 @@ Redesigned Import History with progress cards, bitmap information overlays and a
 
 Status: Done
 
-Implemented full-width Google account entry, collapsible recent accounts and persistent recent folders with bitmap removal actions, and both lower-card information overlays. Aggregate and disposable history checks passed. The owner moved the remaining native Clear all, scrolling, and post-restart display checks to [P2-M6](#p2-m6--gui-polish), which replaces these lists, and approved closing this milestone on 2026-12-24.
+Implemented full-width Google account entry, collapsible recent accounts and persistent recent folders with bitmap removal actions, and both lower-card information overlays. Aggregate and disposable history checks passed. The owner moved the remaining native Clear all, scrolling, and post-restart display checks to [P2-M6](#p2-m6--import-activity-and-statistics), which replaces these lists, and approved closing this milestone on 2026-12-24.
 
 [Overview](../archive/phase-2/milestone-04-import-setup-polish-overview.md) · [Validation evidence](../archive/phase-2/milestone-04-import-setup-polish-overview.md#validation-evidence) · [Architecture](../archive/phase-2/milestone-04-import-setup-polish-architecture.md)
 
@@ -75,13 +75,13 @@ Upgrade alt-ai to 6.1.0, add task-level Off reasoning effort, support independen
 
 [Overview](milestone-05-media-describe-overview.md) · [Architecture](milestone-05-media-describe-architecture.md)
 
-### P2-M6 — GUI Polish
+### P2-M6 — Import Activity and Statistics
 
 Status: Planned
 
-Move the recent accounts and folders into dialogs, show a matching photo and text in Recent Activity, add the Statistics and Activity Details windows, and make the number of parallel Describe and Analyze requests a setting. Closing this milestone needs the owner's approval. [Owner decisions](milestone-06-gui-polish-overview.md#owner-decisions)
+Move the recent accounts and folders into dialogs, show a matching photo and text in Recent Activity, add the Statistics and Activity Details windows, and make the number of parallel Describe and Analyze requests a setting. Closing this milestone needs the owner's approval. [Owner decisions](milestone-06-import-activity-statistics-overview.md#owner-decisions)
 
-[Overview](milestone-06-gui-polish-overview.md) · [Architecture](milestone-06-gui-polish-architecture.md)
+[Overview](milestone-06-import-activity-statistics-overview.md) · [Architecture](milestone-06-import-activity-statistics-architecture.md)
 
 ### P2-M17 — SQLite Preferences
 

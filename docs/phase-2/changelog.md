@@ -6,29 +6,31 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
-- 2026-12-24 — The owner moved the P2-M6 parallel requests setting to **Settings → AI backends**, next to **Throttling**, so it covers Analyze as well as Describe. Both now default to 1. This replaces the placement and the Analyze exception noted below. [Overview](milestone-06-gui-polish-overview.md#parallel-requests)
+- 2026-12-24 — Renamed P2-M6 from GUI Polish to Import Activity and Statistics, because it now adds two windows and AI request settings and several earlier milestones share the old name. The number and scope are unchanged. [Overview](milestone-06-import-activity-statistics-overview.md)
 
-- 2026-12-24 — The owner added a **Settings → Import** setting to P2-M6 for the number of parallel Describe requests, which was fixed at 2. The default is 1. The plan allows 1 to 4, the most the connector runs at once per backend profile, and leaves Analyze at 2. [Overview](milestone-06-gui-polish-overview.md#parallel-requests)
+- 2026-12-24 — The owner moved the P2-M6 parallel requests setting to **Settings → AI backends**, next to **Throttling**, so it covers Analyze as well as Describe. Both now default to 1. This replaces the placement and the Analyze exception noted below. [Overview](milestone-06-import-activity-statistics-overview.md#parallel-requests)
 
-- 2026-12-24 — Reviewed the P2-M6 plan against the code. The library already records where each imported file sits in its export, so nothing new is saved and earlier imports can show originals too. This replaces the preview-only limit noted below. Speed and time remaining now account for Describe requests running at the same time and for items still waiting for text. [Architecture](milestone-06-gui-polish-architecture.md#statistics)
+- 2026-12-24 — The owner added a **Settings → Import** setting to P2-M6 for the number of parallel Describe requests, which was fixed at 2. The default is 1. The plan allows 1 to 4, the most the connector runs at once per backend profile, and leaves Analyze at 2. [Overview](milestone-06-import-activity-statistics-overview.md#parallel-requests)
 
-- 2026-12-24 — The owner chose to show both tokens and bytes in the P2-M6 Statistics and Activity Details windows, with output tokens per second in Statistics. [Overview](milestone-06-gui-polish-overview.md#statistics)
+- 2026-12-24 — Reviewed the P2-M6 plan against the code. The library already records where each imported file sits in its export, so nothing new is saved and earlier imports can show originals too. This replaces the preview-only limit noted below. Speed and time remaining now account for Describe requests running at the same time and for items still waiting for text. [Architecture](milestone-06-import-activity-statistics-architecture.md#statistics)
 
-- 2026-12-24 — The owner added a **Settings → Import** switch to P2-M6 for original photos in Activity Details. It is on by default, and off shows a resized photo. [Overview](milestone-06-gui-polish-overview.md#activity-details)
+- 2026-12-24 — The owner chose to show both tokens and bytes in the P2-M6 Statistics and Activity Details windows, with output tokens per second in Statistics. [Overview](milestone-06-import-activity-statistics-overview.md#statistics)
+
+- 2026-12-24 — The owner added a **Settings → Import** switch to P2-M6 for original photos in Activity Details. It is on by default, and off shows a resized photo. [Overview](milestone-06-import-activity-statistics-overview.md#activity-details)
 
 - 2026-12-24 — The owner approved closing P2-M4. [Validation evidence](../archive/phase-2/milestone-04-import-setup-polish-overview.md#validation-evidence)
 
-- 2026-12-24 — After an interview, the owner chose the full original photo with zoom and scrolling, and **Previous**, **Next** and **Latest** buttons, for the P2-M6 Activity Details window. Imports must save where each photo sits in its export, so earlier imports show a preview only. [Owner decisions](milestone-06-gui-polish-overview.md#owner-decisions)
+- 2026-12-24 — After an interview, the owner chose the full original photo with zoom and scrolling, and **Previous**, **Next** and **Latest** buttons, for the P2-M6 Activity Details window. Imports must save where each photo sits in its export, so earlier imports show a preview only. [Owner decisions](milestone-06-import-activity-statistics-overview.md#owner-decisions)
 
-- 2026-12-24 — The owner added timing and inference details to the P2-M6 Activity Details window. Photo conversion time is a new measurement saved with each logged request. [Overview](milestone-06-gui-polish-overview.md#activity-details)
+- 2026-12-24 — The owner added timing and inference details to the P2-M6 Activity Details window. Photo conversion time is a new measurement saved with each logged request. [Overview](milestone-06-import-activity-statistics-overview.md#activity-details)
 
-- 2026-12-24 — The owner added two splitters to the P2-M6 Activity Details window. Their positions and the window position are saved across restarts. [Overview](milestone-06-gui-polish-overview.md#activity-details)
+- 2026-12-24 — The owner added two splitters to the P2-M6 Activity Details window. Their positions and the window position are saved across restarts. [Overview](milestone-06-import-activity-statistics-overview.md#activity-details)
 
-- 2026-12-24 — The owner set the P2-M6 Activity Details layout: title and description below the photo at full width, metadata and other cards in a scrollable column on the right. [Overview](milestone-06-gui-polish-overview.md#activity-details)
+- 2026-12-24 — The owner set the P2-M6 Activity Details layout: title and description below the photo at full width, metadata and other cards in a scrollable column on the right. [Overview](milestone-06-import-activity-statistics-overview.md#activity-details)
 
-- 2026-12-24 — The owner moved the remaining native P2-M4 checks (**Clear all**, list scrolling and the display after a restart) to P2-M6, which replaces the collapsible lists. [P2-M6 checklist](milestone-06-gui-polish-overview.md#completion-checklist)
+- 2026-12-24 — The owner moved the remaining native P2-M4 checks (**Clear all**, list scrolling and the display after a restart) to P2-M6, which replaces the collapsible lists. [P2-M6 checklist](milestone-06-import-activity-statistics-overview.md#completion-checklist)
 
-- 2026-12-24 — Planned P2-M6 at the owner's request: dialogs for recent accounts and folders, a matching photo and text in Recent Activity, and Statistics and Activity Details windows. The owner dropped automatic database backup and Neo4j restart from the request, and must approve closing the milestone. [Overview](milestone-06-gui-polish-overview.md)
+- 2026-12-24 — Planned P2-M6 at the owner's request: dialogs for recent accounts and folders, a matching photo and text in Recent Activity, and Statistics and Activity Details windows. The owner dropped automatic database backup and Neo4j restart from the request, and must approve closing the milestone. [Overview](milestone-06-import-activity-statistics-overview.md)
 
 - 2026-12-24 — Planned P2-M64 to release v2.0.0. Phase 2 now targets v2.0.0, since v1.0.0 was published on 2026-12-21, and P2-M28 became the v2.0.0 acceptance milestone. The owner decided that v2.0.0 waits for all unfinished Phase 2 milestones. [Overview](milestone-64-release-v200-overview.md)
 
