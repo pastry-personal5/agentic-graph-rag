@@ -3,18 +3,21 @@
 
 use crate::{
     media::Offset,
-    photo_text::{DESCRIPTION_LIMIT, TITLE_LIMIT, limited, reply_json},
+    photo_text::{TITLE_LIMIT, limited, reply_json},
     prompts,
 };
 
 pub use crate::prompts::VIDEO_FRAME as PROMPT;
 /// The reply contract: a title and an observation, validated locally.
-pub const SCHEMA_VERSION: u64 = 1;
+pub const SCHEMA_VERSION: u64 = 2;
 /// How frames are prepared: upright PNG without metadata within the budget.
 pub const PREPARATION_VERSION: u64 = 2;
-pub const OBSERVATION_LIMIT: usize = 450;
+pub const OBSERVATION_LIMIT: usize = 2048;
 /// Separates observations in the assembled description.
 const SEPARATOR: &str = "\n\n";
+const MAX_FRAMES: usize = 8;
+const DESCRIPTION_LIMIT: usize =
+    MAX_FRAMES * OBSERVATION_LIMIT + (MAX_FRAMES - 1) * SEPARATOR.len();
 
 pub fn schema() -> serde_json::Value {
     serde_json::json!({"type":"object","properties":{"title":{"type":"string"},"observation":{"type":"string"}},"required":["title","observation"],"additionalProperties":false})
@@ -51,6 +54,9 @@ pub struct Span {
 /// elapsed order: the earliest frame's title, and the observations joined by
 /// blank lines with each one's byte span.
 pub fn assemble(frames: &[(String, String)]) -> Option<(String, String, Vec<Span>)> {
+    if frames.len() > MAX_FRAMES {
+        return None;
+    }
     let title = frames.first()?.0.clone();
     let mut description = String::new();
     let mut spans = Vec::with_capacity(frames.len());
@@ -91,7 +97,7 @@ mod tests {
             r#"{"title":"Two\nlines","observation":"A red kayak."}"#.to_owned(),
             format!(
                 r#"{{"title":"Kayak","observation":"{}"}}"#,
-                "字".repeat(451)
+                "字".repeat(2049)
             ),
             format!(
                 r#"{{"title":"{}","observation":"A red kayak."}}"#,
@@ -100,6 +106,20 @@ mod tests {
         ] {
             assert_eq!(frame_texts(&reply), None, "{reply}");
         }
+        assert!(
+            frame_texts(&format!(
+                r#"{{"title":"Kayak","observation":"{}"}}"#,
+                "字".repeat(722)
+            ))
+            .is_some()
+        );
+        assert!(
+            frame_texts(&format!(
+                r#"{{"title":"Kayak","observation":"{}"}}"#,
+                "字".repeat(OBSERVATION_LIMIT)
+            ))
+            .is_some()
+        );
     }
 
     #[test]
@@ -115,8 +135,12 @@ mod tests {
             assert_eq!(&description[span.start..span.end], observation);
         }
         // Eight full observations fit the description limit.
-        let full = vec![("t".to_owned(), "字".repeat(OBSERVATION_LIMIT)); 8];
+        let full = vec![("t".to_owned(), "字".repeat(OBSERVATION_LIMIT)); MAX_FRAMES];
         assert!(assemble(&full).is_some());
+        let too_many = (0..=MAX_FRAMES)
+            .map(|_| ("t".to_owned(), "字".repeat(OBSERVATION_LIMIT)))
+            .collect::<Vec<_>>();
+        assert_eq!(assemble(&too_many), None);
         assert_eq!(assemble(&[]), None);
     }
 }
