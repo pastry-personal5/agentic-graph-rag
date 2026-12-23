@@ -2,33 +2,41 @@
 
 Status: Planned
 
-Let the owner start an evidence-based review of analyzed photos and videos. Review automatically corrects graph triples, records every change and supports individual and whole-review undo.
+Let the owner start an evidence-based review of analyzed photos and videos. Review corrects graph triples automatically, records every change and supports undo for one change or a whole review.
 
 [Architecture](milestone-24-review-architecture.md) · [Execution plan](milestone-24-review-execution-plan.md) · [Phase 2](phase-2.md#p2-m24--review)
 
 Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 
-## Owner decision
+## Owner decisions
 
-On 2026-12-20 the owner approved independent person identification and confirmation of identity findings by Review under evidence rules. Apply the existing requirements for corroborating identity evidence, preserve uncertainty when evidence is insufficient, and keep owner decisions authoritative. Automatic merges of people remain prohibited.
+- **Person identity.** On 2026-12-20 the owner approved independent person identification and confirmation of identity findings by Review under evidence rules. Apply the existing requirements for corroborating identity evidence, preserve uncertainty when evidence is insufficient, and keep owner decisions authoritative. Automatic merges of people remain prohibited.
+- **Image source.** On 2026-12-23 the owner chose saved previews. Photos use the retained 512-pixel thumbnail. Describe also saves a 512-pixel preview of each sampled video frame, at most eight per video. Review marks findings uncertain when they depend on detail that a preview cannot show. Videos described earlier gain previews when their export is imported again. Reopening the export and saving larger previews were not chosen.
+- **Kinds of change.** On 2026-12-23 the owner approved listing **Marked uncertain** and **Identity confirmed** in Changes, with undo, beside Corrected, Removed, Added and Merged.
 
-## Scope and prerequisites
+## Scope
 
-- Build on M13 recoverable metered tasks, M14 and P2-M18 visual evidence, M15 Analyze, M20 claim slots and owner corrections, P2-M21 saved web evidence, and P2-M23 command routing.
-- Select **Not reviewed**, **All analyzed items** or explicitly selected items from Browse and Search. Support account and capture-date filters for the first two choices.
-- Use the assigned graph review backend with qualified visual inputs, saved evidence and bounded nearby context. Review makes no new web searches.
-- Apply corrected, removed, added and merged triples and record uncertain or competing findings. Keep generated titles and descriptions intact.
-- Show a review history, progress, call usage, Problems and a paged **Changes** list with evidence links. Allow undo with the existing owner correction precedence and preserve valid fixes across repeated analyses.
-- Expose the Review task and exact committed-analysis eligibility to P2-M25 for automatic follow-up jobs.
+- Review **Not reviewed**, **All analyzed items** or items selected in Browse and Search. The first two accept an account and capture dates.
+- Use the assigned review model with one image per request, saved evidence and up to three nearby descriptions. Make no web searches.
+- Correct, remove, add and merge triples, mark uncertain ones and confirm supported identities. Leave titles and descriptions unchanged.
+- Show history, progress, call usage, Problems and a paged **Changes** list with evidence and undo.
+- Keep fixes through repeated analyses of unchanged items, and let owner corrections win.
+- Provide the exact-item scope that P2-M25 needs.
+
+**Out of scope:** new web research, merges of people or themes, aliases that apply a merge to photos analyzed later, and review of historical records.
+
+**Prerequisites:** P1-M13 metered tasks, P1-M15 Analyze, P1-M20 claim slots and owner corrections, P2-M18 video evidence, P2-M21 saved web evidence, P2-M22 visibility and P2-M23 action registry.
 
 ## Completion checklist
 
-- [ ] Filter and selection counts distinguish eligible items, items waiting for analysis and dates with unknown capture times. The job freezes its ordered work set on first run.
-- [ ] Photo and video review uses adequate, verified visual inputs. Missing visual input leaves the item unchanged and not reviewed with a Problem.
-- [ ] An evidence-backed review publishes all supported fix types, uncertainty, person identity findings under the owner's rules and owner-correction disagreements. Unsupported changes and people merges are rejected.
-- [ ] Each successful item, including one requiring no fixes, records its reviewed analysis revision. Interrupted or stale attempts cannot publish changes twice.
-- [ ] Reanalysis retains applicable fixes and exposes conflicts. Changed media or descriptions release superseded fixes while owner corrections and undo decisions retain precedence.
-- [ ] Per-change and whole-review undo preserve newer edits, restore merge links appropriately, report skipped changes and persist across restart.
-- [ ] Review uses the ordinary queue, call limits, Stop, Resume and Cancel with committed changes retained. History, Problems, Browse, Search and Traverse reflect the committed state.
-- [ ] Migration, shared media merges, removal, evidence retention and retrieval invalidation are verified with disposable fixtures.
-- [ ] Focused tests, exact backend qualification, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).
+- [ ] The exact model and image shape passed the measured image checks.
+- [ ] Setup counts separate eligible items, items waiting for analysis, items without imagery and unknown dates. The first run freezes the ordered work set, and a repeated start cannot change its scope.
+- [ ] Photos and videos are checked with verified imagery. A missing image leaves the item unchanged and not reviewed, with a Problem. A video publishes only after every saved frame has a valid reply.
+- [ ] Every verdict, the frame combination rule, identity rules and disagreements with the owner behave as specified. Unsupported changes and merges of people are rejected.
+- [ ] Each successful item records its reviewed analysis, including one with no fixes. Interrupted, replayed or stale work cannot publish twice.
+- [ ] Reanalysis of an unchanged item keeps corrections, removals, additions and merges when a finding cites the same or an overlapping passage. The same value from a separate passage is a new occurrence. Changed media, descriptions or cited neighbors release a fix.
+- [ ] Undo of one change and of a whole review preserves newer edits, restores merged links and event locations, reports what it skipped, and survives restart and reanalysis.
+- [ ] Review uses the ordinary queue, call limits, Stop, Resume and Cancel, and saved changes remain.
+- [ ] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current.
+- [ ] Upgrade, canonical merge, removal and frame preview cleanup pass on disposable fixtures.
+- [ ] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).

@@ -12,7 +12,7 @@ Use the [foreground session and viewer verification rules](../archive/phase-1/mi
 
 ## Reuse the video workflow
 
-Pass verified temporary media to the existing media decoder and [frame sampling contract](../archive/phase-2/milestone-18-video-descriptions-and-evidence-architecture.md#sample-verified-originals). Use the foreground session's explicit resume, frozen video assignment, and persisted call accounting. Bind the description work to the verified rendition and reuse settled frame results only for the same bound input. Publish through the existing versioned description and evidence path. Keep temporary media lifetime bounded and release it after processing. Reuse a matching completed pair and retain the existing changed-rendition invalidation behavior.
+Pass verified temporary media to the existing media decoder and [frame sampling contract](../archive/phase-2/milestone-18-video-descriptions-and-evidence-architecture.md#sample-verified-originals). Use the foreground session's explicit resume, frozen video assignment, and persisted call accounting. Bind the description work to the verified rendition and reuse settled frame results only for the same bound input. Publish through the existing versioned description and evidence path. Keep temporary media lifetime bounded and release it after processing. Sampling also saves a [preview of each frame for Review](milestone-24-review-overview.md#owner-decisions), because a queued review cannot fetch the video again. Reuse a matching completed pair and retain the existing changed-rendition invalidation behavior.
 
 ## Verification order
 
