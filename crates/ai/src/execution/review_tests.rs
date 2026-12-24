@@ -5,7 +5,7 @@ use agr_domain::{
     evidence::Evidence,
     jobs::tasks::ATTEMPTS,
     media::Offset,
-    review::{Claim, Request as Item, Verdict},
+    review::{Claim, Passage, Request as Item, Verdict},
 };
 use agr_platform::testing::TempDirectory;
 use std::{
@@ -35,10 +35,20 @@ fn item(case: &Value, dimensions: [usize; 2]) -> Item {
                 predicate: text(&claim["predicate"]),
                 kind: text(&claim["type"]),
                 value: text(&claim["value"]),
-                subject: None,
-                provisional: matches!(claim["type"].as_str(), Some("place" | "event")),
+                subject: claim["subject"].as_str().map(str::to_owned),
+                provisional: matches!(claim["type"].as_str(), Some("place" | "event"))
+                    || claim["excerpt"].is_string(),
                 evidence: vec![text(&claim["evidence"])],
-                saved_only: false,
+                saved_only: claim["excerpt"].is_string(),
+                web: claim["excerpt"]
+                    .as_str()
+                    .map(|excerpt| Passage {
+                        key: excerpt.into(),
+                        title: text(&claim["title"]),
+                        excerpt: excerpt.into(),
+                    })
+                    .into_iter()
+                    .collect(),
                 identity_context: None,
                 // The image is the first of two frames.
                 frames: if case["offset"].is_null() {

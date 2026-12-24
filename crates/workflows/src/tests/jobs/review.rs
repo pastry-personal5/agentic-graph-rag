@@ -106,6 +106,15 @@ fn reviewed(script: &Value, request: &agr_domain::review::Request) -> String {
             {
                 verdict[key] = value.clone();
             }
+            // Quote the finding's own web excerpt.
+            if let Some(quote) = verdict.as_object_mut().unwrap().remove("web") {
+                let excerpts = request.excerpts();
+                let (input, _) = excerpts
+                    .iter()
+                    .find(|(_, page)| page.excerpt.contains(quote.as_str().unwrap()))
+                    .unwrap();
+                verdict["evidence"] = json!([{"input": input, "quote": quote}]);
+            }
             verdict
         })
         .collect();
@@ -1567,6 +1576,174 @@ fn disposable_neo4j_review_never_returns_refused_values() {
     let done = world.review("misquoted", &["o4"]);
     assert_eq!(done.calls.used, 3);
     assert_eq!(world.findings("o4"), ["candle review", "vase? review"]);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_reviews_web_findings() {
+    let world = World::new();
+    let fixture = &world.fixture;
+    // A link with the page that supports it, about a finding of the item.
+    let link = |item: &str,
+                subject: &str,
+                predicate: &str,
+                kind: &str,
+                value: &str,
+                excerpt: &str| {
+        fixture.query(&format!(
+            "MATCH (m:AGRMedia {{id: '{item}'}})<-[:AGR_CLAIM_OF]-(shown:AGRClaim {{effective: true}})
+                   -[:AGR_CLAIM_VALUE]->(s:AGRClaimValue {{text: '{subject}'}})
+             CREATE (c:AGRClaim {{id: '{item}-{value}', slot: '{item}-{value}', media_id: m.id, predicate: '{predicate}',
+                     origin: 'ai', effective: true, provisional: true}})-[:AGR_CLAIM_OF]->(m),
+                 (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key: '{item}-{value}', kind: '{kind}', text: '{value}', shared: false}}),
+                 (c)-[:AGR_CLAIM_SUBJECT]->(s),
+                 (c)-[:AGR_CITES {{version: '{item}-text', field: 'description', start: 3, end: 3 + size('{subject}'), quote: '{subject}'}}]->(m),
+                 (w:AGRWebFinding {{key: '{item}-{value}', service: 'wikipedia', title: '{subject}',
+                     address: 'https://example.org/{value}', excerpt: '{excerpt}', retrieved_ms: 1}}),
+                 (c)-[:AGR_CITES_WEB {{start: 0, end: size('{excerpt}'), quote: '{excerpt}'}}]->(w),
+                 (shown)-[:AGR_WEB_NOTE {{start: 0, end: 3, quote: 'The'}}]->(w)"
+        ));
+    };
+    let cited = |item: &str| {
+        fixture.query(&format!(
+            "MATCH (:AGRMedia {{id: '{item}'}})<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v)
+             MATCH (c)-[link:AGR_CITES_WEB|AGR_WEB_NOTE]->(w)
+             RETURN v.text + ' ' + c.origin + ' ' + type(link) + ' ' + link.quote AS text ORDER BY text"
+        ))
+        .iter()
+        .map(|row| row[0].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>()
+    };
+    world.photo(
+        "w1",
+        Some(1),
+        "An Orsay poster and a DMG-01.",
+        vec![thing("Orsay", "An Orsay"), thing("DMG-01", "a DMG-01")],
+    );
+    world.analyze("seed", false);
+    link(
+        "w1",
+        "Orsay",
+        "located_in",
+        "place",
+        "Paris",
+        "The Orsay poster was printed in Paris.",
+    );
+    link(
+        "w1",
+        "Orsay",
+        "made_by",
+        "thing",
+        "Laloux",
+        "The Orsay was designed by Laloux.",
+    );
+    link(
+        "w1",
+        "DMG-01",
+        "made_by",
+        "thing",
+        "Nintendo",
+        "The DMG-01 is made by Nintendo.",
+    );
+    script(
+        "w1",
+        [json!({"observation": "A lamp on a desk.", "verdicts": {
+            "Orsay": {"verdict": "uncertain"},
+            "Paris": {"verdict": "remove", "clear": true, "reason": "Only the poster was printed there.", "web": "printed in Paris"},
+            "Laloux": remove("A lamp"),
+            "DMG-01": remove("A lamp"),
+        }})],
+    );
+    world.review("review", &["w1"]);
+    // The picture takes the console with its maker, and can't touch the museum's.
+    assert_eq!(
+        world.findings("w1"),
+        [
+            "DMG-01 removed review",
+            "Laloux of Orsay? ai",
+            "Orsay? review",
+            "Paris of Orsay removed? review",
+        ]
+    );
+    // Every new version keeps its pages, and the removal cites what it quoted.
+    assert_eq!(
+        cited("w1"),
+        [
+            "DMG-01 review AGR_WEB_NOTE The",
+            "Laloux ai AGR_CITES_WEB The Orsay was designed by Laloux.",
+            "Orsay review AGR_WEB_NOTE The",
+            "Orsay review AGR_WEB_NOTE The",
+            "Paris review AGR_CITES_WEB printed in Paris",
+        ]
+    );
+    let removed: Vec<_> = world.changes("review");
+    let paris = removed
+        .iter()
+        .find(|change| change["from"] == "Paris")
+        .unwrap();
+    assert!(
+        paris["quotes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("printed in Paris"))
+    );
+    world.undo("undo", paris);
+    assert!(
+        world
+            .findings("w1")
+            .contains(&"Paris of Orsay? owner".into())
+    );
+
+    // A merge moves the links of the finding it retires, with their pages.
+    world.photo(
+        "w2",
+        Some(9),
+        "A kayak. A canoe.",
+        vec![thing("kayak", "A kayak"), thing("canoe", "A canoe")],
+    );
+    world.analyze("merge-seed", false);
+    link(
+        "w2",
+        "kayak",
+        "made_by",
+        "thing",
+        "Lund",
+        "The kayak was built by Lund.",
+    );
+    link(
+        "w2",
+        "canoe",
+        "located_in",
+        "place",
+        "Oslo",
+        "The canoe is in Oslo.",
+    );
+    script("w2", [json!({"merges": [["canoe", "kayak"]]})]);
+    let merged = world.review("merge-review", &["w2"]);
+    assert_eq!(merged.analysis.unwrap().triples, 1);
+    let pages = cited("w2");
+    for page in ["Lund", "Oslo"] {
+        assert_eq!(
+            pages
+                .iter()
+                .filter(|cite| cite.starts_with(page) && cite.contains("AGR_CITES_WEB"))
+                .count(),
+            1,
+            "{pages:?}"
+        );
+    }
+    assert_eq!(
+        pages
+            .iter()
+            .filter(|cite| cite.contains("AGR_WEB_NOTE"))
+            .count(),
+        2
+    );
+    let subjects = fixture.query(
+        "MATCH (:AGRMedia {id: 'w2'})<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_SUBJECT]->(s)
+         RETURN count(c), count(DISTINCT s)",
+    );
+    assert_eq!(json!(subjects), json!([[2, 1]]));
 }
 
 #[test]

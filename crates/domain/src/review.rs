@@ -31,12 +31,22 @@ pub struct Claim {
     pub provisional: bool,
     /// The passages it cites.
     pub evidence: Vec<String>,
-    /// Rests only on saved metadata, which an image cannot contradict.
+    /// Rests only on saved metadata or the web, which an image cannot contradict.
     pub saved_only: bool,
     /// The distinguishing detail of a named person.
     pub identity_context: Option<String>,
     /// The requested images whose observations it cites.
     pub frames: Vec<usize>,
+    /// The web pages it cites. Only these can speak against it.
+    pub web: Vec<Passage>,
+}
+
+/// The saved excerpt of a cited web page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Passage {
+    pub key: String,
+    pub title: String,
+    pub excerpt: String,
 }
 
 /// One image to check.
@@ -50,6 +60,19 @@ pub struct Request {
     /// Saved texts, the reviewed item's first. Numbered from 1 in the request,
     /// because 0 is the model's own observation.
     pub inputs: Vec<Evidence>,
+}
+
+impl Request {
+    /// Each cited web excerpt once, numbered after the saved texts.
+    pub fn excerpts(&self) -> Vec<(usize, &Passage)> {
+        let mut pages: Vec<&Passage> = Vec::new();
+        for page in self.claims.iter().flat_map(|claim| &claim.web) {
+            if !pages.iter().any(|known| known.key == page.key) {
+                pages.push(page);
+            }
+        }
+        (self.inputs.len() + 1..).zip(pages).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,6 +153,7 @@ fn handle(position: usize) -> String {
 }
 
 pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String {
+    let excerpts = request.excerpts();
     let claims: Vec<_> = request
         .claims
         .iter()
@@ -145,6 +169,10 @@ pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String 
             if let Some(context) = &claim.identity_context {
                 row["identity_context"] = json!(context);
             }
+            if !claim.web.is_empty() {
+                let cited = excerpts.iter().filter(|(_, page)| claim.web.contains(page));
+                row["web"] = json!(cited.map(|(input, _)| input).collect::<Vec<_>>());
+            }
             row
         })
         .collect();
@@ -157,6 +185,9 @@ pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String 
             json!({"input": i + 1, "field": input.field,
                    "primary": Some(&input.media) == primary, "text": input.text})
         })
+        .chain(excerpts.iter().map(|(input, page)| {
+            json!({"input": input, "field": "web", "title": page.title, "text": page.excerpt})
+        }))
         .collect();
     let mut text = prompts::render(
         &PROMPT.template,
@@ -294,6 +325,10 @@ fn check(reply: &str, request: &Request, last: bool) -> Result<Checked, Vec<Stri
             continue;
         };
         let (a, b) = (&request.claims[from], &request.claims[into]);
+        // The web gave this name or link its own meaning, so it stays apart.
+        if !a.web.is_empty() || !b.web.is_empty() {
+            continue;
+        }
         let settled = |i: usize| {
             matches!(
                 verdicts[i],
@@ -361,6 +396,17 @@ fn verdict(
         return Err("give a short reason".into());
     }
     let cites = answer.evidence.as_deref().unwrap_or_default();
+    if !claim.web.is_empty() && answer.verdict != "confirm_identity" {
+        return Ok(match answer.verdict.as_str() {
+            "keep" => Verdict::Keep,
+            "not_shown" if request.offset.is_some() => Verdict::NotShown,
+            "remove" if answer.clear == Some(true) => {
+                disproved(claim, cites, request).map_or(Verdict::Uncertain, Verdict::Remove)
+            }
+            "correct" | "remove" | "uncertain" => Verdict::Uncertain,
+            _ => return Err("use one of the listed verdicts".into()),
+        });
+    }
     match answer.verdict.as_str() {
         "keep" => Ok(Verdict::Keep),
         "uncertain" => Ok(Verdict::Uncertain),
@@ -439,6 +485,25 @@ fn verdict(
         "confirm_identity" => Err("only a provisional named person can be confirmed".into()),
         _ => Err("use one of the listed verdicts".into()),
     }
+}
+
+/// The quotes against a web finding, when each is from a page that it cites.
+fn disproved(claim: &Claim, cites: &[Value], request: &Request) -> Option<Vec<Value>> {
+    let excerpts = request.excerpts();
+    let quotes: Option<Vec<_>> = cites
+        .iter()
+        .map(|cite| {
+            let input = usize::try_from(cite["input"].as_u64()?).ok()?;
+            let (_, page) = excerpts.iter().find(|(number, _)| *number == input)?;
+            let quote = cite["quote"].as_str()?.trim();
+            let start = page.excerpt.find(quote).filter(|_| !quote.is_empty())?;
+            claim.web.contains(page).then(|| {
+                json!({"key": page.key, "field": "web", "start": start,
+                       "end": start + quote.len(), "quote": quote})
+            })
+        })
+        .collect();
+    quotes.filter(|quotes| (1..=MAX_EVIDENCE).contains(&quotes.len()))
 }
 
 /// At least one exact quote from the model's own observation of the image.
@@ -668,6 +733,7 @@ mod tests {
             saved_only: false,
             identity_context: None,
             frames: vec![],
+            web: vec![],
         };
         Request {
             dimensions: [512, 384],
@@ -779,6 +845,111 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn web_findings_answer_to_their_own_excerpts() {
+        let mut request = request();
+        let page = |key: &str, excerpt: &str| Passage {
+            key: key.into(),
+            title: "Kayak".into(),
+            excerpt: excerpt.into(),
+        };
+        let printed = page("a", "The kayak poster was printed in Oslo.");
+        request.claims[1] = Claim {
+            predicate: "located_in".into(),
+            kind: "place".into(),
+            value: "Oslo".into(),
+            subject: Some("kayak".into()),
+            provisional: true,
+            saved_only: true,
+            web: vec![printed.clone()],
+            ..request.claims[1].clone()
+        };
+        request.claims[2] = Claim {
+            predicate: "made_by".into(),
+            kind: "thing".into(),
+            value: "Lund".into(),
+            web: vec![printed, page("b", "Lund built the kayak.")],
+            ..request.claims[1].clone()
+        };
+        // Each excerpt is sent once, after the saved texts.
+        let text = prompt(&request, None);
+        assert_eq!(text.matches("printed in Oslo").count(), 1);
+        assert!(text.contains(r#""web":[2]"#) && text.contains(r#""web":[2,3]"#));
+        assert!(text.contains(r#""field":"web","input":3"#), "{text}");
+
+        let check = |verdict: Value, merges: Value| {
+            let mut verdict = verdict;
+            verdict["claim"] = json!("c2");
+            verdict["reason"] = json!("r");
+            validate(
+                &reply(json!([verdict, keep("c1"), keep("c3")]), json!([]), merges),
+                &request,
+            )
+        };
+        let against = |verdict: &str, clear: bool, evidence: Value| json!({"verdict": verdict, "value": "Bergen", "clear": clear, "evidence": evidence});
+        let own = json!([{"input": 2, "quote": "printed in Oslo"}]);
+        let removed = check(against("remove", true, own.clone()), json!([])).unwrap();
+        assert_eq!(
+            removed.verdicts[1].0,
+            Verdict::Remove(vec![
+                json!({"key": "a", "field": "web", "start": 21, "end": 36, "quote": "printed in Oslo"})
+            ])
+        );
+        // Neither the image, a saved text nor another finding's page is about it.
+        for (verdict, clear, evidence) in [
+            ("remove", false, own.clone()),
+            ("remove", true, json!([])),
+            (
+                "remove",
+                true,
+                json!([{"input": 0, "quote": "A red bicycle"}]),
+            ),
+            ("remove", true, json!([{"input": 1, "quote": "A canoe"}])),
+            (
+                "remove",
+                true,
+                json!([{"input": 3, "quote": "built the kayak"}]),
+            ),
+            ("remove", true, json!([{"input": 2, "quote": "not there"}])),
+            ("correct", true, own),
+            ("uncertain", true, json!([])),
+        ] {
+            let checked = check(against(verdict, clear, evidence.clone()), json!([])).unwrap();
+            assert_eq!(
+                checked.verdicts[1].0,
+                Verdict::Uncertain,
+                "{verdict} {evidence}"
+            );
+            // The doubt changes nothing, because a web finding is provisional.
+            let outcome = &combine(&request.claims, &[checked]).outcomes[1];
+            assert_eq!(outcome.verdict, Verdict::Keep);
+        }
+        assert_eq!(
+            combine(&request.claims, &[removed]).outcomes[1].verdict,
+            Verdict::Remove(vec![
+                json!({"key": "a", "field": "web", "start": 21, "end": 36, "quote": "printed in Oslo"})
+            ])
+        );
+        // What the web added is never merged away.
+        let merge = json!([{"from": "c1", "into": "c3", "reason": "same",
+            "evidence": [{"input": 0, "quote": "A red bicycle"}]}]);
+        assert!(
+            check(json!({"verdict": "keep"}), merge)
+                .unwrap()
+                .merges
+                .is_empty()
+        );
+        // A page can't settle an ordinary finding.
+        let page_only = reply(
+            json!([{"claim": "c1", "verdict": "remove", "clear": true, "reason": "r",
+                "evidence": [{"input": 0, "quote": "A red bicycle"}, {"input": 2, "quote": "printed in Oslo"}]},
+                keep("c2"), keep("c3")]),
+            json!([]),
+            json!([]),
+        );
+        assert!(validate(&page_only, &request).is_err());
     }
 
     #[test]

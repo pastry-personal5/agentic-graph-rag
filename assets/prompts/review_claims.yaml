@@ -1,6 +1,6 @@
 # Image check of saved findings for Review (crates/domain/src/review.rs).
 # Raise version when the rendered prompt changes: it is stored with each change.
-version: 6
+version: 7
 variables: [width, height, claims, inputs, pairs, max_evidence]
 template: >-
   Check saved findings about one photo or video against the attached image.
@@ -28,6 +28,13 @@ template: >-
   that is a title or a nearby description says so, and also quote that text. Otherwise
   keep it, or answer uncertain when the image plainly disagrees. A different word for
   the same thing is not a contradiction. Keep a finding that is general but true.
+  A finding with a web list was looked up on the web. The list names the inputs it
+  rests on, whose field is web. Judge it only by those excerpts and never by the image,
+  because an image does not show where a thing is, who made it or what it is called.
+  Keep it when an excerpt states it about its subject, also when the image shows
+  something else. Use remove only when an excerpt it lists shows that it is wrong, set
+  clear to true, and quote only that excerpt. Never use a web excerpt for a finding
+  without a web list.
   For correct and remove, set clear to true only if the finding describes something
   that would be large and unmistakable in this preview if it were present. Set clear
   to false if it could be small, distant, hidden, outside the picture or unreadable.
@@ -36,7 +43,7 @@ template: >-
   evidence: up to {max_evidence} citations, each an input number and a quote copied
   word for word that occurs once in that input. Input 0 is your own observation.
   The quote for correct must contain the new value. The quote for remove must state
-  what the image shows instead.
+  what the image shows instead, unless the finding has a web list.
 
   In additions, list at most three main subjects or activities that no finding covers
   and that someone would search for. Use the plain noun or activity alone, such as
@@ -47,7 +54,8 @@ template: >-
   In merges, list two findings of the same type that mean the same single thing,
   with from as the finding to retire and into as the one to keep. Quote the one thing
   that both name from input 0, and for a place or event also a title or a nearby
-  description. Never merge people, dates or themes. Use empty lists when there is nothing to add or merge.
+  description. Never merge people, dates, themes or a
+  finding with a web list. Use empty lists when there is nothing to add or merge.
 
   Return one JSON object with only these keys, for example
   {"observation":"A red kayak rests on a pebble beach with a kayak paddle and a gray gull beside it.","verdicts":[{"claim":"c1","verdict":"keep","reason":"A kayak is visible."},{"claim":"c3","verdict":"keep","reason":"It names the same kayak."},{"claim":"c2","verdict":"correct","value":"kayak paddle","clear":true,"reason":"It is a paddle, not a surfboard.","evidence":[{"input":0,"quote":"a kayak paddle"}]}],"additions":[{"predicate":"depicts","type":"thing","value":"gull","reason":"No finding covers it.","evidence":[{"input":0,"quote":"a gray gull beside it"}]}],"merges":[{"from":"c3","into":"c1","reason":"Both name the same kayak.","evidence":[{"input":0,"quote":"A red kayak"}]}]}.

@@ -7,7 +7,7 @@ use crate::{
     corrections,
     jobs::now_ms as now,
     neo4j::Transaction,
-    writes,
+    web, writes,
 };
 use agr_domain::{
     import::Digest,
@@ -249,7 +249,7 @@ impl Writer<'_> {
             "value_key": row["key"], "value": row["value"], "shared": row["shared"],
             "identity_context": row["identity_context"], "subject_key": row["subject_key"],
             "provisional": row["provisional"], "rejected": false, "effective": true,
-            "evidence": row["evidence"], "competes": null})
+            "evidence": row["evidence"], "web": row["web"], "notes": row["notes"], "competes": null})
     }
 
     /// A version that uses the value of a checked finding.
@@ -394,7 +394,9 @@ fn write(
                     moved.insert(claim);
                     let mut version = writer.next(&item.claims[claim], image);
                     version["rejected"] = json!(true);
-                    if position == 0 {
+                    if position == 0 && evidence.iter().all(|cite| cite["field"] == "web") {
+                        version["web"] = json!(evidence);
+                    } else if position == 0 {
                         version["evidence"] = writer.cited(&json!(evidence), image);
                     }
                     versions.push(version);
@@ -462,6 +464,7 @@ fn write(
             save_versions(tx, &writer, &writer.changes[last].versions)?;
         }
     }
+    web::retire_links(tx, &[&lease.task.item])?;
     finish(tx, &writer, kept, item.claims.len())
 }
 
@@ -560,6 +563,7 @@ fn save_versions(
          MERGE (c)-[:AGR_FROM_TEXT]->(text)",
         args.clone(),
     )?;
+    web::copy(tx, versions)?;
     tx.run(
         "UNWIND $versions AS f MATCH (c:AGRClaim {id: f.id})-[:AGR_CLAIM_OF]->(m:AGRMedia)
          MATCH (c)-[cite:AGR_CITES]->(m) WHERE cite.field IN ['observation', 'review_observation']
@@ -649,7 +653,7 @@ fn merge(
     };
     let merged = json!([retired[0], survivor[0], retired[5], survivor[5]]);
     let rows = tx.run(
-        "MATCH (old:AGRClaimValue {key: $retired}), (keep:AGRClaimValue {key: $survivor})
+        &"MATCH (old:AGRClaimValue {key: $retired}), (keep:AGRClaimValue {key: $survivor})
          MATCH (old)<-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]-(c:AGRClaim {effective: true})
          WHERE NOT coalesce(c.rejected, false)
          WITH DISTINCT c, keep, old ORDER BY c.id LIMIT $limit
@@ -663,7 +667,7 @@ fn merge(
                  MATCH (c)-[e:AGR_CITES]->(source:AGRMedia)
                  RETURN {media: source.id, version: e.version, field: e.field, start: e.start,
                      end: e.end, quote: e.quote}
-             }},
+             }, {pages}},
              // This item's owner or an earlier review decided against the survivor.
              EXISTS {
                  MATCH (m)<-[:AGR_CLAIM_OF]-(r:AGRClaim {effective: true, rejected: true})-[:AGR_CLAIM_VALUE]->(x)
@@ -673,7 +677,8 @@ fn merge(
                  MATCH (o)-[:AGR_SUPERSEDES*1..]->(:AGRClaim)-[:AGR_CLAIM_VALUE]->(x)
                  WHERE o.predicate = c.predicate AND toLower(now.text) <> toLower(keep.text)
                    AND (x.key = keep.key OR toLower(x.text) = toLower(keep.text))
-             }",
+             }"
+            .replace("{pages}", web::PAGES),
         json!({"retired": merged[0], "survivor": merged[1], "limit": MAX_MERGED + 1}),
     )?;
     if rows.len() > MAX_MERGED {

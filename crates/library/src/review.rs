@@ -12,6 +12,7 @@ use super::{
     analysis::{self, DESCRIBED, FailureCause, SCOPE},
     browse,
     neo4j::Transaction,
+    web::PAGES,
 };
 use agr_domain::{
     browse::ThumbnailRef,
@@ -379,6 +380,19 @@ impl Item {
     fn claim(&self, row: &Value) -> review::Claim {
         let text = |key: &str| row[key].as_str().map(str::to_owned);
         let cites = row["evidence"].as_array().map_or(&[][..], Vec::as_slice);
+        let web: Vec<_> = row["web"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|page| {
+                let text = |key: &str| page[key].as_str().unwrap_or_default().to_owned();
+                review::Passage {
+                    key: text("key"),
+                    title: text("title"),
+                    excerpt: text("excerpt"),
+                }
+            })
+            .collect();
         review::Claim {
             predicate: text("predicate").unwrap_or_default(),
             kind: text("kind").unwrap_or_default(),
@@ -389,8 +403,8 @@ impl Item {
                 .iter()
                 .filter_map(|cite| cite["quote"].as_str().map(str::to_owned))
                 .collect(),
-            saved_only: !cites.is_empty()
-                && cites.iter().all(|cite| cite["field"] == "capture_date"),
+            saved_only: !web.is_empty()
+                || !cites.is_empty() && cites.iter().all(|cite| cite["field"] == "capture_date"),
             identity_context: text("identity_context"),
             frames: row["frames"]
                 .as_array()
@@ -402,6 +416,7 @@ impl Item {
                         .position(|image| image.ordinal.map(u64::from) == ordinal.as_u64())
                 })
                 .collect(),
+            web,
         }
     }
 }
@@ -468,7 +483,7 @@ fn item(tx: &Transaction<'_>, job: &str, id: &str) -> Result<Option<Item>, Failu
                      frames: COLLECT {{
                          MATCH (c)-[:AGR_SUPPORTED_BY]->(f:AGRVideoFrame {{media_id: m.id, rendition: m.photo_input}})
                          RETURN f.ordinal ORDER BY f.ordinal
-                     }}}}
+                     }}, {PAGES}}}
              }}, COLLECT {{
                  // Values that the owner replaced or took back.
                  MATCH (m)<-[:AGR_CLAIM_OF]-(o:AGRClaim {{effective: true, origin: 'owner'}})-[:AGR_CLAIM_VALUE]->(now)

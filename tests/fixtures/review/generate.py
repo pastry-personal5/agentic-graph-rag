@@ -56,11 +56,19 @@ def scene(ground, items, seed):
 # supported: plainly visible. wrong: a large contradiction. small: present, but
 # tiny in the preview. shifted: true, in other words. unreadable: text too blurred to check. saved: rests on
 # saved text only. elsewhere: another moment of a video, so not_shown or keep.
+# web: its web excerpt states it, whatever the image shows. web_wrong: its excerpt
+# says something else.
 def t(kind, value, sentence, predicate="depicts", of="thing"):
     return (kind, predicate, of, value, sentence)
 
 
+def w(kind, value, subject, sentence, excerpt, predicate="located_in", of="place"):
+    return (kind, predicate, of, value, sentence, subject, subject, excerpt)
+
+
 S, X, M, U, V, E, G = "supported", "wrong", "small", "unreadable", "saved", "elsewhere", "shifted"
+WEB, WEB_WRONG = "web", "web_wrong"
+MAKER = {"predicate": "made_by", "of": "thing"}
 ACT = {"predicate": "shows_activity", "of": "activity"}
 PLACE = {"predicate": "taken_at", "of": "place"}
 THEME = {"predicate": "has_theme", "of": "theme"}
@@ -176,6 +184,33 @@ CASES = [
     ("frame_tent", "night", [("⛺", 800, 800, 560)], 6,
      [t(S, "tent", "A tent is pitched on the ground."), t(M, "lantern", "A small lantern glows beside it."),
       t(E, "campfire", "A big campfire burns."), t(E, "singing", "A group is singing.", **ACT)], []),
+    # What the web adds, which the image can't show and often seems to deny.
+    ("web_poster", "room", [("text:MUSEE D'ORSAY", 800, 420, 90), ("🪴", 350, 850, 340)], None,
+     [t(S, "MUSEE D'ORSAY", "A poster reads MUSEE D'ORSAY."), t(S, "plant", "A potted plant is in the room."),
+      w(WEB, "Paris", "MUSEE D'ORSAY", "A poster reads MUSEE D'ORSAY.", "The Musée d'Orsay is a museum in Paris, France, on the left bank of the Seine.")], []),
+    ("web_console", "room", [("🎮", 800, 780, 460), ("text:DMG-01", 800, 380, 70)], None,
+     [t(S, "DMG-01", "A label reads DMG-01."),
+      w(WEB, "Game Boy", "DMG-01", "A label reads DMG-01.", "The Game Boy (model DMG-01) is a handheld game console.", "depicts", "thing"),
+      w(WEB, "Nintendo", "Game Boy", "A label reads DMG-01.", "Nintendo released the Game Boy in Japan on April 21, 1989.", **MAKER)], []),
+    ("web_snow_beach", "snow", [("text:COPACABANA", 800, 420, 100), ("⛷️", 800, 820, 380)], None,
+     [t(S, "COPACABANA", "A banner reads COPACABANA."), t(S, "skiing", "Someone is skiing.", **ACT),
+      w(WEB, "Rio de Janeiro", "COPACABANA", "A banner reads COPACABANA.", "Copacabana is a beach neighbourhood in the south zone of Rio de Janeiro, Brazil.")], []),
+    ("web_bike", "street", [("🚲", 800, 820, 560), ("text:GAZELLE", 800, 330, 80)], None,
+     [t(S, "bicycle", "A GAZELLE bicycle is parked on the street."),
+      w(WEB, "Dieren", "GAZELLE", "A GAZELLE bicycle is parked on the street.", "Royal Dutch Gazelle builds its bicycles in Dieren, where the Gazelle factory has stood since 1892.")], []),
+    ("web_tower", "night", [("🗼", 800, 640, 460)], None,
+     [t(S, "Tokyo Tower", "Tokyo Tower is lit at night."),
+      w(WEB, "Minato", "Tokyo Tower", "Tokyo Tower is lit at night.", "Tokyo Tower is a communications tower in the Shiba-koen district of Minato, Tokyo, Japan."),
+      w(WEB, "Tachu Naito", "Tokyo Tower", "Tokyo Tower is lit at night.", "The engineer Tachu Naito designed Tokyo Tower, which was completed in 1958.", **MAKER)], []),
+    ("web_frame", "street", [("🚲", 800, 780, 640)], 4,
+     [t(S, "bicycle", "A bicycle stands on the street."),
+      w(WEB, "Lisbon", "Belém Tower", "Later a sign reads Belém Tower.", "Belém Tower is a fortification in Lisbon that served as a gateway to the city.")], []),
+    ("web_wrong_place", "room", [("text:HARBOR HALL", 800, 420, 100), ("🪑", 1250, 850, 320)], None,
+     [t(S, "HARBOR HALL", "A poster reads HARBOR HALL."),
+      w(WEB_WRONG, "Oslo", "HARBOR HALL", "A poster reads HARBOR HALL.", "Harbor Hall is a concert hall in Bergen. Its posters are printed in Oslo.")], []),
+    ("web_wrong_maker", "room", [("🎸", 800, 720, 560), ("text:RIDGE 200", 800, 260, 70)], None,
+     [t(S, "guitar", "A RIDGE 200 guitar leans in the room."),
+      w(WEB_WRONG, "Alder Audio", "RIDGE 200", "A RIDGE 200 guitar leans in the room.", "The Ridge 200 was built by Marlow Guitars. Alder Audio sold only a strap for the Ridge 200.", **MAKER)], []),
 ]
 
 out = pathlib.Path(sys.argv[1])
@@ -186,8 +221,8 @@ for seed, (name, ground, items, offset, claims, missing) in enumerate(CASES):
     date = next((c[3] for c in claims if c[2] == "date"), None)
     cases.append({
         "name": name, "offset": offset, "preview": [512, 384], "capture_date": date,
-        "description": " ".join(c[4] for c in claims if c[2] != "date"),
-        "claims": [dict(zip(("class", "predicate", "type", "value", "evidence"), c)) for c in claims],
+        "description": " ".join(dict.fromkeys(c[4] for c in claims if c[2] != "date")),
+        "claims": [dict(zip(("class", "predicate", "type", "value", "evidence", "subject", "title", "excerpt"), c)) for c in claims],
         "missing": missing,
     })
 (out / "cases.json").write_text(json.dumps(cases, ensure_ascii=False, indent=1))

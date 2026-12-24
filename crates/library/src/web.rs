@@ -38,6 +38,29 @@ pub(super) fn cited(value: &Value) -> Result<Vec<Cited>, Failure> {
     serde_json::from_value(value.clone()).map_err(|_| Failure::Protocol)
 }
 
+/// The pages and notes of claim `c`, as [`copy`] writes them for its next version.
+pub(super) const PAGES: &str = "web: COLLECT {
+        MATCH (c)-[e:AGR_CITES_WEB]->(w:AGRWebFinding) WITH e, w ORDER BY w.key, e.start
+        RETURN {key: w.key, title: w.title, excerpt: w.excerpt, start: e.start, end: e.end, quote: e.quote}
+    }, notes: COLLECT {
+        MATCH (c)-[e:AGR_WEB_NOTE]->(w:AGRWebFinding) WITH e, w ORDER BY w.key, e.start
+        RETURN {key: w.key, start: e.start, end: e.end, quote: e.quote}
+    }";
+
+pub(super) fn copy(tx: &Transaction<'_>, versions: &[Value]) -> Result<(), Failure> {
+    for (field, link) in [("web", "AGR_CITES_WEB"), ("notes", "AGR_WEB_NOTE")] {
+        tx.run(
+            &format!(
+                "UNWIND $versions AS f MATCH (c:AGRClaim {{id: f.id}})
+                 UNWIND f.{field} AS e MATCH (w:AGRWebFinding {{key: e.key}})
+                 CREATE (c)-[:{link} {{start: e.start, end: e.end, quote: e.quote}}]->(w)"
+            ),
+            json!({"versions": versions}),
+        )?;
+    }
+    Ok(())
+}
+
 /// The findings of a saved answer, which `item` now uses. Tavily goes first. An
 /// empty Wikipedia answer counts only while `tavily` can't be asked.
 pub(super) fn reuse(

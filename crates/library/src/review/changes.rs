@@ -88,7 +88,7 @@ impl Writable {
                  offset: head(COLLECT {{
                      MATCH (g)-[:AGR_OBSERVES]->(f:AGRVideoFrame) RETURN [f.offset_value, f.offset_timescale] }}),
                  quotes: CASE WHEN size(coalesce(x.quotes, [])) > 0 THEN x.quotes
-                     ELSE COLLECT {{ MATCH (next)-[e:AGR_CITES]->() RETURN DISTINCT e.quote ORDER BY e.quote LIMIT 6 }} END,
+                     ELSE COLLECT {{ MATCH (next)-[e:AGR_CITES|AGR_CITES_WEB]->() RETURN DISTINCT e.quote ORDER BY e.quote LIMIT 6 }} END,
                  replaced: CASE WHEN current > 0 OR x.undone THEN null
                      WHEN next IS NULL THEN 'removed'
                      ELSE coalesce(head(COLLECT {{
