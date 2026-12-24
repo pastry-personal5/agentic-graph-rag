@@ -29,18 +29,18 @@ FocusScope {
             filter.forceActiveFocus()
     }
 
-    /// The row at the top, plus the hidden part of it. ListView estimates its
-    /// coordinates, so they don't survive a reload.
+    /// The row at the top, plus its hidden pixels / 10,000. ListView estimates
+    /// its coordinates, so they don't survive a reload.
     function scrollPosition(): real {
         const index = list.indexAt(2, list.contentY + 1)
         const item = list.itemAtIndex(index)
-        return item ? index + (list.contentY - item.y) / item.height : 0
+        return item ? index + (list.contentY - item.y) / 10000 : 0
     }
     function restoreScroll(position: real): void {
         const index = Math.min(Math.floor(position), list.count - 1)
         list.forceLayout()
         list.positionViewAtIndex(index, ListView.Beginning)
-        list.contentY += (position - Math.floor(position)) * (list.itemAtIndex(index)?.height ?? 0)
+        list.contentY += (position - Math.floor(position)) * 10000
         list.returnToBounds()
     }
 

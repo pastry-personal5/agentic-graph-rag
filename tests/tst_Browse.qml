@@ -779,11 +779,17 @@ Item {
             compare(top(results), "item-30 20")
 
             // Leaving the view and coming back keeps the position.
-            window.click(window.find("browseByCaptureTime"))
-            tryCompare(window.shell, "themesActive", false)
-            window.click(window.find("browseByTheme"))
-            tryVerify(() => window.find("liveSearchResults")?.count === 61)
-            tryVerify(() => top(window.find("liveSearchResults")) === "item-30 20")
+            for (const [index, row] of [[31, "item-30 20"], [0, "item--1 20"]]) {
+                const list = window.find("liveSearchResults")
+                list.positionViewAtIndex(index, ListView.Beginning)
+                list.contentY += 20
+                compare(top(list), row)
+                window.click(window.find("browseByCaptureTime"))
+                tryCompare(window.shell, "themesActive", false)
+                window.click(window.find("browseByTheme"))
+                tryVerify(() => window.find("liveSearchResults")?.count === 61)
+                tryVerify(() => top(window.find("liveSearchResults")) === row)
+            }
 
             themes.rows = "[]"
             themes.setThemes({name: "Garden", rows: [{key: "sea", name: "Sea", items: 2}]}, {status: "gone"})

@@ -129,6 +129,12 @@ ColumnLayout {
         color: palette.placeholderText
     }
 
+    // A theme has no query row above these.
+    Item {
+        visible: root.theme !== null && ((root.view.count ?? 0) > 1 || root.view.search?.detailFailed === true)
+        implicitHeight: 14
+    }
+
     RowLayout {
         Layout.leftMargin: 24
         visible: (root.view.count ?? 0) > 1

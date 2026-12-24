@@ -14,18 +14,18 @@ ColumnLayout {
     readonly property var similarity: search.similar ?? null
     readonly property var theme: search.themes ?? null
     signal searchRequested(string text, string account)
-    /// The row at the top, plus the hidden part of it. ListView estimates its
-    /// coordinates, so they don't survive a reload.
+    /// The row at the top, plus its hidden pixels / 10,000. ListView estimates
+    /// its coordinates, so they don't survive a reload.
     function scrollPosition(): real {
         const index = results.indexAt(2, results.contentY + 1)
         const item = results.itemAtIndex(index)
-        return item ? index + (results.contentY - item.y) / item.height : 0
+        return item ? index + (results.contentY - item.y) / 10000 : 0
     }
     function restoreScroll(position: real): void {
         const index = Math.min(Math.floor(position), results.count - 1)
         results.forceLayout()
         results.positionViewAtIndex(index, ListView.Beginning)
-        results.contentY += (position - Math.floor(position)) * (results.itemAtIndex(index)?.height ?? 0)
+        results.contentY += (position - Math.floor(position)) * 10000
         results.returnToBounds()
     }
     readonly property var rows: JSON.parse(controller.rows)
@@ -222,6 +222,8 @@ ColumnLayout {
             required property int index
             required property string rowJson
             width: results.width
+            // Its own height arrives a frame later, which would move the list.
+            height: 190
             photo: JSON.parse(rowJson)
             unknownHeading: false
             selected: root.view.selected?.[photo.id] === true
