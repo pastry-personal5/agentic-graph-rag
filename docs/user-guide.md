@@ -154,6 +154,18 @@ Open **Browse** and select **Browse by theme**, the tag icon. **Themes** lists t
 
 Analyze uses saved photo and video text and supporting local evidence. For a video it cites the frame observations, so each finding links to the frames that show it. A successful rerun replaces the earlier AI findings. If the backend cannot repair some citations, Analyze may publish the claims it can verify. [AI processing](product-behavior.md#ai-processing)
 
+### Search the web
+
+Analyze can look up things and places that it reads about in a photo or video. It saves what a thing is called, where it is, who made it, or a short note, each with the web page it came from. These findings are provisional, and none of them says where or when a photo was taken.
+
+1. Turn on **Settings → Web search → Search the web during Analyze**. It is off by default, and unavailable while the Analyze backend may read files or run commands.
+2. Searches use Wikipedia, which needs no account. To use Tavily first, add its key as `config.backend.tavily.api_key` in the [private global config](../config/global_config.example.yaml) or as `TAVILY_API_KEY` in the app's environment. Wikipedia takes over when Tavily can't be used.
+3. Select **Test** to check both services. This uses one Tavily search.
+
+The searches are short texts from saved descriptions, which can include people's names. Tavily may use them to improve its services. Each search counts toward the job's call limit, with at most two lookups for each item. Results are saved and reused.
+
+Items that are already analyzed gain web findings only when you analyze them again with **All items**. In **Browse** and **Traverse**, a finding from the web shows the passage, the page's title and address, and the date. The link opens the page in your browser after you confirm.
+
 ## Correct photo and video details
 
 Select an item in **Browse** or **Search**, or select a media node or claim in **Traverse**. Choose **Correct details…**. Edit the title, description, capture time or place, or add, replace or reject findings. Enter a date as `YYYY-MM-DD` or a timestamp such as `2026-06-07T12:10:00+09:00`. Save the changes together.
@@ -214,7 +226,7 @@ Open **Status** from the navigation sidebar. **Overall** displays the local item
 
 Per-account shows photo and video counts, remaining processing work, import and update source coverage, description and place coverage, analysis, and photo indexing. Waiting counts each unfinished item once, even when it needs several stages. Analyzed includes completed analysis that found zero supported triples. Indexing covers photos.
 
-The **Analyze triples** column and Analysis card count currently retained effective tuples from Analyze. **Web triples** will show the subset supported by verified web-search findings once M21 is delivered.
+The **Analyze triples** column and Analysis card count currently retained effective tuples from Analyze. **Web triples** shows how many of them cite a web page.
 
 The **Takeout photos** and **Takeout videos** columns show file counts from the account's most recent recorded Takeout inventory. Per-account also shows the scan time and other file count. The import records these counts before adding media, using the selected folder or archive parts. Album copies count as separate files. Unknown older scans display an em dash.
 

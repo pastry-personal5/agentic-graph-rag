@@ -77,7 +77,7 @@ AI processing has three steps that the owner starts separately.
 
 **Describe.** The app uses the configured photo title and description assignment to write both texts in one request from the verified original file. The video assignment generates one response per sampled opening frame and assembles the saved texts locally. Keep the original filename and any Google Photos caption separately. Show the generated title and description once they exist. When the photo shows a clearly readable brand label, include its original characters and a reliable romanization in the description where available. Several items can have the same generated title. Keep it as written, without a number or a new AI call to make it unique. Until then, identify an item by its preview and capture time. This step saves source metadata such as dates and locations and publishes no AI triples. Described items appear in **Browse** and are eligible for Analyze. Text search and local visual indexing are planned separately. [P2-M18 rollout](archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md#scope-and-prerequisites)
 
-**Analyze.** The graph extraction agent reads the saved title and description and the validated original capture date. For photos, it also reads bounded evidence from nearby photos. For videos in P2-M18, it cites frame-linked observations from the selected video's description. Web research is planned separately. Beyond listing what an item shows, it connects entities to each other and across items when the evidence supports it.
+**Analyze.** The graph extraction agent reads the saved title and description and the validated original capture date. For photos, it also reads bounded evidence from nearby photos. For videos in P2-M18, it cites frame-linked observations from the selected video's description. It can also look things up on the web, as described below. Beyond listing what an item shows, it connects entities to each other and across items when the evidence supports it.
 
 ```text
 photo 17     ── depicts ────────▶ kayak
@@ -102,7 +102,7 @@ Agents build and publish graph triples automatically without waiting for the own
 
 When building facts for a photo, the agent may read details from nearby photos and use them in web searches.
 
-During analysis, agents search the web when it adds useful context to a photo and reuse results for recurring subjects. The owner decided the following on 2026-12-24 for [P2-M21](phase-2/milestone-21-web-research-overview.md#owner-decisions), which is planned.
+During analysis, agents search the web when it adds useful context to a photo and reuse results for recurring subjects. The owner decided the following on 2026-12-24 for [P2-M21](phase-2/milestone-21-web-research-overview.md#owner-decisions).
 
 - Searches are text only. They go to Tavily, which may use the search text to improve its services, or to Wikipedia's free search when Tavily can't be used. The agent looks up at most two subjects for each photo or video in one analysis.
 - A search can add confirmed names, where a subject is located, who made it, and short background notes. Each keeps its web source. None of them says where or when a photo was taken.

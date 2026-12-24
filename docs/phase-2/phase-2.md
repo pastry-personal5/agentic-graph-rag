@@ -33,7 +33,7 @@ The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--li
 
 ## Milestones
 
-Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review was built early, and its remaining checks need Themes, web evidence and the shortcut registry. Automatic follow-ups need Review's committed-analysis scope.
+Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review was built early, and its last check needs the shortcut registry. Automatic follow-ups need Review's committed-analysis scope.
 
 ### P2-M1 — AI Task Settings Polish
 

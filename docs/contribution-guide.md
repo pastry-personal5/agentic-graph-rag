@@ -107,6 +107,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-corrections` | Owner edits, correction replay, Analyze publication races, and the canonical merge picker contract. |
 | `db-analysis` | Frozen work, publication, invalidation, quote repair and corroborated people. |
 | `db-review` | Review scope, image checks, publication, holds through reanalysis, merges and undo. |
+| `db-web` | Web lookups in Analyze with scripted searches, reuse, fallback, restart in each step, and web sources in Browse. |
 | `db-index`, `similarity-scale` | Recoverable local Index work, similarity retrieval, account scope, index recovery, and the 100,000-vector production reader benchmark. |
 | `db-places` | Scripted Geoapify lookups, quota stop/resume and continuation without places. |
 | `db-browse` | Capture order, account filters, date tree, snapshot isolation and query plans. |
@@ -118,6 +119,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-update`, `db-restart` | Viewer reconciliation, timeline edges, foreground worker and service restart. |
 | `db-removal` | Item and bulk removal, suppression, reimport, and private asset cleanup. |
 | `live-omlx`, `live-ask`, `live-codex`, `live-geoapify` | Explicit live connector/provider qualification. |
+| `live-wikipedia`, `live-tavily`, `live-web` | Searches with public and invented subjects only. `live-web` also needs oMLX, and uses Tavily only when `TAVILY_API_KEY` is set. Keep the results private, because Tavily's terms don't allow sharing them. |
 | `live-ollama` | Optional diagnostics during Phases 1 and 2 under the owner-approved exemption. |
 | `scale` | 100,000-item synthetic viewer chain measurement, run explicitly when applicable. |
 

@@ -18,12 +18,12 @@ Analyze gains two optional steps between reading a photo's text and publishing: 
 
 | Kind | Saved as | Evidence it needs |
 | --- | --- | --- |
-| Confirmed name | `depicts` / `thing`, for example "Game Boy" | A label such as "DMG-01" in the item's own text, and a web excerpt with both the label and the name. |
+| Confirmed name | `depicts` / `thing`, for example "Game Boy" | A label such as "DMG-01" in the item's own text, and a web excerpt with both the label and the name. The lookup must have asked to `identify` that label. A description such as "museum in Paris" isn't a name. |
 | Place link | `located_in` / `place` (new) | A subject from a supported thing or `taken_at` finding, and an excerpt with both the subject and the place. |
-| Maker link | `made_by` / `thing` (new) | A subject from a supported thing finding, and an excerpt with both the subject and the maker. |
+| Maker link | `made_by` / `thing` (new) | A subject from a supported thing finding, and an excerpt with both the subject and the maker. A lookup must have asked to `identify` the subject or for its `maker`, or the web confirmed its name. |
 | Background note | A link from the subject's finding to the excerpt. Not a triple. | An excerpt that contains the subject. At most one note per subject. |
 
-- **One rule covers all four.** The item's own text must contain the subject or label, and the excerpt must contain that same text and the new value, word for word. Ignore case, and treat straight and curly apostrophes as equal, because sources write names like "Musée d'Orsay" both ways. A nearby photo alone isn't enough. This extends `finding` in [evidence.rs](../../crates/domain/src/evidence.rs), which today requires the value in every cited passage.
+- **One rule covers all four.** The item's own text must contain the subject or label, and one sentence of the excerpt must contain that same text and the new value, word for word. Ignore case, and treat straight and curly apostrophes as equal, because sources write names like "Musée d'Orsay" both ways. A nearby photo alone isn't enough. This extends `finding` in [evidence.rs](../../crates/domain/src/evidence.rs), which today requires the value in every cited passage.
 - The subject of a maker link can be a name confirmed in the same reply.
 - The shared text shows that the two names appear together, and the model judges how they relate. Web findings are therefore provisional.
 - The web never supports `taken_at`, `taken_during`, `took_place_at`, `captured_on` or any `people` finding. A museum's address doesn't place a photo of its poster.
@@ -89,7 +89,7 @@ The job saves whether web search was on when it first runs, as it does for the A
 - Add a `web` module with both services to [agr-places](../../crates/places/src/lib.rs), which already has a hardened HTTPS client on the system libcurl, a key lookup and scripted test transports. This needs no new crate or dependency. Extend its transport from GET to a JSON POST with a header, and update the crate's description and its row in the [architecture](../software-architecture.md).
 - `agr-workflows` routes `Call::Search` to it and every other call to the AI service.
 - **Tavily.** Send the [request in the research](milestone-21-web-search-providers-research.md#tavily-search): `basic` depth, five results, one passage per source, no generated answer, raw page content or images. One passage per source keeps each excerpt continuous.
-- **Wikipedia.** Send one GET with the [request in the research](milestone-21-web-search-providers-research.md#wikipedia), which returns the introductions of up to five articles as plain text. Choose the edition from the term's script: Korean for Hangul, Japanese for kana, Chinese for Han characters alone, and English for the rest. Leave out disambiguation pages.
+- **Wikipedia.** Send one GET with the [request in the research](milestone-21-web-search-providers-research.md#wikipedia), which returns the introductions of up to five articles as plain text. Choose the edition from the term's script: Korean for Hangul, Japanese for kana, Chinese for Han characters alone, and English for the rest. Leave out disambiguation pages. When a page is titled with the term and a qualifier, as in "Springfield, Ohio", the name has several meanings, so treat the answer as empty. Keep it for a term of several words that also has a page with the plain title, such as "CN Tower".
 - Limits for both: 3 seconds to connect, 15 in total, a 64 KB reply and 2 KB per excerpt. Follow no redirects. Keep only results with an HTTPS address, a title and an excerpt.
 - Read the Tavily key from `TAVILY_API_KEY`, then from `config.backend.tavily.api_key` in the private configuration file. Send it only in Tavily's authorization header.
 - Identify the app to Wikipedia with its name, version and public repository address. Send no email address, cookie or account detail.
@@ -120,7 +120,7 @@ Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 | Owner corrections | `corrections.rs` and `CorrectionNewClaim.qml` allow a subject only for `took_place_at`. Allow it for both new types. An owner's correction always wins. |
 | Browse | Show the source title, excerpt, address and date with a finding, and notes beside their subject. Open an address with the confirmation in [BrowseDetails.qml](../../qml/BrowseDetails.qml). Show "Wikipedia, CC BY-SA 4.0" with links to the article and the licence on Wikipedia excerpts, here and in Traverse. Render all web text as plain text. |
 | Traverse | Add both types to `graph-labels.js` and its filters, and web excerpts to the **Evidence** tab. |
-| Ask | Add both types to the plan and answer prompts. "Photos of things in Paris" follows subject and place link. Word the answer as what is shown and where that thing is, never as where the photo was taken. Ask doesn't use notes. |
+| Ask | Add both types to the plan and answer prompts. "Photos of things in Paris" follows subject and place link, and also finds a place saved as "Paris, France". Word the answer as what is shown and where that thing is, never as where the photo was taken. Ask doesn't use notes. |
 | Status | Count current `ai` and `review` triples that have an `AGR_CITES_WEB` link, once per item and triple. Remove the "planned for M21" texts. |
 | Review | Supply the cited excerpts, and judge web findings against them instead of the image. Keep the citations when a finding stays. The prompt changes, so measure the [labeled set](milestone-24-review-execution-plan.md#stage-1-evidence) again. |
 | Themes and Search | No change. Confirmed names appear in Themes as things. Search matches place and maker values like any other finding. |
@@ -130,7 +130,7 @@ Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 ```text
 Web search
 [ On/Off ]  Search the web during Analyze
-Tavily      Key found in the private configuration
+Tavily      Key found
 Wikipedia   Used when Tavily isn't available                  [ Test ]
 
 Sends short search text taken from your photos' saved descriptions,
