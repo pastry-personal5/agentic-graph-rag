@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Checked the P2-M5 plans against the code. The features were built on 2026-12-23, but the checklist showed nothing as done. The architecture now describes the code, and the checklist separates finished work, with its evidence, from open work. The review found two small defects that are planned but not fixed: on Ollama, Review can offer an effort that its support check rejects, and an Analyze reply saved without a connector version is recorded as 5.4.0. The live runs predate later fixes and must be repeated. [Remaining work](milestone-05-media-describe-overview.md#remaining-work)
+
 - 2026-12-24 — The P2-M6 Statistics window now accounts for entries that are already in the library. **Estimated time remaining** counts the photos and videos that still need text instead of extending the share described so far, which was far too low after a partly finished import. Import speed and pace count only entries that weren't already in the library. [Overview](milestone-06-import-activity-statistics-overview.md#statistics)
 
 - 2026-12-24 — Reviewed the built P2-M20. Removing the open item now shows the next item's details at once, **Filter themes** accepts singular and plural forms, the theme list keeps a visible focus while the filter hides the chosen theme, and the account and kind menus show the right choice when the owner returns to a view. The account menus in Search and Google Photos order had the same fault. [Evidence](milestone-20-theme-browser-overview.md#evidence)

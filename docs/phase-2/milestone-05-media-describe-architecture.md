@@ -2,85 +2,122 @@
 
 Status: Active
 
-Reuse the existing per-task assignment, verified media decoder, and recoverable Describe workflow. Implement a shared input size limit for both media kinds and extend the single-frame request to supported image connectors.
+How per-task thinking, separate photo and video assignments, the shared image size limit and frame recovery work. The sections before [Remaining steps](#remaining-steps) describe the code on `main`.
 
 [Overview and completion checklist](milestone-05-media-describe-overview.md)
 
-## Upgrade alt-ai to 6.1.0
+## alt-ai 6.1.0
 
-Start with the published [alt-ai v6.1.0 release](https://github.com/pastry-personal5/alt-ai/releases/tag/v6.1.0). The upstream release record and local source identify commit `c95e14a3a936f2ba6861c7293b46e656303f03b5` as its release revision. Verify the tag and crate version when updating the dependency. Pin that revision in the root `Cargo.toml`, `crates/ai/Cargo.toml`, and `crates/media/Cargo.toml`, and regenerate `Cargo.lock` together. Preserve the P2-M2 opt-in qualification policy. First adapt to any changed API and run the AI adapter and media acceptance regressions. Then implement the new per-task control through the 6.1.0 provider options. Record the resolved revision and crate version in the acceptance evidence. Replace the hard-coded `5.4.0` in `execution.rs`, `exchanges/payload.rs`, and `library/src/analysis.rs` with the connector version captured at each producing attempt. Carry it through the durable reply and Analyze repair fallback. Preserve existing evidence and its recorded version even where the old hard-coded value was inaccurate. For a recovered reply missing version metadata, use its recorded attempt evidence when available and otherwise retain the historical attribution as unverified. Keep the connector version source in the AI adapter or build metadata so `agr-library` stays independent of alt-ai.
+The root, `agr-ai` and `agr-media` manifests pin revision `c95e14a3a936f2ba6861c7293b46e656303f03b5` of the [v6.1.0 release](https://github.com/pastry-personal5/alt-ai/releases/tag/v6.1.0). The `agr-ai` build script reads the version from `Cargo.lock` into `agr_ai::CONNECTOR_VERSION`, so `agr-library` stays independent of alt-ai. Each reply carries the version that produced it to the saved text or claim. Another connector upgrade needs a separate owner decision.
 
 ## AI Task settings and dispatch
 
-The app already stores separate `photo_description` and `video_description` assignments. Reuse the task IDs, Settings cards, preference store and [copy assignment semantics](../archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md#copy-operation). Keep Review configuration available while Review dispatch remains gated by its own milestone.
+`photo_description` and `video_description` are separate assignments. They use the Settings cards and [copy rules](../archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md#copy-operation) from P2-M1.
 
 ### Per-task Off reasoning effort
 
-Represent explicit Off separately from an omitted effort in `crates/domain/src/ai/task.rs` and `preferences.rs`. Include the supported native choices, including Codex Minimal and Max, Claude Max, and binary On where the connector supports it. Ollama named levels must round-trip as the exact advertised strings, including future levels outside the current four-value domain enum. Extend the domain representation and persisted text encoding with distinct, unambiguous codes for those levels. Account for any changes to `Copy`, ordering and hashing in model descriptors, support keys and frozen profiles. Keep the existing codes for previously saved values.
-
-Expose Off first among selectable choices in `qml/SettingsTasks.qml` and `qml/SettingsTaskCard.qml`. For a local model with selectable controls, include a **Use backend default** choice after the explicit choices. Display its effective value when known. Selecting it clears the explicit override and returns to the inherited toggle and model default effort. Display a saved but unavailable explicit choice with its existing readiness explanation. Show a dash for a model with no selectable reasoning control. Remove the pinned-model restriction on the dropdown when the pinned model has supported options. Resolve the effective pinned ID when looking up its capabilities in `src/settings_controller.rs`. Validate a selection against the latest committed backend/model and capability revision in the controller before saving. A stale event or failed SQLite write must leave the previous selection and status intact. Use the existing card layout and asynchronous loading/error states.
-
-An explicit Off disables thinking for the selected task even if **Allow thinking** is on. An explicit supported positive level (or On) enables thinking for that task. For local assignments without an explicit choice, the backend toggle remains the default. Keep the existing default effort behavior (including Qwen4 High with thinking enabled) when resolving inherited preferences. Model selection and copying establish a supported default when the previous effort is incompatible, following P2-M1. Automatically established defaults remain inherited for local tasks. Selecting a native effort in the dropdown makes it explicit, including selecting the currently effective inherited value. Switching back to **Use backend default** restores inheritance. The backend/model copy operation preserves the source and applies the ordinary per-destination rules for retaining or resetting effort and its explicitness.
+`Effort` in `crates/domain/src/ai/task.rs` has Off, On, Minimal, Low, Medium, High, Extra High and Max, and `Named` for Ollama's own levels, which are saved as `level:<name>`. `Assignment::effort_explicit` separates a choice made in the dropdown from an inherited one.
 
 | Saved state | Effective behavior |
 | --- | --- |
-| Inherited local setting, including a legacy saved level | Use the backend toggle and the saved or applicable default level. A false Qwen4 toggle sends `off`. |
+| Inherited local setting, including a level saved before the upgrade | Follow the backend's **Allow thinking** setting. Qwen4 uses the saved level or High, and alt-ai sends `off` when the setting is off. |
 | Explicit Off | Send the connector's native disable value. |
-| Explicit supported positive level or On | Enable thinking with that exact option regardless of the local toggle. |
-| Explicit choice no longer supported | Retain the saved choice, show a wait reason, and withhold inference until it is supported again or the assignment is edited. |
-| No selectable control | Use the existing connector defaults and supported legacy local toggle behavior. |
+| Explicit positive level or On | Enable thinking with that option, whatever the backend setting is. |
+| Explicit choice that is no longer supported | Keep it, show a wait reason, and send nothing until it is supported or changed. |
+| No selectable control | Use the connector default and the backend setting. |
 
-Map the selected effort to the actual alt-ai 6.1.0 API and wire options in `crates/ai/src/backends.rs`. The upstream source and reasoning effort guide for release commit `c95e14a3a936f2ba6861c7293b46e656303f03b5` establish these limits.
+`candidate` in `crates/domain/src/ai/profile.rs` resolves these rules. `task_options` in `crates/ai/src/backends.rs` builds the provider options for both the support check and the request, in every task.
 
-| Connector | Discovery and request contract |
-| --- | --- |
-| Codex App Server | `ModelReasoning::Codex` supplies supported levels and default. Map `ReasoningEffort::Off` to native `none` and preserve advertised Minimal, Low, Medium, High, Extra High and Max. Leave display-only levels unselectable. |
-| oMLX | The model list returns `ModelReasoning::Unreported`. For Qwen4 use the established family/preset recognition and `OmlxReasoningEffort::{Off, Low, High, ExtraHigh}`. Off sends `enable_thinking: false` and `reasoning_effort: "off"`. Positive efforts send `enable_thinking: true`. For other models offer Off and On where the selected chat template has a verified boolean control. |
-| Ollama | Listings and public capability reports currently return `ModelReasoning::Unreported`. Explicit `OllamaReasoningEffort::{Off, On, Level(String)}` requires an exact matching `false`, `true`, or string value under the selected model's `/api/show` `thinking.values`. Apply it to both `OllamaOptions` and `OllamaLocalOptions`; the explicit effort overrides `think`. An inherited setting uses the existing legacy boolean path. Size prediction/context budgets using the effective thinking setting, including the frame path. |
-| Claude Code | Use the effective pinned model's `ModelReasoning::Claude` advertised positive levels with `ClaudeOptions`. Off uses `MAX_THINKING_TOKENS=0` in the child environment and omits `--effort`. The advertised levels do not report support for that switch. Always-thinking models and some third-party routes can still think. For the app’s isolated, authenticated pinned Sonnet 4.6 route, use the observed model effort catalog and the [Claude Code extended-thinking contract](https://code.claude.com/docs/en/model-config#extended-thinking) as capability evidence. Other routes require their own evidence. |
+| Connector | Source of the choices | Off |
+| --- | --- | --- |
+| Codex App Server | The levels in the model list | Native `none`, when the model lists it |
+| oMLX | Qwen4 models and presets, recognized by name: Off, Low, High and Extra High | `enable_thinking: false` and `reasoning_effort: "off"` |
+| Ollama | `thinking.values` from `/api/show` on the loopback endpoint. Describe, Analyze and Review send requests to the `:local` form of the model, and Ask to the model as listed. | `false`, when the model lists it |
+| Claude Code | The capability report of the pinned model | `MAX_THINKING_TOKENS=0`, when the report lists levels ([Claude Code contract](https://code.claude.com/docs/en/model-config#extended-thinking)) |
 
-For oMLX boolean controls, Ollama explicit values and Claude Off, establish the available capability evidence during the dependency upgrade. The 6.1.0 public `CapabilityReport::support` is advisory for these thinking controls. The Ollama connector checks explicit values at submission. Use supported connector observations or a bounded, read-only inspection of the existing loopback Ollama endpoint for the selected model's metadata if required, within the approved dependency set. Scope the observation by backend, resolved endpoint, revision, exact model and model digest when available, and expire it using the existing inspection lifecycle. Preserve the local-only endpoint rules, including the literal-loopback restriction on the Ollama local request path. Never substitute a different model or route during inspection. Keep the same routing and access restrictions. If support cannot be established through the pinned API and existing inspection paths, record the limitation and keep the choice unavailable. A connector dependency or API change beyond 6.1.0 requires a separate owner decision. Apply P2-M2 relaxed qualification to implemented inference shapes while requiring positive evidence for explicit thinking choices, so an unqualified request cannot silently enable a rejected Off setting.
+alt-ai 6.1.0 doesn't report Ollama's values, so the app reads them for each model list, and again when it checks support for an explicit choice. The P2-M2 policy for unqualified requests doesn't replace this evidence, so the app never sends an Off that the model doesn't list.
 
-Use a single effective task-options calculation for Settings support, execution, Ask planning and answer generation, and Analyze repair. Update `candidate`, `listed`, `dispatch_profile`, the pinned-model branch of `assign_model`, and Settings support grouping/cache keys to distinguish the effective options and invalidate stale asynchronous results. Revalidate frozen profiles at dispatch using their stored settings and the current connector capability. Apply the same contract to Review when its dispatch is implemented. Captures in `crates/ai/src/exchanges/payload.rs` must include the selected effort, explicitness, effective toggle where applicable, exact provider-native option, and actual connector version. Scripted wire assertions must inspect actual requests or the CLI's arguments and environment, along with readiness and capture records.
-
-Migrate the existing SQLite preferences using the next `PRAGMA user_version` migration in `crates/ai/src/preferences.rs`. Store whether a local effort was explicitly selected under the new semantics. Initialize old local assignments as inherited, preserving their stored effort and effective toggle, including positive efforts saved with thinking disabled. Do not require provider access to upgrade the database. Existing Codex effort already controls its requests. Keep the pinned-model representation compatible, and preserve explicitness when persisting preferences and restarting. Test an authentic pre-change schema-6 database with thinking on and off, a missing assignment, a preset ID and a saved positive effort.
-
-Version profile serialization in `crates/ai/src/execution.rs`. Decode unversioned job profiles using their historical toggle and effort precedence, including Qwen4's legacy default. New profiles freeze the effective toggle and explicit selection; backend edits after freezing affect future assignments only. Reject unknown versions or invalid explicit effort codes through the existing unavailable-profile path. Preserve the original serialized profile identity for already-bound attempts, receipts, and Analyze signatures, so a serialization change cannot strand recorded work. Exercise legacy frozen profiles and staged results even when the current task has a different effort.
+- **Storage.** Preferences schema 7 added `effort_explicit`, with existing rows set to inherited.
+- **Frozen profiles.** New profiles have `version: 1` and the explicit flag. A profile without a version keeps its old meaning. Unknown versions and invalid effort codes are rejected.
+- **Exchange log.** Each request records the profile, the provider options and the connector version.
 
 ### Video request support
 
-The remaining restriction is in `Task::shape` (`crates/domain/src/ai/task.rs`), which exposes the video single-image request only for oMLX. Expand video Describe to the existing Codex, Ollama, and oMLX image paths supported by alt-ai. Claude Code print mode has no connector image path and retains the unsupported state. Model-specific explicit image restrictions still apply for the other three connectors. Respect explicit negative capability evidence, selected model and effort options, grants, and the P2-M2 policy for missing exact qualification. Use the same request shape and options for Settings readiness and dispatch.
+| Connector | Frame request | Reply |
+| --- | --- | --- |
+| Codex | Prompt and PNG, with the `title` and `observation` schema | Structured output |
+| Ollama and oMLX | Prompt and PNG | JSON text, validated locally |
+| Claude Code | None, so the task shows its wait reason | — |
 
-- In `crates/ai/src/backends.rs`, extend video capability evaluation for the actual PNG frame request, and include video in the local Ollama task configuration where that connector supports images. Resolve supported reasoning effort using the same per-model rules as photo Describe. Preserve exact model IDs and oMLX preset suffixes.
-- In `crates/ai/src/execution.rs`, use the existing one-frame prompt and validated title/observation reply. Use PNG with locally validated JSON text for oMLX and Ollama, and the Codex image-plus-schema path with the `title` and `observation` schema. Define the schema from the frame reply contract in `crates/domain/src/video_text.rs` and use it in `send_frame`, which currently accepts only `schema: false`. Validate `answer.structured` for schema mode and `answer.text` for text mode using the existing title/observation constraints. Match the declared shape, options and actual response mode. Preserve the YAML frame prompt and version the contract if its semantics change. Confirm the frame request and accounting through the selected connector before enabling its path.
-- Resolve and freeze the matching task profile independently in `crates/workflows/src/describe.rs`. A missing photo assignment affects pending photo work and a missing video assignment affects pending video work. Keep the existing batch draining, profile freeze, stop, and resume rules. Preserve provider call metering per submission, including each video frame and applicable retries. Update `src/settings_controller.rs::call_setup` and its Import setup caller in `src/job_controller.rs` to account for both categories. With unknown eligible item/frame counts, show an unknown estimate when either category can require metered calls; show zero when both potentially participating categories are known unmetered. Where counts are available, count one call per metered photo and per usable metered frame before retries. Keep Update photo-only estimates consistent with P2-M26 scope.
+- `Task::shape` declares the request. `crates/domain/src/video_text.rs` holds the schema and validates the reply. An observation has at most 2,048 characters, so a description of eight frames can reach about 16,400.
+- `crates/workflows/src/describe.rs` resolves and freezes the photo and video profiles separately. A category without a usable profile waits while the other continues.
+- Each submitted frame, including a retry, counts as one call on a metered backend.
+- `call_setup` in `src/settings_controller.rs` counts both categories for Import. The estimate is zero when both are unmetered. Otherwise it is unknown, because the number of items isn't known yet. A category without a backend counts as metered.
 
 ## Common image size limit
 
-Use a shared Describe long-edge constant of `2180` in `crates/domain/src/media.rs`. Apply it in `crates/media/src/lib.rs` and `native.mm` using the existing native image and video rendering boundaries.
+`DESCRIBE_SIDE` in `crates/domain/src/media.rs` is 2,180. For displayed dimensions `width` and `height`, `scale = min(1, 2180 / max(width, height))`. The shorter side is rounded to a whole pixel, with a minimum of one. For example, 4,360 × 2,180 becomes 2,180 × 1,090. Images are never cropped, padded, stretched or enlarged.
 
-For positive oriented pixel dimensions `width` and `height`, compute `longest = max(width, height)` and `scale = min(1, 2180 / longest)` using proportional arithmetic. When scaling is needed, set the longest side to 2,180 and round the shorter side to the nearest positive integer pixel. Landscape, portrait, and square images follow the same rule. Preserve the full displayed image, without cropping, padding, stretching, or upscaling. For example, 4,360 × 2,180 becomes 2,180 × 1,090 and 3,000 × 4,000 becomes 1,635 × 2,180.
+| Input | Long edge | Largest source | Largest request |
+| --- | --- | --- | --- |
+| Photo for oMLX | 2,180 | 8,192 × 8,192 pixels | 32 MiB |
+| Photo for other connectors | 2,180 | 64 million pixels | 4 MiB |
+| New video frame | 2,180 | — | 4 MiB, with at most 2 MiB per PNG and 16 MiB per video |
+| Frame of a version 1 manifest | 1,536 | — | Same as a new frame |
 
-| Input | Current preparation | Planned preparation |
-| --- | --- | --- |
-| Photo | 4,096-pixel initial limit, with an oMLX exception preserving dimensions below 8,192 pixels | 2,180-pixel initial limit for every backend. Remove the oMLX dimension exception. |
-| Video frame | 1,536-pixel initial long edge | 2,180-pixel initial limit on each new sampled frame. |
-
-- **Photos.** Apply the limit to the oriented primary still in `MediaDecoder::render_original`. Allow reuse of an accepted original encoding only if its image is within the limit and fulfills existing orientation, container and request requirements. Preserve supported JPEG, PNG, and WebP format selection, original capture metadata, and local normalization. Decouple the source decode pixel guard and oMLX request-byte allowance from its former dimension exception. Preserve the existing maximum source-pixel allowances (64 million for ordinary photos, 8,192² for oMLX) independently of the long-edge cap. Keep the approved oMLX photo request allowance of 32 MiB and normal connector request allowance of 4 MiB. Derive the original-reuse and resized-encoding byte budgets from the selected connector’s request allowance, including the current base64/framing reserve. In particular, removing `preserve_below` must not accidentally apply the ordinary 3 MiB encoded ceiling to oMLX: preserve dimensions up to 2,180 pixels when its approved request allowance permits. Both Takeout Import and foreground Update library already call `describe::prepare` with a verified source.
-- **Videos.** Apply the limit in `MediaDecoder::sample_frames` to each upright frame under the existing preferred track transform. Preserve the eight opening windows, frame selection, exact presentation timestamps, PNG format and blank-frame checks. Set the frame render target to the new long edge, ensuring smaller source frames are never enlarged. Keep the presentation-order reader and blank-frame selection independent of the rendering target. Verify the actual upright encoded pixels (including preferred track transform and extreme aspect ratios), correcting platform rounding if necessary. Retain the existing 30-second bound, cancellation and limited working set.
-- **Request budgets.** The long edge is a pixel limit independent of encoded bytes. Start at the target dimensions, then use the existing compatible encoding and shrinking fallback to fit the selected connector’s serialized request budget. `accept_photo` currently normalizes containers only. Add a request-aware preflight using the actual image bytes, prompt, output mode/schema and framing (including base64 expansion), with conservative bounds where the connector owns the serializer. Verify against scripted wire requests. Keep the frame preparation before profile resolution, so unusable openings still settle locally even when an assignment is missing. Use the common conservative PNG budget of 2 MiB per frame and 16 MiB per set; verify it fits every enabled connector’s full frame request, including Codex schema and framing. If a connector cannot admit that contract, wait with an input/connector readiness reason until supported. Avoid changing a committed manifest to fit a different connector budget. Validate the normalized encoded dimensions and digest before the manifest or attempt is committed. Preserve the 30-second sampling bound and bounded batch staging/cache. An image that cannot be prepared follows the existing local failure path; an unusable video settles one Problem for the item. Preserve the source dimensions and metadata separately from the dimensions, format, and digest of the submitted input.
+- **Photos.** `render_original` sends an original unchanged only if it is within the limits, needs no rotation, and has an accepted format without extra metadata. Otherwise it encodes a new image. Import and Update library both use `describe::prepare`.
+- **Frames.** `sample_frames` renders each upright frame at the size of its recipe. The eight one-second windows, the blank-frame rule, the timestamps and the 30-second limit are unchanged.
+- **Request size.** `describe_request_fits` estimates the full request with base64, the prompt, the schema and 4 KiB for framing. An encoded photo or frame over its byte limit is made smaller. If a prepared frame still can't fit its connector's request, the job waits and the saved manifest stays unchanged.
 
 ## Recovery and provenance
 
-- Advance the photo preparation contract from 3 to 4 and video preparation contract from 1 to 2 in `crates/domain/src/photo_text.rs` and `video_text.rs`. Keep the sampling identity stable if frame selection is identical; version it if the selection or blank-frame rule changes. Record the actual recipe and submitted dimensions and digest in exchange and generated text provenance.
-- `crates/workflows/src/describe.rs` currently resamples pending videos and requires their new frame digests to match the saved manifest. Extend `VideoWork`, `PlannedFrame`/leased-frame reads, manifest creation, and assembly in `crates/library/src/describe.rs` to carry the persisted parent preparation and sampling versions. Pass the recipe explicitly through `MediaDecoder::sample_frames`, the native and recorded test adapters, frame cache, `Call::Frame`, request capture, validated reply, and publication. Bind cached input to the item, rendition, ordinal and recipe. For a pre-change manifest, reproduce preparation version 1 with its existing 1,536-pixel render, PNG encoding, shrink ladder and byte limits when reacquiring unresolved frames. That recipe is within the new maximum dimension. Avoid regenerating a manifest under a changed recipe simply because Settings or the app version changed. New manifests use the new rule. Preserve settled frame responses, frozen profiles and per-frame attempt history. Use the stored sampling version for frame keys and evidence relationships, and the stored preparation version for all input provenance, including assembly when no input needs reacquisition. A video completed across the upgrade can contain responses from different connector releases. Attribute every observation to its producing attempt, the title to the earliest-frame attempt, and the description to all its producing attempts. Retain the per-attempt connector and provider versions and expose the distinct recorded versions in aggregate provenance when they differ. Reject unknown recipe versions and mismatched or unverifiable input under the existing recovery rules. Keep manifest creation and replay under the existing job-generation and rendition fences. Use existing graph properties where possible; if new persisted properties require a library schema change, exercise the versioned backup/upgrade and recovery path.
-- Apply the new photo rule to future preparation using the verified source and frozen task profile. A durable validated photo reply can still complete its original publication with its stored provenance. Carry the actual preparation version in `Call::Photo` and its captured request/result; use the producing attempt for publication. Reconcile uncertain attempts before further submissions. Preserve an existing valid description for the current rendition and its Analyze evidence.
-- Keep photo pair publication, video frame observation assembly and source-revision fencing atomic. The video title comes from the earliest sampled frame and the description contains the observations in elapsed order. Persist no resized original video. The existing description-to-frame and Analyze citations continue to identify the submitted observation and actual timestamp.
+- **Versions.** Photo preparation is version 4 and video preparation is version 2. Sampling stays at version 1, because the same frames are selected.
+- **Manifests.** A video saves its preparation and sampling versions with its frame list. Resume samples with those versions, and every digest must match. An unknown version or a different digest ends that video's description with one Problem. Changing Settings or upgrading the app never rewrites a manifest.
+- **Settled work.** Saved frame replies are not requested again.
+- **Attribution.** The title comes from the earliest frame, and the description from all frames in order. The evidence of each frame records its attempt and its connector, provider and preparation versions. The description lists every distinct connector and provider version. Frame keys use the saved sampling version, so they stay stable.
+- **Publication.** A photo's texts, or a video's texts and frame evidence, are published in one transaction. A change of job generation or source revision blocks it.
 
-## Implementation and qualification order
+## Remaining steps
 
-1. Upgrade the alt-ai dependency to 6.1.0 across the app and validate the existing request paths before enabling new behavior.
-2. Implement explicit Off and supported effort selection, then extend the video task shape and capability and execution mappings. Update the existing domain, AI adapter, preferences, and Settings coverage for independent assignment, request options, persistence, legacy resume and readiness. Reuse the current card design and follow `qt-qml` and `qt-qml-test` when modifying QML and Qt Quick tests; consult the project UI design skills if the layout or design changes.
-3. Implement the common limit and native encoding changes. Exercise boundary, rotated, high-resolution, and high-entropy synthetic photo and video inputs. Inspect the encoded payload and compare it with the reported dimensions. Regenerate changed native recordings via `cargo run -p agr-media --example record_media` and run the `media` suite.
-4. Implement and test preparation version recovery before enabling the new recipe for pending work. Extend the disposable `db-describe` scenarios for different profiles, mixed media, and partial old manifests. Exercise `db-update`, `db-restart`, `db-analysis` (including repair fallback provenance), and `db-ask` for shared effort mapping. Use old recorded fixtures or explicitly retained legacy recipe fixtures for cross-version replay, with interruption after a settled frame, after reservation, and after a durable reply before publication. Exercise cancellation, removal and rendition supersession.
-5. Run `make test-quick` and `make test-focused SUITES=ai-policy,ai-adapter,preferences,media,qml-settings`, then `make check` and the applicable integration suites. Include desktop controller regressions and build before `qmllint`. Use the short existing `live-omlx` and `live-ask` checks and a short synthetic Codex frame run with an available image model. Include a one-call budget stop and resume for a multi-frame metered clip, reconciling the charged first frame before submitting the remaining frames. Keep deterministic Ollama coverage for both connector options; `live-ollama` remains exempt. Record unavailable live models, sessions and unsupported explicit efforts as blocked or inapplicable with their reason under the existing exemptions. Verify per-task selection, effort, readiness, and persistence in the native Settings window using Peekaboo. Record actual provider requests, resize evidence and recovery results. Update the [user guide](../user-guide.md), [Settings information architecture](../ux-settings-information-architecture.md), and [software architecture](../software-architecture.md) as the behavior ships.
+Do steps 1 to 3 first. A code change after the live runs would make them out of date again.
+
+### 1. Match Review efforts on Ollama
+
+P2-M24 sends Review through the local Ollama path, so `uses_local_ollama` in `crates/ai/src/backends.rs` includes `ReviewTriples`. `ModelDescriptor::efforts_for` in `crates/domain/src/ai/task.rs` still returns the efforts of the model as listed. When the two forms differ, as they do for a cloud model, the dropdown can offer an effort that the support check rejects.
+
+Add `Task::ReviewTriples` to `efforts_for`. `ollama_efforts` has no test yet, so add one with a loopback `/api/show` server that returns different values for the two forms. Cover `false`, `true`, a named level, a missing `thinking` field and a failed request. For every task, check that the listed efforts are the accepted ones.
+
+### 2. Record an unknown connector version
+
+`crates/library/src/analysis.rs` uses `"5.4.0"` when a saved Analyze reply has no connector version. The app moved to alt-ai 6.0.0 on 2026-12-21, before replies carried a version, so that value can be wrong. The older exchange records had the same fixed value and can't correct it. Leave the version empty instead, and don't change existing claims. Test the publication of a saved reply without the field.
+
+### 3. Add the missing tests
+
+| Area | Gap | Where |
+| --- | --- | --- |
+| Frozen profiles | An unknown version, a missing explicit flag and an invalid effort code are rejected. A profile without a version encodes back to the same text. | `crates/ai/src/execution.rs` |
+| Preferences upgrade | The schema 6 test covers one task with thinking off. Add thinking on and an unassigned task. | `crates/ai/src/preferences.rs` |
+| Photo upgrade | A validated reply saved with preparation version 3 is published after a restart, still as version 3, without a new call. | `crates/workflows/src/tests/jobs/describe.rs` |
+| Image shapes | A square photo, a mirrored photo, and a very narrow one whose short side becomes one pixel. | `crates/media/src/tests.rs` |
+| Import estimate | Both categories unmetered, one metered, and one without a backend. | `crates/domain/src/ai.rs` |
+
+Extend an existing test where one fits. These tests check the options that the app gives to alt-ai. alt-ai's own tests check how it sends them to the provider.
+
+### 4. Repeat the live runs
+
+Run `make test-focused SUITES=live-omlx,live-ask,live-codex`. `live-omlx` covers photos, video frames, Analyze and Review. `live-codex` covers video frames only, so photo requests on Codex have scripted coverage. Record an unavailable server, session or model as blocked. `live-ollama` stays exempt.
+
+### 5. Check Settings natively
+
+Use the [native helper](../contribution-guide.md#checks-the-suites-dont-cover) with disposable data, and look at each screenshot. The backends must list real models, so run this while the services from step 4 are available.
+
+1. Give the photo and video cards different backends and models.
+2. Give both cards the same backend, with Off for one and a positive effort for the other.
+3. Choose **Use backend default** on one card and check that it shows the effective value.
+4. Relaunch the app and check that both cards kept their choices.
+
+If the dropdown can't be operated in the background, ask the owner before using the real mouse.
+
+### 6. Validate and close
+
+Run `make check` and the `db-describe`, `db-update`, `db-restart`, `db-analysis` and `db-ask` suites on the final commit. Record the results in the overview, and update the changelog and the Phase 2 entry. Then archive both plans under the [document lifecycle](../contribution-guide.md#document-lifecycle) and update the links to them.

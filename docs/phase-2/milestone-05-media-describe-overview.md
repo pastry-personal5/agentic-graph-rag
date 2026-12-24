@@ -2,7 +2,7 @@
 
 Status: Active
 
-Let the owner configure the AI backend, model, and supported reasoning effort independently for photo and video title and description generation. Limit the longest dimension of every newly prepared Describe image to 2,180 pixels, preserving its aspect ratio.
+Let the owner configure the AI backend, model, and supported reasoning effort independently for photo and video title and description generation. Limit the longest dimension of every newly prepared Describe image to 2,180 pixels, preserving its aspect ratio. The features are built, and two small fixes, some tests, new live runs and a native Settings check [remain](#remaining-work).
 
 [Architecture](milestone-05-media-describe-architecture.md) · [Phase 2](phase-2.md#p2-m5--photo-and-video-describe-pipelines)
 
@@ -15,18 +15,70 @@ Let the owner configure the AI backend, model, and supported reasoning effort in
 
 ## Scope
 
-- Reuse the two task cards delivered in [P2-M1](../archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) and the [P2-M2 qualification policy](../archive/phase-2/milestone-02-relaxed-ai-qualification-overview.md). Enable the video frame request on the existing image-capable backend paths as supported by the pinned connector. Reasoning effort options follow the selected model's capabilities.
-- Apply the resize rule to Takeout photos, verified stored photos from Update library, and the opening frames from verified Takeout videos. [P2-M26](milestone-26-live-video-descriptions-overview.md) will inherit the rule when verified viewer video acquisition qualifies.
-- Keep the [P2-M18 video sampling, assembly, and evidence contract](../archive/phase-2/milestone-18-video-descriptions-and-evidence-architecture.md), source verification, and recoverable task accounting. Resize transient inference inputs. Source files, source metadata, Browse thumbnails, and similarity indexing retain their existing contracts.
-- Reuse valid saved title and description pairs and their evidence. On resume, reconcile previously prepared frame manifests and frozen assignments with the new preparation policy. Automatic regeneration of completed descriptions is outside this milestone, as are live viewer video acquisition, new connector types, Review dispatch, and changes to the video sampling or evidence policy beyond the preparation limit.
+- Reuse the two task cards delivered in [P2-M1](../archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) and the [P2-M2 qualification policy](../archive/phase-2/milestone-02-relaxed-ai-qualification-overview.md). Send video frames through every connector that accepts images. Reasoning effort options follow the selected model's capabilities.
+- Apply the resize rule to Takeout photos, verified stored photos from Update library, and the opening frames of verified Takeout videos. [P2-M26](milestone-26-live-video-descriptions-overview.md) inherits the rule when it adds viewer videos.
+- Keep the [P2-M18 video sampling, assembly and evidence contract](../archive/phase-2/milestone-18-video-descriptions-and-evidence-architecture.md), source verification and recoverable task accounting. One value changed on 2026-12-23: a frame observation can have up to 2,048 characters instead of 450, because valid replies were being rejected.
+- Resize only the image that is sent. Source files, their metadata, Browse thumbnails and similarity indexing stay unchanged.
+- Reuse saved titles, descriptions and evidence. Resumed jobs keep their frozen assignment and the frame recipe they started with.
+
+**Out of scope:** regenerating completed descriptions, viewer video acquisition, new connector types, and other changes to video sampling or evidence. [P2-M24](milestone-24-review-overview.md) owns Review, which now runs and uses the same effort controls.
+
+## Known limits
+
+- **oMLX models other than Qwen4** have no **Reasoning Effort** choices, so they can't be set to Off per task. alt-ai 6.1.0 doesn't report whether their chat template has a thinking switch. They follow the backend's **Allow thinking** setting.
+- **Claude Code** can't describe photos or videos, because its connector accepts no images.
+- **Ollama** Describe requests use a fixed context of 4,096 tokens. A large frame now has about twice as many pixels as it did at 1,536, so a model that uses many tokens per image could run out of context. This hasn't been measured, and live Ollama tests are [exempt](../contribution-guide.md#test-scope-by-milestone).
 
 ## Completion checklist
 
-- [ ] Pin all app alt-ai dependency declarations and `Cargo.lock` to the verified 6.1.0 release revision. Build and run the app's deterministic connector regressions before extending Settings and Describe. Record the resolved version and revision and verify that new AI exchange and publication provenance identifies the producing connector.
-- [ ] Verify Off is available first among supported choices for photo, video, Analyze, Review, and Ask assignments. Exercise all supported provider-native levels, binary controls, pinned models, unavailable or expired capability evidence, and models that cannot disable thinking. Confirm Review remains gated pending its workflow milestone. Check the provider-native disabled-thinking setting in the actual request, including when the shared backend's default thinking is on. Select a supported positive effort again and verify thinking is restored for that task. Confirm that an explicit choice overrides the shared local toggle in both directions, inherited settings still follow it, and changing the toggle leaves explicit choices intact, and **Use backend default** restores inheritance. Verify restart persistence, migration from an actual old SQLite database, legacy frozen profiles, current readiness and submitted options. Exercise Analyze repair and Ask planning and answer calls.
-- [ ] In AI Task settings, choose different backends, models, and supported reasoning efforts for photos and videos. Check independent edits on a shared backend, supported defaults and inherited effort, saved unavailable effort display, stale asynchronous models, failed saves, copy assignment behavior, and SQLite persistence across restart.
-- [ ] Exercise each available image-capable connector for the video frame request through the shared capability and dispatch policy. Check the exact selected model, effort, PNG input, text/schema response contract, and validated reply on submitted photo and video requests. Include a metered Codex frame run and deterministic local Ollama and oMLX cases. Verify that an unsupported combination shows its readiness reason and waits without a provider attempt.
-- [ ] Use synthetic photos and videos with landscape, portrait, square, and rotated content, including long edges of 2,179, 2,180, and 2,181 pixels and larger sources. Verify actual submitted image dimensions, proportional rounding including the one-pixel minimum, no upscaling, original metadata and orientation (including mirrored stills and rotated tracks), supported encoding and normalized input digest. Use high-entropy images to exercise the serialized request budget, fallback and bounded frame-set working memory. Confirm the original Browse and Index assets and previously published text/evidence retain their behavior.
-- [ ] Verify the same photo preparation for Takeout and Update library, and inspect every submitted frame in a video sequence. Confirm the saved pair, ordered frame timestamps, original source and prepared image provenance, and existing Analyze evidence.
-- [ ] Cover mixed photo/video batches with independently metered and unmetered profiles, unknown and zero Import call estimates, waiting categories, the call limit, Stop, Resume, Cancel, removal and rendition replacement. Seed a partially settled version-1 video manifest and an old frozen profile, upgrade, and verify exact frame digest reproduction, one submission per outstanding frame on the successful pass, durable reply/receipt replay, correct per-attempt connector and preparation provenance, stable evidence keys and no duplicate publication. Include all-replies-durable assembly without media reopening, unsampled pending videos using the new recipe, and photo reply publication across upgrade. Verify completed descriptions and their Analyze evidence are reused.
-- [ ] Run the applicable [required validation](../contribution-guide.md#required-validation), including native media fixtures, deterministic provider and disposable library regressions, and short live checks for the changed request paths. Verify the affected Settings cards on the target Mac, update active documentation, and record acceptance evidence and any blocked checks. Apply the live Ollama, long-running, accessibility and keyboard exemptions in the contribution guide. P2-M18 completed its native Browse/Analyze walkthrough. Keep P2-M26’s verified viewer video acquisition in its own milestone.
+Built, with [current evidence](#evidence):
+
+- [x] All three alt-ai declarations and `Cargo.lock` use the 6.1.0 release revision. New replies and captures record the connector version that produced them, and saved text keeps it.
+- [x] Off comes first among the choices of a model that supports it. An explicit choice overrides **Allow thinking** in both directions, and **Use backend default** restores inheritance. An upgraded schema 6 database keeps its efforts as inherited.
+- [x] Photo and video assignments are independent. A missing video assignment waits without holding back photos or using a call.
+- [x] Codex, Ollama and oMLX have a video frame request, and Claude Code has none.
+- [x] Photos and frames have a long edge of at most 2,180 pixels and keep their displayed shape. The oMLX photo budget stays at 32 MiB.
+- [x] A video manifest from the previous recipe resumes with the same frame digests, sends each outstanding frame once, and records the connector version of each reply.
+- [x] Each frame request is metered. Stop, resume, cancel, removal and a replaced rendition neither duplicate nor lose a publication.
+
+Still open:
+
+- [ ] On an Ollama backend, Review offers exactly the efforts that its support check accepts.
+- [ ] An Analyze reply saved without a connector version is recorded as unknown, not as 5.4.0.
+- [ ] The [missing tests](milestone-05-media-describe-architecture.md#3-add-the-missing-tests) pass.
+- [ ] `live-omlx`, `live-ask` and `live-codex` pass on the final code.
+- [ ] In the native Settings window, the photo and video cards accept different backends, models and efforts. Off can be selected and reset, and the choices survive a restart.
+- [ ] The [required validation](../contribution-guide.md#required-validation) passes, affected docs are current, and the results are recorded here.
+
+## Remaining work
+
+| Step | Work | Needs |
+| --- | --- | --- |
+| [1. Review efforts on Ollama](milestone-05-media-describe-architecture.md#1-match-review-efforts-on-ollama) | Small fix and a test | — |
+| [2. Unknown connector version](milestone-05-media-describe-architecture.md#2-record-an-unknown-connector-version) | Small fix and a test | Disposable Neo4j |
+| [3. Missing tests](milestone-05-media-describe-architecture.md#3-add-the-missing-tests) | Tests only | Disposable Neo4j |
+| [4. Live runs](milestone-05-media-describe-architecture.md#4-repeat-the-live-runs) | Three existing suites | A running oMLX server and a signed-in Codex profile. `live-codex` makes at least three metered calls. |
+| [5. Native Settings check](milestone-05-media-describe-architecture.md#5-check-settings-natively) | One script | An unlocked macOS session and two backends that list models |
+| [6. Close](milestone-05-media-describe-architecture.md#6-validate-and-close) | Validation, evidence and archiving | Steps 1 to 5 |
+
+## Evidence
+
+**Deterministic, 2026-12-24.** Run `run-gl82r6m5` passed on `460fa3e`, with unrelated uncommitted P2-M6 statistics changes in the working tree. It made no live provider calls.
+
+| Suite | Passed | Failed | Skipped |
+| --- | --- | --- | --- |
+| `ai-policy` | 14 | 0 | 0 |
+| `ai-adapter` | 35 | 0 | 1 |
+| `preferences` | 9 | 0 | 0 |
+| `rust-desktop`, which includes `media` | 69 | 0 | 13 |
+| `qml-settings` | 15 | 0 | 0 |
+| `qml-import` | 53 | 0 | 1 |
+| `db-describe` | 9 | 0 | 0 |
+| `db-update` | 1 | 0 | 0 |
+| `db-restart` | 1 | 0 | 0 |
+| `db-analysis` | 5 | 0 | 0 |
+| `db-ask` | 2 | 0 | 0 |
+
+**Live, 2026-12-22.** Run `run-d371dpl9` passed `live-omlx` (4 tests), `live-ask` (1) and `live-codex` (1). The Codex test stops after one call, resumes, and uses three calls for three frames. The run predates `b8d8d00` (effort support and photo shape) and `5d558d9` (observation limit and prompt version 2), so step 4 repeats it.
+
+**Native, 2026-12-24.** `native-settings` passed, but it only opens Settings and checks that the category is remembered. It doesn't cover the effort controls.
