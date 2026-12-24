@@ -16,7 +16,10 @@ use agr_domain::{
     update, viewer,
 };
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
 /// One item of an import: a photo or video, and the text saved for it.
 #[derive(Default)]
@@ -112,6 +115,8 @@ pub struct Batch<'a> {
     pub work: Digest,
     pub items: &'a [Prepared],
     pub suppression_revision: u64,
+    /// When work on the batch began.
+    pub started: Instant,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,7 +332,7 @@ impl Writable {
              ON CREATE SET a.id = $account_id, a.address = $address, a.lookup_version = $lookup, a.imported = false
              CREATE (i:AGRImport {id: $id, request_id: $request, account_id: a.id, kind: $kind, fingerprint: $fingerprint,
                  inventory_version: $version, total: $total, state: 'open', cursor: 0,
-                 created: 0, reused: 0, skipped: 0, issues: 1,
+                 created: 0, reused: 0, skipped: 0, issues: 1, importing_ms: 0,
                  inventory_photos: $photos, inventory_videos: $videos, inventory_other: $other,
                  inventory_scanned_ms: $scanned, inventory_revision: l.revision + 1})
              SET i.reimport_through = j.reimport_through
@@ -551,11 +556,14 @@ impl Writable {
         transaction.run(
             "MATCH (i:AGRImport {id: $id}) SET i.cursor = $cursor, i.created = $created, i.reused = $reused,
                 i.skipped = $skipped, i.issues = $issues, i.suppressed = $suppressed, i.failed = $failed,
-                i.latest_photo_source = coalesce($latest, i.latest_photo_source)",
+                i.latest_photo_source = coalesce($latest, i.latest_photo_source),
+                i.importing_ms = i.importing_ms + $elapsed",
             json!({
                 "id": session.id, "cursor": result.cursor, "created": totals.created,
                 "reused": totals.reused, "skipped": totals.skipped, "issues": totals.issues,
                 "suppressed": totals.suppressed, "failed": result.failed, "latest": photos.first(),
+                // An import that began before this was recorded stays without a total.
+                "elapsed": batch.started.elapsed().as_millis() as u64,
             }),
         )?;
         if changed || coverage_changed {
@@ -674,6 +682,24 @@ impl Writable {
             })
         };
         Ok(ImportActivity { photo, text })
+    }
+
+    /// The time spent importing entries, if it was recorded from the start, and
+    /// the photos and videos still waiting for text.
+    pub fn import_effort(&self, job: &str) -> Result<(Option<u64>, u64), Failure> {
+        let rows = self.store().select(
+            "MATCH (j:AGRJob {id: $job, kind: 'import'})
+             OPTIONAL MATCH (i:AGRImport {request_id: j.id})
+             RETURN i.importing_ms, COUNT {
+                 MATCH (t:AGRTask {job_id: j.id})
+                 WHERE t.state IN ['ready', 'waiting', 'leased', 'sampling', 'framed'] AND t.parent IS NULL
+                     AND t.category IN ['photo_description', 'video_description']
+             }",
+            json!({"job": job}),
+        )?;
+        rows.first().map_or(Ok((None, 0)), |row| {
+            Ok((row[0].as_u64(), row[1].as_u64().ok_or(Failure::Protocol)?))
+        })
     }
 
     /// Page a job's issues in work order, either the files that could not be

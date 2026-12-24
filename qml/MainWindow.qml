@@ -201,8 +201,11 @@ ScaffoldWindow {
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive
     readonly property bool mainCommandsAvailable: mainWindowActive && !consentOpen && !shuttingDown
-    readonly property bool settingsAvailable: (mainWindowActive || settingsWindowActive) && !consentOpen && !shuttingDown
-    readonly property Window commandWindow: settingsWindowActive ? settings : root
+    /// The active window that belongs to this one and has no commands of its own.
+    readonly property Window toolWindow: statistics.visible && statistics.active ? statistics : null
+    readonly property alias statisticsWindow: statistics
+    readonly property bool settingsAvailable: (mainWindowActive || settingsWindowActive || toolWindow) && !consentOpen && !shuttingDown
+    readonly property Window commandWindow: settingsWindowActive ? settings : toolWindow ?? root
     property Component destinationList
     property bool foregroundRecovery: true
     property bool shuttingDown: false
@@ -1087,6 +1090,7 @@ ScaffoldWindow {
         onDraftLimitEdited: value => root.importLimitDraft = value
         onDraftReimportEdited: value => root.importReimportDraft = value
         onAccountEdited: account => root.importAccount = account
+        onStatisticsRequested: statistics.open()
     }
 
     IndexPanes {
@@ -1270,6 +1274,14 @@ ScaffoldWindow {
         }
         shuttingDown = true
         settings.close()
+        statistics.close()
+    }
+
+    ImportStatistics {
+        id: statistics
+        transientParent: root
+        controller: root.jobController
+        opened: root.openedImport
     }
 
     SettingsWindow {

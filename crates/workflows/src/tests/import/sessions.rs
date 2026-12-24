@@ -118,11 +118,20 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
     library.fixture_rows(
         "MATCH (i:AGRImport {request_id: 'session'}) SET i.inventory_version = 2 RETURN i.id",
     );
+    let importing = |library: &Writable| {
+        library.fixture_rows("MATCH (i:AGRImport {request_id: 'session'}) RETURN i.importing_ms")[0]
+            [0]
+        .as_u64()
+    };
+    assert_eq!(importing(library), Some(0));
     let mut attempt = ready(reopen(library, "session", owner, &selection));
     let first = attempt.run_batch(library, 0, "first", 2).unwrap();
     assert_eq!((first.cursor, first.totals.created), (2, 2));
     let before = revision(library);
+    let spent = importing(library);
+    assert!(spent > Some(0));
     assert_eq!(attempt.run_batch(library, 0, "first", 2), Ok(first));
+    assert_eq!(importing(library), spent, "a replayed batch counts once");
     for (cursor, entries) in [(0, 3), (2, 2)] {
         assert_eq!(
             interrupted(attempt.run_batch(library, cursor, "first", entries)),
@@ -162,7 +171,12 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
     let mut behind = ready(resumed(&owner.to_uppercase(), &moved));
     assert_eq!(current.session.inventory_version, 2);
     assert_eq!(current.session.progress, first);
+    // An import from before the time was recorded stays without it.
+    library.fixture_rows(
+        "MATCH (i:AGRImport {request_id: 'session'}) REMOVE i.importing_ms RETURN i.id",
+    );
     current.run_batch(library, 2, "second", 2).unwrap();
+    assert_eq!(importing(library), None);
     assert_eq!(
         interrupted(behind.run_batch(library, 2, "rival", 2)),
         Interruption::StaleCursor

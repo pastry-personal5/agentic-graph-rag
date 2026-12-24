@@ -24,21 +24,6 @@ ColumnLayout {
         }
     }
 
-    function effortName(code: string): string {
-        switch (code) {
-        case "off": return qsTr("Off")
-        case "on": return qsTr("On")
-        case "default": return qsTr("Use backend default")
-        case "minimal": return qsTr("Minimal")
-        case "max": return qsTr("Maximum")
-        case "low": return qsTr("Low")
-        case "medium": return qsTr("Medium")
-        case "high": return qsTr("High")
-        case "xhigh": return qsTr("Extra High")
-        default: return code.startsWith("level:") ? code.slice(6) : code
-        }
-    }
-
     function statusText(task: var): string {
         switch (task.status) {
         case "supported": return qsTr("Supported.")
@@ -79,7 +64,7 @@ ColumnLayout {
             controller: root.controller
             mutedText: root.mutedText
             separatorColor: root.separatorColor
-            effortName: root.effortName
+            effortName: words.effortName
         }
     }
 

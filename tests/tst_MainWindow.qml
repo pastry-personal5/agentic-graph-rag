@@ -281,6 +281,17 @@ Item {
             shell.width = 1600;
             tryVerify(() => shell.width > 1500, 5000, "the screen leaves room above the 1500-pixel minimum");
             const width = shell.width;
+            const statistics = shell.statisticsWindow;
+            compare(layout.saved.statisticsGeometry.width, 0, "a window that never opened has no saved frame");
+            statistics.open();
+            statistics.width = 800;
+            statistics.height = 600;
+            tryCompare(layout.saved.statisticsGeometry, "width", 800);
+            statistics.close();
+            tryCompare(statistics, "visible", false);
+            compare(layout.saved.statisticsGeometry.height, 600);
+            // Too small, and on a screen that is gone.
+            layout.saved.statisticsGeometry = Qt.rect(100000, 100, 810, 10);
             layout.geometry.when = false;
             // A position on a screen that is gone; moving the window would let macOS clamp it.
             layout.saved.geometry = Qt.rect(100000, 100, width, shell.height);
@@ -302,6 +313,10 @@ Item {
             tryCompare(control("workspace"), "listWidth", 400);
             tryCompare(shell, "width", width);
             verify(shell.x < 100000, "an off-screen position is ignored");
+            compare(shell.statisticsWindow.visible, false);
+            compare(shell.statisticsWindow.width, 810);
+            compare(shell.statisticsWindow.height, shell.statisticsWindow.minimumHeight);
+            verify(shell.statisticsWindow.x < 100000, "an off-screen position is ignored");
             layout.destroy();
             saver.destroy();
         }

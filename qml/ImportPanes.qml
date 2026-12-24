@@ -26,6 +26,7 @@ QtObject {
     signal draftLimitEdited(var value)
     signal draftReimportEdited(bool value)
     signal accountEdited(string account)
+    signal statisticsRequested()
 
     readonly property Component importViewBarPane: Component {
 
@@ -70,6 +71,7 @@ QtObject {
             onMoreIssuesRequested: failed => panes.controller.moreIssues(failed)
             onMoreDuplicatesRequested: panes.controller.moreDuplicates()
             onLatestActivityShown: panes.controller.holdRecentActivity()
+            onStatisticsRequested: panes.statisticsRequested()
         }
     }
 

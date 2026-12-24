@@ -192,7 +192,7 @@ fn backend(profile: &Profile) -> Backend {
     }
 }
 
-fn effective_effort(profile: &Profile) -> Option<Effort> {
+pub(crate) fn effective_effort(profile: &Profile) -> Option<Effort> {
     if profile.kind == Kind::Ollama && profile.effort_explicit != Some(true) {
         None
     } else {

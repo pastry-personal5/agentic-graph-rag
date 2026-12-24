@@ -1,8 +1,11 @@
 //! Threads and library access for the job queue. The queue itself decides what
 //! runs. Nothing here depends on Qt or on an open window.
 
-use agr_ai::preferences::{self, RecentFolderChange};
-use agr_domain::media::MediaDecoder;
+use agr_ai::{
+    exchanges::figures::RequestLog,
+    preferences::{self, RecentFolderChange},
+};
+use agr_domain::{ai::Throttle, media::MediaDecoder};
 use agr_domain::{
     browse::{Duplicates, Position},
     import::Interruption,
@@ -16,8 +19,12 @@ use agr_library::{Connection, Failure, IssueRow, Jobs, Undone, ViewerIssue, Writ
 use agr_platform::app_log::{AppLog, Level};
 use agr_takeout::source;
 use agr_workflows::Runner;
-use agr_workflows::Services;
+use agr_workflows::{
+    Services,
+    statistics::{self, Statistics},
+};
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     fs::File,
     io,
@@ -128,6 +135,12 @@ pub enum Command {
         id: String,
         request: u64,
     },
+    /// Read more of an import's figures, until they are complete.
+    Statistics {
+        id: String,
+        request: u64,
+        throttle: Throttle,
+    },
     RefreshPlaceJobs,
     History(Kind, Option<(u64, String)>),
     DeleteImportHistory(String),
@@ -222,6 +235,12 @@ pub enum Update {
         request: u64,
         root: PathBuf,
         activity: Option<agr_library::ImportActivity>,
+    },
+    Statistics {
+        epoch: u64,
+        id: String,
+        request: u64,
+        statistics: Option<Statistics>,
     },
     Issues {
         epoch: u64,
@@ -354,6 +373,8 @@ struct Service {
     seen: HashSet<String>,
     epoch: u64,
     state: &'static str,
+    /// The requests already read for the Statistics window.
+    request_log: RefCell<Option<RequestLog>>,
 }
 
 impl Service {
@@ -864,6 +885,23 @@ impl Service {
                 };
                 view.map(|view| self.send(Update::View { epoch, id, view }))
             }
+            Command::Statistics {
+                id,
+                request,
+                throttle,
+            } => {
+                let statistics = queue.store().job(&id).ok().flatten().and_then(|job| {
+                    let log = &mut self.request_log.borrow_mut();
+                    statistics::read(&open.services, &job, throttle, log)
+                });
+                self.send(Update::Statistics {
+                    epoch,
+                    id,
+                    request,
+                    statistics,
+                });
+                Ok(())
+            }
             Command::ImportActivity { id, request } => {
                 let activity = open.library.import_activity(&id).ok();
                 self.send(Update::ImportActivity {
@@ -1080,6 +1118,7 @@ impl JobWorker {
             seen: HashSet::new(),
             epoch: 0,
             state: "checking",
+            request_log: RefCell::default(),
         };
         let idle = commands.clone();
         let mut worker = Self {

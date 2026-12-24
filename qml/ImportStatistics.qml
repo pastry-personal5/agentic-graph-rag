@@ -1,0 +1,307 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Fusion
+import QtQuick.Layouts
+
+/// Counts, speeds and sizes of the open import.
+ScaffoldWindow {
+    id: root
+
+    required property var controller
+    required property var opened
+    readonly property var job: opened.job?.kind === "import" ? opened.job : null
+    readonly property bool running: job?.state === "running"
+    readonly property var figures: {
+        const read = JSON.parse(controller?.statistics ?? "{}")
+        return read.id === job?.id ? read : ({ready: false})
+    }
+    // Everything that changes the figures of an import that isn't running.
+    readonly property string shownRun: visible && job ? [job.id, job.generation, job.state].join(" ") : ""
+    property real now: Date.now()
+
+    function open(): void {
+        if (!visible)
+            show()
+        raise()
+        requestActivate()
+    }
+
+    /// A figure from the log, which is still being read when `ready` is false.
+    function recorded(value: var, format: string, decimals: int): string {
+        if (value === null || value === undefined)
+            return figures.ready ? qsTr("Not recorded") : qsTr("Reading…")
+        return format.arg(Number(value).toLocaleString(Qt.locale(), "f", decimals))
+    }
+
+    function count(value: var): string {
+        return qsTr("%L1").arg(value ?? 0)
+    }
+
+    objectName: "statisticsWindow"
+    title: qsTr("Statistics")
+    visible: false
+    width: 900
+    height: 720
+    minimumWidth: 720
+    minimumHeight: 480
+    onShownRunChanged: {
+        now = Date.now()
+        if (shownRun !== "")
+            controller.loadStatistics()
+    }
+
+    JobText { id: words }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.visible && root.running
+        onTriggered: {
+            root.now = Date.now()
+            root.controller.loadStatistics()
+        }
+    }
+
+    component Cell: ColumnLayout {
+        id: cell
+        required property string label
+        required property string value
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: 150
+        Layout.alignment: Qt.AlignTop
+        spacing: 3
+        Accessible.role: Accessible.StaticText
+        Accessible.name: label + ": " + value
+
+        Label {
+            Layout.fillWidth: true
+            text: cell.label
+            color: root.mutedText
+            wrapMode: Text.WordWrap
+            font.pixelSize: 12
+            Accessible.ignored: true
+        }
+        Label {
+            Layout.fillWidth: true
+            text: cell.value
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.pixelSize: 17
+            Accessible.ignored: true
+        }
+    }
+
+    component Section: ColumnLayout {
+        id: section
+        default property alias cells: grid.data
+        required property string title
+        required property string name
+        property string helpText: ""
+
+        Layout.fillWidth: true
+        spacing: 6
+
+        RowLayout {
+            Layout.preferredHeight: 30
+            spacing: 6
+
+            Label {
+                text: section.title
+                color: root.mutedText
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
+            InfoHelpButton {
+                objectName: section.name + "Help"
+                visible: section.helpText !== ""
+                text: qsTr("About %1").arg(section.title)
+                helpText: section.helpText
+            }
+        }
+        Pane {
+            objectName: section.name
+            Layout.fillWidth: true
+            padding: 16
+            background: Rectangle {
+                radius: 10
+                color: root.palette.alternateBase
+                border.color: root.palette.mid
+            }
+            contentItem: GridLayout {
+                id: grid
+                columns: 4
+                uniformCellWidths: true
+                columnSpacing: 16
+                rowSpacing: 16
+            }
+        }
+    }
+
+    Label {
+        objectName: "statisticsEmpty"
+        anchors.centerIn: parent
+        visible: root.job === null
+        text: qsTr("Open an import in Import History to see its statistics.")
+        color: root.mutedText
+    }
+
+    ScrollView {
+        id: scroll
+        objectName: "statisticsScroll"
+        anchors.fill: parent
+        visible: root.job !== null
+        contentWidth: availableWidth
+
+        Item {
+            width: scroll.availableWidth
+            implicitHeight: sections.implicitHeight + 40
+
+            ColumnLayout {
+                id: sections
+                x: 24
+                y: 16
+                width: parent.width - 48
+                spacing: 14
+
+                Section {
+                    name: "importStatistics"
+                    title: qsTr("Import")
+                    helpText: qsTr("Time since start includes time the import spent stopped. The estimated time remaining is approximate. It covers the entries not yet imported and the items still waiting for a title and description.")
+
+                    Cell {
+                        objectName: "statisticsProcessed"
+                        label: qsTr("Entries processed")
+                        value: root.job?.progress ? qsTr("%L1 of %L2").arg(root.job.progress.cursor).arg(root.job.progress.total) : root.count(0)
+                    }
+                    Cell {
+                        label: qsTr("Added to the library")
+                        value: root.count(root.job?.progress?.added)
+                    }
+                    Cell {
+                        label: qsTr("Already in the library")
+                        value: root.count(root.job?.progress?.reused)
+                    }
+                    Cell {
+                        label: qsTr("Skipped")
+                        value: root.count(root.job?.progress?.skipped)
+                    }
+                    Cell {
+                        visible: (root.job?.progress?.suppressed ?? 0) > 0
+                        label: qsTr("Previously removed")
+                        value: root.count(root.job?.progress?.suppressed)
+                    }
+                    Cell {
+                        objectName: "statisticsProblems"
+                        label: qsTr("Problems")
+                        value: root.count((root.job?.progress?.failed ?? 0) + (root.job?.calls?.failed ?? 0))
+                    }
+                    Cell {
+                        objectName: "statisticsElapsed"
+                        label: qsTr("Time since start")
+                        value: root.job?.started ? words.duration((root.job.settled ?? root.now) - root.job.started) : qsTr("Not started")
+                    }
+                    Cell {
+                        objectName: "statisticsRemaining"
+                        visible: root.running
+                        label: qsTr("Estimated time remaining")
+                        value: root.figures.remaining != null ? qsTr("About %1").arg(words.duration(root.figures.remaining))
+                            : root.recorded(null, "", 0)
+                    }
+                }
+
+                Section {
+                    name: "speedStatistics"
+                    title: qsTr("Average speed")
+                    helpText: qsTr("Titles and descriptions counts finished items over the time at least one AI request was running. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
+
+                    Cell {
+                        objectName: "statisticsImportSpeed"
+                        label: qsTr("Import")
+                        value: root.recorded(root.figures.entriesPerSecond, qsTr("%1 entries/s"), 1)
+                    }
+                    Cell {
+                        objectName: "statisticsTextSpeed"
+                        label: qsTr("Titles and descriptions")
+                        value: root.recorded(root.figures.itemsPerSecond, qsTr("%1 items/s"), 2)
+                    }
+                    Cell {
+                        label: qsTr("Output tokens per second")
+                        value: root.recorded(root.figures.outputTokensPerSecond, "%1", 1)
+                    }
+                    Cell {
+                        objectName: "statisticsResponseTime"
+                        label: qsTr("Response time")
+                        value: root.recorded(root.figures.responseTime == null ? null : root.figures.responseTime / 1000, qsTr("%1 s"), 1)
+                    }
+                }
+
+                Section {
+                    name: "sizeStatistics"
+                    title: qsTr("Average size per request")
+                    helpText: qsTr("Input tokens cover the prompt text and image together. Token counts depend on the backend, and only requests that reported them are averaged. These figures cover the last seven days.")
+
+                    Cell {
+                        objectName: "statisticsInputTokens"
+                        label: qsTr("Input tokens")
+                        value: root.recorded(root.figures.inputTokens, "%1", 0)
+                    }
+                    Cell {
+                        label: qsTr("Output tokens")
+                        value: root.recorded(root.figures.outputTokens, "%1", 0)
+                    }
+                    Cell {
+                        label: qsTr("Prompt text")
+                        value: root.recorded(root.figures.promptBytes, qsTr("%1 bytes"), 0)
+                    }
+                    Cell {
+                        objectName: "statisticsImageBytes"
+                        label: qsTr("Image")
+                        value: root.recorded(root.figures.imageBytes, qsTr("%1 bytes"), 0)
+                    }
+                    Cell {
+                        label: qsTr("Output text")
+                        value: root.recorded(root.figures.outputBytes, qsTr("%1 bytes"), 0)
+                    }
+                }
+
+                Section {
+                    name: "backendStatistics"
+                    title: qsTr("Active AI backend")
+                    helpText: qsTr("Shows the newest request in progress, or the last one used. AI calls used and Call limit count metered calls only. Local AI calls are not counted.")
+
+                    Cell {
+                        objectName: "statisticsBackend"
+                        label: qsTr("Backend")
+                        value: root.figures.backend?.name ?? root.recorded(null, "", 0)
+                    }
+                    Cell {
+                        objectName: "statisticsModel"
+                        label: qsTr("Model")
+                        value: root.figures.backend?.model ?? root.recorded(null, "", 0)
+                    }
+                    Cell {
+                        objectName: "statisticsEffort"
+                        label: qsTr("Reasoning effort")
+                        value: root.figures.backend ? words.effortName(root.figures.backend.effort ?? "default") : root.recorded(null, "", 0)
+                    }
+                    Cell {
+                        objectName: "statisticsStatus"
+                        label: qsTr("Status")
+                        value: root.running && root.figures.working ? qsTr("Working") : qsTr("Idle")
+                    }
+                    Cell {
+                        objectName: "statisticsCalls"
+                        label: qsTr("AI calls used")
+                        value: root.count(root.job?.calls?.used)
+                    }
+                    Cell {
+                        label: qsTr("Call limit")
+                        value: root.count(root.job?.calls?.limit)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -16,6 +16,7 @@ use agr_domain::{
     },
 };
 use agr_library::{self, IssueRow, ViewerIssue};
+use agr_workflows::statistics::Statistics;
 mod presentation;
 mod review;
 use presentation::{job_row, names, trouble_row, view_row};
@@ -46,6 +47,7 @@ mod ffi {
         #[qproperty(QString, active, READ = active, NOTIFY = active_changed)]
         #[qproperty(QString, history, READ = history, NOTIFY = history_changed)]
         #[qproperty(QString, opened, READ = opened, NOTIFY = opened_changed)]
+        #[qproperty(QString, statistics, READ = statistics, NOTIFY = statistics_changed)]
         #[qproperty(QString, updateHistory, READ = update_history, NOTIFY = update_history_changed)]
         #[qproperty(QString, slideshow, READ = slideshow, NOTIFY = slideshow_changed)]
         #[qproperty(QString, openedUpdate, READ = opened_update, NOTIFY = opened_update_changed)]
@@ -150,6 +152,7 @@ mod ffi {
         fn active(self: &JobController) -> QString;
         fn history(self: &JobController) -> QString;
         fn opened(self: &JobController) -> QString;
+        fn statistics(self: &JobController) -> QString;
         fn update_history(self: &JobController) -> QString;
         fn opened_update(self: &JobController) -> QString;
         fn slideshow(self: &JobController) -> QString;
@@ -230,6 +233,13 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "holdRecentActivity"]
         fn hold_recent_activity(self: Pin<&mut JobController>);
+        /// Refresh the open import's figures.
+        #[qinvokable]
+        #[cxx_name = "loadStatistics"]
+        fn load_statistics(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "statisticsChanged"]
+        fn statistics_changed(self: Pin<&mut JobController>);
         #[qinvokable]
         #[cxx_name = "refreshReports"]
         fn refresh_reports(self: Pin<&mut JobController>);
@@ -494,6 +504,9 @@ pub struct JobControllerRust {
     activity_request: u64,
     activity_pending: bool,
     activity_dirty: bool,
+    statistics: Option<Statistics>,
+    statistics_request: u64,
+    statistics_pending: bool,
     update_open_id: String,
     update_open: Option<View>,
     update_copies: [Copies; 2],
@@ -615,6 +628,9 @@ impl JobControllerRust {
         self.activity_request += 1;
         self.activity_pending = false;
         self.activity_dirty = false;
+        self.statistics = None;
+        self.statistics_request += 1;
+        self.statistics_pending = false;
     }
 }
 
@@ -751,6 +767,28 @@ impl ffi::JobController {
             "job": self.rust().open.as_ref().map(view_row),
             "chooseError": self.replace_error.map(Interruption::code),
             "recent": self.import_activity.json(),
+        }))
+    }
+
+    fn statistics(&self) -> QString {
+        let Some(statistics) = &self.rust().statistics else {
+            return text(&json!({"id": self.open_id, "ready": false}));
+        };
+        let requests = &statistics.requests;
+        text(&json!({
+            "id": self.open_id, "ready": requests.complete,
+            "entriesPerSecond": statistics.entries_per_second,
+            "itemsPerSecond": statistics.items_per_second,
+            "remaining": statistics.remaining_ms,
+            "outputTokensPerSecond": requests.output_tokens_per_second,
+            "responseTime": requests.response_ms,
+            "inputTokens": requests.input_tokens, "outputTokens": requests.output_tokens,
+            "promptBytes": requests.prompt_bytes, "imageBytes": requests.image_bytes,
+            "outputBytes": requests.output_bytes,
+            "backend": requests.backend.as_ref().map(|backend| json!({
+                "name": backend.kind, "model": backend.model, "effort": backend.effort,
+            })),
+            "working": requests.working,
         }))
     }
 
@@ -995,6 +1033,26 @@ impl ffi::JobController {
         self.as_mut().rust_mut().import_activity.hold();
     }
 
+    fn load_statistics(mut self: Pin<&mut Self>) {
+        if self.statistics_pending
+            || !self
+                .open
+                .as_ref()
+                .is_some_and(|view| view.job.payload.kind() == Kind::Import)
+        {
+            return;
+        }
+        let request = self.statistics_request + 1;
+        let sent = self.send(Command::Statistics {
+            id: self.open_id.clone(),
+            request,
+            throttle: crate::settings_controller::throttle(),
+        });
+        let mut state = self.as_mut().rust_mut();
+        state.statistics_request = request;
+        state.statistics_pending = sent;
+    }
+
     fn refresh_reports(mut self: Pin<&mut Self>) {
         // Removal invalidates private paths and thumbnails immediately, even
         // if a replacement page fails to load.
@@ -1003,7 +1061,12 @@ impl ffi::JobController {
             state.failed = Issues::default();
             state.notices = Issues::default();
             state.clear_copies();
+            let counted = state.statistics.is_some();
             state.clear_activity();
+            if counted {
+                self.as_mut().statistics_changed();
+                self.as_mut().load_statistics();
+            }
             self.as_mut().opened_changed();
             self.as_mut().load_open();
             self.as_mut().issues_changed();
@@ -1618,6 +1681,27 @@ impl ffi::JobController {
                 self.as_mut().opened_changed();
                 if dirty {
                     self.load_import_activity();
+                }
+            }
+            Update::Statistics {
+                epoch,
+                id,
+                request,
+                statistics,
+            } if epoch == current && id == self.open_id && request == self.statistics_request => {
+                let mut state = self.as_mut().rust_mut();
+                state.statistics_pending = false;
+                let Some(statistics) = statistics else {
+                    return;
+                };
+                let complete = statistics.requests.complete;
+                // Keep the last figures while a long log is read again.
+                if complete || state.statistics.is_none() {
+                    state.statistics = Some(statistics);
+                    self.as_mut().statistics_changed();
+                }
+                if !complete {
+                    self.load_statistics();
                 }
             }
             Update::Issues {

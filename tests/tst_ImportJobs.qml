@@ -93,6 +93,69 @@ Item {
                       === "Finish the account’s initial import, then start a new update.");
         }
 
+        function test_statisticsWindow() {
+            const statistics = shell.statisticsWindow;
+            const cell = name => findChild(statistics, name).value;
+            compare(statistics.visible, false);
+            statistics.open();
+            tryCompare(statistics, "visible", true);
+            compare(findChild(statistics, "statisticsEmpty").visible, true);
+            compare(jobs.statisticsLoads, 0);
+
+            const started = Date.now() - 3725000;
+            const job = jobs.row("one", "running", {generation: 2, started: started, phase: "describing",
+                progress: {cursor: 1200, total: 5000, failed: 1, added: 1100, reused: 60, skipped: 40, suppressed: 0},
+                calls: {limit: 10000, used: 7, failed: 2, described: 900}});
+            jobs.show(job);
+            tryVerify(() => jobs.statisticsLoads > 0);
+            compare(findChild(statistics, "statisticsEmpty").visible, false);
+            compare(cell("statisticsProcessed"), "%L1 of %L2".arg(1200).arg(5000));
+            compare(cell("statisticsProblems"), "3");
+            compare(cell("statisticsElapsed"), "1 h 2 min");
+            compare(cell("statisticsModel"), "Reading…");
+            compare(cell("statisticsStatus"), "Idle");
+
+            const figures = {id: "one", ready: true, entriesPerSecond: 12.34, itemsPerSecond: 0.5, remaining: 125000,
+                responseTime: 2500, inputTokens: null, imageBytes: 500000, working: true,
+                backend: {name: "oMLX", model: "model-%1", effort: "xhigh"}};
+            jobs.statistics = JSON.stringify(figures);
+            compare(cell("statisticsRemaining"), "About 2 min 5 s");
+            compare(cell("statisticsImportSpeed"), Number(12.34).toLocaleString(Qt.locale(), "f", 1) + " entries/s");
+            compare(cell("statisticsResponseTime"), Number(2.5).toLocaleString(Qt.locale(), "f", 1) + " s");
+            compare(cell("statisticsInputTokens"), "Not recorded");
+            compare(cell("statisticsImageBytes"), Number(500000).toLocaleString(Qt.locale(), "f", 0) + " bytes");
+            compare(cell("statisticsModel"), "model-%1");
+            compare(cell("statisticsEffort"), "Extra High");
+            compare(cell("statisticsStatus"), "Working");
+
+            // A stopped import has no estimate, and its time stands still.
+            jobs.show(Object.assign({}, job, {state: "stopped", settled: started + 60000}));
+            compare(cell("statisticsStatus"), "Idle");
+            compare(cell("statisticsElapsed"), "1 min 0 s");
+            compare(findChild(statistics, "statisticsRemaining").visible, false);
+            const loads = jobs.statisticsLoads;
+            wait(1100);
+            compare(jobs.statisticsLoads, loads, "nothing is read again while nothing runs");
+
+            // Another import never shows these figures.
+            jobs.show(jobs.row("two", "done", {started: 1, settled: 2}));
+            compare(cell("statisticsModel"), "Reading…");
+            jobs.show(jobs.row("three", "done", {kind: "index"}));
+            compare(findChild(statistics, "statisticsEmpty").visible, true);
+
+            // The Close command reaches this window, not the main one.
+            statistics.requestActivate();
+            tryCompare(statistics, "active", true);
+            compare(shell.commandWindow, statistics);
+            shell.commandWindow.close();
+            tryCompare(statistics, "visible", false);
+            compare(shell.visible, true);
+            statistics.open();
+            tryCompare(statistics, "visible", true);
+            shell.close();
+            tryCompare(statistics, "visible", false);
+        }
+
         // Views create their rows when the window is next polished.
         function control(name) {
             tryVerify(() => findChild(shell.contentItem, name) !== null, 5000, name + " exists");

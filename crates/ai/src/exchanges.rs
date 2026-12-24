@@ -1,4 +1,5 @@
 //! Private, independently expiring AI requests, responses and workflow events.
+pub mod figures;
 pub(crate) mod payload;
 
 use agr_domain::exchanges::{Context, Sink};
@@ -224,6 +225,28 @@ impl Store {
             tx.commit()?;
         }
         Ok(db)
+    }
+
+    /// Open the log beside recording, without its lock. `None` when there is none.
+    fn open_to_read(&self) -> rusqlite::Result<Option<Connection>> {
+        let path = self.directory.join(FILE);
+        if !path.exists() {
+            return Ok(None);
+        }
+        if !private_file(&path) {
+            return Err(unavailable());
+        }
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        db.busy_timeout(Duration::from_millis(250))?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        match version {
+            0 => Ok(None),
+            1 => Ok(Some(db)),
+            _ => Err(unavailable()),
+        }
     }
 
     fn write<T>(

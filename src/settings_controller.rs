@@ -205,6 +205,10 @@ fn saved_preferences() -> Preferences {
     })
 }
 
+pub fn throttle() -> agr_domain::ai::Throttle {
+    saved_preferences().throttle
+}
+
 pub fn look_up_capture_places() -> bool {
     saved_preferences().look_up_capture_places
 }

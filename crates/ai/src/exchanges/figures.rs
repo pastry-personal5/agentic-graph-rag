@@ -1,0 +1,521 @@
+//! Figures about one job's Describe requests. They are read in short steps
+//! beside recording, so an open window never delays an import.
+use super::*;
+use crate::execution::{decode, effective_effort};
+use agr_domain::ai::Effort;
+use std::{collections::HashSet, time::Instant};
+
+const STAGES: [&str; 2] = ["photo_description", "video_description"];
+/// The kinds of a request's final record.
+const FINAL: [&str; 3] = ["response", "rejection", "fixture_response"];
+const PAGE: usize = 2000;
+/// A read this long lets recording commit before it goes on.
+const STEP: Duration = Duration::from_millis(40);
+/// No Describe request runs longer: its limit is 300 seconds, plus the queue.
+const LONGEST_REQUEST_MS: i64 = 10 * 60 * 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Backend {
+    pub kind: &'static str,
+    pub model: String,
+    pub effort: Option<String>,
+}
+
+/// Averages over the requests still in the log. `None` means not recorded.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Figures {
+    /// Distinct photos and videos with a completed response.
+    pub items: u64,
+    /// The time at least one request was running.
+    pub busy_ms: u64,
+    pub response_ms: Option<f64>,
+    pub output_tokens_per_second: Option<f64>,
+    pub input_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub prompt_bytes: Option<f64>,
+    pub image_bytes: Option<f64>,
+    pub output_bytes: Option<f64>,
+    /// The newest running request's profile, else the last one used.
+    pub backend: Option<Backend>,
+    pub working: bool,
+    /// Whether the log has been read to its end.
+    pub complete: bool,
+}
+
+struct Finished {
+    item: String,
+    started: i64,
+    ended: i64,
+    expires: i64,
+    answer: Option<Answer>,
+}
+
+struct Answer {
+    ms: f64,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    prompt_bytes: u64,
+    image_bytes: u64,
+    output_bytes: u64,
+}
+
+/// Where one kind of record was last read. Several records can share a time.
+#[derive(Clone, Default)]
+struct Position {
+    captured: i64,
+    ids: HashSet<String>,
+}
+
+/// The finished requests of one job, extended with new ones by each read.
+pub struct RequestLog {
+    pub library: String,
+    pub job: String,
+    finished: Vec<Finished>,
+    positions: Vec<Position>,
+    last: Option<(i64, Backend)>,
+    removals: (i64, i64),
+}
+
+impl RequestLog {
+    pub fn new(library: &str, job: &str) -> Self {
+        Self {
+            library: library.into(),
+            job: job.into(),
+            finished: vec![],
+            positions: vec![Position::default(); STAGES.len() * FINAL.len()],
+            last: None,
+            removals: (0, 0),
+        }
+    }
+
+    /// Read what was logged since the last call. `generation` is the job's
+    /// current run, or `None` when it is not running. A long log takes several
+    /// calls, and has no figures until one is `complete`.
+    pub fn read(&mut self, store: &Store, generation: Option<u64>) -> rusqlite::Result<Figures> {
+        let Some(db) = store.open_to_read()? else {
+            return Ok(Figures {
+                complete: true,
+                ..Figures::default()
+            });
+        };
+        let tx = db.unchecked_transaction()?;
+        let now: i64 = tx.query_row(
+            "SELECT max(observed,?1) FROM clock",
+            [(store.clock)()],
+            |r| r.get(0),
+        )?;
+        let removals = tx.query_row(
+            "SELECT count(*),coalesce(max(removed),0) FROM removals WHERE library=?1",
+            [&self.library],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if removals != self.removals {
+            // Removal deletes requests, so count what is left again.
+            *self = Self::new(&self.library, &self.job);
+            self.removals = removals;
+        }
+        let complete = self.extend(&tx)?;
+        let running = match generation {
+            Some(generation) if complete => self.running(&tx, now, generation)?,
+            _ => None,
+        };
+        drop(tx);
+        self.finished.retain(|request| request.expires > now);
+        if !complete {
+            return Ok(Figures::default());
+        }
+        let mut figures = self.figures();
+        figures.complete = true;
+        figures.working = running.is_some();
+        figures.backend = running.or_else(|| {
+            self.last
+                .as_ref()
+                .filter(|_| !self.finished.is_empty())
+                .map(|(_, backend)| backend.clone())
+        });
+        Ok(figures)
+    }
+
+    fn extend(&mut self, tx: &Transaction<'_>) -> rusqlite::Result<bool> {
+        let began = Instant::now();
+        // Other jobs' records only move the position forward.
+        let mut records = tx.prepare(
+            "SELECT r.id,r.captured,r.expires,r.item,r.attempt,CASE WHEN r.job=?5 THEN r.payload END
+             FROM records r WHERE r.library=?1 AND r.stage=?2 AND r.kind=?3 AND r.captured>=?4
+             ORDER BY r.captured,r.id LIMIT ?6",
+        )?;
+        let mut request =
+            tx.prepare("SELECT captured,payload FROM records WHERE library=?1 AND id=?2")?;
+        let kinds = STAGES
+            .iter()
+            .flat_map(|stage| FINAL.iter().map(move |kind| (stage, kind)));
+        for (position, (stage, kind)) in self.positions.iter_mut().zip(kinds) {
+            let limit = PAGE + position.ids.len();
+            let mut rows = records.query(params![
+                self.library,
+                stage,
+                kind,
+                position.captured,
+                self.job,
+                limit as i64
+            ])?;
+            let mut read = 0;
+            while let Some(row) = rows.next()? {
+                read += 1;
+                let (id, captured): (String, i64) = (row.get(0)?, row.get(1)?);
+                if captured == position.captured && position.ids.contains(&id) {
+                    continue;
+                }
+                if captured > position.captured {
+                    position.captured = captured;
+                    position.ids.clear();
+                }
+                position.ids.insert(id);
+                if let Some(payload) = row.get::<_, Option<String>>(5)? {
+                    let attempt: String = row.get(4)?;
+                    let sent: Option<(i64, String)> = request
+                        .query_row(params![self.library, format!("exchange:{attempt}")], |r| {
+                            Ok((r.get(0)?, r.get(1)?))
+                        })
+                        .optional()?;
+                    if let Some((started, sent)) = sent {
+                        let sent: Value = serde_json::from_str(&sent).unwrap_or_default();
+                        if self.last.as_ref().is_none_or(|(at, _)| *at <= started)
+                            && let Some(backend) = backend(&sent)
+                        {
+                            self.last = Some((started, backend));
+                        }
+                        self.finished.push(Finished {
+                            item: row.get(3)?,
+                            started,
+                            ended: captured,
+                            expires: row.get(2)?,
+                            answer: (*kind == "response")
+                                .then(|| answer(&sent, &payload))
+                                .flatten(),
+                        });
+                    }
+                }
+                if began.elapsed() >= STEP {
+                    return Ok(false);
+                }
+            }
+            if read == limit {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The newest request of this run without a final record or a settlement.
+    fn running(
+        &self,
+        tx: &Transaction<'_>,
+        now: i64,
+        generation: u64,
+    ) -> rusqlite::Result<Option<Backend>> {
+        let mut statement = tx.prepare(
+            "SELECT r.captured,r.payload FROM records r
+             WHERE r.library=?1 AND r.stage=?2 AND r.kind='request' AND r.captured>=?3 AND r.job=?4 AND r.expires>?5
+               AND NOT EXISTS (SELECT 1 FROM records t WHERE t.library=r.library AND t.id=r.id||':terminal')
+               AND NOT EXISTS (SELECT 1 FROM records s WHERE s.library=r.library
+                   AND s.id='event:'||r.run||':settlement:'||r.attempt)
+             ORDER BY r.captured DESC",
+        )?;
+        let mut newest: Option<(i64, Backend)> = None;
+        for stage in STAGES {
+            let mut rows = statement.query(params![
+                self.library,
+                stage,
+                now - LONGEST_REQUEST_MS,
+                self.job,
+                now
+            ])?;
+            while let Some(row) = rows.next()? {
+                let captured: i64 = row.get(0)?;
+                let sent: Value =
+                    serde_json::from_str(&row.get::<_, String>(1)?).unwrap_or_default();
+                // A crash leaves requests of an earlier run unfinished.
+                if sent["context"]["binding"]["generation"] == generation
+                    && newest.as_ref().is_none_or(|(at, _)| *at < captured)
+                    && let Some(backend) = backend(&sent)
+                {
+                    newest = Some((captured, backend));
+                }
+            }
+        }
+        Ok(newest.map(|(_, backend)| backend))
+    }
+
+    fn figures(&self) -> Figures {
+        let mut spans: Vec<_> = self
+            .finished
+            .iter()
+            .map(|request| (request.started, request.ended))
+            .collect();
+        spans.sort_unstable();
+        let (mut busy, mut until) = (0, i64::MIN);
+        for (started, ended) in spans {
+            busy += (ended - started.max(until)).max(0);
+            until = until.max(ended);
+        }
+        let answers: Vec<_> = self
+            .finished
+            .iter()
+            .filter_map(|request| request.answer.as_ref())
+            .collect();
+        let average = |value: &dyn Fn(&Answer) -> Option<f64>| {
+            let values: Vec<_> = answers.iter().filter_map(|answer| value(answer)).collect();
+            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+        };
+        let (tokens, ms) = answers
+            .iter()
+            .filter_map(|answer| Some((answer.output_tokens? as f64, answer.ms)))
+            .fold((0.0, 0.0), |sum, next| (sum.0 + next.0, sum.1 + next.1));
+        Figures {
+            items: self
+                .finished
+                .iter()
+                .filter(|request| request.answer.is_some())
+                .map(|request| request.item.as_str())
+                .collect::<HashSet<_>>()
+                .len() as u64,
+            busy_ms: busy as u64,
+            response_ms: average(&|answer| Some(answer.ms)),
+            output_tokens_per_second: (ms > 0.0).then(|| tokens / ms * 1000.0),
+            input_tokens: average(&|answer| Some(answer.input_tokens? as f64)),
+            output_tokens: average(&|answer| Some(answer.output_tokens? as f64)),
+            prompt_bytes: average(&|answer| Some(answer.prompt_bytes as f64)),
+            image_bytes: average(&|answer| Some(answer.image_bytes as f64)),
+            output_bytes: average(&|answer| Some(answer.output_bytes as f64)),
+            ..Figures::default()
+        }
+    }
+}
+
+fn backend(sent: &Value) -> Option<Backend> {
+    let profile = decode(&sent["profile"].to_string())?;
+    Some(Backend {
+        kind: profile.kind.spec().label,
+        effort: effective_effort(&profile).as_ref().map(Effort::code),
+        model: profile.model,
+    })
+}
+
+fn answer(sent: &Value, payload: &str) -> Option<Answer> {
+    let received: Value = serde_json::from_str(payload).ok()?;
+    if received["status"] != "Completed" {
+        return None;
+    }
+    let bytes = |kind: &str| {
+        sent["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|message| message["parts"].as_array().into_iter().flatten())
+            .filter(|part| part["type"] == kind)
+            .filter_map(|part| part["bytes"].as_u64())
+            .sum()
+    };
+    let total = &received["timings"]["total"];
+    Some(Answer {
+        ms: total["secs"].as_f64()? * 1000.0 + total["nanos"].as_f64()? / 1e6,
+        input_tokens: received["usage"]["input_tokens"].as_u64(),
+        output_tokens: received["usage"]["output_tokens"].as_u64(),
+        prompt_bytes: bytes("text"),
+        image_bytes: bytes("image"),
+        output_bytes: received["text"].as_str().map_or(0, str::len) as u64,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agr_domain::ai::{Grants, Kind, Profile, Task};
+    use agr_platform::testing::TempDirectory;
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    fn sent(model: &str, generation: u64) -> Value {
+        let profile = Profile {
+            task: Task::PhotoDescription,
+            backend: "backend".into(),
+            revision: 1,
+            kind: Kind::Omlx,
+            profile_home: String::new(),
+            endpoint: "http://127.0.0.1:8196".into(),
+            think: false,
+            model: model.into(),
+            effort: Some(Effort::High),
+            effort_explicit: Some(true),
+            grants: Grants::default(),
+        };
+        json!({"profile": serde_json::from_str::<Value>(&crate::encode(&profile)).unwrap(),
+            "context": {"binding": {"generation": generation}},
+            "messages": [{"role": "User", "parts": [{"type": "text", "text": "prompt", "bytes": 100},
+                {"type": "image", "bytes": 5000}]}]})
+    }
+
+    fn reply(ms: u64, tokens: Option<(u64, u64)>) -> Value {
+        json!({"status": "Completed", "text": "0123456789", "timings": {"total": Duration::from_millis(ms)},
+            "usage": {"input_tokens": tokens.map(|t| t.0), "output_tokens": tokens.map(|t| t.1)}})
+    }
+
+    fn context(item: &str, attempt: &str, generation: u64) -> Context {
+        Context {
+            library: "library".into(),
+            run: format!("job|{item}|photo_description"),
+            attempt: Some(attempt.into()),
+            stage: "photo_description".into(),
+            job: Some("job".into()),
+            item: Some(item.into()),
+            media: vec![],
+            binding: json!({"generation": generation}),
+        }
+    }
+
+    #[test]
+    fn figures_match_overlapping_failed_running_and_expired_requests() {
+        static NOW: AtomicI64 = AtomicI64::new(0);
+        fn clock() -> i64 {
+            NOW.load(Ordering::SeqCst)
+        }
+        let at = |ms: i64| NOW.store(1_000_000 + ms, Ordering::SeqCst);
+        let root = TempDirectory::new();
+        let mut store = Store::local(root.0.clone());
+        store.clock = clock;
+        at(0);
+        let mut log = RequestLog::new("library", "job");
+        let empty = log.read(&store, Some(2)).unwrap();
+        assert_eq!(
+            empty,
+            Figures {
+                complete: true,
+                ..Figures::default()
+            }
+        );
+        let begin = |item: &str, attempt: &str, model: &str, generation| {
+            store
+                .begin(
+                    &context(item, attempt, generation),
+                    &sent(model, generation),
+                )
+                .unwrap()
+        };
+        let end = |exchange: &Exchange, kind: &str, payload: Value| {
+            assert!(store.append(exchange, "terminal", kind, &payload));
+        };
+        // A crash in run 1 left this one unfinished.
+        begin("crashed", "crashed#1", "old", 1);
+        let a = begin("a", "a#1", "model", 2);
+        at(1000);
+        let b = begin("b", "b#1", "newer", 2);
+        at(2000);
+        end(&a, "response", reply(2000, Some((400, 100))));
+        let running = log.read(&store, Some(2)).unwrap();
+        assert!(running.working, "one of two requests is still running");
+        assert_eq!(running.backend.unwrap().model, "newer");
+        at(4000);
+        end(&b, "response", reply(3000, None));
+        // An idle gap does not count, a failed request does.
+        at(10_000);
+        let failed = begin("a", "a#2", "model", 2);
+        at(11_000);
+        end(&failed, "rejection", json!({"error": "Rejected"}));
+
+        let figures = log.read(&store, Some(2)).unwrap();
+        assert_eq!((figures.items, figures.busy_ms), (2, 5000));
+        assert!(!figures.working && figures.complete);
+        assert_eq!(figures.response_ms, Some(2500.0));
+        assert_eq!(figures.output_tokens_per_second, Some(50.0));
+        assert_eq!(figures.input_tokens, Some(400.0));
+        assert_eq!(figures.output_tokens, Some(100.0));
+        assert_eq!(figures.prompt_bytes, Some(100.0));
+        assert_eq!(figures.image_bytes, Some(5000.0));
+        assert_eq!(figures.output_bytes, Some(10.0));
+        assert_eq!(
+            figures.backend,
+            Some(Backend {
+                kind: Kind::Omlx.spec().label,
+                model: "model".into(),
+                effort: Some("high".into())
+            })
+        );
+        let fresh = |job: &str| {
+            RequestLog::new("library", job)
+                .read(&store, Some(2))
+                .unwrap()
+        };
+        assert_eq!(fresh("job"), figures, "reading in steps changes nothing");
+        assert_eq!(fresh("other").items, 0);
+
+        // Settlement without a final record ends a request too.
+        begin("c", "c#1", "model", 2);
+        assert!(log.read(&store, Some(2)).unwrap().working);
+        assert!(!log.read(&store, None).unwrap().working);
+        Sink::settled(&store, "library", "c#1", "released", None);
+        assert!(!log.read(&store, Some(2)).unwrap().working);
+
+        store.remove_media("library", "b", 1).unwrap();
+        assert_eq!(log.read(&store, None).unwrap().items, 1);
+        at(RETENTION_MS);
+        // Request a#1 has expired, and the rejection has no figures.
+        let expired = log.read(&store, None).unwrap();
+        assert_eq!((expired.items, expired.response_ms), (0, None));
+        at(RETENTION_MS + 20_000);
+        assert_eq!(log.read(&store, None).unwrap(), empty);
+    }
+
+    /// Run by hand: `cargo test -p agr-ai --release large_log -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "writes 100,000 synthetic requests"]
+    fn large_log_is_read_in_short_steps() {
+        let root = TempDirectory::new();
+        let store = Store::local(root.0.clone());
+        store.maintain().unwrap();
+        let (mut request, mut response) = (sent("model", 1), reply(1500, Some((900, 200))));
+        // As long as a real prompt and answer.
+        request["messages"][0]["parts"][0]["text"] = json!("p".repeat(3000));
+        response["text"] = json!("t".repeat(900));
+        store
+            .write(|tx, now| {
+                for index in 0..100_000i64 {
+                    let context = context(&format!("item-{index}"), &format!("{index}#1"), 1);
+                    let exchange = Exchange {
+                        id: format!("exchange:{index}#1"),
+                        context,
+                        expires: now + RETENTION_MS,
+                    };
+                    // Six days of requests, one after another.
+                    let started = now - 6 * 86_400_000 + index * 5000;
+                    insert(tx, &exchange, &exchange.id, "request", &request, started)?;
+                    let id = format!("{}:terminal", exchange.id);
+                    insert(tx, &exchange, &id, "response", &response, started + 1500)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let mut log = RequestLog::new("library", "job");
+        let (mut steps, mut longest) = (0, Duration::ZERO);
+        let began = Instant::now();
+        let figures = loop {
+            let step = Instant::now();
+            let figures = log.read(&store, Some(1)).unwrap();
+            longest = longest.max(step.elapsed());
+            steps += 1;
+            if figures.complete {
+                break figures;
+            }
+        };
+        let first = began.elapsed();
+        let averages = Instant::now();
+        log.figures();
+        let averages = averages.elapsed();
+        let again = Instant::now();
+        assert_eq!(log.read(&store, Some(1)).unwrap(), figures);
+        println!(
+            "first {first:?} in {steps} steps, longest {longest:?}, refresh {:?}, averages {averages:?}",
+            again.elapsed()
+        );
+        assert_eq!(figures.items, 100_000);
+    }
+}

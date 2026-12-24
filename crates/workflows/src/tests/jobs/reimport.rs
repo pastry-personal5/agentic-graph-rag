@@ -174,6 +174,7 @@ fn disposable_neo4j_reimports_removed_photos() {
         work,
         items: &items,
         suppression_revision: revision,
+        started: std::time::Instant::now(),
     };
     assert_eq!(
         library.commit_batch(&stale),

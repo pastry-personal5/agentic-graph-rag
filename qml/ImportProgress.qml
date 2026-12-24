@@ -25,6 +25,7 @@ ScrollView {
     signal moreIssuesRequested(bool failed)
     signal moreDuplicatesRequested()
     signal latestActivityShown()
+    signal statisticsRequested()
 
     function focusControls(): void {
         if (!controls.focusFirst())
@@ -115,12 +116,24 @@ ScrollView {
             width: Math.min(1170, parent.width - 48)
             spacing: 18
 
-            Label {
-                id: heading
-                text: qsTr("Import progress")
-                font.pixelSize: 30
-                font.bold: true
-                Accessible.role: Accessible.Heading
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Label {
+                    id: heading
+                    Layout.fillWidth: true
+                    text: qsTr("Import progress")
+                    font.pixelSize: 30
+                    font.bold: true
+                    elide: Text.ElideRight
+                    Accessible.role: Accessible.Heading
+                }
+                ShellButton {
+                    objectName: "importStatisticsButton"
+                    text: qsTr("Statistics")
+                    onClicked: root.statisticsRequested()
+                }
             }
 
             GridLayout {

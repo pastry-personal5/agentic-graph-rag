@@ -54,7 +54,7 @@ The table describes the current workspace. Planned layouts are marked and link t
 | Browse · Removed items | Side bar: Browse view bar. List pane: hidden. | Removed items with **Allow reimport**. |
 | Traverse | Hidden | A media-centered Graph view with a local toolbar and viewport controls, beside one resizable Graph details inspector with **Relationships** and **Evidence** tabs. [Traverse workspace](ux-graph-information-architecture.md#traverse-workspace) |
 | Import · Import Photos | Side bar: Import view bar. List pane: hidden. | **Google account** with a full-width entry field and **Recent Accounts…**, **Takeout export** with **Recent Folders…**, **Import options**, and **AI call budget** cards, followed by **Start Import**. The recent buttons open overlay dialogs. |
-| Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import. |
+| Import · Import History | Side bar: Import view bar. List pane: import history. | Details and progress for the selected import, with **Statistics** in a separate window. |
 | Update · New update | Side bar: Update view bar. List pane: hidden. | Update setup and access to Google Photos. |
 | Update · Update history | Side bar: Update view bar. List pane: update history. | Progress for the selected update. |
 | Index | Index history | Index setup, coverage or progress for a selected Index job. |

@@ -435,6 +435,30 @@ QtObject {
             : qsTr("The library did not confirm the command. Check the job before trying again.")
     }
 
+    function effortName(code: string): string {
+        switch (code) {
+        case "off": return qsTr("Off")
+        case "on": return qsTr("On")
+        case "default": return qsTr("Use backend default")
+        case "minimal": return qsTr("Minimal")
+        case "max": return qsTr("Maximum")
+        case "low": return qsTr("Low")
+        case "medium": return qsTr("Medium")
+        case "high": return qsTr("High")
+        case "xhigh": return qsTr("Extra High")
+        default: return code.startsWith("level:") ? code.slice(6) : code
+        }
+    }
+
+    function duration(milliseconds: real): string {
+        const seconds = Math.max(0, Math.round(milliseconds / 1000))
+        const minutes = Math.floor(seconds / 60)
+        if (minutes === 0)
+            return qsTr("%1 s").arg(seconds)
+        return minutes < 60 ? qsTr("%1 min %2 s").arg(minutes).arg(seconds % 60)
+            : qsTr("%L1 h %2 min").arg(Math.floor(minutes / 60)).arg(minutes % 60)
+    }
+
     function when(milliseconds: var): string {
         return milliseconds ? new Date(milliseconds).toLocaleString(Qt.locale(), Locale.ShortFormat) : ""
     }

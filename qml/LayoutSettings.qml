@@ -21,6 +21,7 @@ QtObject {
         location: root.location
         // An empty geometry or a zero height means nothing was saved yet.
         property rect geometry
+        property rect statisticsGeometry
         property real bottomHeight
         property bool bottomExpanded
         property int bottomTab
@@ -39,24 +40,38 @@ QtObject {
         when: root.ready && root.shell.visibility === Window.Windowed
         restoreMode: Binding.RestoreNone
     }
+    property Binding statistics: Binding {
+        readonly property Window window: root.shell.statisticsWindow
+
+        target: saved
+        property: "statisticsGeometry"
+        value: Qt.rect(window.x, window.y, window.width, window.height)
+        // A window has no frame worth saving until it opens.
+        when: root.ready && window.visibility === Window.Windowed
+        restoreMode: Binding.RestoreNone
+    }
     property bool ready: false
+
+    function place(window: Window, geometry: rect): void {
+        if (geometry.width <= 0)
+            return
+        window.width = Math.max(window.minimumWidth, geometry.width)
+        window.height = Math.max(window.minimumHeight, geometry.height)
+        // A screen that was connected last time may be gone now. The GUI application has
+        // screens, but qmllint knows only the core application type.
+        const screens = Qt.application.screens // qmllint disable missing-property
+        const top = Qt.point(geometry.x + geometry.width / 2, geometry.y + 1)
+        if (screens.some(screen => top.x >= screen.virtualX && top.x < screen.virtualX + screen.width
+                && top.y >= screen.virtualY && top.y < screen.virtualY + screen.height)) {
+            window.x = geometry.x
+            window.y = geometry.y
+        }
+    }
 
     Component.onCompleted: {
         const shell = root.shell
-        const geometry = saved.geometry
-        if (geometry.width > 0) {
-            shell.width = geometry.width
-            shell.height = geometry.height
-            // A screen that was connected last time may be gone now. The GUI application has
-            // screens, but qmllint knows only the core application type.
-            const screens = Qt.application.screens // qmllint disable missing-property
-            const top = Qt.point(geometry.x + geometry.width / 2, geometry.y + 1)
-            if (screens.some(screen => top.x >= screen.virtualX && top.x < screen.virtualX + screen.width
-                    && top.y >= screen.virtualY && top.y < screen.virtualY + screen.height)) {
-                shell.x = geometry.x
-                shell.y = geometry.y
-            }
-        }
+        place(shell, saved.geometry)
+        place(shell.statisticsWindow, saved.statisticsGeometry)
         if (saved.bottomHeight > 0)
             shell.bottomHeight = saved.bottomHeight
         try {

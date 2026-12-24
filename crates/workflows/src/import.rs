@@ -10,7 +10,7 @@ use agr_domain::{
 };
 use agr_library::{Batch, ImportError, Outcome, Prepared, Session, Writable};
 use agr_takeout::source::{CopyError, Item, Limits, Selection, Source, Work};
-use std::{collections::HashMap, fs::File, io::Read, sync::Arc};
+use std::{collections::HashMap, fs::File, io::Read, sync::Arc, time::Instant};
 
 pub const MAX_BATCH_ENTRIES: u64 = 50;
 const MAX_BATCH_BYTES: u64 = 512 << 20;
@@ -142,6 +142,7 @@ impl Attempt {
             }
             to += 1;
         }
+        let started = Instant::now();
         let work = self.source.work[cursor as usize..to as usize]
             .iter()
             .fold(Hasher::new("agr-batch-v1"), |hasher, work| {
@@ -159,6 +160,7 @@ impl Attempt {
             work,
             items: &[],
             suppression_revision: 0,
+            started,
         };
         let receipt = loop {
             if let Some(receipt) = library.batch_receipt(&batch)? {

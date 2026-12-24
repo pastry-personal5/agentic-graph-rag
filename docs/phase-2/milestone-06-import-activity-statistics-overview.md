@@ -126,3 +126,7 @@ Both windows are modeless and resizable, can move to another screen, and update 
 - [ ] Both windows open once, come forward when requested again, stay usable beside the main window, and close with it. The owner confirms moving them to another screen.
 - [ ] The [required validation](../contribution-guide.md#required-validation) passes, including the applicable database suites and the native Peekaboo suites, with evidence recorded here. Affected docs are updated.
 - [ ] The owner approves the results and the closing of this milestone.
+
+## Evidence
+
+- 2026-12-24 — **Statistics read cost.** With 100,000 synthetic requests spread over six days, the first read took 0.9 s in 51 steps of at most 23 ms, and each later refresh took 6 ms. The read does not take the lock that recording uses. Measured in a release build while other test runs loaded the computer: `cargo test -p agr-ai --release large_log -- --ignored --nocapture`. The effect on a running import and the interface still needs a native check.

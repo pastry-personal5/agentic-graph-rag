@@ -102,6 +102,9 @@ QtObject {
     function moreUpdateCopies(likely: bool): void { call("moreUpdateCopies", likely) }
     function moreViewerIssues(failed: bool): void { call("moreViewerIssues", failed) }
     function refreshReports(): void { call("refreshReports") }
+    property string statistics: JSON.stringify({id: "", ready: false})
+    property int statisticsLoads: 0
+    function loadStatistics(): void { statisticsLoads += 1 }
     property int activityHolds: 0
     function holdRecentActivity(): void { activityHolds += 1 }
     function openUpdate(id: string): void {

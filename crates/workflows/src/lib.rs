@@ -9,6 +9,7 @@ mod index;
 pub mod review;
 pub mod runner;
 pub mod services;
+pub mod statistics;
 
 pub use runner::Runner;
 pub use services::Services;

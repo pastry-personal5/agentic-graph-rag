@@ -277,6 +277,7 @@ pub(super) fn suppress_removed_takeout_aliases(
         work: work_of(&gate),
         items: &gate_items,
         suppression_revision: stale,
+        started: std::time::Instant::now(),
     };
     assert_eq!(
         library.commit_batch(&stale_batch),
@@ -299,6 +300,7 @@ pub(super) fn suppress_removed_takeout_aliases(
             work: work_of(&full),
             items: &full_items,
             suppression_revision: stale,
+            started: std::time::Instant::now(),
         })
         .unwrap();
     assert_eq!(
@@ -326,6 +328,7 @@ pub(super) fn suppress_removed_takeout_aliases(
             work: work_of(&gate),
             items: &gate_items,
             suppression_revision: library.suppression_revision().unwrap(),
+            started: std::time::Instant::now(),
         })
         .unwrap();
     assert_eq!(
@@ -471,6 +474,7 @@ pub(super) fn suppress_removed_takeout_aliases(
             work: work_of(&cross),
             items: &cross_items,
             suppression_revision: stale,
+            started: std::time::Instant::now(),
         }),
         Err(ImportError::SuppressionChanged)
     );
@@ -485,6 +489,7 @@ pub(super) fn suppress_removed_takeout_aliases(
             work: work_of(&cross),
             items: &cross_items,
             suppression_revision: library.suppression_revision().unwrap(),
+            started: std::time::Instant::now(),
         })
         .unwrap();
     assert_eq!(
