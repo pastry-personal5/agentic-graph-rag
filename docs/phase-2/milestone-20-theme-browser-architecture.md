@@ -170,7 +170,7 @@ While the rows are behind the library, **Review selected…** and removal stay d
 
 ## Related milestones
 
-- **P2-M6** is on `main` up to `be0b902`, and this plan was checked against that commit. The milestone is still active, and `a84a19e` (recent speeds) is not merged. It changes none of the modules above. The owner decided to finish P2-M6 first.
+- **P2-M6** is on `main` up to `a84a19e`. This plan was checked against `be0b902`, and the one later commit changes none of the modules above. The milestone is still active, and the owner decided to finish it first.
 - **P2-M22** is done and left the Themes part of its [visibility rule](../archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md#visibility) and its checks to this milestone.
 - **P2-M23** registers **Browse by theme** in the action catalog.
 - **P2-M24** is built and on `main`. Its [checklist](milestone-24-review-overview.md#completion-checklist) keeps the Themes check open until `db-themes` shows [review fixes](#review-fixes) correctly. Record the result there too.
@@ -178,7 +178,7 @@ While the rows are behind the library, **Review selected…** and removal stay d
 
 ## Delivery order
 
-Start after the owner closes P2-M6 and its last commits are on `main`. Each step ends with its suites passing.
+Start after the owner closes P2-M6 and any remaining commits are on `main`. Each step ends with its suites passing.
 
 1. Add the word pairs and form groups, the folding rule and domain types with unit tests, then the two reads and the `db-themes` suite. Run `core`, `db-themes` and `db-search`.
 2. Add `themes-scale`, run the measurement gate and record the choice. Stop for the owner's choice of the latency target, and of the schema version if one is needed.
