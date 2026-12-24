@@ -25,7 +25,7 @@ On 2026-12-23 the owner approved these decisions:
 On 2026-12-24 the owner added these decisions:
 
 8. **Uncertain findings.** Keep an item in a theme when Review marks its finding uncertain, as Search does. Browse details label the finding **Changed by review** and link to the change.
-9. **Word pairs.** Add “wolf” and “wolves”, “hero” and “heroes”, “cactus” and “cacti”, “ski” and “skis”, and “scarf” and “scarves” to the shared word forms. Search then matches both forms too.
+9. **Word pairs.** Add “wolf” and “wolves”, “hero” and “heroes”, “cactus” and “cacti”, “ski” and “skis”, and “scarf” and “scarves” to the shared word forms. Search then matches both forms too. The owner later approved “volcano” and “volcanoes”, “mango” and “mangoes”, “loaf” and “loaves”, “snowman” and “snowmen”, “bookshelf” and “bookshelves”, and “TV” and “TVs” as well. Regular plurals that Search already matches, such as “mangos”, keep working.
 10. **Speed target.** Choose the target after the reads are measured, before the interface is built.
 11. **Order.** Finish and merge P2-M6 before starting this milestone.
 

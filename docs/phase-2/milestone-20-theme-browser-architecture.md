@@ -36,7 +36,12 @@ Use the claim's `owner_name` when present, otherwise its `text`. Fold it in two 
 
 Use the last form, which is the plural. The first form is a guessed singular, and it splits common pairs: “prizes” gives “priz” but “prize” gives “prize”. Avalanches, headaches, mazes, axes and brownies fail the same way. The last form joins all of them.
 
-The shared rules miss “wolf” and “wolves”, “hero” and “heroes”, “cactus” and “cacti”, “ski” and “skis”, and “scarf” and “scarves”. Add these pairs to the `IRREGULAR` list, which fixes Search too. Pairs that are not listed stay separate, such as “volcano” and “volcanoes”, “mango” and “mangoes”, “loaf” and “loaves”, “snowman” and “snowmen”, and “bookshelf” and “bookshelves”. So do “TV” and “TVs”, because the rules skip words shorter than three letters.
+The shared rules miss the [approved word pairs](milestone-20-theme-browser-overview.md#owner-decisions). Add them to the `IRREGULAR` list, which fixes Search too, with two changes to how `forms` uses the list:
+
+- Let an entry hold more than two forms. An exact pair would break matches that Search makes today, because a listed word loses its regular plural: “mango” would no longer find “mangos”. List “mango”, “mangos”, “mangoes”; “volcano”, “volcanos”, “volcanoes”; “cactus”, “cactuses”, “cacti”; and “scarf”, “scarfs”, “scarves” as groups. Every word in a group returns the whole group, so its last form is still one key.
+- Look up the list before the three-letter minimum, so “TV” and “TVs” match.
+
+Irregular words that are not listed stay separate, such as “calf” and “calves” or “atlas” and “atlases”.
 
 Add a public folding function beside the private `forms` rule so Search and Themes share it. `Query::parse` sorts and deduplicates its terms, so using it here would merge “house boat” with “boat house”. It also rejects more than 16 words, which a label must not do. Drop a label that has no letters or digits, because its key is empty.
 
@@ -175,7 +180,7 @@ While the rows are behind the library, **Review selected…** and removal stay d
 
 Start after the owner closes P2-M6 and its last commits are on `main`. Each step ends with its suites passing.
 
-1. Add the word pairs, the folding rule and domain types with unit tests, then the two reads and the `db-themes` suite. Run `core`, `db-themes` and `db-search`.
+1. Add the word pairs and form groups, the folding rule and domain types with unit tests, then the two reads and the `db-themes` suite. Run `core`, `db-themes` and `db-search`.
 2. Add `themes-scale`, run the measurement gate and record the choice. Stop for the owner's choice of the latency target, and of the schema version if one is needed.
 3. Add the worker actions, theme controller mode and paced refresh, with controller tests for stale replies, details from a newer revision, a failed list read and a refresh with several pages loaded. Run `rust-desktop` and `db-browse`.
 4. Add the QML panel, view bar entry and states, with Qt Quick tests. Run `qml-browse`, `qml-search` and `qml-shell`.
@@ -183,7 +188,7 @@ Start after the owner closes P2-M6 and its last commits are on `main`. Each step
 
 ## Validation fixtures
 
-Use synthetic data only. Unit-test the folding rule on “garden(s)”, “prize(s)”, “avalanche(s)”, “axe(s)”, “brownie(s)”, “city” and “cities”, “woman” and “women”, the five added pairs, “house boat” against “boat house”, a label of more than 16 words and one with no letters or digits.
+Use synthetic data only. Unit-test the folding rule on “garden(s)”, “prize(s)”, “avalanche(s)”, “axe(s)”, “brownie(s)”, “city” and “cities”, “woman” and “women”, every form of the approved word pairs, “house boat” against “boat house”, a label of more than 16 words and one with no letters or digits.
 
 In the database, cover one label on shared and separate nodes, both word forms on one photo, the same label as a theme and a thing, Korean and Chinese labels, a photo held by two accounts, a video, a historical item, an item that is historical in one account only, every correction above, and every review fix with its undo. Include an item whose only finding is rejected, a competing AI value, and a label found on one item. Change the library between pages, during a read and while a removal sheet is open.
 
