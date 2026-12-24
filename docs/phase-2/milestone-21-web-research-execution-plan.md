@@ -9,7 +9,7 @@ Seven stages, each with its own checks. The pilot of both search services comes 
 ## Before starting
 
 - [x] Research the providers and record the owner's selections. [Research](milestone-21-web-search-providers-research.md)
-- [ ] The owner confirms or changes the [planning calls](milestone-21-web-research-overview.md#planning-calls-to-confirm).
+- [x] The owner approved the [planning calls](milestone-21-web-research-overview.md#approved-planning-calls) on 2026-12-24.
 - [ ] The owner creates a free Tavily account with no payment method, and puts the key in the private configuration file. Wikipedia needs no account, so its half of stage 1 can start first.
 
 ## 1. Search services and pilot

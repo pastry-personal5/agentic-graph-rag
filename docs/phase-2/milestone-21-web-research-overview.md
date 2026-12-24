@@ -36,9 +36,9 @@ Decided on 2026-12-24, unless another date is given.
 - **Accounting.** Each search uses one unit of the job's call limit, even when it is free. [Per-job accounting](../software-architecture.md#per-job-accounting)
 - **Nearby photos.** Searches may use details from nearby photos. They never include account labels, the owner's identity, exact coordinates or file names. [Analysis and publication](../software-architecture.md#analysis-and-publication)
 
-## Planning calls to confirm
+## Approved planning calls
 
-The owner hasn't decided these. They are the plan's defaults and can change before the stage that builds them.
+The plan proposed these, and the owner approved them on 2026-12-24.
 
 | Call | Reason |
 | --- | --- |
