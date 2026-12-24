@@ -1,10 +1,13 @@
 //! What the Statistics window shows about one import.
 
 use crate::Services;
-use agr_ai::exchanges::figures::{Figures, RequestLog};
+use agr_ai::exchanges::{
+    RETENTION_MS,
+    figures::{Figures, RequestLog},
+};
 use agr_domain::{
     ai::Throttle,
-    jobs::{Job, State},
+    jobs::{Calls, Job, State},
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -28,8 +31,10 @@ pub struct Pace {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Statistics {
-    /// The whole import, then its last 1, 5 and 15 minutes.
+    /// The whole import, then its last 1, 5 and 15 minutes. The time includes
+    /// the pauses after AI calls.
     pub speeds: [Speed; 4],
+    pub speeds_without_sleep: [Speed; 4],
     /// The average of the whole import, then the newest batch and response.
     pub paces: [Pace; 2],
     /// Only while the import runs.
@@ -72,18 +77,28 @@ pub fn read(
     let progress = job.progress.unwrap_or_default();
     let imported = (progress.cursor, importing_ms.unwrap_or(0));
     let described = (requests.items, requests.busy_ms);
-    let speed = |entries, items| Speed {
+    let [one_items, five_items, fifteen_items] = requests.recent;
+    let periods = [
+        (imported, described),
+        (one, one_items),
+        (five, five_items),
+        (fifteen, fifteen_items),
+    ];
+    let speed = |(entries, items)| Speed {
         entries_per_second: per_second(entries),
         items_per_second: per_second(items),
     };
+    let starts = [job.started_ms.unwrap_or(0), since[0], since[1], since[2]];
+    let slept = sleep(&requests, job.calls, starts, now);
     let latest = requests.latest.as_ref();
     Some(Statistics {
-        speeds: [
-            speed(imported, described),
-            speed(one, requests.recent[0]),
-            speed(five, requests.recent[1]),
-            speed(fifteen, requests.recent[2]),
-        ],
+        speeds: std::array::from_fn(|period| {
+            slept[period].map_or(Speed::default(), |slept| {
+                let (entries, items) = periods[period];
+                speed((with_sleep(entries, slept), with_sleep(items, slept)))
+            })
+        }),
+        speeds_without_sleep: periods.map(speed),
         paces: [
             Pace {
                 entry_ms: ms_each(imported),
@@ -120,6 +135,22 @@ pub fn read(
 /// Where the recent periods start. They end now, or when the import ended.
 fn recent_since(settled_ms: Option<u64>, now: u64) -> [u64; 3] {
     PERIODS.map(|period| settled_ms.unwrap_or(now).saturating_sub(period))
+}
+
+/// The time that sleep added to each period, or `None` when the log does not
+/// tell. It keeps requests and pauses for a limited time.
+fn sleep(requests: &Figures, calls: Calls, starts: [u64; 4], now: u64) -> [Option<u64>; 4] {
+    let called = requests.items + calls.described + calls.failed > 0;
+    let slept = requests.sleep_only_ms.or((!called).then_some([0; 4]));
+    std::array::from_fn(|period| {
+        let logged = !called || starts[period] + RETENTION_MS as u64 > now;
+        slept.filter(|_| logged).map(|slept| slept[period])
+    })
+}
+
+/// A period without any work of its own stays without a speed.
+fn with_sleep((count, ms): (u64, u64), slept: u64) -> (u64, u64) {
+    (count, if ms > 0 { ms + slept } else { 0 })
 }
 
 /// The time each of `count` took, when there is any to average.
@@ -181,6 +212,37 @@ mod tests {
         assert_eq!(per_second((50, 4000)), Some(12.5));
         assert_eq!(ms_each((50, 4000)), Some(80.0));
         assert_eq!((per_second((0, 4000)), ms_each((50, 0))), (None, None));
+    }
+
+    #[test]
+    fn sleep_is_added_only_where_the_log_still_covers_it() {
+        let now = 2 * RETENTION_MS as u64;
+        let recent = [now - 9000, now - 1000, now - 5000, now - 9000];
+        let old = [1, now - 1000, now - 5000, now - 9000];
+        let calls = Calls {
+            described: 2,
+            ..Calls::default()
+        };
+        let figures = |items, sleep_only_ms| Figures {
+            items,
+            sleep_only_ms,
+            ..Figures::default()
+        };
+        let slept = figures(2, Some([40, 10, 20, 30]));
+        let all = [Some(40), Some(10), Some(20), Some(30)];
+        assert_eq!(sleep(&slept, calls, recent, now), all);
+        // The first requests of a long import have expired.
+        let later = [None, Some(10), Some(20), Some(30)];
+        assert_eq!(sleep(&slept, calls, old, now), later);
+        // Requests from before pauses were logged.
+        assert_eq!(sleep(&figures(2, None), calls, recent, now), [None; 4]);
+        // Without AI calls there is no sleep, however old the import is.
+        let none = figures(0, None);
+        assert_eq!(sleep(&none, Calls::default(), [1; 4], now), [Some(0); 4]);
+        assert_eq!(sleep(&none, calls, [1; 4], now), [None; 4], "all expired");
+
+        assert_eq!(per_second(with_sleep((50, 4000), 6000)), Some(5.0));
+        assert_eq!(per_second(with_sleep((50, 0), 6000)), None);
     }
 
     #[test]

@@ -35,7 +35,7 @@ pub struct Filter<'a> {
 }
 
 pub const FILE: &str = "ai-exchanges.sqlite3";
-const RETENTION_MS: i64 = 168 * 60 * 60 * 1000;
+pub const RETENTION_MS: i64 = 168 * 60 * 60 * 1000;
 const SCHEMA: &str = "
 CREATE TABLE clock (id INTEGER PRIMARY KEY CHECK(id=1), observed INTEGER NOT NULL) STRICT;
 INSERT INTO clock VALUES (1,0);

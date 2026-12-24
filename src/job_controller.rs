@@ -16,7 +16,7 @@ use agr_domain::{
     },
 };
 use agr_library::{self, ImportItem, IssueRow, Step, ViewerIssue};
-use agr_workflows::statistics::Statistics;
+use agr_workflows::statistics::{Speed, Statistics};
 mod presentation;
 mod review;
 use presentation::{job_row, names, trouble_row, view_row};
@@ -1015,11 +1015,16 @@ impl ffi::JobController {
             return text(&json!({"id": self.open_id, "ready": false}));
         };
         let requests = &statistics.requests;
+        let speed = |speed: Speed| {
+            json!({
+                "entriesPerSecond": speed.entries_per_second, "itemsPerSecond": speed.items_per_second,
+            })
+        };
         text(&json!({
             "id": self.open_id, "ready": requests.complete,
-            "speeds": statistics.speeds.map(|speed| json!({
-                "entriesPerSecond": speed.entries_per_second, "itemsPerSecond": speed.items_per_second,
-            })),
+            "speeds": statistics.speeds.map(speed),
+            "speedsWithoutSleep": statistics.speeds_without_sleep.map(speed),
+            "sleepTime": requests.sleep_per_item_ms,
             "paces": statistics.paces.map(|pace| json!({
                 "entryTime": pace.entry_ms, "itemTime": pace.item_ms,
                 "outputTokensPerSecond": pace.output_tokens_per_second, "responseTime": pace.response_ms,
@@ -2097,7 +2102,7 @@ impl ffi::JobController {
                     again |= !complete;
                     // Keep the last figures while a long log is read again.
                     if complete || state.statistics.is_none() {
-                        state.statistics = Some(statistics);
+                        state.statistics = Some(*statistics);
                         self.as_mut().statistics_changed();
                     }
                 }
@@ -3194,13 +3199,13 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         epoch: 1,
         id: "c".into(),
         request,
-        statistics: Some(Statistics {
+        statistics: Some(Box::new(Statistics {
             requests: agr_ai::exchanges::figures::Figures {
                 complete: true,
                 ..Default::default()
             },
             ..Default::default()
-        }),
+        })),
     };
     with_controller(&mut |mut controller| {
         controller.as_mut().load_statistics();
@@ -3221,6 +3226,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         let shown = parse(controller.statistics());
         assert_eq!(shown["ready"], true);
         assert_eq!(shown["speeds"].as_array().unwrap().len(), 4);
+        assert_eq!(shown["speedsWithoutSleep"].as_array().unwrap().len(), 4);
         assert_eq!(shown["paces"].as_array().unwrap().len(), 2);
         assert!(!controller.statistics_pending);
         let changes = Arc::new(AtomicU64::new(0));

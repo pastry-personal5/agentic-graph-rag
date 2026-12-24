@@ -312,6 +312,9 @@ pub trait Provider: Sync {
         true
     }
     fn decision(&self, _lease: &Lease, _attempt: Option<&str>, _stage: &str) {}
+    /// Called right after the pause that follows each sent call, even when it
+    /// took no time.
+    fn slept(&self, _lease: &Lease, _attempt: &str, _time: Duration) {}
 }
 
 pub trait Clock: Sync {
@@ -388,8 +391,8 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             _ => "used_without_result",
         };
         let pause = match reply {
-            Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => Duration::ZERO,
-            _ => self.throttle.pause(started.elapsed()),
+            Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => None,
+            _ => Some(self.throttle.pause(started.elapsed())),
         };
         let sent = match reply {
             Reply::Unsent => {
@@ -428,17 +431,23 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         };
         self.provider.decision(lease, Some(&attempt.id), settlement);
         // After the settle, so a stop during the pause keeps the answer.
-        self.pause(pause);
+        if let Some(pause) = pause {
+            let slept = self.pause(pause);
+            self.provider.slept(lease, &attempt.id, slept);
+        }
         Ok((sent, call_id))
     }
 
-    /// Sleeps in steps of at most a second, so a stop ends the pause.
-    fn pause(&self, mut left: Duration) {
+    /// Sleeps in steps of at most a second, so a stop ends the pause. Returns
+    /// the time slept.
+    fn pause(&self, pause: Duration) -> Duration {
+        let mut left = pause;
         while !left.is_zero() && !self.cancel.is_set() {
             let step = left.min(Duration::from_secs(1));
             self.clock.sleep(step);
             left -= step;
         }
+        pause - left
     }
 
     /// Run one leased task. Returns why it waits, if it does.

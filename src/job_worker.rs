@@ -255,7 +255,7 @@ pub enum Update {
         epoch: u64,
         id: String,
         request: u64,
-        statistics: Option<Statistics>,
+        statistics: Option<Box<Statistics>>,
     },
     Issues {
         epoch: u64,
@@ -945,7 +945,7 @@ impl Service {
                 } => {
                     let statistics = queue.store().job(&id).ok().flatten().and_then(|job| {
                         let log = &mut self.request_log.borrow_mut();
-                        statistics::read(&open.services, &job, throttle, log)
+                        statistics::read(&open.services, &job, throttle, log).map(Box::new)
                     });
                     self.send(Update::Statistics {
                         epoch,

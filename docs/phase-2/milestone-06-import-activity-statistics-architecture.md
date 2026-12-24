@@ -58,7 +58,9 @@ In [ImportRecentActivity.qml](../../qml/ImportRecentActivity.qml), hold the whol
 | Import speed | Entries processed divided by a new `importing_ms` total |
 | Titles and descriptions speed | Distinct items with a completed response divided by the time at least one request was running |
 | Recent speeds | The same two ratios over the batches committed, and the requests ended, in the last 1, 5 and 15 minutes |
-| Pace | The inverse of the session speeds, and the newest batch, item and response |
+| Speeds with sleep | The same ratios, with the time in which the import only slept added to both |
+| Average sleep interval | All sleep of the job divided by its distinct items with a completed response |
+| Pace | The inverse of the session speeds without sleep, and the newest batch, item and response |
 | Response time, sizes and tokens | Describe requests and responses of this job in the exchange log |
 | Backend, model and effort | The profile saved with the newest running request of this job, or the newest request when none is running |
 | Estimated time remaining | See **Time remaining** below |
@@ -66,6 +68,7 @@ In [ImportRecentActivity.qml](../../qml/ImportRecentActivity.qml), hold the whol
 - **Import timing.** Measure each batch from its start until just before its commit, and add the time to `importing_ms` in that commit, so a replayed batch counts once. Checking the export is not included. This is an optional property on `AGRImport`. Set it to 0 when the session is created and only add to an existing value. An import that began before the property existed then stays without one, even after a resume, and shows “Not recorded”. Confirm that library inspection accepts it without a schema version.
 - **Batch times.** Each batch receipt also saves `took_ms` and `committed_ms`, both optional, in the same commit. The recent import speeds and the latest pace add up those receipts. The receipt key starts with the import ID, so its unique index finds them without a new index or schema version.
 - **Overlapping requests.** With [parallel requests](#parallel-requests), adding up response times would count the same seconds more than once and show a speed that is too low. Merge the intervals between each request's `captured` time and its final record's, and divide by the merged time. **Response time** and **Output tokens per second** stay per request.
+- **Sleep.** After each sent call, the dispatcher reports how long it slept through `Provider::slept`, also when that is zero, so a call without sleep differs from one logged before sleep was. The log keeps it as a `slept` event of the same run, so it expires and is removed with the request. The figures merge the sleep with the request intervals and subtract the request time, which leaves out sleep that overlaps another request. A period that began before the log's seven days has no speed with sleep, because `importing_ms` and the batch receipts outlive the log.
 - **Time remaining.** Add two parts:
   - Entries left × import time per entry.
   - Items still to describe × merged request time per item. These are the job's unfinished photo and video tasks, without frame tasks, plus entries left × the share of processed entries described so far. Without the waiting tasks, the estimate would reach zero while the last batch, up to 50 entries, still waits for text. Scale this part by `Throttle::pause` of the average response time, because pauses are not in the request intervals.

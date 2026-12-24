@@ -8,6 +8,8 @@ use std::{collections::HashSet, time::Instant};
 const STAGES: [&str; 2] = ["photo_description", "video_description"];
 /// The kinds of a request's final record.
 const FINAL: [&str; 3] = ["response", "rejection", "fixture_response"];
+/// Follows the final record of a sent request, once its pause is over.
+const SLEPT: &str = "slept";
 const PAGE: usize = 2000;
 /// A read this long lets recording commit before it goes on.
 const STEP: Duration = Duration::from_millis(40);
@@ -39,6 +41,12 @@ pub struct Figures {
     pub busy_ms: u64,
     /// `items` and `busy_ms` of the requests that ended after each given time.
     pub recent: [(u64, u64); 3],
+    /// The time the job only slept, with no request running: in total, then in
+    /// the pauses that ended after each given time.
+    pub sleep_only_ms: Option<[u64; 4]>,
+    /// The time slept for each finished photo or video. Pauses at the same
+    /// time all count.
+    pub sleep_per_item_ms: Option<f64>,
     pub latest: Option<Latest>,
     pub response_ms: Option<f64>,
     pub output_tokens_per_second: Option<f64>,
@@ -171,6 +179,12 @@ struct Answer {
     output_bytes: u64,
 }
 
+struct Sleep {
+    started: i64,
+    ended: i64,
+    expires: i64,
+}
+
 /// Where one kind of record was last read. Several records can share a time.
 #[derive(Clone, Default)]
 struct Position {
@@ -183,6 +197,7 @@ pub struct RequestLog {
     pub library: String,
     pub job: String,
     finished: Vec<Finished>,
+    sleeps: Vec<Sleep>,
     positions: Vec<Position>,
     last: Option<(i64, Backend)>,
     removals: (i64, i64),
@@ -194,7 +209,8 @@ impl RequestLog {
             library: library.into(),
             job: job.into(),
             finished: vec![],
-            positions: vec![Position::default(); STAGES.len() * FINAL.len()],
+            sleeps: vec![],
+            positions: vec![Position::default(); STAGES.len() * (FINAL.len() + 1)],
             last: None,
             removals: (0, 0),
         }
@@ -239,6 +255,7 @@ impl RequestLog {
         };
         drop(tx);
         self.finished.retain(|request| request.expires > now);
+        self.sleeps.retain(|sleep| sleep.expires > now);
         if !complete {
             return Ok(Figures::default());
         }
@@ -264,9 +281,10 @@ impl RequestLog {
         )?;
         let mut request =
             tx.prepare("SELECT captured,payload FROM records WHERE library=?1 AND id=?2")?;
-        let kinds = STAGES
-            .iter()
-            .flat_map(|stage| FINAL.iter().map(move |kind| (stage, kind)));
+        let kinds = STAGES.iter().flat_map(|stage| {
+            let kinds = FINAL.iter().chain([&SLEPT]);
+            kinds.map(move |kind| (stage, kind))
+        });
         for (position, (stage, kind)) in self.positions.iter_mut().zip(kinds) {
             let limit = PAGE + position.ids.len();
             let mut rows = records.query(params![
@@ -289,7 +307,18 @@ impl RequestLog {
                     position.ids.clear();
                 }
                 position.ids.insert(id);
-                if let Some(payload) = row.get::<_, Option<String>>(5)? {
+                let payload: Option<String> = row.get(5)?;
+                if *kind == SLEPT {
+                    let slept: Value =
+                        serde_json::from_str(&payload.unwrap_or_default()).unwrap_or_default();
+                    if let Some(ms) = slept["ms"].as_i64() {
+                        self.sleeps.push(Sleep {
+                            started: captured - ms,
+                            ended: captured,
+                            expires: row.get(2)?,
+                        });
+                    }
+                } else if let Some(payload) = payload {
                     let attempt: String = row.get(4)?;
                     let sent: Option<(i64, String)> = request
                         .query_row(params![self.library, format!("exchange:{attempt}")], |r| {
@@ -375,13 +404,16 @@ impl RequestLog {
                 items.insert(request.item.as_str());
             }
         }
-        spans.sort_unstable();
-        let (mut busy, mut until) = (0, i64::MIN);
-        for (started, ended) in spans {
-            busy += (ended - started.max(until)).max(0);
-            until = until.max(ended);
-        }
-        (items.len() as u64, busy as u64)
+        (items.len() as u64, covered(spans))
+    }
+
+    /// The time of the pauses that ended after `since`, without the parts in
+    /// which another request was running. `busy_ms` is the time of all requests.
+    fn sleep_only(&self, busy_ms: u64, since: i64) -> u64 {
+        let requests = self.finished.iter().map(|r| (r.started, r.ended));
+        let sleeps = self.sleeps.iter().filter(|sleep| sleep.ended > since);
+        let sleeps = sleeps.map(|sleep| (sleep.started, sleep.ended));
+        covered(requests.chain(sleeps).collect()) - busy_ms
     }
 
     fn figures(&self, since: [u64; 3]) -> Figures {
@@ -412,9 +444,19 @@ impl RequestLog {
             .iter()
             .filter_map(|answer| Some((answer.output_tokens? as f64, answer.ms)))
             .fold((0.0, 0.0), |sum, next| (sum.0 + next.0, sum.1 + next.1));
+        // Requests logged before pauses were have none. shortcut: an import that
+        // began then counts only its later pauses, until those requests expire.
+        let slept = !self.sleeps.is_empty();
+        let sleep_ms: i64 = self.sleeps.iter().map(|s| s.ended - s.started).sum();
         Figures {
             items,
             busy_ms,
+            sleep_only_ms: slept.then(|| {
+                let [one, five, fifteen] =
+                    since.map(|since| self.sleep_only(busy_ms, since as i64));
+                [self.sleep_only(busy_ms, i64::MIN), one, five, fifteen]
+            }),
+            sleep_per_item_ms: (slept && items > 0).then(|| sleep_ms as f64 / items as f64),
             recent: since.map(|since| self.effort(|request| request.ended > since as i64)),
             latest,
             response_ms: average(&|answer| Some(answer.ms)),
@@ -427,6 +469,17 @@ impl RequestLog {
             ..Figures::default()
         }
     }
+}
+
+/// The time that at least one of the spans covers.
+fn covered(mut spans: Vec<(i64, i64)>) -> u64 {
+    spans.sort_unstable();
+    let (mut total, mut until) = (0, i64::MIN);
+    for (started, ended) in spans {
+        total += (ended - started.max(until)).max(0);
+        until = until.max(ended);
+    }
+    total as u64
 }
 
 fn backend(sent: &Value) -> Option<Backend> {
@@ -593,6 +646,11 @@ mod tests {
                 effort: Some("high".into())
             })
         );
+        assert_eq!(
+            (figures.sleep_only_ms, figures.sleep_per_item_ms),
+            (None, None),
+            "logged before pauses were"
+        );
         let fresh = |job: &str| {
             RequestLog::new("library", job)
                 .read(&store, Some(2), SINCE)
@@ -627,6 +685,74 @@ mod tests {
         assert_eq!((expired.items, expired.response_ms), (0, None));
         at(RETENTION_MS + 20_000);
         assert_eq!(log.read(&store, None, SINCE).unwrap(), empty);
+    }
+
+    #[test]
+    fn pauses_count_once_and_only_while_no_request_runs() {
+        static NOW: AtomicI64 = AtomicI64::new(0);
+        fn clock() -> i64 {
+            NOW.load(Ordering::SeqCst)
+        }
+        let at = |ms: i64| NOW.store(1_000_000 + ms, Ordering::SeqCst);
+        let root = TempDirectory::new();
+        let mut store = Store::local(root.0.clone());
+        store.clock = clock;
+        let begin = |ms, item: &str, attempt: &str| {
+            at(ms);
+            store
+                .begin(&context(item, attempt, 1), &sent("model", 1))
+                .unwrap()
+        };
+        let end = |ms, request: &Exchange, took| {
+            at(ms);
+            assert!(store.append(request, "terminal", "response", &reply(took, None)));
+        };
+        let slept = |ms, item: &str, attempt: &str, time: u64| {
+            at(ms);
+            let key = format!("slept:{attempt}");
+            let context = context(item, attempt, 1);
+            Sink::event(&store, &context, &key, "slept", &json!({"ms": time}));
+        };
+        let mut log = RequestLog::new("library", "job");
+        let mut read = || log.read(&store, Some(1), SINCE).unwrap();
+        // Two requests at once. The pause after a overlaps b for 1 s.
+        let a = begin(0, "a", "a#1");
+        let b = begin(500, "b", "b#1");
+        end(1000, &a, 1000);
+        end(2000, &b, 1500);
+        slept(3000, "a", "a#1", 2000);
+        // The pause that ended at 3 s is outside the shortest period.
+        assert_eq!(read().sleep_only_ms, Some([1000, 0, 1000, 1000]));
+        // It overlaps the pause after a for 1 s.
+        slept(4500, "b", "b#1", 2500);
+        let figures = read();
+        assert_eq!((figures.items, figures.busy_ms), (2, 2000));
+        assert_eq!(figures.sleep_only_ms, Some([2500, 2500, 2500, 2500]));
+        assert_eq!(figures.sleep_per_item_ms, Some(2250.0));
+        assert_eq!(figures.recent[0], (0, 0));
+        assert_eq!(
+            RequestLog::new("library", "job")
+                .read(&store, Some(1), SINCE)
+                .unwrap(),
+            figures,
+            "reading in steps changes nothing"
+        );
+        let other = RequestLog::new("library", "other")
+            .read(&store, Some(1), SINCE)
+            .unwrap();
+        assert_eq!(other.sleep_only_ms, None, "pauses belong to one job");
+        // A call without a pause is known to have none.
+        let c = begin(5000, "c", "c#1");
+        end(6000, &c, 1000);
+        slept(6000, "c", "c#1", 0);
+        assert_eq!(read().sleep_per_item_ms, Some(1500.0));
+
+        store.remove_media("library", "b", 1).unwrap();
+        assert_eq!(read().sleep_per_item_ms, Some(1000.0));
+        at(RETENTION_MS + 4500);
+        assert_eq!(read().sleep_only_ms, Some([0; 4]), "only c is left");
+        at(RETENTION_MS + 5000);
+        assert_eq!(read().sleep_only_ms, None);
     }
 
     #[test]
@@ -716,6 +842,15 @@ mod tests {
                     insert(tx, &exchange, &exchange.id, "request", &request, started)?;
                     let id = format!("{}:terminal", exchange.id);
                     insert(tx, &exchange, &id, "response", &response, started + 1500)?;
+                    let id = format!("event:{index}:slept");
+                    insert(
+                        tx,
+                        &exchange,
+                        &id,
+                        SLEPT,
+                        &json!({"ms": 2000}),
+                        started + 3500,
+                    )?;
                 }
                 Ok(())
             })
@@ -743,5 +878,6 @@ mod tests {
             again.elapsed()
         );
         assert_eq!(figures.items, 100_000);
+        assert_eq!(figures.sleep_per_item_ms, Some(2000.0));
     }
 }

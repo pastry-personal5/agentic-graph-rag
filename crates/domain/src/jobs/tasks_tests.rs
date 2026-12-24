@@ -258,6 +258,7 @@ struct Script {
     replies: Mutex<VecDeque<Reply>>,
     fallback: Reply,
     sent: Mutex<Vec<String>>,
+    slept: Mutex<Vec<Duration>>,
 }
 
 impl Script {
@@ -266,6 +267,7 @@ impl Script {
             replies: Mutex::new(replies.into()),
             fallback,
             sent: Mutex::default(),
+            slept: Mutex::default(),
         }
     }
 
@@ -279,6 +281,10 @@ impl Provider for Script {
         self.sent.lock().unwrap().push(attempt.id.clone());
         let next = self.replies.lock().unwrap().pop_front();
         next.unwrap_or_else(|| self.fallback.clone())
+    }
+
+    fn slept(&self, _: &Lease, _: &str, time: Duration) {
+        self.slept.lock().unwrap().push(time);
     }
 }
 
@@ -372,10 +378,11 @@ fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
     let claim = store.claim();
     let leases = store.lease(&claim, 2).unwrap();
     let steps = Steps::default();
+    let provider = Script::new(vec![Reply::Unsent], Reply::Answer("title".into()));
     let cancel = Cancel::default();
     let dispatcher = Dispatcher {
         store: &store,
-        provider: &Script::answering(),
+        provider: &provider,
         clock: &steps,
         profile: &|_| Ok(profile(Kind::Codex)),
         default_limit: 5,
@@ -384,6 +391,14 @@ fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
         cancel: &cancel,
     };
     let call = Call::Model(profile(Kind::Codex));
+    assert!(matches!(
+        dispatcher.attempt(&leases[0], &call),
+        Ok((Sent::Again, None))
+    ));
+    assert!(
+        provider.slept.lock().unwrap().is_empty(),
+        "nothing was sent"
+    );
     assert!(matches!(
         dispatcher.attempt(&leases[0], &call),
         Ok((Sent::Answer(_), None))
@@ -396,6 +411,11 @@ fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
         Ok((Sent::Answer(_), None))
     ));
     assert_eq!(steps.0.lock().unwrap().len(), 2, "a stop skips the pause");
+    // Zero is reported too, so that it differs from a call with no report.
+    assert_eq!(
+        *provider.slept.lock().unwrap(),
+        [Duration::from_secs(2), Duration::ZERO]
+    );
 }
 
 #[test]

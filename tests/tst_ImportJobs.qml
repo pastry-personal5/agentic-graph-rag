@@ -271,8 +271,10 @@ Item {
             compare(cell("statisticsImportSpeed1"), "Reading…");
             compare(cell("statisticsStatus"), "Idle");
 
+            const speeds = rows => rows.map(speed => ({entriesPerSecond: speed[0], itemsPerSecond: speed[1]}));
             const figures = {id: "one", ready: true, remaining: 125000,
-                speeds: [[12.34, 0.5], [20, 0.25], [15, null], [13, 0.4]].map(speed => ({entriesPerSecond: speed[0], itemsPerSecond: speed[1]})),
+                speeds: speeds([[12.34, 0.5], [20, 0.25], [15, null], [13, 0.4]]),
+                speedsWithoutSleep: speeds([[24, 0.75], [30, 0.5], [25, null], [23, 0.6]]), sleepTime: 5000,
                 paces: [{entryTime: 81, itemTime: 2000, outputTokensPerSecond: 40, responseTime: 2500},
                     {entryTime: 50, itemTime: 4250, outputTokensPerSecond: null, responseTime: 1500}],
                 inputTokens: null, imageBytes: 500000, working: true,
@@ -287,16 +289,34 @@ Item {
                 [12.34, 20, 15, 13].map(speed => number(speed, 1) + " entries/s"));
             compare([0, 1, 2, 3].map(row => cell("statisticsTextSpeed" + row)),
                 [number(0.5, 2) + " items/s", number(0.25, 2) + " items/s", "Not recorded", number(0.4, 2) + " items/s"]);
+            compare([0, 1, 2, 3].map(row => cell("statisticsImportSpeedWithoutSleep" + row)),
+                [24, 30, 25, 23].map(speed => number(speed, 1) + " entries/s"));
+            compare([0, 1, 2, 3].map(row => cell("statisticsTextSpeedWithoutSleep" + row)),
+                [number(0.75, 2) + " items/s", number(0.5, 2) + " items/s", "Not recorded", number(0.6, 2) + " items/s"]);
+            compare(cell("statisticsSleepTime"), number(5, 1) + " s per item");
+            jobs.statistics = JSON.stringify(Object.assign({}, figures, {sleepTime: 0}));
+            compare(cell("statisticsSleepTime"), number(0, 1) + " s per item", "throttling is off");
+            jobs.statistics = JSON.stringify(Object.assign({}, figures, {sleepTime: null}));
+            compare(cell("statisticsSleepTime"), "Not recorded");
+            jobs.statistics = JSON.stringify(figures);
             compare([0, 1].map(row => title("paceStatistics" + row)), ["Pace (Session average)", "Pace (Latest)"]);
             compare([0, 1].map(row => cell("statisticsEntryTime" + row)), [0.081, 0.05].map(time => number(time, 3) + " s per entry"));
             compare([0, 1].map(row => cell("statisticsItemTime" + row)), [2, 4.25].map(time => number(time, 2) + " s per item"));
-            compare([0, 1].map(row => cell("statisticsOutputSpeed" + row)), [number(40, 1), "Not recorded"]);
+            compare([0, 1].map(row => cell("statisticsOutputSpeed" + row)), [number(40, 1) + " tok/s", "Not recorded"]);
             compare([0, 1].map(row => cell("statisticsResponseTime" + row)), [number(2.5, 1) + " s", number(1.5, 1) + " s"]);
             compare(cell("statisticsInputTokens"), "Not recorded");
             compare(cell("statisticsImageBytes"), Number(500000).toLocaleString(Qt.locale(), "f", 0) + " bytes");
             compare(cell("statisticsModel"), "model-%1");
             compare(cell("statisticsEffort"), "Extra High");
             compare(cell("statisticsStatus"), "Working");
+            // Two cells to a row: Backend and Model, then Reasoning effort and Status.
+            const place = name => findChild(statistics.contentItem, name);
+            tryVerify(() => place("statisticsEffort").y > place("statisticsBackend").y);
+            compare(place("statisticsModel").y, place("statisticsBackend").y);
+            compare(place("statisticsStatus").y, place("statisticsEffort").y);
+            compare(place("statisticsStatus").x, place("statisticsModel").x);
+            verify(place("statisticsCalls").y > place("statisticsEffort").y);
+            compare(place("statisticsCallLimit").y, place("statisticsCalls").y);
 
             // A stopped import has no estimate, and its time stands still.
             jobs.show(Object.assign({}, job, {state: "stopped", settled: started + 60000}));

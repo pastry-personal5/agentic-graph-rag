@@ -106,6 +106,7 @@ ScaffoldWindow {
         required property string title
         required property string name
         property string helpText: ""
+        property int columns: 4
 
         Layout.fillWidth: true
         spacing: 6
@@ -138,7 +139,7 @@ ScaffoldWindow {
             }
             contentItem: GridLayout {
                 id: grid
-                columns: 4
+                columns: section.columns
                 uniformCellWidths: true
                 columnSpacing: 16
                 rowSpacing: 16
@@ -227,10 +228,11 @@ ScaffoldWindow {
                         required property int index
                         required property string modelData
                         readonly property var speed: root.figures.speeds?.[index]
+                        readonly property var speedWithoutSleep: root.figures.speedsWithoutSleep?.[index]
 
                         name: "speedStatistics" + index
                         title: modelData
-                        helpText: index > 0 ? "" : qsTr("Session covers the whole import. The other rows cover its last 1, 5 and 15 minutes, up to now or to when it ended. Import counts entries over the time spent importing them. Titles and descriptions counts finished items over the time at least one AI request was running. AI figures cover the last seven days.")
+                        helpText: index > 0 ? "" : qsTr("Session covers the whole import. The other rows cover its last 1, 5 and 15 minutes, up to now or to when it ended. Import counts entries over the time spent importing them. Titles and descriptions counts finished items over the time at least one AI request was running. Both also count the time the import only slept after AI calls, except where marked “without sleep”. Sleep that wasn’t recorded shows “Not recorded”. AI figures cover the last seven days.")
 
                         Cell {
                             objectName: "statisticsImportSpeed" + speedSection.index
@@ -241,6 +243,16 @@ ScaffoldWindow {
                             objectName: "statisticsTextSpeed" + speedSection.index
                             label: qsTr("Titles and descriptions")
                             value: root.recorded(speedSection.speed?.itemsPerSecond, qsTr("%1 items/s"), 2)
+                        }
+                        Cell {
+                            objectName: "statisticsImportSpeedWithoutSleep" + speedSection.index
+                            label: qsTr("Import (without sleep)")
+                            value: root.recorded(speedSection.speedWithoutSleep?.entriesPerSecond, qsTr("%1 entries/s"), 1)
+                        }
+                        Cell {
+                            objectName: "statisticsTextSpeedWithoutSleep" + speedSection.index
+                            label: qsTr("Titles and descriptions (without sleep)")
+                            value: root.recorded(speedSection.speedWithoutSleep?.itemsPerSecond, qsTr("%1 items/s"), 2)
                         }
                     }
                 }
@@ -257,7 +269,7 @@ ScaffoldWindow {
                         name: "paceStatistics" + index
                         title: modelData
                         helpText: index === 0
-                            ? qsTr("The average time for one entry and for one photo or video. Requests that run at the same time make the time per item shorter than the response time. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
+                            ? qsTr("The average time for one entry and for one photo or video, without sleep. Requests that run at the same time make the time per item shorter than the response time. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
                             : qsTr("Import shows the newest batch of entries. Titles and descriptions shows the photo or video of the newest AI response, with all of its requests. Output tokens per second and Response time show that response alone.")
 
                         Cell {
@@ -273,13 +285,25 @@ ScaffoldWindow {
                         Cell {
                             objectName: "statisticsOutputSpeed" + paceSection.index
                             label: qsTr("Output tokens per second")
-                            value: root.recorded(paceSection.pace?.outputTokensPerSecond, "%1", 1)
+                            value: root.recorded(paceSection.pace?.outputTokensPerSecond, qsTr("%1 tok/s"), 1)
                         }
                         Cell {
                             objectName: "statisticsResponseTime" + paceSection.index
                             label: qsTr("Response time")
                             value: root.seconds(paceSection.pace?.responseTime, qsTr("%1 s"), 1)
                         }
+                    }
+                }
+
+                Section {
+                    name: "sleepStatistics"
+                    title: qsTr("Average sleep interval")
+                    helpText: qsTr("How long the import slept after AI calls, for each finished photo or video. A video adds up the sleep after each of its frames, and parallel requests each count their own. Set the sleep interval in Settings → AI backends → Throttling. AI figures cover the last seven days.")
+
+                    Cell {
+                        objectName: "statisticsSleepTime"
+                        label: qsTr("Titles and descriptions")
+                        value: root.seconds(root.figures.sleepTime, qsTr("%1 s per item"), 1)
                     }
                 }
 
@@ -315,6 +339,7 @@ ScaffoldWindow {
                 Section {
                     name: "backendStatistics"
                     title: qsTr("Active AI backend")
+                    columns: 2
                     helpText: qsTr("Shows the newest request in progress, or the last one used. AI calls used and Call limit count metered calls only. Local AI calls are not counted.")
 
                     Cell {
@@ -343,6 +368,7 @@ ScaffoldWindow {
                         value: root.count(root.job?.calls?.used)
                     }
                     Cell {
+                        objectName: "statisticsCallLimit"
                         label: qsTr("Call limit")
                         value: root.count(root.job?.calls?.limit)
                     }

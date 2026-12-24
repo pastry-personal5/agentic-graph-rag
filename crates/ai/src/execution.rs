@@ -341,6 +341,15 @@ impl Provider for RunProvider<'_> {
             }),
         );
     }
+
+    fn slept(&self, lease: &Lease, attempt: &str, time: std::time::Duration) {
+        self.service.exchanges.event(
+            &self.context(lease, Some(attempt)),
+            &format!("slept:{attempt}"),
+            "slept",
+            &json!({"ms": time.as_millis() as u64}),
+        );
+    }
 }
 
 impl Service {
