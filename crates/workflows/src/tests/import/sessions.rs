@@ -191,6 +191,19 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
         "each batch keeps its own time"
     );
     assert_eq!(both[0].1, spent.unwrap() + both[3].1);
+    // An entry already in the library leaves the counts with its share of the time.
+    let reuse = |by: i64| {
+        library.fixture_rows(&format!(
+            "MATCH (r:AGRReceipt) WHERE r.key ENDS WITH ':second' SET r.reused = r.reused + {by} RETURN r.key"
+        ));
+    };
+    reuse(1);
+    let new = recent([0; 3]);
+    assert_eq!(new[3], (1, both[3].1 / 2));
+    assert_eq!(new[0], (3, spent.unwrap() + both[3].1 / 2));
+    reuse(1);
+    assert_eq!(recent([0; 3]), [timed; 4], "the batch has nothing new");
+    reuse(-2);
     library.fixture_rows(
         "MATCH (r:AGRReceipt) WHERE r.key ENDS WITH ':second' REMOVE r.committed_ms, r.took_ms RETURN r.key",
     );

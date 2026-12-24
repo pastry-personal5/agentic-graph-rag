@@ -698,9 +698,47 @@ impl Writable {
         })
     }
 
-    /// The time spent importing entries, if it was recorded from the start, and
-    /// the photos and videos still waiting for text.
-    pub fn import_effort(&self, job: &str) -> Result<(Option<u64>, u64), Failure> {
+    /// Record which entries still need text once they are imported. `media`
+    /// holds the position and digest of each distinct photo and video left.
+    // shortcut: previously removed items count too, filter them by their markers if estimates run high.
+    pub fn plan_text(
+        &self,
+        claim: &Claim,
+        session: &Session,
+        media: &[(u64, String)],
+    ) -> Result<(), ImportError> {
+        let store = self.store();
+        let mut described = HashSet::new();
+        // One reply holds at most 1 MiB.
+        for part in media.chunks(5000) {
+            for row in store.select(
+                "UNWIND $digests AS digest
+                 MATCH (m:AGRMedia {digest: digest}) WHERE m.described_input = digest
+                     AND (m.kind = 'photo' OR (m.current_title_id IS NOT NULL AND m.current_description_id IS NOT NULL))
+                 RETURN DISTINCT digest",
+                json!({"digests": part.iter().map(|(_, digest)| digest).collect::<Vec<_>>()}),
+            )? {
+                described.insert(row[0].as_str().ok_or(Failure::Protocol)?.to_owned());
+            }
+        }
+        let positions: Vec<_> = media
+            .iter()
+            .filter(|(_, digest)| !described.contains(digest))
+            .map(|(position, _)| position)
+            .collect();
+        let transaction = store.lock(&self.library_id)?;
+        jobs::require_running(&transaction, claim)?;
+        transaction.run(
+            "MATCH (i:AGRImport {id: $id}) SET i.text_positions = $positions",
+            json!({"id": session.id, "positions": positions}),
+        )?;
+        Ok(transaction.commit()?)
+    }
+
+    /// The time spent importing entries, if it was recorded from the start, the
+    /// photos and videos still waiting for text, and those not yet imported
+    /// that will need it, if the running import recorded them.
+    pub fn import_effort(&self, job: &str) -> Result<(Option<u64>, u64, Option<u64>), Failure> {
         let rows = self.store().select(
             "MATCH (j:AGRJob {id: $job, kind: 'import'})
              OPTIONAL MATCH (i:AGRImport {request_id: j.id})
@@ -708,23 +746,33 @@ impl Writable {
                  MATCH (t:AGRTask {job_id: j.id})
                  WHERE t.state IN ['ready', 'waiting', 'leased', 'sampling', 'framed'] AND t.parent IS NULL
                      AND t.category IN ['photo_description', 'video_description']
-             }",
+             }, size([position IN i.text_positions WHERE position >= i.cursor])",
             json!({"job": job}),
         )?;
-        rows.first().map_or(Ok((None, 0)), |row| {
-            Ok((row[0].as_u64(), row[1].as_u64().ok_or(Failure::Protocol)?))
+        rows.first().map_or(Ok((None, 0, None)), |row| {
+            Ok((
+                row[0].as_u64(),
+                row[1].as_u64().ok_or(Failure::Protocol)?,
+                row[2].as_u64(),
+            ))
         })
     }
 
-    /// The entries imported by the batches committed after each given time and
-    /// the time those batches took, then the same for the newest batch. Batches
-    /// from before this was recorded are left out.
+    /// The entries that weren't already in the library, from the batches
+    /// committed after each given time, and their share of the time those
+    /// batches took. Then the same for the newest batch with such entries.
+    /// Batches from before this was recorded are left out.
     pub fn recent_imports(&self, job: &str, since: [u64; 3]) -> Result<[(u64, u64); 4], Failure> {
         let rows = self.store().select(
             "MATCH (i:AGRImport {request_id: $job})
-             MATCH (r:AGRReceipt) WHERE r.key STARTS WITH i.id + ':' AND r.cursor > r.from AND r.took_ms IS NOT NULL
+             MATCH (r:AGRReceipt) WHERE r.key STARTS WITH i.id + ':' AND r.cursor > r.from
              WITH r ORDER BY r.cursor
-             WITH collect({at: r.committed_ms, entries: r.cursor - r.from, ms: r.took_ms}) AS batches
+             WITH collect({at: r.committed_ms, all: r.cursor - r.from, reused: r.reused, ms: r.took_ms}) AS batches
+             // Receipts hold totals, so each batch reused the difference.
+             WITH [n IN range(0, size(batches) - 1) | {at: batches[n].at, all: batches[n].all, ms: batches[n].ms,
+                 entries: batches[n].all - batches[n].reused + CASE n WHEN 0 THEN 0 ELSE batches[n - 1].reused END}] AS batches
+             WITH [b IN batches WHERE b.ms IS NOT NULL AND b.entries > 0 |
+                 {at: b.at, entries: b.entries, ms: b.ms * b.entries / b.all}] AS batches
              UNWIND [since IN $since | [b IN batches WHERE b.at > since]] + [batches[-1..]] AS counted
              RETURN reduce(n = 0, b IN counted | n + b.entries), reduce(ms = 0, b IN counted | ms + b.ms)",
             json!({"job": job, "since": since}),

@@ -68,6 +68,7 @@ fn import(
         // Finishing the session also settles the job, so this cannot be Running.
         return Err(Interruption::StaleCursor.into());
     };
+    attempt.plan_text(library)?;
     let progress = |attempt: &Attempt| {
         Some(Progress {
             cursor: attempt.session.progress.cursor,

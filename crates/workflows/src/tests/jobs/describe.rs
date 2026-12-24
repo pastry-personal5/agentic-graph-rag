@@ -572,6 +572,27 @@ fn original_source_jobs(provider: Option<fn(&Call) -> Reply>, check_labels: bool
             ),
             [[json!(1)]]
         );
+
+        // Of a described photo, a new one and its copy, one still needs text.
+        let again = inputs.0.join("again");
+        fs::create_dir_all(again.join(ENGLISH)).unwrap();
+        for (name, seed) in [("new.jpg", 55), ("new-copy.jpg", 55), ("old.jpg", 987654)] {
+            fs::write(again.join(ENGLISH).join(name), jpeg(seed)).unwrap();
+        }
+        fs::write(
+            again.join("account.yaml"),
+            "account: photos@example.invalid\n",
+        )
+        .unwrap();
+        let again = request("original-again", "photos@example.invalid", &again);
+        queue.start(&again).unwrap();
+        queue.run_next().unwrap();
+        let result = queue.store().job(&again.id).unwrap().unwrap();
+        assert_eq!((result.state, result.calls.described), (State::Done, 1));
+        let left = || services.library.import_effort(&again.id).unwrap().2;
+        assert_eq!(left(), Some(0));
+        fixture.query("MATCH (i:AGRImport {request_id: 'original-again'}) SET i.cursor = 0");
+        assert_eq!(left(), Some(1));
     }
 }
 

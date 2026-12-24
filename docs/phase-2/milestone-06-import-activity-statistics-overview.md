@@ -65,7 +65,8 @@ Gray section titles sit above cards with several cells in a row.
 | Active AI backend | Backend, Model, Reasoning effort, Status (Working or Idle), AI calls used, Call limit, with two cells to a row |
 
 - **Session** covers the whole import, including the runs before a stop. The 1-, 5- and 15-minute rows end now while the import runs, and otherwise when it ended, so a finished import always shows the same values. A period without finished work shows “Not recorded”.
-- **Pace (Latest)** shows the newest batch of entries, the photo or video of the newest AI response with all of its requests, and that response alone for the other two cells.
+- **Import speed and pace** count only the entries that weren’t already in the library, with their share of each batch’s time. A run or period in which every entry was already there shows “Not recorded”.
+- **Pace (Latest)** shows the newest batch with such entries, the photo or video of the newest AI response with all of its requests, and that response alone for the other two cells.
 - Batches imported before their times were saved don’t count toward the recent speeds or the latest import pace.
 - AI averages cover the requests still in the exchange log, which keeps seven days. A value without data shows “Not recorded”.
 - Input tokens cover the prompt text and image together, because backends report one total. Token values depend on the backend. Averages use only the requests that reported them. Bytes are available for every backend.
@@ -74,7 +75,7 @@ Gray section titles sit above cards with several cells in a row.
 - **Sleep.** The app sleeps only after AI calls, as set under **Throttling**. The speeds marked “without sleep” leave that time out. The others add the time in which the import only slept, with no request running. A period without work of its own still shows “Not recorded”. **Pace** leaves out sleep.
 - **Average sleep interval** divides all sleep of the import by its finished photos and videos. A video adds up the sleep after each of its frames, and parallel requests each count their own. It shows 0 when throttling is off.
 - Sleep is recorded from this change on. Values that need it show “Not recorded” for earlier imports, and for periods that began more than seven days ago. An earlier import that is resumed counts only its later sleep until its older requests leave the log.
-- **Estimated time remaining** covers the entries not yet imported and the items still waiting for text. It is marked as approximate, appears only while the import runs, and shows “Not recorded” until there is enough data.
+- **Estimated time remaining** covers the entries not yet imported and the photos and videos that still need text. It leaves out copies and items that already have text in the library. Previously removed items still count until the import reaches them. It is marked as approximate, appears only while the import runs, and shows “Not recorded” until there is enough data.
 - **AI calls used** and **Call limit** count metered calls only, as **AI Usage** does. A help text says that local AI calls are not counted.
 - **Time since start** includes time the import spent stopped.
 - **Active AI backend** shows the newest request in progress. When no request is running, it shows the last one used with the status Idle.

@@ -50,7 +50,7 @@ pub fn read(
     log: &mut Option<RequestLog>,
 ) -> Option<Statistics> {
     let library = &services.library;
-    let (importing_ms, waiting) = library.import_effort(&job.id).ok()?;
+    let (importing_ms, waiting, text_left) = library.import_effort(&job.id).ok()?;
     let running = job.state == State::Running;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -75,7 +75,13 @@ pub fn read(
         },
     };
     let progress = job.progress.unwrap_or_default();
-    let imported = (progress.cursor, importing_ms.unwrap_or(0));
+    // Entries already in the library need no text or sleep, so they would make
+    // the import look faster than it is.
+    let new = progress.cursor.saturating_sub(progress.totals.reused);
+    let imported = (
+        new,
+        importing_ms.unwrap_or(0) * new / progress.cursor.max(1),
+    );
     let described = (requests.items, requests.busy_ms);
     let [one_items, five_items, fifteen_items] = requests.recent;
     let periods = [
@@ -119,8 +125,7 @@ pub fn read(
                     Work {
                         processed: progress.cursor,
                         left: progress.total.saturating_sub(progress.cursor),
-                        described: job.calls.described,
-                        waiting,
+                        texts: text_left.map(|left| waiting + left),
                     },
                     importing_ms,
                     &requests,
@@ -165,8 +170,9 @@ fn per_second(counted: (u64, u64)) -> Option<f64> {
 struct Work {
     processed: u64,
     left: u64,
-    described: u64,
-    waiting: u64,
+    /// The photos and videos that still need text, imported or not. Items that
+    /// already have it in the library are left out.
+    texts: Option<u64>,
 }
 
 /// The entries left, plus the text that they and earlier entries still need.
@@ -179,11 +185,8 @@ fn remaining(
     if work.processed == 0 {
         return None;
     }
-    let processed = work.processed as f64;
-    let import = importing_ms? as f64 / processed * work.left as f64;
-    // Waiting items count too, or the first batches would look almost free.
-    let described_share = (work.described + work.waiting) as f64 / processed;
-    let items = work.waiting as f64 + work.left as f64 * described_share;
+    let import = importing_ms? as f64 / work.processed as f64 * work.left as f64;
+    let items = work.texts? as f64;
     if items == 0.0 {
         return Some(import as u64);
     }
@@ -253,29 +256,44 @@ mod tests {
             response_ms: Some(4000.0),
             ..Figures::default()
         };
-        let work = |processed, left, described, waiting| Work {
+        let work = |processed, left, texts| Work {
             processed,
             left,
-            described,
-            waiting,
+            texts: Some(texts),
         };
         let estimate = |work, throttle| remaining(work, Some(1000), &requests, throttle);
         // 50 entries at 10 ms, and 25 more items at 2 s each.
-        let half = || work(100, 50, 50, 0);
+        let half = || work(100, 50, 25);
         assert_eq!(estimate(half(), Throttle::Off), Some(50_500));
         assert_eq!(estimate(half(), Throttle::Seconds(4)), Some(100_500));
         assert_eq!(estimate(half(), Throttle::Auto), Some(75_500));
         // The last batch still waits for text.
-        assert_eq!(estimate(work(100, 0, 80, 20), Throttle::Off), Some(40_000));
-        assert_eq!(estimate(work(100, 0, 100, 0), Throttle::Off), Some(0));
+        assert_eq!(estimate(work(100, 0, 20), Throttle::Off), Some(40_000));
+        assert_eq!(estimate(work(100, 0, 0), Throttle::Off), Some(0));
         // Nothing to base an estimate on.
-        assert_eq!(estimate(work(0, 100, 0, 0), Throttle::Off), None);
+        assert_eq!(estimate(work(0, 100, 0), Throttle::Off), None);
         let none = Figures::default();
-        let first = || work(50, 50, 0, 50);
+        let first = || work(50, 50, 50);
         assert_eq!(remaining(first(), Some(1000), &none, Throttle::Off), None);
         assert_eq!(remaining(half(), None, &requests, Throttle::Off), None);
-        // Without an AI backend only the entries count.
-        let plain = work(100, 50, 0, 0);
+        let unknown = Work {
+            texts: None,
+            ..half()
+        };
+        assert_eq!(estimate(unknown, Throttle::Off), None);
+        // 1,400 of 1,450 entries were already in the library, but the rest are
+        // new: 942 entries at 10 ms, and 950 items at 2 s each and 4 s of sleep.
+        assert_eq!(
+            remaining(
+                work(1450, 942, 950),
+                Some(14_500),
+                &requests,
+                Throttle::Seconds(4)
+            ),
+            Some(3_809_420)
+        );
+        // Without an AI backend, or with text for every entry, only the entries count.
+        let plain = work(100, 50, 0);
         assert_eq!(
             remaining(plain, Some(1000), &none, Throttle::Off),
             Some(500)

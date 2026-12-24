@@ -10,7 +10,13 @@ use agr_domain::{
 };
 use agr_library::{Batch, ImportError, Outcome, Prepared, Session, Writable};
 use agr_takeout::source::{CopyError, Item, Limits, Selection, Source, Work};
-use std::{collections::HashMap, fs::File, io::Read, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::Read,
+    sync::Arc,
+    time::Instant,
+};
 
 pub const MAX_BATCH_ENTRIES: u64 = 50;
 const MAX_BATCH_BYTES: u64 = 512 << 20;
@@ -119,6 +125,25 @@ fn attempt(
 }
 
 impl Attempt {
+    /// Record which photos and videos left in this import still need text.
+    pub fn plan_text(&self, library: &Writable) -> Result<(), ImportError> {
+        let mut seen = HashSet::new();
+        let media: Vec<_> = (0..)
+            .zip(&self.source.work)
+            .filter_map(|(position, work)| match &work.item {
+                // A copy of an earlier file shares its text.
+                Item::Media { digest, .. } if seen.insert(digest.0) => {
+                    Some((position, digest.to_string()))
+                }
+                _ => None,
+            })
+            .filter(|(position, _)| {
+                library.ai.is_some() && *position >= self.session.progress.cursor
+            })
+            .collect();
+        library.plan_text(&self.claim, &self.session, &media)
+    }
+
     /// Commit up to `entries` positions from `cursor`. Repeating a key with the
     /// same work returns its stored receipt.
     pub fn run_batch(

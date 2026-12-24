@@ -176,7 +176,7 @@ ScaffoldWindow {
                 Section {
                     name: "importStatistics"
                     title: qsTr("Import")
-                    helpText: qsTr("Time since start includes time the import spent stopped. The estimated time remaining is approximate. It covers the entries not yet imported and the items still waiting for a title and description.")
+                    helpText: qsTr("Time since start includes time the import spent stopped. The estimated time remaining is approximate. It covers the entries not yet imported and the items that still need a title and description. Items that already have them in the library are left out.")
 
                     Cell {
                         objectName: "statisticsProcessed"
@@ -232,7 +232,7 @@ ScaffoldWindow {
 
                         name: "speedStatistics" + index
                         title: modelData
-                        helpText: index > 0 ? "" : qsTr("Session covers the whole import. The other rows cover its last 1, 5 and 15 minutes, up to now or to when it ended. Import counts entries over the time spent importing them. Titles and descriptions counts finished items over the time at least one AI request was running. Both also count the time the import only slept after AI calls, except where marked “without sleep”. Sleep that wasn’t recorded shows “Not recorded”. AI figures cover the last seven days.")
+                        helpText: index > 0 ? "" : qsTr("Session covers the whole import. The other rows cover its last 1, 5 and 15 minutes, up to now or to when it ended. Import counts entries that weren’t already in the library, over their share of the import time. Titles and descriptions counts finished items over the time at least one AI request was running. Both also count the time the import only slept after AI calls, except where marked “without sleep”. Sleep that wasn’t recorded shows “Not recorded”. AI figures cover the last seven days.")
 
                         Cell {
                             objectName: "statisticsImportSpeed" + speedSection.index
@@ -269,8 +269,8 @@ ScaffoldWindow {
                         name: "paceStatistics" + index
                         title: modelData
                         helpText: index === 0
-                            ? qsTr("The average time for one entry and for one photo or video, without sleep. Requests that run at the same time make the time per item shorter than the response time. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
-                            : qsTr("Import shows the newest batch of entries. Titles and descriptions shows the photo or video of the newest AI response, with all of its requests. Output tokens per second and Response time show that response alone.")
+                            ? qsTr("The average time for one entry that wasn’t already in the library and for one photo or video, without sleep. Requests that run at the same time make the time per item shorter than the response time. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
+                            : qsTr("Import shows the newest batch with entries that weren’t already in the library. Titles and descriptions shows the photo or video of the newest AI response, with all of its requests. Output tokens per second and Response time show that response alone.")
 
                         Cell {
                             objectName: "statisticsEntryTime" + paceSection.index
