@@ -559,6 +559,13 @@ mod tests {
         preferences.assign(Task::PhotoDescription, "local");
         preferences.set_model(Task::PhotoDescription, "Qwen4-35B:preset", None);
         preferences.set_effort(Task::PhotoDescription, Effort::High);
+        let mut thinking = Backend::new("thinking".into(), Kind::Omlx);
+        thinking.alias = "thinking".into();
+        thinking.think = true;
+        preferences.put_backend(thinking);
+        preferences.assign(Task::VideoDescription, "thinking");
+        preferences.set_model(Task::VideoDescription, "Qwen4-35B:preset", None);
+        preferences.set_effort(Task::VideoDescription, Effort::Low);
         write(&path, &preferences, MIGRATIONS).unwrap();
         sql(
             &path,
@@ -571,6 +578,11 @@ mod tests {
         assert!(!profile.think);
         assert_eq!(profile.effort, Some(Effort::High));
         assert_eq!(profile.effort_explicit, Some(false));
+        let video = candidate(&migrated, Task::VideoDescription).unwrap();
+        assert!(video.think);
+        assert_eq!(video.effort, Some(Effort::Low));
+        assert_eq!(video.effort_explicit, Some(false));
+        assert_eq!(migrated.assignment(Task::Answer), Default::default());
         migrated.set_effort(Task::PhotoDescription, Effort::Off);
         write(&path, &migrated, MIGRATIONS).unwrap();
         assert_eq!(read(&path, MIGRATIONS), Ok(migrated));

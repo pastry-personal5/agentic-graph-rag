@@ -85,10 +85,8 @@ pub struct ModelDescriptor {
 
 impl ModelDescriptor {
     pub fn efforts_for(&self, task: Task) -> &[Effort] {
-        if matches!(
-            task,
-            Task::PhotoDescription | Task::VideoDescription | Task::BuildTriples
-        ) && let Some(local) = &self.local_efforts
+        if task.ollama_local()
+            && let Some(local) = &self.local_efforts
         {
             local
         } else {
@@ -146,6 +144,11 @@ impl Task {
 
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|task| task.id() == id)
+    }
+
+    /// Whether Ollama runs the task on its local-only request path.
+    pub fn ollama_local(self) -> bool {
+        self != Task::Answer
     }
 
     /// Access the task needs. No task in the catalog needs any.

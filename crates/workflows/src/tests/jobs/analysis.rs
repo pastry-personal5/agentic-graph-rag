@@ -249,6 +249,11 @@ fn disposable_neo4j_analyzes_photos() {
         ),
         [[json!(1)]]
     );
+    // These replies carry no connector version, so none is recorded.
+    assert_eq!(
+        fixture.query("MATCH (c:AGRClaim {origin: 'ai'}) RETURN DISTINCT c.connector_version"),
+        [[json!(null)]]
+    );
     // Read the actual published Analyze claims through Ask's scoped executor.
     let db = fixture.browse(1);
     let plan = agr_domain::ask::Plan::parse(r#"{"operation":"count","claims":[{"predicate":"depicts","kind":"thing","value":"kayak"}]}"#).unwrap();

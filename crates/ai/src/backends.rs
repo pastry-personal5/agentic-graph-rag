@@ -472,14 +472,7 @@ fn options(
 }
 
 fn uses_local_ollama(backend: &Backend, task: Task) -> bool {
-    backend.kind == Kind::Ollama
-        && matches!(
-            task,
-            Task::PhotoDescription
-                | Task::VideoDescription
-                | Task::BuildTriples
-                | Task::ReviewTriples
-        )
+    backend.kind == Kind::Ollama && task.ollama_local()
 }
 
 pub fn task_options(
@@ -938,6 +931,74 @@ mod tests {
                 panic!("{:?}", shape.options)
             };
             assert_eq!((options.num_ctx, options.prediction_limit), (16384, limit));
+        }
+    }
+
+    /// Answers `/api/show` with other thinking values for the local-only form.
+    fn thinking_server() -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let (mut request, mut buffer) = (String::new(), [0; 1024]);
+                while !request.ends_with('}') {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                }
+                assert!(request.starts_with("POST /api/show "));
+                let (_, body) = request.split_once("\r\n\r\n").unwrap();
+                let body: serde_json::Value = serde_json::from_str(body).unwrap();
+                let (status, reply) = match body["model"].as_str().unwrap() {
+                    "vision" => ("200 OK", r#"{"thinking":{"values":[true,false,"deep"]}}"#),
+                    "vision:local" => ("200 OK", r#"{"thinking":{"values":[false]}}"#),
+                    "plain" => ("200 OK", "{}"),
+                    _ => ("404 Not Found", r#"{"error":"missing"}"#),
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                )
+                .unwrap();
+            }
+        });
+        format!("http://{address}")
+    }
+
+    #[test]
+    fn ollama_offers_each_task_the_efforts_its_support_check_accepts() {
+        let mut row = Backend::new("local".into(), Kind::Ollama);
+        row.endpoint = thinking_server();
+        let listed = ollama_efforts(&row, "vision", false);
+        let local = ollama_efforts(&row, "vision", true);
+        assert_eq!(
+            listed,
+            [Effort::Off, Effort::On, Effort::Named("deep".into())]
+        );
+        assert_eq!(local, [Effort::Off]);
+        for model in ["plain", "missing"] {
+            assert!(ollama_efforts(&row, model, false).is_empty(), "{model}");
+        }
+        assert!(ollama_efforts(&row, "vision:cloud", true).is_empty());
+
+        let model = ModelDescriptor {
+            id: "vision".into(),
+            display_name: None,
+            efforts: listed,
+            local_efforts: Some(local),
+            default_effort: None,
+        };
+        for task in Task::ALL {
+            assert_eq!(
+                model.efforts_for(task),
+                ollama_efforts(&row, "vision", uses_local_ollama(&row, task)),
+                "{task:?}"
+            );
         }
     }
 

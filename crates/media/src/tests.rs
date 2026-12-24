@@ -264,14 +264,17 @@ fn describe_uses_the_same_long_edge_across_backends_and_preserves_the_omlx_budge
         (2181, 96),
         (4360, 2180),
         (2180, 4360),
+        (3000, 3000),
+        (4360, 1),
     ] {
         fs::write(&source, noisy_bitmap(width, height)).unwrap();
         let photo = render(&source, &formats, Kind::Omlx).unwrap();
         let longest = width.max(height) as usize;
-        assert_eq!(
-            photo.dimensions.into_iter().max().unwrap(),
-            longest.min(PHOTO_SIDE)
-        );
+        let scaled = |side: u32| {
+            let scale = longest.min(PHOTO_SIDE) as f64 / longest as f64;
+            ((f64::from(side) * scale).round() as usize).max(1)
+        };
+        assert_eq!(photo.dimensions, [scaled(width), scaled(height)]);
         assert!(photo.bytes.len() <= OMLX_PHOTO_BYTES);
         let ordinary = render(&source, &formats, Kind::Ollama).unwrap();
         assert!(ordinary.dimensions.into_iter().max().unwrap() <= longest.min(PHOTO_SIDE));
@@ -292,6 +295,52 @@ fn describe_keeps_the_displayed_shape_of_non_square_pixels() {
     let [width, height] = photo.dimensions;
     assert_eq!(height, PHOTO_SIDE);
     assert!((1569..=1573).contains(&width), "{width}");
+}
+
+#[test]
+fn describe_turns_a_mirrored_photo_the_right_way_round() {
+    let directory = TempDirectory::new();
+    let source = directory.0.join("mirrored.tiff");
+    let row: Vec<u8> = (0..8).flat_map(|x| [x * 30, 255 - x * 30, 0]).collect();
+    let mirrored: Vec<u8> = row.chunks(3).rev().flatten().copied().collect();
+    let rendered = |pixels: &[u8], orientation| {
+        fs::write(&source, tiff_row(pixels, orientation)).unwrap();
+        render(&source, &[PhotoFormat::Png], Kind::Omlx).unwrap()
+    };
+    let upright = rendered(&row, 1);
+    assert_eq!(upright.dimensions, [8, 1]);
+    assert_ne!(rendered(&mirrored, 1).bytes, upright.bytes);
+    assert_eq!(rendered(&mirrored, 2).bytes, upright.bytes);
+}
+
+/// An uncompressed RGB TIFF with one row of pixels.
+fn tiff_row(pixels: &[u8], orientation: u32) -> Vec<u8> {
+    let length = pixels.len() as u32;
+    let tags = [
+        (256u16, 4u16, 1u32, length / 3), // Width
+        (257, 4, 1, 1),                   // Height
+        (258, 3, 3, 134),                 // Bits per sample, stored after the tags
+        (259, 3, 1, 1),                   // No compression
+        (262, 3, 1, 2),                   // RGB
+        (273, 4, 1, 140),                 // Pixel offset
+        (274, 3, 1, orientation),
+        (277, 3, 1, 3), // Samples per pixel
+        (278, 4, 1, 1), // Rows per strip
+        (279, 4, 1, length),
+    ];
+    let mut file = b"II*\0\x08\0\0\0".to_vec();
+    file.extend((tags.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in tags {
+        file.extend(tag.to_le_bytes());
+        file.extend(kind.to_le_bytes());
+        file.extend(count.to_le_bytes());
+        file.extend(value.to_le_bytes());
+    }
+    file.extend([0; 4]);
+    file.extend([8, 0, 8, 0, 8, 0]);
+    assert_eq!(file.len(), 140);
+    file.extend(pixels);
+    file
 }
 
 // A deterministic 24-bit BMP with enough color variation to exceed the standard PNG budget.

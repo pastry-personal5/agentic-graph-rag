@@ -998,6 +998,37 @@ impl Service {
 mod review_tests;
 
 #[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn frozen_profiles_keep_their_text_and_reject_unknown_contracts() {
+        let original = json!({
+            "task": "photo_description", "backend": "local", "revision": 3,
+            "kind": Kind::Omlx.code(), "home": "", "endpoint": "http://127.0.0.1:8196",
+            "think": false, "model": "Qwen4-35B:preset", "effort": "high",
+            "read_files": false, "run_commands": false,
+        });
+        let profile = decode(&original.to_string()).unwrap();
+        assert_eq!(profile.effort_explicit, None);
+        assert_eq!(encode(&profile), original.to_string());
+
+        let mut current = original;
+        current["version"] = json!(1);
+        assert_eq!(decode(&current.to_string()), None, "missing explicit flag");
+        current["effort_explicit"] = json!(true);
+        let profile = decode(&current.to_string()).unwrap();
+        assert_eq!(profile.effort_explicit, Some(true));
+        assert_eq!(decode(&encode(&profile)), Some(profile));
+        for (key, value) in [("version", json!(2)), ("effort", json!("loud"))] {
+            let mut invalid = current.clone();
+            invalid[key] = value;
+            assert_eq!(decode(&invalid.to_string()), None, "{key}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod ask_tests {
     use super::*;
     use agr_platform::testing::TempDirectory;

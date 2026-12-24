@@ -866,10 +866,7 @@ fn publish_findings(
     args["backend"] = answer["backend"].clone();
     args["model"] = answer["model"].clone();
     args["provider_version"] = answer["provider_version"].clone();
-    args["connector_version"] = answer
-        .get("connector_version")
-        .cloned()
-        .unwrap_or(json!("5.4.0"));
+    args["connector_version"] = answer["connector_version"].clone();
     args["profile_digest"] = json!(Digest::of(input.profile.as_bytes()).to_string());
     args["now"] = json!(jobs::now_ms());
     args["prompt_version"] = json!(analysis::PROMPT.version);

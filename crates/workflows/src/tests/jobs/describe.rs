@@ -52,9 +52,22 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
     let answer_other = jobs.reserve(other, true, 5).unwrap().unwrap();
     jobs.settle(
         &answer_other.id,
-        Some(r#"{"title":"A cup","description":"Tea in a cup","language":"en"}"#),
+        Some(
+            r#"{"title":"A cup","description":"Tea in a cup","language":"en",
+                "preparation_version":3,"connector_version":"6.0.0"}"#,
+        ),
     )
     .unwrap();
+    // The app restarts as a newer version before it publishes the reply.
+    jobs.recover(true).unwrap();
+    let stopped = jobs.job(&claim.job_id).unwrap().unwrap();
+    jobs.apply(&claim.job_id, stopped.generation, &Event::Resume)
+        .unwrap();
+    let resumed = jobs.claim().unwrap().unwrap().claim();
+    let leases = jobs.lease(&resumed, 10).unwrap();
+    assert_eq!(leases.len(), 1);
+    let other = &leases[0];
+    assert_eq!(other.held.as_deref(), Some(answer_other.id.as_str()));
     FAULT.set(Some(Fault::CommitReplyLost));
     assert_eq!(
         jobs.publish(other, &answer_other.id),
@@ -65,7 +78,8 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
         fixture.query(
             "MATCH (g:AGRGeneratedText)-[:AGR_TEXT_OF]->(m:AGRMedia {id:'pair-item'})
         RETURN g.kind, g.text, g.source_digest, g.language,
-            g.id IN [m.current_title_id, m.current_description_id] ORDER BY g.kind"
+            g.id IN [m.current_title_id, m.current_description_id],
+            g.preparation_version, g.connector_version ORDER BY g.kind"
         ),
         [
             [
@@ -73,14 +87,18 @@ fn photo_pair(fixture: &FixtureLibrary, library: &Arc<Writable>) {
                 json!("Tea in a cup"),
                 json!("pair-digest"),
                 json!("en"),
-                json!(true)
+                json!(true),
+                json!(3),
+                json!("6.0.0")
             ],
             [
                 json!("photo_title"),
                 json!("A cup"),
                 json!("pair-digest"),
                 json!("en"),
-                json!(true)
+                json!(true),
+                json!(3),
+                json!("6.0.0")
             ]
         ]
     );

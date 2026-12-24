@@ -417,6 +417,23 @@ mod tests {
     }
 
     #[test]
+    fn counts_the_describe_categories_that_may_be_metered() {
+        let both = [Task::PhotoDescription, Task::VideoDescription];
+        let mut preferences = Preferences::default();
+        preferences.put_backend(codex("a", "main"));
+        preferences.put_backend(Backend::new("local".into(), Kind::Omlx));
+        assert_eq!(metered_categories(&preferences, &both), 2, "no backend yet");
+        for task in both {
+            preferences.assign(task, "local");
+            preferences.set_model(task, "vision", None);
+        }
+        assert_eq!(metered_categories(&preferences, &both), 0);
+        preferences.assign(Task::VideoDescription, "a");
+        preferences.set_model(Task::VideoDescription, "gpt-5.6-luna", None);
+        assert_eq!(metered_categories(&preferences, &both), 1);
+    }
+
+    #[test]
     fn resolves_each_task_to_its_assigned_profile() {
         let mut preferences = Preferences::default();
         preferences.put_backend(codex("a", "main"));
