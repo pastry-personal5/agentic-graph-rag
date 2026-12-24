@@ -103,6 +103,14 @@ fn name(text: &str) -> bool {
         && !text.chars().any(char::is_control)
 }
 
+/// "Game Boy" and "iPhone", but not "museum in Paris". Scripts without letter
+/// case give no hint, so their names pass.
+fn proper(name: &str) -> bool {
+    let first = name.split_whitespace().next().unwrap_or_default();
+    first.chars().any(|c| c.is_uppercase() || c.is_numeric())
+        || !first.chars().any(char::is_lowercase)
+}
+
 /// Whole-word mentions, ignoring case and the style of apostrophes.
 fn mentions(text: &str, value: &str) -> Vec<(usize, usize)> {
     occurrences_by(text, value, fold)
@@ -126,15 +134,43 @@ fn passage(text: &str, subject: &str, value: &str) -> Result<(usize, usize), &'s
         .map(|(subject, value)| (subject.0.min(value.0), subject.1.max(value.1)))
         .min_by_key(|(start, end)| end - start)
         .ok_or("web_value")
+        .and_then(|(start, end)| {
+            one_sentence(&text[start..end])
+                .then_some((start, end))
+                .ok_or("web_sentence")
+        })
+}
+
+/// Names in separate sentences are often about different things. A full stop
+/// after a short word, as in "St. Paul" or "U.S. state", ends nothing.
+fn one_sentence(text: &str) -> bool {
+    !text.char_indices().any(|(at, mark)| {
+        let space = text[at + mark.len_utf8()..].starts_with(char::is_whitespace);
+        match mark {
+            '。' | '！' | '？' | '\n' => true,
+            '!' | '?' => space,
+            '.' if space => {
+                let word = text[..at]
+                    .split_whitespace()
+                    .next_back()
+                    .unwrap_or_default();
+                let short = word.len() <= 3 || word.contains('.');
+                !(short && word.chars().all(|c| c.is_ascii_alphabetic() || c == '.'))
+            }
+            _ => false,
+        }
+    })
 }
 
 /// Combine a reading reply with the verified `findings` of the same item. An
-/// invalid entry is dropped, because this step has no repair.
+/// invalid entry is dropped, because this step has no repair. `asked` holds the term
+/// and question of each lookup.
 pub fn read(
     reply: &str,
     inputs: &[Evidence],
     findings: Vec<Value>,
     pages: &[Page],
+    asked: &[(&str, Question)],
 ) -> Result<Read, Rejection> {
     if reply.len() > MAX_REPLY_BYTES {
         return Err("reply_too_large".into());
@@ -159,7 +195,7 @@ pub fn read(
         .filter(named)
         .chain(claims.iter().filter(|c| !named(c)));
     for claim in ordered {
-        match link(claim, inputs, &read.findings, pages) {
+        match link(claim, inputs, &read.findings, pages, asked) {
             Ok(finding) => {
                 if let Some(subject) = finding["subject_finding"].as_u64() {
                     let subject = &mut read.findings[subject as usize];
@@ -219,6 +255,7 @@ fn link(
     inputs: &[Evidence],
     findings: &[Value],
     pages: &[Page],
+    asked: &[(&str, Question)],
 ) -> Result<Value, &'static str> {
     keys(
         claim,
@@ -245,6 +282,10 @@ fn link(
     if fold(about) == fold(value) {
         return Err("web_same_value");
     }
+    let was_asked = |question| {
+        let mut terms = asked.iter().filter(|(_, asked)| *asked == question);
+        terms.any(|(term, _)| fold(term) == fold(about))
+    };
     let known = subject(about, findings);
     let naming = predicate == "depicts";
     let (evidence, known) = match known {
@@ -254,8 +295,18 @@ fn link(
             if !findings[known]["web"].is_null() && predicate != "made_by" {
                 return Err("web_unsupported_subject");
             }
+            // A page about a building names many things that didn't make it.
+            if predicate == "made_by"
+                && findings[known]["web"].is_null()
+                && !was_asked(Question::Identify)
+                && !was_asked(Question::Maker)
+            {
+                return Err("web_no_maker_asked");
+            }
             (findings[known]["evidence"][0].clone(), Some(known))
         }
+        _ if naming && !was_asked(Question::Identify) => return Err("web_not_a_label"),
+        _ if naming && !proper(value) => return Err("web_not_a_name"),
         _ if naming => (Value::Null, None),
         _ => return Err("web_unsupported_subject"),
     };
@@ -446,9 +497,16 @@ mod tests {
         ]))
     }
 
+    const ASKED: &[(&str, Question)] = &[
+        ("DMG-01", Question::Identify),
+        ("Kodak", Question::Identify),
+        ("Kodak", Question::Maker),
+        ("Musée d’Orsay", Question::Place),
+    ];
+
     fn read_one(claim: Value, excerpt: &str) -> Read {
         let reply = json!({"claims": [claim], "notes": []}).to_string();
-        read(&reply, &inputs(), supported(), &[page(excerpt)]).unwrap()
+        read(&reply, &inputs(), supported(), &[page(excerpt)], ASKED).unwrap()
     }
 
     #[test]
@@ -510,7 +568,7 @@ mod tests {
         ];
         // The order of the reply doesn't matter.
         let reply = json!({"claims": [maker, name], "notes": []}).to_string();
-        let result = read(&reply, &inputs(), supported(), &pages).unwrap();
+        let result = read(&reply, &inputs(), supported(), &pages, ASKED).unwrap();
         assert!(result.rejected.is_empty(), "{:?}", result.rejected);
         let (name, maker) = (&result.findings[4], &result.findings[5]);
         assert_eq!(
@@ -532,8 +590,80 @@ mod tests {
         // Without its name, the maker has no subject.
         let reply = json!({"claims": [{"predicate": "made_by", "type": "thing",
             "subject": "Game Boy", "value": "Nintendo", "excerpt": 1}], "notes": []});
-        let result = read(&reply.to_string(), &inputs(), supported(), &pages).unwrap();
+        let result = read(&reply.to_string(), &inputs(), supported(), &pages, ASKED).unwrap();
         assert_eq!(result.rejected, ["web_unsupported_subject"]);
+    }
+
+    #[test]
+    fn only_a_looked_up_label_gains_a_confirmed_name() {
+        for (subject, value, excerpt, rule) in [
+            ("DMG-01", "iPhone", "The DMG-01 is not an iPhone.", None),
+            ("DMG-01", "3DS", "The DMG-01 is older than the 3DS.", None),
+            ("DMG-01", "게임보이", "게임보이 (DMG-01)", None),
+            (
+                "DMG-01",
+                "handheld console",
+                "The DMG-01 is a handheld console.",
+                Some("web_not_a_name"),
+            ),
+            // This name was looked up for its place.
+            (
+                "Musée d’Orsay",
+                "Orsay Museum",
+                "Musée d'Orsay (Orsay Museum)",
+                Some("web_not_a_label"),
+            ),
+        ] {
+            let claim = json!({"predicate": "depicts", "type": "thing", "subject": subject,
+                "value": value, "excerpt": 0});
+            let result = read_one(claim, excerpt);
+            assert_eq!(result.rejected.first().copied(), rule, "{excerpt}");
+            assert_eq!(result.findings.len(), 4 + usize::from(rule.is_none()));
+        }
+    }
+
+    #[test]
+    fn a_maker_is_saved_only_when_a_lookup_asked_what_the_thing_is_or_who_makes_it() {
+        for (subject, value, excerpt, rule) in [
+            ("DMG-01", "Nintendo", "The DMG-01 by Nintendo.", None),
+            (
+                "Musée d'Orsay",
+                "France",
+                "Musée d'Orsay is a museum in Paris, France.",
+                Some("web_no_maker_asked"),
+            ),
+        ] {
+            let claim = json!({"predicate": "made_by", "type": "thing", "subject": subject,
+                "value": value, "excerpt": 0});
+            let result = read_one(claim, excerpt);
+            assert_eq!(result.rejected.first().copied(), rule, "{excerpt}");
+        }
+    }
+
+    #[test]
+    fn the_subject_and_the_value_share_a_sentence() {
+        for (excerpt, accepted) in [
+            (
+                "The Musée d'Orsay is in St. Paul in the U.S. state of Ohio, near Paris.",
+                true,
+            ),
+            ("The Musée d'Orsay is a museum. Paris has others.", false),
+            ("The Musée d'Orsay opened in 1986. It is in Paris.", false),
+            ("Is it the Musée d'Orsay? Paris has others.", false),
+            ("Musée d'Orsay 미술관이 있다. Paris 근처이다.", false),
+            ("Musée d'Orsay是美术馆。Paris很大。", false),
+            ("The Musée d'Orsay\nParis", false),
+            // A later mention can still support it.
+            (
+                "The Musée d'Orsay is old. Paris loves the Musée d'Orsay.",
+                true,
+            ),
+        ] {
+            let claim = json!({"predicate": "located_in", "type": "place", "subject": "Musée d'Orsay",
+                "value": "Paris", "excerpt": 0});
+            let rejected: &[&str] = if accepted { &[] } else { &["web_sentence"] };
+            assert_eq!(read_one(claim, excerpt).rejected, rejected, "{excerpt}");
+        }
     }
 
     #[test]
@@ -586,6 +716,7 @@ mod tests {
             &inputs(),
             findings.clone(),
             &[page(text)],
+            &[("Alex Lee", Question::Identify)],
         )
         .unwrap();
         assert_eq!(result.rejected, ["web_person", "web_person"]);
@@ -642,7 +773,7 @@ mod tests {
             assert_eq!(base.len(), 1, "{own}");
             let reply = json!({"claims": [{"predicate": "located_in", "type": "place",
                 "subject": subject, "value": value, "excerpt": 0}], "notes": []});
-            let result = read(&reply.to_string(), &inputs, base, &[page(excerpt)]).unwrap();
+            let result = read(&reply.to_string(), &inputs, base, &[page(excerpt)], &[]).unwrap();
             assert_eq!(
                 result.rejected.is_empty(),
                 accepted,
@@ -662,7 +793,14 @@ mod tests {
         let note = |quote: &str| json!({"subject": "Musée d'Orsay", "excerpt": 0, "quote": quote});
         let reply = json!({"claims": [place("Paris"), place("France"), place("Musée d’Orsay")],
             "notes": [note("It opened in 1987."), note("It opened in 1986."), note("in Paris")]});
-        let result = read(&reply.to_string(), &inputs(), supported(), &[page(text)]).unwrap();
+        let result = read(
+            &reply.to_string(),
+            &inputs(),
+            supported(),
+            &[page(text)],
+            &[],
+        )
+        .unwrap();
         assert_eq!(result.findings.len(), 5);
         assert_eq!(
             result.rejected,
@@ -685,6 +823,7 @@ mod tests {
             &inputs(),
             supported(),
             &[page("It opened in 1986.")],
+            &[],
         );
         assert_eq!(result.unwrap().rejected, ["web_subject"]);
     }
@@ -711,7 +850,7 @@ mod tests {
         claims.push(good);
         let reply = json!({"claims": claims, "notes": [3]}).to_string();
         let pages = [page("The Musée d'Orsay is in Paris.")];
-        let result = read(&reply, &inputs(), supported(), &pages).unwrap();
+        let result = read(&reply, &inputs(), supported(), &pages, ASKED).unwrap();
         assert_eq!(result.findings.len(), 5);
         assert_eq!(result.rejected.len(), bad.len() + 1);
         for reply in [
@@ -722,12 +861,12 @@ mod tests {
             r#"{"claims":[],"notes":[],"x":1}"#,
         ] {
             assert!(
-                read(reply, &inputs(), supported(), &pages).is_err(),
+                read(reply, &inputs(), supported(), &pages, &[]).is_err(),
                 "{reply}"
             );
         }
         let many = json!({"claims": vec![1; MAX_CLAIMS + 1], "notes": []}).to_string();
-        assert!(read(&many, &inputs(), supported(), &pages).is_err());
+        assert!(read(&many, &inputs(), supported(), &pages, &[]).is_err());
     }
 
     fn lookup(input: usize, term: &str, context: Option<&str>) -> Value {

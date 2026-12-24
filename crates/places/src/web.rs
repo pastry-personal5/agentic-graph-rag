@@ -135,8 +135,27 @@ impl Client {
             (Source::Tavily, 432 | 433) => return Err(Problem::Exhausted),
             _ => None,
         };
-        pages.ok_or(Problem::Unavailable)
+        let mut pages = pages.ok_or(Problem::Unavailable)?;
+        if source == Source::Wikipedia && several_meanings(&search.term, &pages) {
+            pages.clear();
+        }
+        Ok(pages)
     }
+}
+
+/// Wikipedia qualifies a title, as in "Springfield, Ohio" or "Mercury (planet)",
+/// when the plain name could mean something else. Then a search can't tell which
+/// one the photo shows, unless a name of several words has a page of its own.
+fn several_meanings(term: &str, pages: &[Page]) -> bool {
+    let fold = |text: &str| text.replace('’', "'").to_lowercase();
+    let term = fold(term);
+    let titles: Vec<_> = pages.iter().map(|page| fold(&page.title)).collect();
+    let qualified = titles.iter().any(|title| {
+        title
+            .strip_prefix(&term)
+            .is_some_and(|rest| rest.starts_with(" (") || rest.starts_with(", "))
+    });
+    qualified && !(term.contains(' ') && titles.contains(&term))
 }
 
 /// The usable results of a reply, or `None` when it can't be read.
@@ -338,6 +357,50 @@ mod tests {
         assert_eq!(titles, [("First", "One."), ("Second", "Two.")]);
         let none = answered(200, None, r#"{"batchcomplete":""}"#);
         assert_eq!(none.search(Source::Wikipedia, &poster()), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_name_that_wikipedia_must_qualify_has_no_answer() {
+        let ask = |term: &str, titles: &[&str]| {
+            let pages: serde_json::Map<_, _> = titles
+                .iter()
+                .enumerate()
+                .map(|(i, title)| {
+                    let page = json!({"index": i, "title": title, "extract": "Text.",
+                        "fullurl": "https://en.wikipedia.org/wiki/Page"});
+                    (i.to_string(), page)
+                })
+                .collect();
+            let body = json!({"batchcomplete": "", "query": {"pages": pages}}).to_string();
+            let search = Search {
+                term: term.into(),
+                context: None,
+                question: Question::Place,
+            };
+            let client = answered(200, None, body);
+            client.search(Source::Wikipedia, &search).unwrap().len()
+        };
+        let stations = [
+            "Union Station",
+            "Quay station (Illinois)",
+            "Eugene station (Amtrak)",
+        ];
+        assert_eq!(ask("Quay station", &stations), 0);
+        assert_eq!(ask("quay", &["Quay, Ohio", "Dusty Quay"]), 0);
+        // A single word is often shared, even when one meaning has the plain title.
+        let orsay = ["Musée d'Orsay", "Orsay", "Orsay, Inner Hebrides"];
+        assert_eq!(ask("Orsay", &orsay), 0);
+        assert_eq!(ask("Orsay", &orsay[..2]), 2);
+        assert_eq!(ask("CN Tower", &["CN Tower", "CN Tower (Edmonton)"]), 2);
+        assert_eq!(
+            ask(
+                "Musée d’Orsay",
+                &["Musée d'Orsay", "Musée d'Orsay (Paris RER)"]
+            ),
+            2
+        );
+        // Found under another title.
+        assert_eq!(ask("DMG-01", &["Game Boy", "Game Boy (series)"]), 2);
     }
 
     #[test]

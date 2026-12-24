@@ -102,12 +102,18 @@ sections:
       Also return a lookups list beside claims, with at most {max_lookups} subjects that a
       web search could explain. Use one only for a distinctive written name, label or model
       number, such as a museum, landmark, product or brand. Return an empty list for generic
-      scenes, common objects and names that could mean many things. Copy term word for
+      scenes, common objects and names that could mean many things. A bare word on a sign or
+      a shirt is not enough when the text doesn't say what it names. Copy term word for
       word from one primary:true description, title or observation, and give its input number.
       A term is a name of a few words, never a sentence. You may add context, a few words
       copied from any input that make the term clearer. Set question to identify when the term
       is a label or model number whose usual name is not written, place for where a
       named building, landmark or venue is, maker for who makes a named product or work, or
       background for a short fact about it. A lookup is not a claim and needs no evidence.
+      The answer to place, maker or background attaches to a claim whose value is exactly
+      the term, so also list that claim. Use depicts and thing when the item shows it or its
+      name, for example on a poster or ticket, and taken_at only when the item was captured
+      there.
       Never put a web address, email address, file name or coordinates in a lookup.
-      Example: {"claims":[],"lookups":[{"input":0,"term":"DMG-01","context":"handheld","question":"identify"}]}.
+      For example, from "A CN Tower postcard beside a cassette player marked TPS-L2" in input 0:
+      {"claims":[{"predicate":"depicts","type":"thing","value":"postcard","evidence":[{"input":0,"quote":"CN Tower postcard"}]},{"predicate":"depicts","type":"thing","value":"CN Tower","evidence":[{"input":0,"quote":"A CN Tower postcard"}]},{"predicate":"depicts","type":"thing","value":"cassette player","evidence":[{"input":0,"quote":"a cassette player"}]}],"lookups":[{"input":0,"question":"place","term":"CN Tower"},{"context":"cassette player","input":0,"question":"identify","term":"TPS-L2"}]}.

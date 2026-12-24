@@ -1628,6 +1628,18 @@ pub fn schema(web: bool) -> Value {
 mod prompt_tests {
     use super::*;
 
+    /// oMLX writes the keys in the order of the schema, which is sorted. After
+    /// "input" it can't go back to add the optional context.
+    #[test]
+    fn a_lookup_example_writes_its_keys_in_schema_order() {
+        let prompt = prompt(&[], None, true);
+        let example = &prompt[prompt.rfind(r#""lookups":["#).unwrap() + 10..];
+        let mut values = serde_json::Deserializer::from_str(example).into_iter();
+        let lookups: Value = values.next().unwrap().unwrap();
+        assert!(lookups[1]["context"].is_string());
+        assert_eq!(example[..values.byte_offset()], lookups.to_string());
+    }
+
     #[test]
     fn asks_for_up_to_24_claims() {
         let evidence = Evidence {

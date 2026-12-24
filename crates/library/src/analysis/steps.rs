@@ -273,7 +273,17 @@ pub(super) fn read(
     let (producing_attempt, base, checked) = verified_fallback(input).ok_or(Failure::Protocol)?;
     let (keys, texts): (Vec<_>, Vec<_>) = pages(tx, state)?.into_iter().unzip();
     let reply = answer["reply"].as_str().unwrap_or_default();
-    let read = excerpts::read(reply, &input.fields, checked.findings.clone(), &texts).map(|read| {
+    let asked: Vec<_> = state["lookups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|lookup| {
+            let question = Question::parse(lookup["question"].as_str()?)?;
+            Some((lookup["term"].as_str()?, question))
+        })
+        .collect();
+    let base_findings = checked.findings.clone();
+    let read = excerpts::read(reply, &input.fields, base_findings, &texts, &asked).map(|read| {
         analysis::Checked {
             findings: read.findings,
             mismatches: vec![],
