@@ -1,9 +1,11 @@
 //! Capture-place lookup through Geoapify: HTTPS transport, app-local request
-//! admission and quota, and the per-library reverse-geocode cache.
+//! admission and quota, and the per-library reverse-geocode cache. `web` sends
+//! Analyze's text searches over the same transport.
 
 mod cache;
 mod geometry;
 mod ledger;
+pub mod web;
 use cache::Cache;
 pub use cache::forget;
 pub use ledger::{Usage, usage};
@@ -40,12 +42,16 @@ const RETRY_WINDOW: Duration = Duration::from_secs(2);
 
 unsafe extern "C" {
     fn geoapify_clock(boot: *mut c_char, capacity: usize) -> i64;
-    fn geoapify_get(
+    fn https_send(
         url: *const c_char,
+        headers: *const c_char,
+        post: *const c_char,
+        timeout_ms: c_long,
         body: *mut u8,
         capacity: usize,
         length: *mut usize,
         retry_seconds: *mut c_long,
+        sent: *mut c_long,
     ) -> c_long;
 }
 
@@ -76,15 +82,15 @@ pub struct Service {
     fixture: Option<FixtureTransport>,
 }
 
-fn configured_key(environment: Option<String>, config: &Path) -> Option<String> {
+fn configured_key(environment: Option<String>, config: &Path, service: &str) -> Option<String> {
     environment
         .map(|key| key.trim().to_owned())
         .filter(|key| !key.is_empty())
-        .or_else(|| agr_platform::config::geoapify_key(config))
+        .or_else(|| agr_platform::config::backend_key(config, service))
 }
 
 pub fn has_configured_key(config: &Path) -> bool {
-    configured_key(std::env::var("GEOAPIFY_API_KEY").ok(), config).is_some()
+    configured_key(std::env::var("GEOAPIFY_API_KEY").ok(), config, "geoapify").is_some()
 }
 
 impl Service {
@@ -113,7 +119,7 @@ impl Service {
     }
 
     fn credential(&self) -> Option<String> {
-        configured_key(self.key.clone(), &self.config)
+        configured_key(self.key.clone(), &self.config, "geoapify")
     }
 
     #[cfg(test)]
@@ -338,17 +344,22 @@ impl Service {
         let mut body = vec![0; maximum];
         let mut length = 0;
         let mut retry = -1;
+        let mut sent = 0;
         let status = if cancel.is_set() {
             -1
         } else {
             // The live buffers remain valid for the full, synchronous request.
             unsafe {
-                geoapify_get(
+                https_send(
                     url.as_ptr(),
+                    c"".as_ptr(),
+                    std::ptr::null(),
+                    6000,
                     body.as_mut_ptr(),
                     maximum,
                     &mut length,
                     &mut retry,
+                    &mut sent,
                 )
             }
         };
@@ -550,21 +561,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            configured_key(Some(" Synthetic-ENV ".into()), &config).as_deref(),
+            configured_key(Some(" Synthetic-ENV ".into()), &config, "geoapify").as_deref(),
             Some("Synthetic-ENV")
         );
         assert_eq!(
-            configured_key(Some(" ".into()), &config).as_deref(),
+            configured_key(Some(" ".into()), &config, "geoapify").as_deref(),
             Some("Synthetic-YAML")
         );
-        assert_eq!(configured_key(None, &root.0.join("missing")), None);
+        assert_eq!(
+            configured_key(None, &root.0.join("missing"), "geoapify"),
+            None
+        );
         for invalid in [
             "[]",
             "config: {backend: {geoapify: {api_key: 15}}}",
             "config: {backend: {geoapify: {api_key: ' '}}}",
         ] {
             settings::write_private(&root.0, "global_config.yaml", invalid.as_bytes()).unwrap();
-            assert_eq!(configured_key(None, &config), None);
+            assert_eq!(configured_key(None, &config, "geoapify"), None);
         }
     }
 

@@ -28,6 +28,11 @@ config:
     # geoapify:
     #   api_key: "your-geoapify-key"
 
+    # Optional Tavily key for web search in Analyze. Without one, searches use
+    # Wikipedia. TAVILY_API_KEY takes precedence when set.
+    # tavily:
+    #   api_key: "your-tavily-key"
+
   # Optional. Used from P1-M32 for oMLX Chat Completions - Local backends.
   # ai_backend:
   #   omlx:

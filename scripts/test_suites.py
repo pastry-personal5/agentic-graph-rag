@@ -130,6 +130,9 @@ database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_
 SUITES["live-ollama"] = Suite("live-db", ("disposable_neo4j_checks_ollama_photo_input", "disposable_neo4j_describes_original_takeout_with_ollama", "disposable_neo4j_analyzes_with_ollama"), (), "fresh disposable Neo4j, live backend (optional in Phases 1 and 2)")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
 SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")
+# Each sends the 11 public pilot searches. Their results are private and stay in the suite log.
+SUITES["live-wikipedia"] = Suite("live", ("wikipedia_answers_the_public_pilot",), (), "HTTPS")
+SUITES["live-tavily"] = Suite("live", ("tavily_answers_the_public_pilot",), (), "Tavily credential with free searches left, and HTTPS")
 
 # These drive the visible desktop, so they run only when named: no paths select them.
 for case in CASES:
@@ -378,7 +381,7 @@ class Run:
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
-                        if name in ("live-ask", "live-ollama", "live-omlx", "live-codex"):
+                        if name in ("live-ask", "live-ollama", "live-omlx", "live-codex", "live-wikipedia", "live-tavily"):
                             command.append("--show-output")
                         commands.append(command)
                         if suite.level == "live":

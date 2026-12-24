@@ -20,5 +20,6 @@ pub mod transfers;
 pub mod update;
 pub mod video_text;
 pub mod viewer;
+pub mod web;
 
 pub mod status;

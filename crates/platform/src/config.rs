@@ -22,11 +22,11 @@ pub fn omlx_api_key(path: &Path) -> Option<String> {
     }
 }
 
-/// The Geoapify key from `config.backend.geoapify.api_key`.
-pub fn geoapify_key(path: &Path) -> Option<String> {
+/// The key of a service in `config.backend`, such as `geoapify` or `tavily`.
+pub fn backend_key(path: &Path, service: &str) -> Option<String> {
     let file = parse_yaml(&private_bytes(path).ok()??).ok()?;
     let key = file
-        .pointer("/config/backend/geoapify/api_key")?
+        .pointer(&format!("/config/backend/{service}/api_key"))?
         .as_str()?
         .trim();
     (!key.is_empty()).then(|| key.to_owned())

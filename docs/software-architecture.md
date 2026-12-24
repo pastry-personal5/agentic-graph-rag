@@ -12,7 +12,7 @@ The Cargo workspace has nine packages in four layers. The domain owns rules, con
 | --- | --- | --- | --- |
 | [`agr-domain`](../crates/domain/src/lib.rs) | Domain | Rules and types, the queue and task executor, ports, prompt and reply contracts | nothing in the workspace |
 | [`agr-platform`](../crates/platform/src/lib.rs) | Adapter | Private files, configuration, identifiers, the app log and shared test fixtures | nothing in the workspace |
-| [`agr-places`](../crates/places/src/lib.rs) | Adapter | Geoapify lookup, request ledger, cache and geometry | domain, platform |
+| [`agr-places`](../crates/places/src/lib.rs) | Adapter | Geoapify lookup, request ledger, cache and geometry, and web search through Tavily and Wikipedia | domain, platform |
 | [`agr-takeout`](../crates/takeout/src/lib.rs) | Adapter | Takeout selections, archive inventory, sidecar matching and item bytes | domain, platform |
 | [`agr-ai`](../crates/ai/src/lib.rs) | Adapter | AI preferences, backend qualification and provider requests through alt-ai | domain, platform |
 | [`agr-media`](../crates/media/src/lib.rs) | Adapter, Qt | Image I/O and AVFoundation recognition, thumbnails and AI photo encoding | domain, platform |

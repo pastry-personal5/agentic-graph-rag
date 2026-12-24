@@ -1,6 +1,6 @@
 [package]
 name = "agr-places"
-description = "Capture-place lookup through Geoapify: HTTPS transport, request ledger and quota, reverse-geocode cache and geographic matching."
+description = "Capture-place lookup through Geoapify and text search through Tavily and Wikipedia, over one HTTPS transport."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
