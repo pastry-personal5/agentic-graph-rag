@@ -9,7 +9,7 @@ Flickable {
 
     /// The image source and the photo's actual size in pixels.
     required property var photo
-    readonly property bool ready: photo !== null && image.status === Image.Ready
+    readonly property bool ready: photo !== null && image.loaded
     /// One image pixel is one screen pixel at actual size.
     readonly property real actualWidth: (photo?.width ?? 0) / Screen.devicePixelRatio
     readonly property real actualHeight: (photo?.height ?? 0) / Screen.devicePixelRatio
@@ -71,6 +71,8 @@ Flickable {
     Image {
         id: image
         objectName: "photoImage"
+        // The status is Loading again while a retained image is on screen.
+        property bool loaded: false
         x: Math.max(0, (root.width - width) / 2)
         y: Math.max(0, (root.height - height) / 2)
         width: root.actualWidth * root.shownScale
@@ -81,6 +83,7 @@ Flickable {
         asynchronous: true
         cache: false
         mipmap: true
+        onStatusChanged: if (status !== Image.Loading) loaded = status === Image.Ready
         Accessible.ignored: true
     }
 

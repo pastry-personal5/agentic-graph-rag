@@ -173,6 +173,14 @@ Item {
             compare(paused(), pauses + 1);
             compare(loads()[loads().length - 1], "loadImportPhoto 0 true");
             compare(shown.width, 4000 / viewer.Screen.devicePixelRatio);
+            // The fitted image stays on screen while the full size loads.
+            const larger = Qt.resolvedUrl("../qml/preview/trail.jpg").toString();
+            jobs.importItem = JSON.stringify(Object.assign({}, item, {original: {source: larger, width: 4000, height: 3000}}));
+            compare(shown.status, Image.Loading);
+            compare(viewer.visible, true);
+            compare(find("activityPreview").visible, false);
+            tryCompare(shown, "status", Image.Ready);
+            compare(viewer.visible, true);
             // Every edge can be reached.
             viewer.contentX = viewer.contentWidth - viewer.width;
             viewer.contentY = viewer.contentHeight - viewer.height;
