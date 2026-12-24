@@ -27,7 +27,7 @@ pub fn analyze(
             };
             Ok(Preparation::Send(Box::new(Call::Analysis {
                 profile,
-                prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref()),
+                prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref(), false),
                 signature: input.signature,
                 evidence: input.fields,
                 repair: input.feedback.is_some(),

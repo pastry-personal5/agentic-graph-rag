@@ -837,7 +837,7 @@ fn check_analysis_reanalysis(
     .unwrap();
     let Reply::Answer(reply) = mock(&Call::Analysis {
         profile,
-        prompt: agr_domain::evidence::prompt(&input.fields, None),
+        prompt: agr_domain::evidence::prompt(&input.fields, None, false),
         signature: input.signature,
         evidence: Vec::new(),
         repair: false,

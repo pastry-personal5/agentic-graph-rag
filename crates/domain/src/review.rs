@@ -3,7 +3,7 @@
 //! verdict may become.
 
 use crate::{
-    evidence::{self, Evidence, MAX_EVIDENCE, PREDICATES},
+    evidence::{self, EXTRACTED, Evidence, MAX_EVIDENCE},
     media::Offset,
     photo_text::{limited, reply_json},
     prompts,
@@ -165,7 +165,7 @@ pub fn prompt(request: &Request, feedback: Option<(&str, &[String])>) -> String 
             ("height", &request.dimensions[1].to_string()),
             ("claims", &json!(claims).to_string()),
             ("inputs", &json!(inputs).to_string()),
-            ("pairs", &json!(PREDICATES).to_string()),
+            ("pairs", &json!(EXTRACTED).to_string()),
             ("max_evidence", &MAX_EVIDENCE.to_string()),
         ],
     );

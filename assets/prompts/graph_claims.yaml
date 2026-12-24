@@ -94,3 +94,20 @@ sections:
       Omit subject from all other predicates.
       Drop unsupported claims and return the full corrected JSON object.
       Reply: {reply}. Problems: {problems}.
+  # Appended on a new line when web search is on. Without it the prompt is the
+  # same as before web search, so its version stays the same.
+  lookups:
+    variables: [max_lookups]
+    template: >-
+      Also return a lookups list beside claims, with at most {max_lookups} subjects that a
+      web search could explain. Use one only for a distinctive written name, label or model
+      number, such as a museum, landmark, product or brand. Return an empty list for generic
+      scenes, common objects and names that could mean many things. Copy term word for
+      word from one primary:true description, title or observation, and give its input number.
+      A term is a name of a few words, never a sentence. You may add context, a few words
+      copied from any input that make the term clearer. Set question to identify when the term
+      is a label or model number whose usual name is not written, place for where a
+      named building, landmark or venue is, maker for who makes a named product or work, or
+      background for a short fact about it. A lookup is not a claim and needs no evidence.
+      Never put a web address, email address, file name or coordinates in a lookup.
+      Example: {"claims":[],"lookups":[{"input":0,"term":"DMG-01","context":"handheld","question":"identify"}]}.

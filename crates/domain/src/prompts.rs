@@ -39,6 +39,8 @@ pub static REVIEW_CLAIMS: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/review_claims.yaml")));
 pub static VIDEO_FRAME: LazyLock<Prompt> =
     LazyLock::new(|| parse(include_str!("../../../assets/prompts/video_frame.yaml")));
+pub static WEB_CLAIMS: LazyLock<Prompt> =
+    LazyLock::new(|| parse(include_str!("../../../assets/prompts/web_claims.yaml")));
 
 fn parse(yaml: &str) -> Prompt {
     // The files are embedded, so the tests below catch a bad one before it ships.
@@ -83,6 +85,7 @@ mod tests {
             &*ASK_PLAN,
             &*ASK_INVESTIGATE,
             &*ASK_ANSWER,
+            &*WEB_CLAIMS,
         ] {
             let parts = std::iter::once((&prompt.variables, &prompt.template)).chain(
                 prompt

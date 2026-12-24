@@ -4,6 +4,8 @@ use crate::import::Digest;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+pub mod web;
+
 pub const MAX_REPLY_BYTES: usize = 48 * 1024;
 pub const MAX_CLAIMS: usize = 24;
 pub const MAX_EVIDENCE: usize = 3;
@@ -17,7 +19,12 @@ pub const PREDICATES: &[(&str, &str)] = &[
     ("took_place_at", "place"),
     ("captured_on", "date"),
     ("has_theme", "theme"),
+    ("located_in", "place"),
+    ("made_by", "thing"),
 ];
+/// The pairs that saved text alone can support. The last two of
+/// [`PREDICATES`] need the web or the owner.
+pub const EXTRACTED: &[(&str, &str)] = PREDICATES.split_at(8).0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evidence {
@@ -66,6 +73,11 @@ pub fn validated(reply: &str, inputs: &[Evidence]) -> Option<Checked> {
 }
 
 pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> {
+    validate_with(reply, inputs, false)
+}
+
+/// With `web`, the reply may also list lookups. See [`web::lookups_in`].
+pub fn validate_with(reply: &str, inputs: &[Evidence], web: bool) -> Result<Checked, Rejection> {
     let rejected = Rejection::from;
     if reply.is_empty() {
         return Err(rejected("empty_reply"));
@@ -85,7 +97,8 @@ pub fn validate(reply: &str, inputs: &[Evidence]) -> Result<Checked, Rejection> 
         ),
         ..rejected("invalid_json")
     })?;
-    keys(&value, &["claims"], &[], "reply_keys")?;
+    let lookups: &[&str] = if web { &["lookups"] } else { &[] };
+    keys(&value, &["claims"], lookups, "reply_keys")?;
     let claims = value["claims"]
         .as_array()
         .ok_or_else(|| wrong_type("claims_type", "claims", &value["claims"]))?;
@@ -222,7 +235,7 @@ pub(crate) fn finding(
     let predicate = claim["predicate"].as_str().ok_or("predicate_type")?;
     let kind = claim["type"].as_str().ok_or("claim_type")?;
     let value = claim["value"].as_str().ok_or("claim_value_type")?;
-    if !PREDICATES.contains(&(predicate, kind)) {
+    if !EXTRACTED.contains(&(predicate, kind)) {
         return Err("unsupported_predicate_type".into());
     }
     if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
@@ -618,7 +631,12 @@ fn ascii_word_boundaries(text: &str, start: usize, end: usize) -> bool {
 
 // Compare case-insensitively without moving offsets into a lowercased copy.
 pub(crate) fn occurrences(quote: &str, value: &str) -> Vec<(usize, usize)> {
-    let lower = value.to_lowercase();
+    occurrences_by(quote, value, str::to_lowercase)
+}
+
+/// `fold` keeps the number of characters, apart from changes of case.
+fn occurrences_by(quote: &str, value: &str, fold: fn(&str) -> String) -> Vec<(usize, usize)> {
+    let folded = fold(value);
     let characters = value.chars().count();
     quote
         .char_indices()
@@ -633,7 +651,7 @@ pub(crate) fn occurrences(quote: &str, value: &str) -> Vec<(usize, usize)> {
             let last = quote[..end].chars().next_back()?;
             let tail = &quote[end..];
             ((!same_word(Some(last), tail.chars().next()) || korean_particle(last, tail))
-                && quote[start..end].to_lowercase() == lower)
+                && fold(&quote[start..end]) == folded)
                 .then_some((start, end))
         })
         .collect()
@@ -1491,7 +1509,8 @@ mod tests {
 pub use crate::prompts::GRAPH_CLAIMS as PROMPT;
 pub const SCHEMA_VERSION: u64 = 5;
 /// `feedback` is the rejected reply and its problems, when the model is asked to repair it.
-pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>) -> String {
+/// `web` also asks for lookups.
+pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>, web: bool) -> String {
     let data: Vec<_> = inputs.iter().enumerate().map(|(i, evidence)| {
         json!({"input": i, "field": evidence.field, "primary": evidence.media == inputs[0].media,
                "text": evidence.text})
@@ -1501,25 +1520,34 @@ pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>) -> String {
         &[
             ("max_claims", &MAX_CLAIMS.to_string()),
             ("max_evidence", &MAX_EVIDENCE.to_string()),
-            ("pairs", &json!(PREDICATES).to_string()),
+            ("pairs", &json!(EXTRACTED).to_string()),
             ("data", &json!(data).to_string()),
         ],
     );
-    let Some(feedback) = feedback else {
-        return base;
-    };
-    let repair = crate::prompts::render(
-        &PROMPT.sections["repair"].template,
-        &[
-            ("reply", &feedback["reply"].to_string()),
-            ("problems", &feedback["problems"].to_string()),
-        ],
-    );
-    format!("{base}\n{repair}")
+    let lookups = web.then(|| {
+        crate::prompts::render(
+            &PROMPT.sections["lookups"].template,
+            &[("max_lookups", &web::MAX_LOOKUPS.to_string())],
+        )
+    });
+    let repair = feedback.map(|feedback| {
+        crate::prompts::render(
+            &PROMPT.sections["repair"].template,
+            &[
+                ("reply", &feedback["reply"].to_string()),
+                ("problems", &feedback["problems"].to_string()),
+            ],
+        )
+    });
+    [Some(base), repair, lookups]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
-pub fn schema() -> Value {
-    let claims: Vec<Value> = PREDICATES.iter().map(|&(predicate, kind)| {
+pub fn schema(web: bool) -> Value {
+    let claims: Vec<Value> = EXTRACTED.iter().map(|&(predicate, kind)| {
         let mut claim = json!({
             "type": "object", "additionalProperties": false,
             "required": ["predicate", "type", "value", "evidence"],
@@ -1541,10 +1569,20 @@ pub fn schema() -> Value {
         }
         claim
     }).collect();
-    json!({
+    let mut schema = json!({
         "type": "object", "additionalProperties": false, "required": ["claims"],
         "properties": {"claims": {"type": "array", "items": {"anyOf": claims}}}
-    })
+    });
+    if web {
+        schema["required"] = json!(["claims", "lookups"]);
+        schema["properties"]["lookups"] = json!({"type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["input", "term", "question"],
+            "properties": {"input": {"type": "integer"}, "term": {"type": "string"},
+                "context": {"type": "string"},
+                "question": {"type": "string", "enum": ["identify", "place", "maker", "background"]}}
+        }});
+    }
+    schema
 }
 
 #[cfg(test)]
@@ -1560,16 +1598,55 @@ mod prompt_tests {
             text: "kayak".into(),
             offset: 0,
         };
-        assert!(prompt(&[evidence], None).contains("Extract up to 24 media item claims"));
+        assert!(prompt(&[evidence], None, false).contains("Extract up to 24 media item claims"));
+    }
+
+    #[test]
+    fn web_search_adds_lookups_and_changes_nothing_when_off() {
+        let evidence = [Evidence {
+            media: "fixture".into(),
+            version: "text-1".into(),
+            field: "description",
+            text: "kayak".into(),
+            offset: 0,
+        }];
+        // The digest of the prompt and schema that Analyze sent before web search.
+        let sent = format!("{}{}", prompt(&evidence, None, false), schema(false));
+        assert_eq!(
+            Digest::of(sent.as_bytes()).to_string(),
+            "ea4027f2d28322f1a926a5009e7aa87c209908665ae6f76b81aa24f04fa7f6af"
+        );
+        assert!(!sent.contains("lookups") && !sent.contains("located_in"));
+        let feedback = json!({"reply": {"claims": []}, "problems": ["one"]});
+        for feedback in [None, Some(&feedback)] {
+            let base = prompt(&evidence, feedback, false);
+            let web = prompt(&evidence, feedback, true);
+            assert!(web.starts_with(&base) && web.contains("lookups"));
+        }
+        assert_eq!(schema(true)["required"], json!(["claims", "lookups"]));
+        let reply = r#"{"claims":[],"lookups":[]}"#;
+        assert_eq!(validate(reply, &evidence).unwrap_err().rule, "reply_keys");
+        assert!(validate_with(reply, &evidence, true).is_ok());
+        assert!(validate_with(r#"{"claims":[]}"#, &evidence, true).is_ok());
+        // Extraction can't make a web link, with or without web search.
+        for web in [false, true] {
+            let reply = json!({"claims": [{"predicate": "made_by", "type": "thing", "value": "kayak",
+                "evidence": [{"input": 0, "quote": "kayak"}]}]});
+            let checked = validate_with(&reply.to_string(), &evidence, web).unwrap();
+            assert_eq!(
+                checked.repair_rejections[0].rule,
+                "unsupported_predicate_type"
+            );
+        }
     }
 
     #[test]
     fn schema_requires_subject_only_for_event_place_claims() {
-        let schema = schema();
+        let schema = schema(false);
         let alternatives = schema["properties"]["claims"]["items"]["anyOf"]
             .as_array()
             .unwrap();
-        assert_eq!(alternatives.len(), PREDICATES.len());
+        assert_eq!(alternatives.len(), EXTRACTED.len());
         for (alternative, &(predicate, kind)) in alternatives.iter().zip(PREDICATES) {
             let properties = &alternative["properties"];
             assert_eq!(properties["predicate"]["enum"], json!([predicate]));

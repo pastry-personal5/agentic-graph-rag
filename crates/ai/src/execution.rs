@@ -375,7 +375,7 @@ impl Service {
                 profile.task,
             );
             if schema {
-                request.output = OutputMode::JsonSchema(evidence::schema());
+                request.output = OutputMode::JsonSchema(evidence::schema(false));
             }
             return self.request(host, profile, request, cancel, 120, (context,call), |answer| {
                 let reply_source = if schema {
