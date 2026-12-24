@@ -53,8 +53,8 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M19 architecture](archive/phase-2/milestone-19-status-architecture.md) | Canonical item counts, revision-bound refresh, table, cards and task setup routing. |
 | [P2-M29 overview](archive/phase-2/milestone-29-analyze-response-repair-overview.md) | Analyze event claims, citation repair and acceptance checks. |
 | [P2-M29 architecture](archive/phase-2/milestone-29-analyze-response-repair-architecture.md) | Claim validation, structured output and deterministic quotation spans. |
-| [P2-M20 overview](phase-2/milestone-20-theme-browser-overview.md) | Browsing items by shared subject, owner decisions and acceptance checks. |
-| [P2-M20 architecture](phase-2/milestone-20-theme-browser-architecture.md) | Theme membership, on-demand reads, measurement gate, Browse view and delivery order. |
+| [P2-M20 overview](archive/phase-2/milestone-20-theme-browser-overview.md) | Browsing items by shared subject, owner decisions and acceptance checks. |
+| [P2-M20 architecture](archive/phase-2/milestone-20-theme-browser-architecture.md) | Theme membership, on-demand reads, measurement gate, Browse view and delivery order. |
 | [P2-M21 overview](phase-2/milestone-21-web-research-overview.md) | Web search ownership rules, provider research task and acceptance checks. |
 | [P2-M21 architecture](phase-2/milestone-21-web-research-architecture.md) | Search ports, typed agent lookups, accounting and evidence cache. |
 | [P2-M21 execution plan](phase-2/milestone-21-web-research-execution-plan.md) | Provider selection, agent protocol, accounting, evidence lifecycle and qualification sequence. |

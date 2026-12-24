@@ -1,6 +1,6 @@
 # P2-M20 — Theme Browser Architecture
 
-Status: Active
+Status: Done
 
 Compute themes on demand from effective findings and show them as a third way to browse. This design follows the [owner decisions](milestone-20-theme-browser-overview.md#owner-decisions).
 
@@ -8,12 +8,12 @@ Compute themes on demand from effective findings and show them as a third way to
 
 | Fact | Consequence |
 | --- | --- |
-| [Publication](../../crates/library/src/analysis.rs) shares an `AGRClaimValue` node only when a second item corroborates an activity, thing or theme. Every other finding gets its own node. | One label can span hundreds of nodes. Group by label. A node key identifies one theme only by accident. |
+| [Publication](../../../crates/library/src/analysis.rs) shares an `AGRClaimValue` node only when a second item corroborates an activity, thing or theme. Every other finding gets its own node. | One label can span hundreds of nodes. Group by label. A node key identifies one theme only by accident. |
 | A finding's value is copied from the item's text in its original language and word form. | “garden” and “gardens” arrive as different labels. |
 | A rejection is an owner claim with `effective: true` and `rejected: true`. | Check both flags. |
-| Analyze never sets `provisional` on activities, things and themes. [Review](milestone-24-review-architecture.md) sets it when it marks a finding uncertain. | The flag can now mark a theme finding as doubtful. The finding [still counts](milestone-20-theme-browser-overview.md#owner-decisions). |
+| Analyze never sets `provisional` on activities, things and themes. [Review](../../phase-2/milestone-24-review-architecture.md) sets it when it marks a finding uncertain. | The flag can now mark a theme finding as doubtful. The finding [still counts](milestone-20-theme-browser-overview.md#owner-decisions). |
 | Events are never shared between items by Analyze. | Grouping events by name would invent outings. |
-| Every guarded Browse read binds `$historical`, and `visible` in [browse.rs](../../crates/library/src/browse.rs) is the one [visibility rule](../archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md#visibility). `Browse::epoch` combines the session with that setting. | Theme reads call `visible`, on the record for **All accounts** and on the copy for one account, and bind their snapshots to `epoch`. |
+| Every guarded Browse read binds `$historical`, and `visible` in [browse.rs](../../../crates/library/src/browse.rs) is the one [visibility rule](milestone-22-confirm-moves-and-copies-architecture.md#visibility). `Browse::epoch` combines the session with that setting. | Theme reads call `visible`, on the record for **All accounts** and on the copy for one account, and bind their snapshots to `epoch`. |
 | A Review merge gives every claim on the retired value a new version on the surviving value, up to 200 claims. | One merge can move several items to another theme, as a shared rename does. |
 | `restart_search` clears the rows at once and restores only what the first page returns. Search calls it on the first poll after a revision change, every 1.5 seconds, and also when item details arrive from a newer revision. | Theme mode needs its own [refresh](#states-and-refresh) on every one of these paths, to keep its rows, scroll position and pace. |
 | `Browse::consistent` repeats a read up to three times while the library changes. | A slow theme read must run once and be discarded if the revision moved, as similarity does. |
@@ -31,8 +31,8 @@ An item belongs to a theme when all of these hold:
 
 Use the claim's `owner_name` when present, otherwise its `text`. Fold it in two steps:
 
-1. The query applies Unicode normalization and lowercase, as [Ask](../../crates/library/src/ask.rs) does. The result is the *normalized label*.
-2. Rust splits the normalized label into words, keeps their order, and replaces each with the **last** form from the [M17 word-form rules](../../crates/domain/src/search/live.rs). The result is the *theme key*. It is never shown.
+1. The query applies Unicode normalization and lowercase, as [Ask](../../../crates/library/src/ask.rs) does. The result is the *normalized label*.
+2. Rust splits the normalized label into words, keeps their order, and replaces each with the **last** form from the [M17 word-form rules](../../../crates/domain/src/search/live.rs). The result is the *theme key*. It is never shown.
 
 Use the last form, which is the plural. The first form is a guessed singular, and it splits common pairs: “prizes” gives “priz” but “prize” gives “prize”. Avalanches, headaches, mazes, axes and brownies fail the same way. The last form joins all of them.
 
@@ -63,7 +63,7 @@ AI findings that compete with an owner value or remain unresolved are not effect
 
 ### Review fixes
 
-[P2-M24](milestone-24-review-architecture.md) publishes its fixes as claim versions with `origin: 'review'`. The membership rule covers them without a special case, but each needs a test.
+[P2-M24](../../phase-2/milestone-24-review-architecture.md) publishes its fixes as claim versions with `origin: 'review'`. The membership rule covers them without a special case, but each needs a test.
 
 | Fix | Effect |
 | --- | --- |
@@ -85,15 +85,15 @@ Add `crates/domain/src/themes.rs` for the request, theme, page and cursor types 
 3. Drop keys with one item. This has to follow folding, because “garden” and “gardens” can each have one item. Order the rest by item count and then label, and keep the result as a snapshot. Page it 100 rows at a time and apply the name filter to the snapshot without another query. The filter matches part of the name shown, or whole words in any word form, so “gardens” finds “garden”.
 4. Return the accounts and the [analysis counts](#desktop) with the first page. If the selected account no longer exists, fall back to **All accounts**, as Search does.
 
-**Theme items.** Pass the normalized labels behind the selected key to the query, since the database cannot apply the word-form rule. Read the ordered positions of all matching items once: capture time newest first, undated last, then ID. Page the snapshot 48 items at a time and project each page with the existing row fields. This follows the [similarity snapshot](../../crates/library/src/similarity.rs) but holds every item, because the list must match the count.
+**Theme items.** Pass the normalized labels behind the selected key to the query, since the database cannot apply the word-form rule. Read the ordered positions of all matching items once: capture time newest first, undated last, then ID. Page the snapshot 48 items at a time and project each page with the existing row fields. This follows the [similarity snapshot](../../../crates/library/src/similarity.rs) but holds every item, because the list must match the count.
 
 Bind both snapshots to the account, kinds, `Browse::epoch` and visible revision, and the items to the theme key. The epoch changes with **Show historical records**, so toggling it restarts both reads. Read the items at the same revision as the list that supplied their labels. After a library change, read the list first, find the selected key in it, then read its items. A continuation from any other binding triggers a [refresh](#states-and-refresh). Check the revision again after each read and discard a result that spans a change. Don't wrap these reads in `Browse::consistent`, which would repeat them.
 
-All Browse, Search, similarity and Status reads share one [worker thread](../../src/browse_worker.rs), so a slow theme read delays them. A newer request replaces an older one in the same lane. Send the item read on `Lane::Window` and the list read on `Lane::Tree`, which only the date tree uses and this controller has none, so neither cancels the other. Give both theme reads a deadline through `select_with_timeout`, as similarity does, instead of the default 30-second statement limit. Report a missed deadline as a failed read, without `recovery_requested`. Set the value from the measurements below. The deadline ends the app's wait, so check in `themes-scale` that Neo4j also stops the statement. If it doesn't, limit the statement on the server, so that retries can't pile up.
+All Browse, Search, similarity and Status reads share one [worker thread](../../../src/browse_worker.rs), so a slow theme read delays them. A newer request replaces an older one in the same lane. Send the item read on `Lane::Window` and the list read on `Lane::Tree`, which only the date tree uses and this controller has none, so neither cancels the other. Give both theme reads a deadline through `select_with_timeout`, as similarity does, instead of the default 30-second statement limit. Report a missed deadline as a failed read, without `recovery_requested`. Set the value from the measurements below. The deadline ends the app's wait, so check in `themes-scale` that Neo4j also stops the statement. If it doesn't, limit the statement on the server, so that retries can't pile up.
 
 Avoid extending the capture-order `DateFilter` for this. It filters while scanning items in date order, so a rare theme would read most of the library before filling one page.
 
-No theme is stored. Corrections, merges and removals already advance the visible revision in their own commit, which meets the [invalidation contract](../software-architecture.md#analysis-and-publication) without a stored result to clear.
+No theme is stored. Corrections, merges and removals already advance the visible revision in their own commit, which meets the [invalidation contract](../../software-architecture.md#analysis-and-publication) without a stored result to clear.
 
 ### Measurement gate
 
@@ -127,7 +127,7 @@ Measured on 2026-12-24 with a release build and the disposable server (512 MB he
 
 ## Desktop
 
-Follow the project-local [qt-ui-design](../../.agents/skills/qt-ui-design/SKILL.md), [apple-design](../../.agents/skills/apple-design/SKILL.md) and [qt-qml](../../.agents/skills/qt-qml/SKILL.md) skills.
+Follow the project-local [qt-ui-design](../../../.agents/skills/qt-ui-design/SKILL.md), [apple-design](../../../.agents/skills/apple-design/SKILL.md) and [qt-qml](../../../.agents/skills/qt-qml/SKILL.md) skills.
 
 ```text
 Browse → Browse by theme
@@ -144,12 +144,12 @@ Browse → Browse by theme
 └── Content pane: selection actions when several items are selected, then existing item details
 ```
 
-- Search and similarity already run as separate `BrowseController` instances with their own state. Add a fourth instance for themes with its own mode beside [`Similarity`](../../src/browse_controller/search.rs). Browse by capture time and by Google Photos order keep their controller unchanged.
-- Reuse the [Search result list](../../qml/SearchResults.qml) for the items and [SearchContent](../../qml/SearchContent.qml) for the content pane. SearchContent wraps BrowseDetails and holds the selection count, **Clear selection**, **Review selected…**, **Remove selected from library…**, their confirmation sheet and the retry for item details. BrowseDetails alone has none of these. Hide the query row, as similarity mode does. Both files hard-code “Search results” as a heading, an accessible name or the removal summary, so name the theme there instead. The account selector sits in the **Themes** panel because it changes both the counts and the items.
+- Search and similarity already run as separate `BrowseController` instances with their own state. Add a fourth instance for themes with its own mode beside [`Similarity`](../../../src/browse_controller/search.rs). Browse by capture time and by Google Photos order keep their controller unchanged.
+- Reuse the [Search result list](../../../qml/SearchResults.qml) for the items and [SearchContent](../../../qml/SearchContent.qml) for the content pane. SearchContent wraps BrowseDetails and holds the selection count, **Clear selection**, **Review selected…**, **Remove selected from library…**, their confirmation sheet and the retry for item details. BrowseDetails alone has none of these. Hide the query row, as similarity mode does. Both files hard-code “Search results” as a heading, an accessible name or the removal summary, so name the theme there instead. The account selector sits in the **Themes** panel because it changes both the counts and the items.
 - Selecting a theme is single-choice and stays highlighted. Arrow keys move through the list. Keep the label and count on one line and elide long labels with the full text as a tooltip.
 - Inherit Search's selection rules. **Select all** covers loaded items, and removal carries the view's revision so a stale selection is refused. Capture-order Browse resolves its whole view without that check, so avoid its path here.
 - **Search for this theme** opens Basic Search with the display label and the same account. **Find similar photos**, **Show in Graph**, **Correct details…**, **Review…** and **View change** behave as they do elsewhere in Browse.
-- Read the described and waiting counts with the `DESCRIBED` and `WAITING` rules in [analysis.rs](../../crates/library/src/analysis.rs), which Analyze setup and Status already share, for the selected account. The analyzed count is their difference, and it separates “nothing analyzed” from “no shared themes”. Like Analyze, it never counts historical records, even while they are shown. **Analyze…** opens Analyze setup for that account and starts nothing. Set `analysisTarget`, call `showAnalysis` and then `selectWaiting`, as `openStatusTask` does for Status. `runJob("new_analysis")` clears the account.
+- Read the described and waiting counts with the `DESCRIBED` and `WAITING` rules in [analysis.rs](../../../crates/library/src/analysis.rs), which Analyze setup and Status already share, for the selected account. The analyzed count is their difference, and it separates “nothing analyzed” from “no shared themes”. Like Analyze, it never counts historical records, even while they are shown. **Analyze…** opens Analyze setup for that account and starts nothing. Set `analysisTarget`, call `showAnalysis` and then `selectWaiting`, as `openStatusTask` does for Status. `runJob("new_analysis")` clears the account.
 - **Show in Browse** and other links that reveal an item open the capture-time view, so `revealInBrowse` must leave Themes, as it leaves **Removed items**.
 - The workspace unloads a hidden list. Save the scroll position of the theme list and the items when the owner leaves Themes, and restore it on return, as Search does. Clear the view, the filter and both positions when the library changes.
 
@@ -192,9 +192,9 @@ While the rows are behind the library, **Review selected…** and removal stay d
 ## Related milestones
 
 - **P2-M6** is on `main` up to `a84a19e`. This plan was checked against `be0b902`, and the one later commit changes none of the modules above. The milestone is done.
-- **P2-M22** is done and left the Themes part of its [visibility rule](../archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md#visibility) and its checks to this milestone.
+- **P2-M22** is done and left the Themes part of its [visibility rule](milestone-22-confirm-moves-and-copies-architecture.md#visibility) and its checks to this milestone.
 - **P2-M23** registers **Browse by theme** in the action catalog.
-- **P2-M24** is built and on `main`. Its [checklist](milestone-24-review-overview.md#completion-checklist) keeps the Themes check open until `db-themes` shows [review fixes](#review-fixes) correctly. Record the result there too.
+- **P2-M24** is built and on `main`. Its [checklist](../../phase-2/milestone-24-review-overview.md#completion-checklist) keeps the Themes check open until `db-themes` shows [review fixes](#review-fixes) correctly. Record the result there too.
 - **P2-M27** reruns `themes-scale` with the delivered feature set.
 
 ## Delivery order
@@ -215,4 +215,4 @@ In the database, cover one label on shared and separate nodes, both word forms o
 
 ## Documentation
 
-Update these with the implementation: [product behavior](../product-behavior.md), [software architecture](../software-architecture.md#search-exploration-and-answers) (its theme row currently places visual candidates alongside findings), [information architecture](../ux-information-architecture.md#destination-layouts), [GUI specification](../ux-gui.md#search-browse-and-graph), [UX terms](../ux-terms.md#destination-components), [action catalog](../ux-actions.md), [user guide](../user-guide.md), the suite table in the [contribution guide](../contribution-guide.md#test-data), the documentation index, the phase document and the changelog.
+Update these with the implementation: [product behavior](../../product-behavior.md), [software architecture](../../software-architecture.md#search-exploration-and-answers) (its theme row currently places visual candidates alongside findings), [information architecture](../../ux-information-architecture.md#destination-layouts), [GUI specification](../../ux-gui.md#search-browse-and-graph), [UX terms](../../ux-terms.md#destination-components), [action catalog](../../ux-actions.md), [user guide](../../user-guide.md), the suite table in the [contribution guide](../../contribution-guide.md#test-data), the documentation index, the phase document and the changelog.
