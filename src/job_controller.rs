@@ -531,6 +531,7 @@ pub struct JobControllerRust {
     statistics: Option<Statistics>,
     statistics_request: u64,
     statistics_pending: bool,
+    statistics_dirty: bool,
     update_open_id: String,
     update_open: Option<View>,
     update_copies: [Copies; 2],
@@ -865,6 +866,7 @@ impl JobControllerRust {
         self.statistics = None;
         self.statistics_request += 1;
         self.statistics_pending = false;
+        self.statistics_dirty = false;
     }
 }
 
@@ -1291,9 +1293,16 @@ impl ffi::JobController {
 
     fn pause_import_item(mut self: Pin<&mut Self>) {
         if self.item.following && self.item.text().is_some() {
-            let item = &mut self.as_mut().rust_mut().item;
-            item.following = false;
-            item.drop_reply();
+            let newer = self.item.pending;
+            {
+                let item = &mut self.as_mut().rust_mut().item;
+                item.following = false;
+                item.drop_reply();
+            }
+            if newer {
+                // The dropped reply may have been the only sign that Next has an item.
+                self.as_mut().refresh_import_item();
+            }
             self.import_item_changed();
         }
     }
@@ -1385,12 +1394,16 @@ impl ffi::JobController {
     }
 
     fn load_statistics(mut self: Pin<&mut Self>) {
-        if self.statistics_pending
-            || !self
-                .open
-                .as_ref()
-                .is_some_and(|view| view.job.payload.kind() == Kind::Import)
+        if !self
+            .open
+            .as_ref()
+            .is_some_and(|view| view.job.payload.kind() == Kind::Import)
         {
+            return;
+        }
+        if self.statistics_pending {
+            // The import can have ended after that read began.
+            self.as_mut().rust_mut().statistics_dirty = true;
             return;
         }
         let request = self.statistics_request + 1;
@@ -1402,6 +1415,7 @@ impl ffi::JobController {
         let mut state = self.as_mut().rust_mut();
         state.statistics_request = request;
         state.statistics_pending = sent;
+        state.statistics_dirty = false;
     }
 
     fn refresh_reports(mut self: Pin<&mut Self>) {
@@ -1412,7 +1426,7 @@ impl ffi::JobController {
             state.failed = Issues::default();
             state.notices = Issues::default();
             state.clear_copies();
-            let counted = state.statistics.is_some();
+            let counted = state.statistics.is_some() || state.statistics_pending;
             let paused = (!state.item.following)
                 .then(|| state.item.text().map(str::to_owned))
                 .flatten();
@@ -1736,6 +1750,8 @@ impl ffi::JobController {
             state.clear_copies();
         }
         self.as_mut().load_open();
+        // Activity Details must not show the previous import's item for this one.
+        self.as_mut().import_item_changed();
         self.as_mut().opened_changed();
         self.as_mut().duplicates_changed();
         self.issues_changed();
@@ -2072,16 +2088,17 @@ impl ffi::JobController {
             } if epoch == current && id == self.open_id && request == self.statistics_request => {
                 let mut state = self.as_mut().rust_mut();
                 state.statistics_pending = false;
-                let Some(statistics) = statistics else {
-                    return;
-                };
-                let complete = statistics.requests.complete;
-                // Keep the last figures while a long log is read again.
-                if complete || state.statistics.is_none() {
-                    state.statistics = Some(statistics);
-                    self.as_mut().statistics_changed();
+                let mut again = state.statistics_dirty;
+                if let Some(statistics) = statistics {
+                    let complete = statistics.requests.complete;
+                    again |= !complete;
+                    // Keep the last figures while a long log is read again.
+                    if complete || state.statistics.is_none() {
+                        state.statistics = Some(statistics);
+                        self.as_mut().statistics_changed();
+                    }
                 }
-                if !complete {
+                if again {
                     self.load_statistics();
                 }
             }
@@ -2720,7 +2737,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         ptr::{self, NonNull},
         sync::{
             Arc,
-            atomic::{AtomicPtr, Ordering},
+            atomic::{AtomicPtr, AtomicU64, Ordering},
             mpsc,
         },
         thread,
@@ -3109,6 +3126,110 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     with_controller(&mut |controller| {
         assert!(controller.failed.rows.is_empty());
         assert_eq!(shown(&controller), (false, String::new()));
+    });
+
+    // Activity Details and Statistics follow the open import.
+    let view = |id: &str| Update::View {
+        epoch: 1,
+        id: id.into(),
+        view: Some(View {
+            job: job(id, 3),
+            position: None,
+            phase: None,
+            actions: Default::default(),
+        }),
+    };
+    let item_request = || loop {
+        if let Command::ImportItem { request, step, .. } = receive() {
+            break (request, step);
+        }
+    };
+    let item = |request, id: &str| Update::ImportItem {
+        epoch: 1,
+        id: "c".into(),
+        request,
+        root: "/private/library".into(),
+        item: Some(Box::new(ItemRead {
+            item: ImportItem {
+                activity: agr_library::ImportActivity {
+                    text: Some(agr_library::ImportText {
+                        id: id.into(),
+                        title: String::new(),
+                        description: String::new(),
+                    }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            requests: None,
+            selection: None,
+        })),
+    };
+    deliver(view("c"));
+    with_controller(&mut |controller| {
+        controller.show_import_item(&QString::from("open"), &QString::default());
+    });
+    deliver(item(item_request().0, "first"));
+    // A newer item is on its way when the owner stops on this one.
+    deliver(view("c"));
+    let (late, step) = item_request();
+    assert_eq!(step, Step::Latest);
+    with_controller(&mut |controller| controller.pause_import_item());
+    let (_, step) = item_request();
+    assert_eq!(step, Step::At("first".into()), "only to enable Next");
+    deliver(item(late, "second"));
+    with_controller(&mut |controller| {
+        assert_eq!(parse(controller.import_item())["text"]["id"], "first");
+    });
+
+    let statistics_request = || loop {
+        if let Command::Statistics { request, .. } = receive() {
+            break request;
+        }
+    };
+    let figures = |request| Update::Statistics {
+        epoch: 1,
+        id: "c".into(),
+        request,
+        statistics: Some(Statistics {
+            requests: agr_ai::exchanges::figures::Figures {
+                complete: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+    };
+    with_controller(&mut |mut controller| {
+        controller.as_mut().load_statistics();
+        // The import ended after the first read began.
+        controller.load_statistics();
+    });
+    deliver(figures(statistics_request()));
+    let last = statistics_request();
+    // A removal drops the reply on its way, so the figures are read again.
+    with_controller(&mut |mut controller| {
+        controller.as_mut().rust_mut().statistics = None;
+        controller.refresh_reports();
+    });
+    let again = statistics_request();
+    assert!(again > last);
+    deliver(figures(again));
+    with_controller(&mut |mut controller| {
+        assert_eq!(parse(controller.statistics())["ready"], true);
+        assert!(!controller.statistics_pending);
+        let changes = Arc::new(AtomicU64::new(0));
+        let counted = changes.clone();
+        let _connection = controller.as_mut().on_import_item_changed(move |_| {
+            counted.fetch_add(1, Ordering::Relaxed);
+        });
+        controller.as_mut().open(&QString::from("b"));
+        assert_eq!(
+            changes.load(Ordering::Relaxed),
+            1,
+            "the window drops the other import's item"
+        );
+        assert_eq!(parse(controller.import_item())["text"], Value::Null);
+        controller.close_import_item();
     });
 
     // An analysis can record another failure while a page is in flight.
