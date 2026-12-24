@@ -23,6 +23,7 @@ use agr_library::{
 mod corrections;
 mod presentation;
 mod search;
+mod themes;
 mod transfers;
 mod window;
 pub(crate) use presentation::details_json;
@@ -146,6 +147,25 @@ pub mod ffi {
         #[qinvokable]
         #[cxx_name = "bindSearch"]
         fn bind_search(self: Pin<&mut BrowseController>, library: &QString);
+        #[qinvokable]
+        #[cxx_name = "bindThemes"]
+        fn bind_themes(self: Pin<&mut BrowseController>, library: &QString);
+        #[qinvokable]
+        #[cxx_name = "setThemeKind"]
+        fn set_theme_kind(self: Pin<&mut BrowseController>, kind: &QString);
+        #[qinvokable]
+        #[cxx_name = "filterThemes"]
+        fn filter_themes(self: Pin<&mut BrowseController>, name: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreThemes"]
+        fn more_themes(self: Pin<&mut BrowseController>);
+        #[qinvokable]
+        #[cxx_name = "chooseTheme"]
+        fn choose_theme(self: Pin<&mut BrowseController>, key: &QString);
+        /// Search one account, or all of them when it is empty.
+        #[qinvokable]
+        #[cxx_name = "searchFor"]
+        fn search_for(self: Pin<&mut BrowseController>, input: &QString, account: &QString);
         #[qinvokable]
         #[cxx_name = "submitSearch"]
         fn submit_search(self: Pin<&mut BrowseController>, query: &QString);
@@ -367,6 +387,11 @@ impl BrowseControllerRust {
                 Lane::Window => search.window_failed = true,
                 Lane::Details => search.detail_failed = true,
                 Lane::Poll => search.poll_failed = true,
+                Lane::Tree => {
+                    if let Some(mode) = &mut search.themes {
+                        mode.failed(self.known_revision);
+                    }
+                }
                 _ => {}
             }
         } else {
@@ -530,7 +555,9 @@ impl ffi::BrowseController {
             state.removal_notice = "";
             state.clear_window();
             if let Some(search) = state.search.as_mut() {
+                let themes = search.themes.is_some().then(Default::default);
                 *search = search::State::default();
+                search.themes = themes;
                 state.current = None;
                 state.current_media = None;
                 state.focus = None;
@@ -873,6 +900,7 @@ impl ffi::BrowseController {
             let mut state = self.as_mut().rust_mut();
             state.historical = shown;
             state.tree_revision = None;
+            state.clear_themes();
             // Cursors and selections belong to one set of records.
             if state.search.is_none() {
                 let scope = state.scope.clone();
@@ -897,7 +925,11 @@ impl ffi::BrowseController {
         }
         if self.search.is_some() {
             self.as_mut().rust_mut().scope = scope;
-            self.as_mut().restart_search(false);
+            if self.themes().is_some() {
+                self.as_mut().restart_themes();
+            } else {
+                self.as_mut().restart_search(false);
+            }
         } else {
             self.as_mut().rust_mut().change_scope(scope);
             self.as_mut().reload();
@@ -1098,6 +1130,10 @@ impl ffi::BrowseController {
     }
 
     fn reload(mut self: Pin<&mut Self>) {
+        if self.themes().is_some() {
+            self.as_mut().rust_mut().hurry_themes();
+            return;
+        }
         if self.search.is_some() {
             self.as_mut().restart_search(true);
             return;
@@ -1405,19 +1441,27 @@ impl ffi::BrowseController {
                     state.status_failed = true;
                     self.as_mut().status_coverage_changed();
                 }
-                let recover = matches!(
-                    error,
-                    Failure::WrongLibrary
-                        | Failure::Unavailable
-                        | Failure::Credentials
-                        | Failure::Peer
-                        | Failure::Database
-                        | Failure::UpgradeRequired
-                        | Failure::Endpoint
-                        | Failure::Certificate
-                        | Failure::ServerVersion
-                        | Failure::RequiredIndex
-                );
+                // A theme read that missed its deadline is slow. The polls of
+                // the capture-order view notice a lost connection.
+                let slow = error == Failure::Unavailable
+                    && matches!(
+                        action,
+                        Action::Themes(_) | Action::ThemeItems { .. } | Action::MoreThemeItems(_)
+                    );
+                let recover = !slow
+                    && matches!(
+                        error,
+                        Failure::WrongLibrary
+                            | Failure::Unavailable
+                            | Failure::Credentials
+                            | Failure::Peer
+                            | Failure::Database
+                            | Failure::UpgradeRequired
+                            | Failure::Endpoint
+                            | Failure::Certificate
+                            | Failure::ServerVersion
+                            | Failure::RequiredIndex
+                    );
                 if lane == Lane::Correction {
                     self.as_mut()
                         .accept_correction(json!({"status":"unavailable"}));
@@ -1476,6 +1520,12 @@ impl ffi::BrowseController {
             }
             Data::Similar(reply) => {
                 window_changed = self.as_mut().accept_similarity(*reply, action);
+            }
+            Data::Themes(list) => {
+                window_changed = self.as_mut().accept_themes(list);
+            }
+            Data::ThemeItems(page) => {
+                window_changed = self.as_mut().accept_theme_items(page, &action);
             }
             Data::StaleSelection => {
                 self.as_mut().rust_mut().bulk_resolving = false;
@@ -1577,7 +1627,9 @@ impl ffi::BrowseController {
             }
             Data::StaleViewerPage => self.as_mut().reload(),
             Data::Details(_)
-                if self.search.is_some() && self.view_revision != Some(reply.observed) =>
+                if self.search.is_some()
+                    && self.themes().is_none()
+                    && self.view_revision != Some(reply.observed) =>
             {
                 self.as_mut().restart_search(true);
                 window_changed = true;
@@ -1618,7 +1670,9 @@ impl ffi::BrowseController {
                     state.accounts = accounts;
                     state.accounts_revision = Some(reply.started);
                 }
-                if self.search.is_some()
+                if self.themes().is_some() {
+                    self.as_mut().refresh_themes();
+                } else if self.search.is_some()
                     && !self.window_loading
                     && self
                         .view_revision

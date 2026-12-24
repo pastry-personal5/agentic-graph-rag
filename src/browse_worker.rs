@@ -9,6 +9,7 @@ use agr_domain::{
     removal::{self, RemovalStore},
     search::live::{Cursor as SearchCursor, Page as SearchPage, Query},
     similarity::{Cutoff, DISPLAY_CUTOFF, Ranking, Unavailable},
+    themes,
     transfers::{Command, Outcome, Transfer, View},
 };
 use agr_library::{
@@ -40,6 +41,14 @@ pub enum Action {
         anchor: String,
         cursor: Option<Continuation>,
     },
+    Themes(themes::Kind),
+    /// The first `take` items of a theme in this list.
+    ThemeItems {
+        list: Arc<themes::List>,
+        key: String,
+        take: usize,
+    },
+    MoreThemeItems(themes::Continuation),
     Reload {
         viewport: Option<Position>,
         current: Option<String>,
@@ -186,6 +195,8 @@ impl Action {
             | Self::Reveal { .. }
             | Self::Search { .. }
             | Self::Similar { .. }
+            | Self::ThemeItems { .. }
+            | Self::MoreThemeItems(_)
             | Self::Extend(_) => Lane::Window,
             Self::Details(_) => Lane::Details,
             Self::ViewerPreview { .. } => Lane::Preview,
@@ -195,7 +206,8 @@ impl Action {
             Self::Removal(_) => Lane::Removal,
             Self::Correction(_) => Lane::Correction,
             Self::Resolve { .. } => Lane::Resolve,
-            Self::DateTree(_) => Lane::Tree,
+            // A controller shows dates or themes, so neither read cancels the other.
+            Self::DateTree(_) | Self::Themes(_) => Lane::Tree,
             Self::Transfer(..) => Lane::Transfer,
         }
     }
@@ -225,6 +237,9 @@ pub enum Data {
     Transfer(TransferData),
     Searched(Option<SearchPage>),
     Similar(Box<SimilarityReply>),
+    /// Neither theme read has a value when the library changed under it.
+    Themes(Option<Arc<themes::List>>),
+    ThemeItems(Option<themes::Page>),
     StaleSelection,
     Reloaded {
         page: Page,
@@ -336,6 +351,33 @@ impl Action {
                 started: baseline,
                 observed,
                 data: Data::Similar(Box::new(reply)),
+            });
+        }
+        if let Self::Themes(_) | Self::ThemeItems { .. } | Self::MoreThemeItems(_) = self {
+            // Each read runs once. It checks the revision itself.
+            let data = match self {
+                Self::Themes(kind) => {
+                    let request = themes::Request {
+                        account: scope.map(str::to_owned),
+                        kind: *kind,
+                    };
+                    Data::Themes(db.themes(&request)?.map(Arc::new))
+                }
+                Self::ThemeItems { list, key, take } => {
+                    Data::ThemeItems(db.theme_items(list, key, *take)?)
+                }
+                Self::MoreThemeItems(from) => {
+                    Data::ThemeItems(db.more_theme_items(from, agr_library::browse::PAGE_SIZE)?)
+                }
+                _ => unreachable!(),
+            };
+            let revision = db.revision()?;
+            return Ok(Reply {
+                root: db.root().to_owned(),
+                baseline: revision,
+                started: revision,
+                observed: revision,
+                data,
             });
         }
         if let Self::Poll(known) = self {
@@ -530,6 +572,9 @@ impl Action {
                     }
                 }
                 Self::Poll(_) | Self::Status(_) | Self::Search { .. } | Self::Similar { .. } => {
+                    unreachable!()
+                }
+                Self::Themes(_) | Self::ThemeItems { .. } | Self::MoreThemeItems(_) => {
                     unreachable!()
                 }
                 Self::Removal(_) | Self::Correction(_) | Self::Transfer(..) => unreachable!(),

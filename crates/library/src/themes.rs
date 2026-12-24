@@ -13,8 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long the app waits for one theme read.
-const DEADLINE: Duration = Duration::from_secs(30);
+/// How long the app waits for one theme read. The owner's target is 4 seconds
+/// for a list of 100,000 items and 1.25 seconds for the items of a theme.
+const DEADLINE: Duration = Duration::from_secs(10);
 /// A list returns every label and a theme every item ID, in one response.
 const RESPONSE_LIMIT: usize = 64 * 1024 * 1024;
 /// Rows projected in one statement, whose response has the usual limit.
@@ -134,9 +135,8 @@ impl Browse {
         Ok(self.is_current(&list)?.then_some(list))
     }
 
-    /// Whether the list still answers this view. Check it before showing
-    /// another page of the list.
-    pub fn is_current(&self, list: &List) -> Result<bool, Failure> {
+    /// Whether the list still answers this view.
+    fn is_current(&self, list: &List) -> Result<bool, Failure> {
         Ok(list.epoch == self.epoch() && list.revision == self.revision()?)
     }
 

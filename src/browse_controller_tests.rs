@@ -1,6 +1,9 @@
 use super::*;
 use crate::browse_worker::{TransferAction, TransferData};
-use agr_domain::browse::{CursorOrder, ViewerRow};
+use agr_domain::{
+    browse::{CursorOrder, ViewerRow},
+    themes,
+};
 use cxx_qt::casting::Downcast;
 use cxx_qt_lib::{QByteArray, QCoreApplication, QQmlApplicationEngine, QUrl};
 use std::{
@@ -873,7 +876,246 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
         assert!(controller.current_media.is_none());
         assert_eq!(controller.search_view().unwrap()["status"], "unavailable");
     });
+    verify_themes(&mut with_controller, &receive, &idle, &deliver_result);
     browse_worker::fixture_sender(None);
+}
+
+type Use<'a> = &'a mut dyn FnMut(Pin<&mut ffi::BrowseController>);
+
+fn verify_themes(
+    with_controller: &mut dyn FnMut(Use),
+    receive: &dyn Fn() -> Request,
+    idle: &dyn Fn() -> bool,
+    deliver_result: &dyn Fn(Request, Result<Reply, Failure>),
+) {
+    let deliver = |request, revision, data| {
+        deliver_result(
+            request,
+            Ok(Reply {
+                root: PathBuf::new(),
+                baseline: revision,
+                started: revision,
+                observed: revision,
+                data,
+            }),
+        );
+    };
+    let list = |revision, themes: &[(&str, u64)]| {
+        Arc::new(themes::List {
+            request: themes::Request::default(),
+            epoch: 0,
+            revision,
+            accounts: row("a", 1).accounts,
+            total: 90,
+            described: 80,
+            waiting: 7,
+            themes: themes
+                .iter()
+                .map(|(name, items)| themes::Theme {
+                    key: name.to_lowercase(),
+                    name: (*name).into(),
+                    items: *items,
+                    labels: vec![name.to_lowercase()],
+                })
+                .collect(),
+        })
+    };
+    let items = |list: &Arc<themes::List>, rows: &[&str], more: bool| {
+        let next = more.then(|| themes::Continuation {
+            items: Arc::new(themes::Items {
+                list: list.clone(),
+                key: "garden".into(),
+                ids: vec![],
+            }),
+            offset: rows.len(),
+        });
+        Data::ThemeItems(Some(themes::Page {
+            rows: rows.iter().map(|id| row(id, 1)).collect(),
+            next,
+            total: rows.len(),
+        }))
+    };
+    let ids = |controller: &ffi::BrowseController| -> Vec<String> {
+        let rows = controller.rows.iter();
+        rows.map(|row| row.position.id.clone()).collect()
+    };
+    let panel =
+        |controller: &ffi::BrowseController| controller.search_view().unwrap()["themes"].take();
+    let elapse = |mut controller: Pin<&mut ffi::BrowseController>| {
+        controller
+            .as_mut()
+            .rust_mut()
+            .themes_mut()
+            .unwrap()
+            .last_read = None;
+        controller.poll();
+    };
+
+    // Nothing is read before the first poll of a visible view.
+    with_controller(&mut |controller| controller.bind_themes(&QString::from("themes")));
+    assert!(idle());
+    with_controller(&mut |controller| {
+        assert_eq!(panel(&controller)["status"], "loading");
+        controller.poll();
+    });
+    deliver(receive(), 1, Data::Polled(None));
+    let request = receive();
+    assert!(matches!(request.action, Action::Themes(themes::Kind::All)));
+    let first = list(1, &[("Garden", 3), ("Sea", 2)]);
+    deliver(request, 1, Data::Themes(Some(first.clone())));
+    with_controller(&mut |mut controller| {
+        assert_eq!(panel(&controller)["rows"][0]["name"], "Garden");
+        assert_eq!(panel(&controller)["waiting"], 7);
+        assert_eq!(controller.search_view().unwrap()["status"], "idle");
+        controller.as_mut().filter_themes(&QString::from("lake"));
+        assert_eq!(panel(&controller)["status"], "noMatch");
+        controller.as_mut().filter_themes(&QString::from(""));
+        // A theme chosen after another one supersedes its read.
+        controller.as_mut().choose_theme(&QString::from("sea"));
+        controller.choose_theme(&QString::from("garden"));
+    });
+    let sea = receive();
+    assert!(matches!(&sea.action, Action::ThemeItems { key, .. } if key == "sea"));
+    deliver(sea, 1, items(&first, &["wrong"], false));
+    with_controller(&mut |controller| assert!(controller.rows.is_empty()));
+    deliver(receive(), 1, items(&first, &["a", "b"], true));
+    with_controller(&mut |controller| controller.load_more(true));
+    let more = receive();
+    assert!(matches!(&more.action, Action::MoreThemeItems(from) if from.offset == 2));
+    deliver(more, 1, items(&first, &["c"], true));
+    with_controller(&mut |mut controller| {
+        assert_eq!(ids(&controller), ["a", "b", "c"]);
+        controller
+            .as_mut()
+            .rust_mut()
+            .rows
+            .extend((0..80).map(|i| row(&format!("x{i}"), 0)));
+        controller
+            .as_mut()
+            .select(&QString::from("b"), false, false);
+        controller.select(&QString::from("c"), true, false);
+    });
+
+    // Details from a newer revision are shown, and the rows stay.
+    let mut request = receive();
+    while matches!(&request.action, Action::Details(id) if id != "c") {
+        deliver(request, 1, detail(row("b", 1)));
+        request = receive();
+    }
+    deliver(request, 2, detail(row("c", 1)));
+    with_controller(&mut |mut controller| {
+        assert_eq!(controller.details.as_ref().unwrap().row.position.id, "c");
+        assert_eq!(controller.rows.len(), 83);
+        assert_eq!(panel(&controller)["updating"], true);
+        controller.as_mut().prepare_review();
+        assert!(!controller.bulk_resolving, "the rows are behind");
+        // The last list read was less than ten seconds ago.
+        controller.poll();
+    });
+    deliver(receive(), 2, Data::Polled(None));
+    assert!(idle());
+
+    // A failed read keeps the rows and waits for the next change.
+    with_controller(&mut |controller| elapse(controller));
+    deliver(receive(), 2, Data::Polled(None));
+    let request = receive();
+    assert!(matches!(request.action, Action::Themes(_)));
+    deliver_result(request, Err(Failure::Unavailable));
+    with_controller(&mut |controller| {
+        assert_eq!(panel(&controller)["outOfDate"], true);
+        assert_eq!(controller.rows.len(), 83);
+        elapse(controller);
+    });
+    deliver(receive(), 2, Data::Polled(None));
+    assert!(idle());
+    with_controller(&mut |controller| controller.retry_search(false));
+
+    // A refresh reads as many rows as were loaded and restores by ID.
+    let second = list(2, &[("Sea", 9), ("Gardens", 4)]);
+    let mut second = Arc::into_inner(second).unwrap();
+    second.themes[1].key = "garden".into();
+    let second = Arc::new(second);
+    deliver(receive(), 2, Data::Themes(Some(second.clone())));
+    let request = receive();
+    assert!(
+        matches!(&request.action, Action::ThemeItems { key, take: 83, list } if key == "garden" && list.revision == 2)
+    );
+    with_controller(&mut |controller| {
+        assert_eq!(panel(&controller)["name"], "Gardens");
+        assert_eq!(controller.rows.len(), 83);
+    });
+    // Its failed items are read again from the new list, not continued.
+    deliver_result(request, Err(Failure::Unavailable));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.search_view().unwrap()["status"], "failed");
+        controller.retry_search(false);
+    });
+    let request = receive();
+    assert!(matches!(
+        request.action,
+        Action::ThemeItems { take: 83, .. }
+    ));
+    // The current item left the theme. The other selected one takes over.
+    deliver(request, 2, items(&second, &["new", "b", "a"], true));
+    let request = receive();
+    assert!(matches!(&request.action, Action::Details(id) if id == "b"));
+    with_controller(&mut |controller| {
+        assert_eq!(ids(&controller), ["new", "b", "a"]);
+        assert_eq!(controller.current_media.as_deref(), Some("b"));
+        assert_eq!(controller.count, Some(1));
+        assert_eq!(panel(&controller)["updating"], false);
+    });
+    deliver(request, 2, detail(row("b", 1)));
+
+    // A continuation that the library outran keeps the rows.
+    with_controller(&mut |controller| controller.load_more(true));
+    deliver(receive(), 3, Data::ThemeItems(None));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.rows.len(), 3);
+        assert_eq!(panel(&controller)["updating"], true);
+        elapse(controller);
+    });
+
+    // The chosen theme can lose its last items.
+    deliver(receive(), 3, Data::Polled(None));
+    deliver(receive(), 3, Data::Themes(Some(list(3, &[("Sea", 9)]))));
+    assert!(idle());
+    with_controller(&mut |controller| {
+        assert_eq!(controller.search_view().unwrap()["status"], "gone");
+        assert_eq!(panel(&controller)["name"], "Gardens");
+        assert!(controller.rows.is_empty() && controller.details.is_none());
+        controller.set_theme_kind(&QString::from("activity"));
+    });
+
+    // Another kind clears the list at once.
+    let request = receive();
+    assert!(matches!(
+        request.action,
+        Action::Themes(themes::Kind::Activities)
+    ));
+    with_controller(&mut |controller| {
+        assert_eq!(panel(&controller)["status"], "loading");
+        controller.bind_themes(&QString::from(""));
+    });
+    deliver(request, 3, Data::Themes(Some(first.clone())));
+    with_controller(&mut |controller| {
+        assert_eq!(panel(&controller)["status"], "unavailable");
+        assert_eq!(panel(&controller)["kind"], "");
+    });
+
+    // Search for a theme names its account before Search has read any.
+    with_controller(&mut |mut controller| {
+        controller.as_mut().rust_mut().search = None;
+        controller.as_mut().bind_search(&QString::from("search"));
+    });
+    drop(receive());
+    with_controller(&mut |mut controller| {
+        controller.as_mut().rust_mut().in_flight = None;
+        controller.search_for(&QString::from("Garden"), &QString::from("account"));
+    });
+    let request = receive();
+    assert_eq!(request.scope.as_deref(), Some("account"));
+    assert!(matches!(&request.action, Action::Search { query, cursor: None } if !query.is_empty()));
 }
 
 #[test]

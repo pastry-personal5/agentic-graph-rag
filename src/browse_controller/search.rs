@@ -1,5 +1,6 @@
 //! Search uses a separate controller instance and the Browse read/removal lanes.
 
+use super::themes::Themes;
 use super::{Action, Lane, Position, QString, Selection, SelectionBase, ffi, row_json};
 use crate::browse_worker::SimilarityReply;
 use agr_domain::search::live::{Cursor, Page, Query};
@@ -20,6 +21,7 @@ pub(super) struct State {
     pub(super) restore: HashSet<String>,
     pub(super) restore_current: Option<String>,
     pub(super) similar: Option<Similarity>,
+    pub(super) themes: Option<Themes>,
 }
 
 pub(super) struct Similarity {
@@ -40,12 +42,16 @@ impl State {
                 .similar
                 .as_ref()
                 .is_some_and(|mode| mode.cursor.is_some())
+            || self.themes.as_ref().is_some_and(Themes::has_more)
     }
 }
 
 impl super::BrowseControllerRust {
     pub(super) fn search_view(&self) -> Option<Value> {
         let state = self.search.as_ref()?;
+        if state.themes.is_some() {
+            return self.theme_view();
+        }
         let status = if self.library.is_empty() {
             "unavailable"
         } else if state.invalid && state.similar.is_none() {
@@ -125,6 +131,12 @@ impl ffi::BrowseController {
         self.publish(true);
     }
 
+    pub(super) fn search_for(mut self: Pin<&mut Self>, input: &QString, account: &QString) {
+        let account = account.to_string();
+        self.as_mut().rust_mut().scope = (!account.is_empty()).then_some(account);
+        self.submit_search(input);
+    }
+
     pub(super) fn submit_search(mut self: Pin<&mut Self>, input: &QString) {
         {
             let mut state = self.as_mut().rust_mut();
@@ -150,6 +162,8 @@ impl ffi::BrowseController {
             {
                 self.as_mut().open_details(current);
             }
+        } else if search.themes.is_some() {
+            self.as_mut().retry_themes();
         } else if !self.window_loading {
             if search.window_failed {
                 let cursor = search.cursor.clone();
@@ -168,6 +182,7 @@ impl ffi::BrowseController {
             if state.search.is_none() {
                 return;
             }
+            debug_assert!(state.themes().is_none(), "Themes keep their rows");
             let current = state.current.as_ref().map(|key| key.id.clone());
             let selected = preserve.then(|| {
                 state
@@ -232,6 +247,12 @@ impl ffi::BrowseController {
             let anchor = mode.anchor.clone();
             let cursor = mode.cursor.clone();
             self.enqueue(Action::Similar { anchor, cursor });
+            return;
+        }
+        if let Some(mode) = self.themes() {
+            if let Some(next) = mode.next() {
+                self.enqueue(Action::MoreThemeItems(next));
+            }
             return;
         }
         let query = self

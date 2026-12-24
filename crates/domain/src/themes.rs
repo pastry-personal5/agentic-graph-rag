@@ -133,16 +133,15 @@ impl List {
         self.themes.iter().find(|theme| theme.key == key)
     }
 
-    /// Up to a page of the themes whose name contains `filter`, after the
-    /// first `offset` matches, and whether more follow.
-    pub fn page(&self, filter: &str, offset: usize) -> (Vec<&Theme>, bool) {
+    /// The first `take` themes whose name contains `filter`, and whether more
+    /// follow.
+    pub fn page(&self, filter: &str, take: usize) -> (Vec<&Theme>, bool) {
         let filter = filter.trim().to_lowercase();
         let mut matches = self
             .themes
             .iter()
-            .filter(|theme| theme.name.to_lowercase().contains(&filter))
-            .skip(offset);
-        let page = matches.by_ref().take(LIST_PAGE).collect();
+            .filter(|theme| theme.name.to_lowercase().contains(&filter));
+        let page = matches.by_ref().take(take).collect();
         (page, matches.next().is_some())
     }
 }
@@ -219,12 +218,12 @@ mod tests {
         spellings.push(spelling("once", 1));
         let list = list(group(spellings).0);
         assert_eq!(list.themes.len(), 102);
-        let (first, more) = list.page("", 0);
+        let (first, more) = list.page("", LIST_PAGE);
         assert_eq!((first.len(), more), (LIST_PAGE, true));
         assert_eq!((&*first[0].name, &*first[1].name), ("sea", "Pond 000"));
-        let (rest, more) = list.page(" POND ", LIST_PAGE);
-        assert_eq!((rest.len(), more), (1, false));
-        assert_eq!(rest[0].name, "Pond 100");
-        assert!(list.page("once", 0).0.is_empty());
+        let (all, more) = list.page(" POND ", 2 * LIST_PAGE);
+        assert_eq!((all.len(), more), (101, false));
+        assert_eq!(all[100].name, "Pond 100");
+        assert!(list.page("once", LIST_PAGE).0.is_empty());
     }
 }
