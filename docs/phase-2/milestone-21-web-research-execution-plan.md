@@ -2,50 +2,62 @@
 
 Status: Planned
 
-Research and select the two providers first, then qualify the investigation protocol, accounting, evidence lifecycle and native integration using bounded, reproducible checks.
+Seven stages, each with its own checks. The pilot of both search services comes first, because poor results would change or stop the rest.
 
 [Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Phase order](phase-2.md#p2-m21--web-research)
 
-## 1. Provider research and selection
+## Before starting
 
-- [x] Write and index `milestone-21-web-search-providers-research.md`. Start with the [M1 research](../archive/research/p1-m1/ai-backends-and-web-research.md#when-web-research-helps) as historical input. Check current first-party API documentation, service terms, privacy/data usage, regional access, quotas, pricing and authentication with access dates. Distinguish official APIs, third-party search intermediaries and browser-based products. Establish whether each candidate has a supported programmatic interface. **Research is documented; provider terms clarification and owner selections remain pending.**
-- [ ] Compare plausible text and visual candidates independently. For each, identify the exact API and version, supported query/language or image inputs and crop sizes, returned snippets, URLs and match types, result limits, timeouts, retries, rate limits, quota/reset visibility, service availability in the owner's region and credential setup. For images, verify processing location where documented, retention, training use and any opt-out. For text and visual results, verify permitted local caching, long-term cited excerpts, reuse across jobs, attribution, expiry and deletion conditions. Where terms are unclear, record the uncertainty and seek clarification before recommending the candidate.
-- [ ] Design a small repeatable qualification corpus with known public ground truth and permitted upload material. Cover readable labels and brands, landmarks, products, non-English names, cropped and whole images, visually similar distractors, posters or replicas, ambiguous names and generic/no-match scenes. Keep a fixture manifest of source, license, expected subject, language, crop and expected ambiguity. Use the same inputs and result limit across comparable services. Use synthetic or public material only.
-- [ ] Record top-1 and top-5 useful identification rates, relevant official-source rate, false confident matches on no-match/distractor cases, Unicode/query handling, empty and failed responses, response latency and repeatability. Report counts and denominators by category, example misses, and how the result shape supports verifiable citations. Distinguish documented capability from measured behavior. Establish qualification criteria before running comparisons. A credential or paid-access blocker leaves the corresponding measurement pending.
-- [ ] Compare costs for the library's approximate 100,000-item target at 1%, 5%, 10% and 100% search incidence, with explicit assumptions about cache reuse, crops, pagination, retries, free-tier periods and separate text/visual usage. Include any page retrieval and provider test costs. Explain the distinction between one app-metered request and the provider's own billing units.
-- [ ] Recommend a provider and alternative for each mode, with the evidence retention policy, input limits, known service restrictions, minimum viable request shape and any dependency/license changes. Ask the owner to approve the two providers and any unresolved policy/dependency decisions. Record approved choices in product behavior and the phase changelog. Complete this stage before implementing web research. Live trials that require new paid access or credentials remain subject to owner authorization.
+- [x] Research the providers and record the owner's selections. [Research](milestone-21-web-search-providers-research.md)
+- [ ] The owner confirms or changes the [planning calls](milestone-21-web-research-overview.md#planning-calls-to-confirm).
+- [ ] The owner creates a free Tavily account with no payment method, and puts the key in the private configuration file. Wikipedia needs no account, so its half of stage 1 can start first.
 
-## 2. Contracts and bounded agent protocol
+## 1. Search services and pilot
 
-- [ ] Confirm the current schema, effective claim and correction semantics from P1-M20, the P2-M20 theme retrieval contract, source availability, media merge rules, and existing Analyze prompt/repair and dispatch interfaces. Identify the actual next migration version. Prove the disabled-search baseline with existing Analyze fixtures, including empty success and repair fallback.
-- [ ] Define typed lookup operations, validated image handles/crops, provider result and failure types, immutable evidence references and final claim rules. Record concrete per-item operation, retry, byte, result, time and memory bounds from qualification. Keep prompt versioning in YAML and qualify the one-shot continuation reply shape using deterministic fixtures and the assigned backend.
-- [ ] Verify unknown and stale references, exact Unicode spans, disallowed fields and query injection, cross-item image reference rejection, crop bounds, metadata stripping, unavailable originals and frame offsets. Verify a failed or empty search can yield locally supported final claims. Test distinct items with matching names and conflicting local evidence.
+- [ ] Add the `web` module, the Tavily key lookup, limits and error mapping to `agr-places`. Test each service with scripted replies: the exact request, results, no results, every error, and replies that are too large, malformed or redirected. Check that search operators and quotation marks in a term have no effect on Wikipedia.
+- [ ] Test every row of the [fallback table](milestone-21-web-research-architecture.md#fallback-to-wikipedia), and both services failing.
+- [ ] Register `live-wikipedia` and `live-tavily` in the [suite catalog](../../scripts/test_suites.py), beside `live-geoapify`. They send only the public and invented cases of the [pilot](milestone-21-web-search-providers-research.md#pilot). `live-tavily` stops before the free monthly searches run out.
+- [ ] Run the pilot on both services on two days. Give the owner the results privately, and get their decision before stage 2.
 
-## 3. Durable dispatch and lifecycle
+**The repository is public, and Tavily's terms don't allow sharing its performance results.** Keep rates, response times and example results in the private report under `target/test-runs/`. In these docs, record only that the pilot ran, how many Tavily searches it used and what the owner decided.
 
-- [ ] Implement the library-backed investigation checkpoint, typed dispatch path and independent operation retry counters through the existing queue/task services. Test crash before reserve, reserve/dispatch boundary, uncertain submission, known unsent, provider refusal, successful settlement before continuation, lost settlement response, and final publication replay.
-- [ ] Exercise concurrent same-key lookups at one remaining unit, differing provider/query/language/crop keys, a waiting follower when the leader fails or stops, already-spent/expired cache entries, and duplicate settlement. Assert exact used/reserved totals, release only for known unsent, and no implicit resend of an uncertain operation.
-- [ ] Test mixed metered model and search calls plus unmetered local inference, full allowance, Stop/Resume/Cancel, app restart, provider backoff/quota, configuration changes, stale input and late reply. Verify the existing task attempt bound still limits extraction independently, held work resumes correctly and the job can finish independent runnable work. Test both race orders against removal and M20 corrections.
+## 2. Finding rules
 
-## 4. Adapters and evidence storage
+- [ ] Add `located_in` and `made_by`, the web excerpt input, lookups and notes to `evidence.rs`. Test each kind with its evidence and without it, a subject found only in a nearby photo, a name inside a longer word, and Korean, Chinese and French text.
+- [ ] Reject web support for people, events, capture places and dates. Reject more than two lookups, copied text that doesn't match, and each kind of private text.
+- [ ] Add the lookup section to `graph_claims.yaml` and a new `web_claims.yaml`. Test that the prompt is unchanged when web search is off.
 
-- [ ] Implement only approved adapter request shapes and explicit dispatch, with bounded decoding and typed responses. Use fake transports to inspect exact outbound payloads, credentials, error mapping and disabled automatic retries. Verify no signed viewer URLs, private fields or embedded metadata leave the permitted boundary.
-- [ ] Implement the isolated public page fetch with the address, connection, redirect, content and resource checks from the architecture. Exercise private/loopback and IPv6 mapped addresses, public-to-private redirects, DNS changes between validation and connection, credential-bearing URLs, malformed URLs, redirect loops, compressed/oversized responses, timeout, unsupported content and injected instructions. Use an isolated local fixture with injected transport/resolution; production address policy denies local destinations.
-- [ ] Add backed-up schema and preferences migrations, constraints, lookup indices and bounded eviction. Qualify upgrade from the last populated pre-M21 fixture and interrupted upgrade replay. Assert legacy analyses and settings continue to read with searches disabled until configured.
-- [ ] Verify immutable web evidence and exact spans, negative/positive expiry, reuse across independently identified photos, no web-only capture place/date or person identity, reanalysis and separation, competing findings, Review-compatible saved evidence reader, canonical merge, item removal and late result cleanup. Preserve permitted citations in retained claim history and prune unreferenced records. Include a representative high-degree shared-subject fixture.
+## 3. Records and upgrade
 
-## 5. Provider settings, evidence surfaces and live qualification
+- [ ] Add schema 18, saved lookups and findings, reuse, expiry and cleanup. Test an upgrade from a filled schema 17 library, and an interrupted one.
+- [ ] Extend `invalidate`, `purge`, removal and canonical merge. Test a subject that is corrected or removed, an excerpt that two items use, and removal of one and then both.
 
-- [ ] Wire the existing Web search settings category and preference store, per-mode state and explicit provider test. Verify credential precedence, absent key, invalid credential, successful result, quota/rate limit and stale test reply. Confirm test payloads use fixed public/synthetic inputs and test calls stay outside job usage.
-- [ ] Extend Analyze setup and shared job progress with mode readiness, minimum call estimate and additional search usage, and actionable provider wait or limit reasons. Verify no-search, text-only, visual-only, both enabled, stop/resume and changing provider configuration.
-- [ ] Extend Browse and Traverse citations, including evidence attached to competing findings, and test bounded paging, freshness display, source attribution, external link action, and revision refresh after correction/removal. Verify the saved evidence reader supports later Review without another lookup.
-- [ ] Run the short live qualification for each selected provider using approved public or synthetic material, plus a short end-to-end Analyze scenario using the qualified model and current provider configuration on disposable data. Record exact shape, profile, counts, latency, response kinds, observed billing/usage where available and evidence publication. Keep personal library images, search contents, raw replies and keys out of logs and reports.
+## 4. Search steps
 
-## 6. Closeout
+- [ ] Build the saved steps, `Call::Search` and its routing. Add a `db-web` suite with scripted searches and model replies.
+- [ ] Test a full item with zero, one and two lookups, a reused result, two workers that need the same lookup, and one remaining call.
+- [ ] Test Stop, Cancel and a restart in every step, an uncertain search, a failed reading step, a changed description between steps, and the switch turned off in the middle. Check the exact used and reserved counts each time.
+- [ ] Test a job that switches to Wikipedia in the middle, one with no Tavily key, and a Resume that returns to Tavily. Test the new stop reason when neither service answers, and Resume after it.
 
-- [ ] Run `make check` and appropriate focused disposable suites after confirming IDs with `make test-list`. Include upgrade, jobs/attempt recovery, analysis, owner corrections, import merge, removal, Browse, graph evidence and affected Search projections. Register deterministic search/cache/fetch cases and explicit live provider suites in the existing suite catalog. Run affected Qt Quick suites and native Peekaboo checks for Web search settings, Analyze and evidence surfaces.
-- [ ] Update product behavior with owner-approved choices, software architecture, Settings layout, user guide, validation guide and relevant UX evidence terminology as implemented. Link private suite reports and native check results from the overview without sensitive payloads. Record deferred or blocked coverage according to the [required validation](../contribution-guide.md#required-validation). Apply the [definition of done](../development-process.md#definition-of-done) before advancing the phase milestone.
+## 5. Settings and Analyze setup
 
-## Planning evidence
+- [ ] Build the **Web search** page, the preference, the test action and the setup and progress texts. Test no key, a refused key, a used-up plan, one or both services failing the test, a late test reply, and an Analyze backend that may read files or run commands.
+- [ ] Remove the placeholder from Settings.
 
-The initial plan review identified the current final-response Analyze workflow, the metered search placeholder and its uncertain-result retry behavior, extraction-specific result retention, and the existing standalone Web search Settings category. The architecture addresses these integration points explicitly. Provider research, implementation and qualification checks are pending.
+## 6. Browse, Traverse, Ask, Status and Review
+
+- [ ] Show sources, the Wikipedia licence and notes in Browse and Traverse, and support both new types in owner corrections.
+- [ ] Teach Ask both types. Test that "photos taken in Paris" doesn't return a photo of a Musée d'Orsay poster, and that "photos of things in Paris" does and explains why.
+- [ ] Count web triples in Status.
+- [ ] Give Review the saved excerpts, then repeat its labeled set and a short live review on oMLX. The owner's limit stays at zero wrong removals or corrections. Then tick the web evidence check in [P2-M24](milestone-24-review-execution-plan.md#stage-9-evidence).
+
+## 7. Live check and closeout
+
+- [ ] Run a short live Analyze with oMLX on synthetic photos and a synthetic video, once with Tavily and once with Wikipedia only. Use a disposable library, and compare it with the same run with web search off.
+- [ ] Run `make check` and these suites:
+  - `db-web,db-analysis,db-review,db-jobs,db-upgrade,db-corrections,db-removal,db-import`
+  - `db-status,db-browse,db-search,db-graph,db-ask,db-themes`
+  - `qml-settings,qml-analysis,qml-browse,qml-graph,qml-corrections,qml-review,qml-ask,qml-status`
+- [ ] Check Settings, Analyze setup, Browse details and the **Evidence** tab with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
+- [ ] Update product behavior, the software architecture, the Settings, Traverse and terms docs, the user guide, the example configuration and the test data guide.
+- [ ] Record the evidence and the total number of live Tavily searches in the overview, and apply the [definition of done](../development-process.md#definition-of-done).

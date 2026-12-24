@@ -6,6 +6,10 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Added Wikipedia's free search to the P2-M21 plan at the owner's request, for when Tavily can't be used. A missing key or a used-up plan no longer stops an Analyze job. [Fallback](milestone-21-web-research-architecture.md#fallback-to-wikipedia)
+
+- 2026-12-24 — Reviewed and rewrote the P2-M21 plan with the owner. The owner chose Tavily, text search only, excerpts instead of opened pages, at most two searches per item, and four kinds of web findings, which the earlier plan had not defined. Searches may include people's names. Visual search is deferred until after v2.0.0. Live tests may use only free searches, all counted, which replaces the hold of 2026-12-20. The plan now uses fixed steps instead of an open-ended loop, and starts with a pilot. [Owner decisions](milestone-21-web-research-overview.md#owner-decisions) · [Calls to confirm](milestone-21-web-research-overview.md#planning-calls-to-confirm)
+
 - 2026-12-24 — The owner approved closing P2-M20. `make check`, the native suites and `db-themes` passed again with the review fixes and the later P2-M5 and P2-M6 changes included. [Evidence](../archive/phase-2/milestone-20-theme-browser-overview.md#evidence)
 
 - 2026-12-24 — The owner exempted P2-M6 from the checks run by hand (trackpad pinch, and dragging both windows to another screen) and approved closing it. [Evidence](../archive/phase-2/milestone-06-import-activity-statistics-overview.md#evidence)

@@ -2,42 +2,81 @@
 
 Status: Planned
 
-Let Analyze use independently configured text and visual web search providers when they can resolve a visible subject or establish a relevant public fact. Meter every submitted search against the job's allowance and retain traceable, permitted evidence for reuse in later analyses and reviews.
+Let Analyze look up things and places it reads about in a photo or video, and save what it learns with the web source. Searches are text only and count toward the job's call limit. They go to Tavily, or to Wikipedia when Tavily can't be used.
 
-Plan: [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md)
+[Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md) · [Phase 2](phase-2.md#p2-m21--web-research)
 
 Continued from [P1-M21](../archive/phase-1/phase-1.md#p1-m21--web-research).
 
+## What the owner gets
+
+A photo's description says "a grey DMG-01 handheld next to a Musée d'Orsay ticket". Without web search, Analyze can only repeat those words. With it, the photo also gains sourced findings:
+
+```text
+photo 17        ── depicts ──────▶ Game Boy          web: "… the Game Boy (model DMG-01) …"
+Game Boy        ── made by ──────▶ Nintendo          web
+Musée d'Orsay   ── located in ───▶ Paris             web
+Musée d'Orsay   note: "The museum opened in 1986 in a former railway station."
+```
+
+None of these say that the photo was taken in Paris.
+
 ## Owner decisions
 
-- Text and visual search providers are independently configurable. Agents may send crops or whole images to a visual search provider without a per-search prompt. [AI processing](../product-behavior.md#ai-processing)
-- Each text or visual search consumes one unit of the job's allowance, including a free search. [Per-job accounting](../software-architecture.md#per-job-accounting)
-- The agent may read details from nearby photos and use them in searches. Exclude account labels, owner identity, exact coordinates and file names. Re-encode outgoing images without embedded metadata. [Analysis and publication](../software-architecture.md#analysis-and-publication)
-- On 2026-12-18, the owner requested written provider research before implementing web search.
+Decided on 2026-12-24, unless another date is given.
 
-## Open owner decisions
+- **What a search can add.** Confirmed names, place links, maker links and background notes. [Rules for each](milestone-21-web-research-architecture.md#what-a-search-can-add)
+- **Provider.** Tavily, for text search. The owner chose it knowing that Tavily may use search text to improve its services. [Research](milestone-21-web-search-providers-research.md#owner-selections)
+- **Fallback.** Use Wikipedia's free search when Tavily can't be used. [When it applies](milestone-21-web-research-architecture.md#fallback-to-wikipedia)
+- **Text first.** Visual search waits until after v2.0.0 as a [deferred decision](../product-behavior.md#deferred-owner-decisions).
+- **Excerpts only.** Evidence is the short passages that the search returns. The app doesn't open result pages.
+- **Search cap.** At most two searches for one photo or video in one analysis.
+- **People's names.** Searches may include them. A web result still can't identify a person in a photo by itself.
+- **Live tests.** Use only Tavily's free monthly searches, and count every one. This replaces the hold of 2026-12-20 on trials that need an account key. Paid searches still need the owner's approval.
+- **Accounting.** Each search uses one unit of the job's call limit, even when it is free. [Per-job accounting](../software-architecture.md#per-job-accounting)
+- **Nearby photos.** Searches may use details from nearby photos. They never include account labels, the owner's identity, exact coordinates or file names. [Analysis and publication](../software-architecture.md#analysis-and-publication)
 
-- **Text search provider.** Tavily leads the comparison on documented local retention and reuse. Account terms, regional access, owner selection and live qualification are pending. [Text provider comparison](milestone-21-web-search-providers-research.md#text-candidates) · [Deferred owner decisions](../product-behavior.md#deferred-owner-decisions)
-- **Visual search provider.** Left open by the owner on 2026-12-18. Decide after the research doc.
+## Planning calls to confirm
 
-The research must establish which providers permit the intended local retention and reuse, what processing and retention of submitted images they perform, and the costs of the required request shapes. Present recommendations for each search mode and obtain the owner's selections before implementing adapters or changing dependencies. Record the selections and any resulting retention or upload conditions in product behavior. If no candidate meets a mode's requirements, bring that mode back to the owner for a decision.
+The owner hasn't decided these. They are the plan's defaults and can change before the stage that builds them.
 
-## Scope and prerequisites
+| Call | Reason |
+| --- | --- |
+| Web findings are provisional. | A search result can be wrong or about something else with the same name. |
+| No web finding or note is attached to a person. | A note about some "Alex Lee" beside a person in a photo would claim that they are the same person. |
+| Web search is unavailable while the Analyze backend may read files or run commands. | Web text comes from strangers and could try to misuse that access. Both permissions are off by default. |
+| Wikipedia takes over when Tavily has no key, refuses the key, has no searches left, is busy or doesn't answer. It doesn't when Tavily answers with no results. | An empty answer is a real answer, and a second search would use another call. |
+| The cap of two counts subjects looked up. A lookup that tries Tavily and then Wikipedia uses two calls, and Wikipedia is retried up to twice at one call each. | Each request is a call under the owner's accounting rule. |
+| Requests to Wikipedia name the app and its public repository address as the contact. | Wikipedia requires a contact. The address shows the owner's GitHub account name, but no email address. |
+| A found result is reused for 180 days, and an empty one for 30. | Names, places and makers rarely change. |
+| The job stops with a reason only when neither service answers. | Continuing would mark items as analyzed without their web findings. |
+| Each service passes the pilot only with no wrong finding in the ambiguous and no-match cases. | It matches the owner's zero-error limit for Review. |
 
-- Build on M13 durable dispatch and accounting, M15 Analyze and literal evidence validation, P2-M18 frame provenance, M19 evidence inspection, and M20 authoritative corrections and occurrence separation. Confirm the current schema and correction and media merge contracts after the preceding milestones land.
-- Add bounded typed text and visual lookups during Analyze, optional direct fetches of public pages returned by approved adapters, a library-local evidence cache, and independent provider controls in **Settings → Web search**.
-- Qualify text extraction with the existing model connectors and prompt assets. Keep the current local-only Analyze path usable when search is disabled or a subject needs no research. Search is an optional investigation step within the existing Analyze job.
-- Treat a visual match as a candidate identity. Require independent evidence linking the selected photo to that subject before publishing a new assertion about the photo. Text research can also use verified video observation spans. Qualify the availability and precise source identity of any visual video input before enabling it.
-- Retain supported web citations in Browse and Traverse, including the source URL, retrieved excerpt and date. Review in P2-M24 reuses saved findings without making new searches. Ask continues to query the local library.
+## Scope
+
+- Text lookups inside the existing Analyze job for photos and videos, with saved results that later items reuse.
+- Two new finding types, **Located in** and **Made by**, in Browse, Traverse, Ask, Review, owner corrections and Status.
+- A **Web search** page in Settings with a switch, the state of both services and a test. Web search also works without a Tavily key.
+- The web evidence check that keeps [P2-M24](milestone-24-review-overview.md#owner-decisions) open.
+
+**Out of scope:** visual search, opening result pages, a choice or order of services, searches started by Review or Ask, and a separate research job.
+
+**Turning it on doesn't revisit old photos.** Items that are already analyzed gain web findings only when they are analyzed again, for example with **All items**, which repeats their AI calls.
+
+**Prerequisites:** all delivered. P1-M13 metered tasks, P1-M15 Analyze, P1-M20 owner corrections, P2-M18 video evidence, P2-M20 Themes and P2-M24 Review. The library is at schema 17, so this milestone adds schema 18 unless another change takes it first.
 
 ## Completion checklist
 
-- [ ] Complete the [provider research and owner decisions](milestone-21-web-research-execution-plan.md#1-provider-research-and-selection), including a reproducible benchmark, current primary-source terms, pricing and privacy evidence, and recorded provider selections.
-- [ ] Verify the existing no-search Analyze path, the bounded typed investigation protocol and model repair path with deterministic replies. Reject invalid references, queries and crops, prompt-injected commands, unsupported claims and uncorroborated identities.
-- [ ] Verify provider isolation, metadata-free outbound images, excluded-field filtering, credential redaction, and direct page fetch address, redirect, connection and size limits.
-- [ ] Verify every submitted search settles one unit; cached and coalesced results consume zero additional units; uncertain operations cannot be inadvertently resubmitted; and limit stops, Stop, Resume, Cancel and restart preserve work and usage correctly. Preserve extraction's independent attempt budget and finish runnable work at the limit.
-- [ ] On disposable Neo4j, verify additive upgrade, immutable web citations, bounded cache reuse, independent photo identity support, M20 precedence and invalidation, saved-evidence reads suitable for Review, and cleanup on supersession, merge, cancellation and removal.
-- [ ] Verify the [Status web-triple count](../archive/phase-2/milestone-19-status-architecture.md#analyze-and-web-supported-triples) on the same library. Check numeric zero when no current Analyze triples cite verified web evidence, deduplication across citations, and changes after evidence invalidation or item removal.
-- [ ] Verify the separate text and visual settings, readiness tests, Analyze setup estimate and search-related progress and Problems, and persisted evidence in Browse and Traverse. Existing disabled, unconfigured and no-search paths remain supported.
-- [ ] Complete short live qualifications of the selected providers and model request shape using synthetic or public test material with permission to upload it. Record the exact service, endpoint, request shape, model, limits and observed results without private payloads or credentials.
-- [ ] Run the applicable [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo). Update affected specifications and user documentation, and record results and deferred coverage here before closing the milestone.
+- [x] The owner has selected both services, and the research records their terms, price and limits.
+- [ ] The pilot ran on both services, the owner accepted the results, and the number of Tavily searches is recorded.
+- [ ] With web search off, Analyze sends the same prompt and publishes the same findings as before.
+- [ ] Each kind of web finding needs its evidence from the photo and from the web. Unsupported links, web-only identities and capture places or dates taken from the web are rejected.
+- [ ] Outgoing searches contain only approved terms. The key stays out of prompts, logs, the library and Settings.
+- [ ] Every search uses one unit, and a reused result uses none. The cap of two holds through Stop, Resume, restart and failures. An uncertain Tavily search isn't sent again in that job.
+- [ ] Each fallback case moves to Wikipedia, and the job says so. An empty search still publishes the item's local findings. When neither service answers, the job stops with a clear reason after other work finishes.
+- [ ] Wikipedia excerpts show their article link and licence.
+- [ ] An upgrade from schema 17 keeps every finding. Removal, reanalysis, corrections and merges leave no orphaned web text.
+- [ ] Browse and Traverse show the excerpt, source, link and date. Ask uses place and maker links without claiming where a photo was taken.
+- [ ] Status shows a number for **Web triples**, including zero.
+- [ ] Review judges web findings against their saved evidence, and its labeled set still has no wrong removal or correction.
+- [ ] The [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo) pass, and the affected docs are updated.

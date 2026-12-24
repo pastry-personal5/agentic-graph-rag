@@ -2,94 +2,151 @@
 
 Status: Planned
 
-Extend Analyze with bounded, explicitly dispatched web research, reusable public findings and revision-bound evidence. Implement provider-specific details after the [research and owner selections](milestone-21-web-research-overview.md#open-owner-decisions).
+Analyze gains two optional steps between reading a photo's text and publishing: up to two searches, then one AI request that reads the results. Everything is still published in one commit per item.
 
-[Overview](milestone-21-web-research-overview.md) · [Execution plan](milestone-21-web-research-execution-plan.md)
+[Overview](milestone-21-web-research-overview.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md)
 
-## Responsibilities and starting point
+## Approaches
 
-| Owner | Proposed responsibility |
+| Approach | Trade-off |
 | --- | --- |
-| `agr-domain` | Typed search and page-fetch ports, evidence handles, allowed lookup operations, query and result validation, dispatch and accounting invariants. |
-| `agr-workflows` | Analyze investigation, bounded continuation and repair, selection of verified inputs, reuse, and final evidence validation. Extend existing workflow services with the domain ports. |
-| `agr-library` | Durable lookup operation state and attempts, cache and evidence persistence, publication fences, migration and lifecycle cleanup. |
-| `agr-media` | Verified input decoding, orientation, bounded crop and metadata-free pixel re-encoding through the existing media port. |
-| `agr-ai` | Model execution with versioned investigation and extraction prompts, backend qualification, and non-secret preferences via the existing SQLite store. |
-| `agr-desktop` | Compose chosen search and isolated page-fetch adapters, private configuration, provider settings controller, setup/readiness and evidence presentation. |
+| **Fixed steps (chosen).** The normal extraction reply also names up to two lookups. The app searches, then sends one request with the results. | At most one more AI call per item. Reuses the state that repair already saves. A second search can't depend on the first one's result. |
+| Open-ended loop, as in the earlier plan. The model asks for one operation at a time until it is done. | Can follow a chain of clues, but needs an AI call per step and a saved checkpoint for each turn. |
+| A separate research job after Analyze. | Leaves Analyze alone, but adds a job type, setup and history, and publishes each item twice. |
 
-Preserve the [approved workspace dependency direction](../software-architecture.md#runtime-boundaries). Keep transport, credentials, paths and provider-specific response parsing out of the domain and workflows. Use exact request-shape qualification from the provider research to finalize adapter limits.
+## What a search can add
 
-Today [Analyze](../../crates/workflows/src/analyze/workflow.rs) prepares one extraction request from saved evidence and repair feedback. The [dispatcher](../../crates/domain/src/jobs/tasks.rs) has a metered `Call::Search(String)` placeholder, shares the task attempt counter with extraction, and can return a retry outcome after an unknown search response. [Library settlement](../../crates/library/src/tasks.rs) treats Analyze results as extraction replies. Replace these placeholder paths with typed stages and operation-specific settlements before enabling a live adapter.
+| Kind | Saved as | Evidence it needs |
+| --- | --- | --- |
+| Confirmed name | `depicts` / `thing`, for example "Game Boy" | A label such as "DMG-01" in the item's own text, and a web excerpt with both the label and the name. |
+| Place link | `located_in` / `place` (new) | A subject from a supported thing or `taken_at` finding, and an excerpt with both the subject and the place. |
+| Maker link | `made_by` / `thing` (new) | A subject from a supported thing finding, and an excerpt with both the subject and the maker. |
+| Background note | A link from the subject's finding to the excerpt. Not a triple. | An excerpt that contains the subject. At most one note per subject. |
 
-## Provider ports and settings
+- **One rule covers all four.** The item's own text must contain the subject or label, and the excerpt must contain that same text and the new value, word for word. Ignore case, and treat straight and curly apostrophes as equal, because sources write names like "Musée d'Orsay" both ways. A nearby photo alone isn't enough. This extends `finding` in [evidence.rs](../../crates/domain/src/evidence.rs), which today requires the value in every cited passage.
+- The subject of a maker link can be a name confirmed in the same reply.
+- The shared text shows that the two names appear together, and the model judges how they relate. Web findings are therefore provisional.
+- The web never supports `taken_at`, `taken_during`, `took_place_at`, `captured_on` or any `people` finding. A museum's address doesn't place a photo of its poster.
+- Things and makers use the shared value nodes that corroborated things use today, so photos of the same subject connect. Places stay separate for each finding, as they do now, because many places share a name.
+- `made_by` uses the kind `thing`, so a company shown on a logo and the same company as a maker can connect. A named creator is stored as the maker of a work, never as a person shown.
 
-Define text search with a validated query, language and result limit, and visual search with prepared image bytes, media type, dimensions and result limit. A crop is applied locally before dispatch. Results are bounded typed candidates with request-scoped IDs, public source URL, title, excerpt, result kind and provider provenance. Keep a visual similarity score or match category distinct from identity evidence. Treat provider errors, quota state, empty results, and uncertain submissions as distinct outcomes.
+## Steps for one item
 
-Resolve each credential from its documented environment variable first and the private global configuration second, following Geoapify's precedence. Store provider identity, enablement and non-secret options as versioned SQLite preferences. Bind a job's selected configuration to the existing frozen-profile contract. On resume, validate readiness against current settings. If a provider changes or is disabled, revalidate its pending operations on resume. Record any explicit configuration change in the checkpoint. Preserve the original operation IDs, settlements and valid evidence, and create a distinct request key for any newly authorized lookup under the changed profile. Never silently route a frozen request to a different provider or replace an uncertain operation with another submission. Keep credentials out of prompts, logs, evidence, preferences and diagnostics.
+1. **Extract.** Send the current request. When web search is on, add a prompt section that lets the reply list up to two `lookups`. Each has an input number, a `term` copied from the item's own text, an optional `context` copied from any supplied text, and a question: `identify`, `place`, `maker` or `background`. Repair works as it does today.
+2. **Search.** Rust validates each lookup and builds the query. A saved result answers it for free. Otherwise search Tavily, or Wikipedia under the [fallback rules](#fallback-to-wikipedia).
+3. **Read.** Send one request with the item's text, its verified findings and the excerpts as numbered inputs. It returns only web findings and notes. Drop any that fail validation. This step has no repair and is sent once.
+4. **Publish.** Combine the verified findings of both replies and publish them once with `publish_findings`.
 
-Use exactly the provider endpoint and request shape qualified in research. Disable built-in model web tools, automatic search transport retries, batch searches, and implicit pagination. Each additional submitted search requires its own reservation. A direct, bounded fetch of a returned public page is ordinary unmetered I/O. Any service that performs another search or charges for page extraction needs a separately approved accounting contract.
+Skip steps 2 and 3 when there are no valid lookups. Skip step 3 when every lookup came back empty or was skipped. If step 3 fails, publish the findings of step 1.
 
-## Recoverable Analyze investigation
+**Saved state.** After step 1, keep the reply, its attempt ID and the lookups on the task and make the task ready again. `request_repair` in [analysis.rs](../../crates/library/src/analysis.rs) already does this, and `verified_fallback` already publishes an earlier reply. Reset `attempts` when the step changes, so extraction, reading and each service that a lookup tries have their own. `attempt_serial` keeps attempt IDs unique. The saved state belongs to one input signature, so changed text discards it.
 
-1. Freeze the normal Analyze work set and load its current bounded, revision-tagged primary and nearby evidence. Preserve M15 and M20's input and authority rules. When both search modes are disabled, use the existing extraction path. With research enabled, use the first model reply to request a lookup or return final claims, so an item that needs no lookup requires no extra classification call.
-2. Qualify the current model for strict structured replies through the existing execution service. Extend the prompts under `assets/prompts/` with a typed reply that either requests one allowed operation or returns final claims. This works with the current one-shot text connectors using successive bounded requests. Keep search transport and result validation in Rust. Charge each model request under the existing backend policy.
-3. Accept only the current task's evidence handles and validated operations below. Persist the operation identity, input signature and validated outcome before continuing. Supply a bounded result excerpt or typed unavailable outcome to the next model request. Repeated requests for the same lookup resolve against its recorded state.
-4. End with the existing validated claims/repair contract extended for web citations. Save the prompt and contract version with the attempt. Recheck accumulated source revisions, accepted web evidence and entity decisions at publication. Preserve the last valid extraction response for the existing repair fallback.
+## Queries
 
-| Operation | Valid input and result |
+- For Tavily, build the query from `term`, then `context`, then a fixed English word for the question: none for `identify` and `background`, "location" for `place`, "manufacturer" for `maker`.
+- For Wikipedia, send only `term` as a quoted phrase, without any quotation marks inside it. Extra words narrow its results, and quoting keeps text from a photo from acting as a search operator.
+- The model never writes the query. Limit it to 200 bytes.
+- Reject a lookup whose text isn't an exact copy, or that contains an account address or label, an email address, a URL, a path, the item's file name or a pair of coordinates. `redact` in [ask.rs](../../crates/domain/src/ask.rs) already finds account and email addresses, URLs and absolute paths, so add the other two. A rejected lookup is dropped, and the item continues.
+- Names of people are allowed as search terms.
+- The prompt asks for lookups only for a distinctive name, label or model, and none for generic scenes.
+
+## Dispatch and accounting
+
+Replace the `Call::Search(String)` placeholder in [tasks.rs](../../crates/domain/src/jobs/tasks.rs) and keep the one dispatch path. These parts of today's code would break:
+
+| Today | Change |
 | --- | --- |
-| `search_text(evidence_ref, subject_span, question_kind, language)` | An exact, unique span (or verified offset) of previously supplied evidence and an allowlisted research intent such as identification or public location. Rust builds a bounded query from the verified term and intent. Any extra distinguishing terms must also resolve to permitted evidence. |
-| `search_image(image_ref, crop?)` | The selected item's verified image handle and optional bounded rectangle in upright pixel coordinates. Rust resolves the source, prepares the crop and returns candidate identities and public sources. |
-| `fetch_page(result_id)` | An opaque ID from an accepted current lookup result. Rust resolves its validated public URL and returns bounded plain-text evidence, if available and permitted. |
-| Final claims | Controlled M15 predicate/value pairs and evidence handles, with exact source quotes or spans and explicit item-to-subject support. |
+| `Reply::Unknown` sends a search again. | Settle it as used. Never repeat it on Tavily. Try Wikipedia instead. |
+| A refused call fails the task. | A refused Tavily search moves its lookup to Wikipedia. |
+| `analysis::retain` drops a reply without the input signature and marks the task obsolete. | Give search replies the signature, and store them as results instead of as an extraction reply. |
+| `publish` treats every Analyze result as extraction output. | Choose the handling from the saved step. |
+| The **Sleep interval** follows every sent call. | Skip it after a search. It paces AI backends. |
 
-Set finite per-item limits on search operations, model continuation, repair, fetches, result count, input/output bytes and active investigation time, independently of job-wide usage. Carry consumed limits across resume. During qualification choose and record concrete ceilings, including provider limits, and test every boundary. Keep the existing extraction retry allowance separate from investigation steps. When the investigation bound is reached, ask for final claims using available evidence within the remaining model allowance. If search is disabled, produces no useful result, or an image is unavailable, continue with locally supported findings. Preserve prior findings if the final extraction fails validation. A selected provider with missing credentials or an actionable rate/quota failure parks affected work with a specific reason and allows independent runnable work to finish. Known transient failures follow bounded retry with a newly reserved attempt and provider backoff.
+- **One search at a time.** Hold a process-wide lock from the check for a saved result until the search settles, as the Geoapify adapter does. Parallel workers that need the same lookup then find it saved. Only one job runs at a time, so this is enough. Raise it only if searches slow a job measurably.
+- **Cap.** Count the item's lookups in its saved state, whichever service answered. Every request sent uses a unit, including a retry and a fallback.
+- **At the call limit**, park the item with its saved state, finish work that needs no metered call, and stop as today. After a restart, an unsettled search counts as used, and its lookup continues on Wikipedia.
 
-## Outbound data and public page fetching
+The job saves whether web search was on when it first runs, as it does for the AI profile. Each saved result names its service and request version. Turning web search off stops further searches at once, and the remaining items finish without them.
 
-- Construct queries from verified spans and a fixed intent vocabulary. Reject unknown handles, arbitrary model-supplied URL or query text, prohibited fields and recognized representations of account labels, owner identity, exact coordinates and file names even when copied into a source description. Use a conservative rejection when a term cannot be sent within that contract. Preserve original Unicode wording and use byte and character boundaries. Search for distinctive public subjects first, skipping generic scenes.
-- Use the existing verified retained image when adequate for the search. Qualify an original-source fallback through the existing source and media ports, using current identity and revision checks, when label or crop detail needs it. If the required source is unavailable, return an unavailable result. Validate positive crop dimensions, orientation, bounds and pixel budget, and re-encode decoded pixels without EXIF, GPS, IPTC, XMP or source names. Record the prepared input digest, source version, preparation recipe and crop. For video, the input must be an available verified P2-M18 frame with a precise offset. A video thumbnail alone cannot stand in for an unrelated frame.
-- Keep web search, public fetch and signed-in Google Photos browser sessions isolated. No viewer cookies, owner headers, credential forwarding, local paths, account-specific identifiers, signed media URLs or provider access tokens enter a public page request. Do not persist private or signed result URLs as public evidence.
-- Permit direct page fetches only for validated HTTPS result IDs. Parse the URL, reject credentials and unsafe destination ports, resolve the host, and reject non-public addresses (including IPv4-mapped IPv6, loopback, link-local, private and reserved ranges). Connect only to a validated address while preserving TLS host verification. Revalidate every redirect and DNS resolution to prevent rebinding; bound redirect count. Use an isolated client without ambient proxies or browser session data. Test with injected resolution/transport and an isolated local server; loopback remains denied by production policy.
-- Bound connect and total deadlines, response and decompressed bytes, content type and extracted text. Parse supported text/HTML without running scripts, loading subresources, following page links, opening files or making additional requests. Treat image text, snippets, pages and model output as untrusted data. Prompt the model to use them as evidence only, and apply the same typed validation and permission checks regardless of their contents.
+## Fallback to Wikipedia
 
-## Dispatch, accounting and recovery
-
-Reuse the [shared dispatch and settlement contract](../software-architecture.md#per-job-accounting). Identify each logical lookup under its parent Analyze work item with a stable operation key and input signature. Give its distinct dispatch attempts their own IDs, kind and retry counters. Separate investigation and extraction results so a search reply can never reach claim publication as a model reply.
-
-Check compatible saved evidence before reserving. Under the library writer, acquire or join the single pending lookup for a matching key in the current library. Only the leader atomically reserves one unit and writes the dispatching attempt under its current generation and lease. Followers wait for its persisted outcome without holding another unit. Network work happens outside the writer. Settle and persist permitted result data once, including when the originating worker stopped. A proven unsent request releases its reservation. An unknown outcome is spent when reconciliation is complete and is recorded against its operation; repetition or resume cannot resend that operation blindly. A distinct retry after a known, retryable response reserves a fresh unit.
-
-When capacity is exhausted, let cache hits, completed replies and other runnable unmetered work proceed. Park outstanding metered operations, retain partial investigation state, and stop through the shared Call limit reason once no runnable work remains. Raising the limit and resuming continues from durable state. Stop keeps valid completed operations and fenced late results for reuse; Cancel discards unfinished private results. On reopen reconcile unsettled dispatches once, then revalidate inputs before reuse. Recheck waiting followers when a leader fails, is fenced or settles. Test both race orders of settlement, correction, removal and job transition.
-
-## Evidence and reuse
-
-Persist two distinct records with the next additive, backed-up schema migration.
-
-| Record | Required identity and content |
+| Tavily | What happens |
 | --- | --- |
-| Lookup cache | Provider, operation and request-shape version, canonical validated query and language or prepared-image and crop digest, normalized request options, retrieval and expiry times, status, bounded permitted result snapshots. Scope private lookup associations to the library and recorded input versions. |
-| Web finding | Immutable cited public excerpt or visual result, source URL, title, retrieval time, provider and originating lookup/attempt, data kind, precise quote/span, optional content digest and freshness policy. Link the item-specific use to its task, source revision and supporting identity evidence. |
+| Answers, with or without results | Save the answer. An empty one is valid and doesn't fall back. |
+| No key, or 401, 432 or 433 (key refused, plan or spending limit) | Use Wikipedia for the rest of the run. Resume tries Tavily again. |
+| 429 (busy) | Use Wikipedia until `Retry-After` has passed, or for 60 seconds without one. |
+| Server error, timeout or unreadable reply | Use Wikipedia for this lookup. |
 
-Only reuse records the provider terms permit retaining, with a valid freshness window and compatible request shape. Choose freshness periods and a bounded cache capacity from research, distinguishing negative results and time-sensitive facts. Expire or evict reusable entries independently of permitted immutable citations; protect evidence reachable from retained claim versions and owner history. Provider outages and uncertain attempts are distinct from a successful empty result. For a successful direct fetch, distinguish the search observation time from the page retrieval time and identify the exact excerpt used. A refreshed source creates new evidence with its own retrieval time. Expired saved citations remain dated observations where the terms permit historical retention.
+- Don't retry on Tavily. The fallback is faster and costs no money.
+- Wikipedia requests only read, so they are safe to repeat. After a 429, a server error or a timeout, wait for `Retry-After`, or 5 seconds without one, and try again within three attempts. Don't wait longer than 60 seconds.
+- If Wikipedia doesn't answer either, park the item, finish the rest, and stop with one new wait reason, **Web search unavailable**. The owner can resume, or turn web search off to finish without it.
+- Progress says when a job is using Wikipedia, and why.
+- **Saved results.** Look for a saved Tavily result first, then one from Wikipedia that has results. Reuse an empty Wikipedia result only while Tavily can't be used.
+- AI backends still never switch on their own. This fallback applies only to web search.
 
-A web finding can support a public statement about an identified entity. Connecting it to the selected photo requires independent local observation or corroborated visual identity tied to the photo's current version. A matching museum name or image of its poster does not establish the photo's capture place or date. Similar images and search-engine guesses remain leads. Preserve M15 citation limits and literal support, P2-M18 frame references, and M20 owner-controlled slots and entity separations. Extend the validator with typed web evidence, immutable span checks and per-predicate item support rules. Keep the existing person identity requirements and prohibit web-only identity, automatic person merges and inference of owner visits from public facts.
+## Service adapters
 
-Recheck the evidence and identity association under the writer lock before publication. Commit accepted findings, claim versions, evidence links, task receipt and visible revision together. Route disagreements against current owner decisions, and retire dependent effective claims when required support is invalidated. A corrected identification invalidates that item's match and its dependent assertions, while independently supported public evidence remains available. An outdated cache association cannot make a corrected or separated entity match again.
+- Add a `web` module with both services to [agr-places](../../crates/places/src/lib.rs), which already has a hardened HTTPS client on the system libcurl, a key lookup and scripted test transports. This needs no new crate or dependency. Extend its transport from GET to a JSON POST with a header, and update the crate's description and its row in the [architecture](../software-architecture.md).
+- `agr-workflows` routes `Call::Search` to it and every other call to the AI service.
+- **Tavily.** Send the [request in the research](milestone-21-web-search-providers-research.md#tavily-search): `basic` depth, five results, one passage per source, no generated answer, raw page content or images. One passage per source keeps each excerpt continuous.
+- **Wikipedia.** Send one GET with the [request in the research](milestone-21-web-search-providers-research.md#wikipedia), which returns the introductions of up to five articles as plain text. Choose the edition from the term's script: Korean for Hangul, Japanese for kana, Chinese for Han characters alone, and English for the rest. Leave out disambiguation pages.
+- Limits for both: 3 seconds to connect, 15 in total, a 64 KB reply and 2 KB per excerpt. Follow no redirects. Keep only results with an HTTPS address, a title and an excerpt.
+- Read the Tavily key from `TAVILY_API_KEY`, then from `config.backend.tavily.api_key` in the private configuration file. Send it only in Tavily's authorization header.
+- Identify the app to Wikipedia with its name, version and public repository address. Send no email address, cookie or account detail.
+- Treat excerpts as untrusted text. They reach the model only as numbered evidence, and every claim passes the same validation whatever they say.
 
-Index lookup keys, task/input references, expiry and reverse citation links; page reads and cleanup in bounded batches. Removing an item purges its private search inputs, associations, held results and evidence history under M11 and M20. Remove lookup records and web findings without surviving permitted support, retaining only minimal settlement records required for accounting. Cancel and failed investigation clean up unpublished private material. Canonical merge transfers only compatible still-valid associations under M20's merge policy and fences old IDs. Late callbacks cannot recreate removed evidence. Reimport starts with new item-owned evidence. Keep payloads and cache private and covered by the library backup policy.
+Don't record searches in the seven-day AI history. The reading request already contains the excerpts, and the saved lookup has the query. Keep queries and excerpts out of the app log.
 
-Extend the [Status triple count](../archive/phase-2/milestone-19-status-architecture.md#analyze-and-web-supported-triples) to count current effective Analyze tuples with verified WebFinding citations. Count a tuple once per owning item regardless of how many web results support it, and expose a numeric subset including zero after web provenance is supported.
+## Records
 
-## Settings and evidence presentation
+Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 
-Use the existing **Settings → Web search** category and shared Settings controls. Present separate **Text search** and **Visual search** sections, each with an enable control, chosen provider, credential/readiness status and **Test provider** action. A new unconfigured mode is off. Explain that enabled searches can send permitted text or image pixels to the selected service. A test uses fixed public or synthetic test material and may consume provider quota outside any Analyze job. Test only on explicit action, show progress and a row-local result, and discard obsolete results if the configuration changes. Credentials stay in private configuration.
+| Record | Content |
+| --- | --- |
+| `AGRWebLookup` | Digest of service, request version and normalized query. The query, found or empty, time and expiry. Linked in order to its findings, and to each item that used it. |
+| `AGRWebFinding` | Immutable title, address, excerpt, service and time retrieved. |
 
-In Analyze setup show the enabled/available modes and provider names, the existing minimum model call estimate and that additional searches depend on the evidence. The same call limit covers submitted metered model calls and searches. Display missing configuration, limit and provider wait reasons in existing job progress and Problems. Keep the normal item progress and used/reserved usage semantics. Use existing settings navigation for fixing a provider.
+- A claim cites a finding through `AGR_CITES_WEB` with the exact span. Keep it apart from `AGR_CITES`, whose readers expect a photo or video at the other end. A note is an `AGR_WEB_NOTE` from the subject's claim, so it disappears with that claim.
+- An expired lookup is searched again on the next analysis. Findings that a claim still cites keep their original date.
+- **Cleanup.** When an Analyze job finishes, delete expired lookups and findings that nothing cites, in bounded batches. Removing an item deletes its link to each lookup, then any lookup and finding that no other item or claim uses.
+- No size limit is planned. At 100,000 items with 10% searched, about 10,000 to 20,000 lookups hold roughly 50 to 100 MB.
+- `invalidate` and `purge` in `analysis.rs` retire claims that depend on an event. Extend both to claims whose subject is a thing or a place, so a removed or corrected subject takes its place and maker links with it.
+- A canonical merge restarts an unfinished item from step 1. Its searches are already saved, so they cost nothing again.
 
-Extend the existing Browse findings and Traverse evidence paging with the saved web excerpt, source title and URL, retrieval date, provider, and visual match/identity provenance where relevant. Show citations against the claim version they support, including competing findings. Use the external-site confirmation pattern in [Browse details](../../qml/BrowseDetails.qml) for owner-initiated opening of a validated public source in the system browser. Render provider text as plain text. Review reads the same saved evidence contract with freshness and identity status. Ask receives current local evidence from its scoped retrieval path.
+## Readers
 
-Follow the [Settings layout](../ux-settings-information-architecture.md#settings-window-layout), [GUI specification](../ux-gui.md#settings), and [Traverse evidence](../ux-graph-information-architecture.md). Use existing dark surfaces, component tokens and accessible control properties.
+| Area | Change |
+| --- | --- |
+| Owner corrections | `corrections.rs` and `CorrectionNewClaim.qml` allow a subject only for `took_place_at`. Allow it for both new types. An owner's correction always wins. |
+| Browse | Show the source title, excerpt, address and date with a finding, and notes beside their subject. Open an address with the confirmation in [BrowseDetails.qml](../../qml/BrowseDetails.qml). Show "Wikipedia, CC BY-SA 4.0" with links to the article and the licence on Wikipedia excerpts, here and in Traverse. Render all web text as plain text. |
+| Traverse | Add both types to `graph-labels.js` and its filters, and web excerpts to the **Evidence** tab. |
+| Ask | Add both types to the plan and answer prompts. "Photos of things in Paris" follows subject and place link. Word the answer as what is shown and where that thing is, never as where the photo was taken. Ask doesn't use notes. |
+| Status | Count current `ai` and `review` triples that have an `AGR_CITES_WEB` link, once per item and triple. Remove the "planned for M21" texts. |
+| Review | Supply the cited excerpts, and judge web findings against them instead of the image. Keep the citations when a finding stays. The prompt changes, so measure the [labeled set](milestone-24-review-execution-plan.md#stage-1-evidence) again. |
+| Themes and Search | No change. Confirmed names appear in Themes as things. Search matches place and maker values like any other finding. |
 
-## Delivery and validation
+## Settings and Analyze
 
-Follow the ordered [execution plan](milestone-21-web-research-execution-plan.md), with fake adapters and deterministic model replies by default. Keep search disabled until the chosen request shapes, durable accounting, evidence lifecycle and settings paths are qualified. Select the current suite IDs using `make test-list`, and record the actual reports, live provider results and GUI evidence in the overview.
+```text
+Web search
+[ On/Off ]  Search the web during Analyze
+Tavily      Key found in the private configuration
+Wikipedia   Used when Tavily isn't available                  [ Test ]
+
+Sends short search text taken from your photos' saved descriptions,
+which can include people's names. Tavily may use it to improve its
+services.
+```
+
+- Off by default. Without a Tavily key, say that searches use Wikipedia and where to put a key. While the Analyze backend may read files or run commands, disable the switch and say why.
+- **Test** sends one fixed public search to each service, outside any job, and shows both results. Say that it uses one Tavily search. Drop a result that arrives after the key or the switch changed.
+- Analyze setup shows whether web search is on, and "up to 2 lookups and 1 more AI call per item" beside the minimum estimate. Progress uses the existing counts and reasons.
+- Store the switch with the other SQLite preferences.
+
+Follow the [Settings layout](../ux-settings-information-architecture.md#settings-window-layout) and the [GUI specification](../ux-gui.md#settings).
+
+## Related milestones
+
+- **P2-M24** closes its web evidence check with this milestone.
+- **P2-M25** starts Analyze jobs automatically. They follow the same switch, so its setup must show it.
+- **P2-M27** treats cited findings as evidence that a restore must keep. Lookups can be fetched again.

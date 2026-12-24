@@ -29,11 +29,11 @@ Phase 1 closed on 2026-12-21 with 32 milestones done, three in progress, and eig
 | P1-M27 | Planned | [P2-M27 Scale and Recovery](#p2-m27--scale-and-recovery) |
 | P1-M64 | Planned | [P2-M28 Version 2.0.0 Acceptance](#p2-m28--version-200-acceptance) |
 
-The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--live-video-descriptions). Video similarity and frame indexing stay deferred pending an owner decision on scope.
+The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--live-video-descriptions). Video similarity and frame indexing stay deferred pending an owner decision on scope. The owner deferred visual web search until after v2.0.0.
 
 ## Milestones
 
-Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review needs the web evidence, historical filtering, and command routing contracts. Automatic follow-ups need Review's committed-analysis scope.
+Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review was built early, and its remaining checks need Themes, web evidence and the shortcut registry. Automatic follow-ups need Review's committed-analysis scope.
 
 ### P2-M1 — AI Task Settings Polish
 
@@ -127,7 +127,7 @@ Added **Browse by theme**, which groups photos and videos by the labels of their
 
 Status: Planned
 
-Select text and visual providers after the research and owner review. Deliver metered Analyze lookups, reusable evidence, and the Status web-triple count. Qualify the provider contracts before using private inputs.
+Let Analyze make up to two text lookups per item on Tavily, with Wikipedia as the free fallback, and save confirmed names, place links, maker links and background notes with their web source. Add the Status web-triple count and close Review's web evidence check. [Owner decisions](milestone-21-web-research-overview.md#owner-decisions)
 
 [Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md)
 

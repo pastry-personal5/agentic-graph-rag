@@ -68,7 +68,7 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Task assignment card | Task name | `taskAssignmentCard` | `task_assignment_card` | Individual card containing backend/model selection, reasoning effort and status. |
 | Backend and model tree | AI Backend and Model | `backendModelTree` | `backend_model_tree` | Root, saved backend and model hierarchy. |
 | Copy task assignment section | Copy task assignment | `copyTaskAssignment` | `copy_task_assignment` | Radio-selected source task and action to copy its backend and model to all tasks. |
-| Web search settings | Web search | `webSettings` | `web_settings` | Placeholder for independent text and visual web search providers. |
+| Web search settings | Web search | `webSettings` | `web_settings` | Placeholder for the web search switch, service status and test. |
 | Keyboard shortcut settings | Keyboard Shortcuts | `shortcutSettings` | `shortcut_settings` | Placeholder for viewing and changing app action shortcuts. |
 | Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
 | Shortcut editor | — | `shortcutEditor` | `shortcut_editor` | Edits the current shortcut list for one action. |

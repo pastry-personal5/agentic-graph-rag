@@ -26,7 +26,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 | **Import** | **Look up capture places** and **Show original photos in Activity Details**, followed by **Geoapify usage** and the next eligible lookup time. |
 | **AI Task** | **Default call limit**, **Task assignments**, and **Copy task assignment**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
 | **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
-| **Web search** | Placeholder for independent text and visual provider controls in [P2-M21](phase-2/phase-2.md#p2-m21--web-research). |
+| **Web search** | Placeholder. [P2-M21](phase-2/milestone-21-web-research-architecture.md#settings-and-analyze) adds a switch for web search during Analyze, the state of Tavily and Wikipedia, and a test. |
 | **Keyboard Shortcuts** | Placeholder for the shortcut table and editor in [P2-M23](phase-2/phase-2.md#p2-m23--keyboard-shortcuts). |
 
 ## Import settings layout
@@ -54,7 +54,7 @@ The **Throttling** card sets the sleep interval after each Describe or Analyze c
 
 ## AI Task layout
 
-Place the standalone **Default call limit** row above the two assignment sections. Show all task categories in workflow order, including Review. Dispatch becomes available when the workflow is implemented and qualified. Local photo indexing uses the DINOv2 model configured for Index. Web providers belong in the planned **Web search** category.
+Place the standalone **Default call limit** row above the two assignment sections. Show all task categories in workflow order, including Review. Dispatch becomes available when the workflow is implemented and qualified. Local photo indexing uses the DINOv2 model configured for Index. The web search controls belong in the planned **Web search** category.
 
 ### Task catalog
 

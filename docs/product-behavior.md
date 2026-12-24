@@ -48,7 +48,7 @@ Resolve these with the owner before building on them.
 
 | Decision | When to revisit |
 | --- | --- |
-| Which providers to use for text and visual web search | After the [P2-M21 provider research](phase-2/milestone-21-web-research-overview.md#open-owner-decisions), before implementing web research. |
+| Whether and how to add visual web search, which sends a photo or crop to find matches | After v2.0.0. The owner deferred it on 2026-12-24. [Research so far](phase-2/milestone-21-web-search-providers-research.md#visual-candidates) |
 | Whether to build a signed `.app` bundle, including the Qt WebEngine helper and license notices | Before distributing the app or running it outside Cargo. |
 | Pull request conventions | When the first pull request is opened. |
 
@@ -102,7 +102,13 @@ Agents build and publish graph triples automatically without waiting for the own
 
 When building facts for a photo, the agent may read details from nearby photos and use them in web searches.
 
-During analysis, agents search the web when it adds useful context to a photo and reuse results for recurring subjects. They may send crops or whole images to a visual search provider without a per-search prompt. Text and visual search providers are independently configurable.
+During analysis, agents search the web when it adds useful context to a photo and reuse results for recurring subjects. The owner decided the following on 2026-12-24 for [P2-M21](phase-2/milestone-21-web-research-overview.md#owner-decisions), which is planned.
+
+- Searches are text only. They go to Tavily, which may use the search text to improve its services, or to Wikipedia's free search when Tavily can't be used. The agent looks up at most two subjects for each photo or video in one analysis.
+- A search can add confirmed names, where a subject is located, who made it, and short background notes. Each keeps its web source. None of them says where or when a photo was taken.
+- Searches may include people's names. A web result can't identify a person in a photo by itself.
+- Evidence is the excerpts that the search returns. The app doesn't open result pages.
+- Visual search is a [deferred decision](#deferred-owner-decisions).
 
 **Settings → AI Task** holds the default call limit, initially 10,000 and at most 10,000,000. The owner decided these values on 2026-12-16. Setup for each job shows that default, an estimate of the calls needed and a field to change the limit for that job alone. Say when the number of calls cannot be estimated yet. A later change to the default affects only new jobs. Each call to a Codex or Claude Code backend and each web search consumes one unit from that job's allowance. Calls to Ollama native chat - Local and oMLX Chat Completions - Local consume none. The owner decided this on 2026-12-17. A call whose outcome is unknown when the library reopens counts as used. Stopping and resuming preserve the count. At the limit, the job finishes the work that needs no metered call, then stops and shows the reason. The owner can raise that job's limit and resume it. Questions asked separately are outside the allowance. If the graph changes while an answer is being written, regenerate it once. If it changes again, show the matching photos without a written answer.
 

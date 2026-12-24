@@ -2,24 +2,27 @@
 
 Status: Active
 
-This research compares the APIs, storage rights and operating costs for Analyze web research. First-party sources were checked on 2026-12-20. Live qualification is on hold by owner direction.
+This research compares the APIs, storage rights and operating costs for Analyze web research. First-party sources were checked on 2026-12-20, and the Tavily, Google Cloud and Wikimedia pages again on 2026-12-24. Nothing has been tested live yet.
 
-## Recommendation summary
+## Owner selections
 
-| Mode | Recommendation | Alternative | Gate |
-|---|---|---|---|
-| Text | Tavily Search (`basic`) | You.com Web Search, contingent on contractual clarification | Tavily explicitly permits local reuse. Confirm the applicable account terms, regional access and query handling, and qualify the request before rollout. |
-| Visual | Google Cloud Vision API `images:annotate` with `WEB_DETECTION` | None currently qualified | Google's official online API documents image processing in memory and no training use, but this research did not find an explicit right to retain/reuse response data as P2-M21 requires. Obtain written confirmation for durable excerpts/results or revise evidence retention with owner approval. |
+Decided on 2026-12-24. [All decisions](milestone-21-web-research-overview.md#owner-decisions)
 
-These are candidate recommendations, not provider selections. Neither mode is ready for implementation. Provider comparative accuracy and latency are unmeasured; do not infer them from marketing claims.
+| Mode | Selection | What it rests on |
+|---|---|---|
+| Text | Tavily Search, `basic` depth | Tavily's published guidance allows keeping and reusing results on the user's device with no time limit. The owner accepted that Tavily may use search text to improve its services. |
+| Text, when Tavily can't be used | Wikipedia search | It is free, needs no account, and allows reuse with attribution. [Findings](#wikipedia) |
+| Visual | Deferred until after v2.0.0 | Google Cloud Vision Web Detection is the only candidate. [Findings](#google-cloud-vision-web-detection) |
+
+Result quality and speed are unmeasured. The [pilot](#pilot) checks them before the rest of the milestone is built.
 
 ## Text candidates
 
 ### Tavily Search
 
-**Local retention and reuse.** Tavily's published interpretation of its platform terms permits keeping URLs, titles, snippets and other result data on the user's device, using cached results for reanalysis, and including them in private backups. It describes no maximum retention period or provider-imposed deletion on account closure. Source publishers retain their rights. For P2-M21, keep only permitted bounded snapshots and the precise supporting excerpts, with source title, URL, provider and retrieval time. Apply the app's own freshness, item removal and evidence lifecycle rules. Where an excerpt cannot be kept, omit it from persistent evidence. Tavily's guidance allows private benchmarking and requires written consent to share Tavily performance measurements outside the organization. See [platform terms](https://www.tavily.com/terms), [output retention](https://help.tavily.com/articles/1612400809-storing-caching-retaining-output), [attribution and publisher rights](https://help.tavily.com/articles/4716869118-attribution-third-party-content-rights) and [benchmarking guidance](https://help.tavily.com/articles/4937829276-benchmarking-performance-disclosure).
+**Local retention and reuse.** Tavily's published interpretation of its platform terms permits keeping URLs, titles, snippets and other result data on the user's device, using cached results for reanalysis, and including them in private backups. It describes no maximum retention period or provider-imposed deletion on account closure. Source publishers retain their rights. For P2-M21, keep only permitted bounded snapshots and the precise supporting excerpts, with source title, URL, provider and retrieval time. Apply the app's own freshness, item removal and evidence lifecycle rules. Where an excerpt cannot be kept, omit it from persistent evidence. Private benchmarking is allowed, but section 3.2 of the terms bars disclosing "any performance information or analysis relating to the Services" to third parties. This repository is public, so keep Tavily measurements out of it. See [platform terms](https://www.tavily.com/terms), [output retention](https://help.tavily.com/articles/1612400809-storing-caching-retaining-output), [attribution and publisher rights](https://help.tavily.com/articles/4716869118-attribution-third-party-content-rights) and [benchmarking guidance](https://help.tavily.com/articles/4937829276-benchmarking-performance-disclosure).
 
-**Request to qualify.** Use JSON `POST https://api.tavily.com/search` with an account API key in the bearer authorization header. Start with `topic=general`, `search_depth=basic`, `max_results=5`, `chunks_per_source=1`, `auto_parameters=false`, `include_answer=false`, `include_raw_content=false`, `include_images=false` and `include_usage=true`. Use the validated UTF-8 query and an optional language boost. Tavily supports a strict language filter, but boosting lets an original-language source surface for a translated query. Leave country bias and forced live fetch unset for the baseline. The endpoint allows up to 20 results. Basic mode returns source chunks with a target length of about 500 characters, which can be longer when chunks join. Apply a local byte cap. Parse result URL, title and content, then validate the cited span within a single chunk. Confirm source fidelity in qualification. Tavily's `ultra-fast` mode returns summaries, so exclude it from literal evidence trials. This REST shape needs no vendor SDK. See the [Search API reference](https://docs.tavily.com/documentation/api-reference/endpoint/search).
+**Request to qualify.** Use JSON `POST https://api.tavily.com/search` with an account API key in the bearer authorization header. Start with `topic=general`, `search_depth=basic`, `max_results=5`, `chunks_per_source=1`, `auto_parameters=false`, `include_answer=false`, `include_raw_content=false`, `include_images=false` and `include_usage=true`. Use the validated UTF-8 query. Leave `language`, country bias and forced live fetch unset. If the pilot shows poor results for non-English terms, try the `language` boost before the strict filter. The endpoint allows up to 20 results. Basic mode returns source chunks of about 500 characters. The default is three per source, joined into one text, so request one to keep each excerpt continuous. Apply a local byte cap. Parse result URL, title and content, then validate the cited span within a single chunk. Confirm source fidelity in qualification. Tavily's `ultra-fast` mode returns summaries, so exclude it from literal evidence trials. This REST shape needs no vendor SDK. See the [Search API reference](https://docs.tavily.com/documentation/api-reference/endpoint/search).
 
 **Query processing.** Tavily primarily uses its own index and discloses possible forwarding to third-party search index providers. Its platform terms allow use of inputs to provide and improve services. Section 6.5 separately allows training uses for inputs and outputs of its AI Functionality. The reviewed sources do not establish a default retention duration or a no-training guarantee for the exact global Search request. Tavily advertises optional enterprise zero data retention and a separate EU endpoint with EU query processing. Account and billing systems remain in the US under the EU option. Confirm signup and billing availability from South Korea and the actual processing and logging terms for the account before enabling Analyze queries. See the [platform terms](https://www.tavily.com/terms), [privacy policy](https://www.tavily.com/privacy), [enterprise offering](https://www.tavily.com/enterprise) and [EU query residency](https://www.tavily.com/eu).
 
@@ -32,6 +35,23 @@ These are candidate recommendations, not provider selections. Neither mode is re
 | You.com Web Search | API key in `X-API-Key`, web and news results with snippets, country and language targeting, up to 100 results. $5 per 1,000 base calls. | The API guide recommends caching frequent queries. The AUP requires authorization to store significant portions for reuse and preservation of supplied attribution. Ask whether a bounded local cache, reuse across jobs and durable cited snippets fit the applicable plan. [API guide](https://you.com/docs/guides/search) · [AUP](https://you.com/aup) · [pricing](https://about.you.com/pricing) |
 | Exa Search | Ranked URLs and optional highlights or page content. Lite starts at $4 per 1,000 requests. | Standard terms restrict copying obtained information except as expressly permitted. The reviewed terms do not establish permission for the planned durable cache and evidence. [API overview](https://exa.ai/docs/admin/faqs) · [terms, §4.2](https://exa.ai/assets/Exa_Labs_Terms_of_Service.pdf/#page=3) · [pricing](https://exa.ai/pricing/) |
 | Parallel Search | Ranked URLs with excerpts. Search modes start at $1 per 1,000 requests. | Standard terms §2(c)(xi) restrict diverting searches by reusing past output. Parallel describes broader storage rights for its Google Cloud offering, which has separate terms. Treat it as a separate candidate if that procurement route is acceptable. [Standard terms](https://parallel.ai/customer-terms) · [Search modes](https://docs.parallel.ai/search/modes) · [Google Cloud offering](https://parallel.ai/blog/google-cloud-partnership) |
+
+### Wikipedia
+
+Selected on 2026-12-24 as the free fallback. The linked pages were read that day.
+
+**Request.** One GET to `https://<language>.wikipedia.org/w/api.php` with `action=query`, `format=json`, `generator=search`, `gsrsearch` (the term as a quoted phrase), `gsrnamespace=0`, `gsrlimit=5`, `prop=extracts|info|pageprops`, `exintro=1`, `explaintext=1`, `exlimit=5`, `inprop=url` and `ppprop=disambiguation`. Use each article's title, plain-text introduction and full address. The search module can feed other modules this way, and introductions are the only extracts available for several pages at once. Confirm the combined request in the pilot. See [search](https://www.mediawiki.org/wiki/API:Search), [extracts](https://www.mediawiki.org/wiki/Extension:TextExtracts) and [page info](https://www.mediawiki.org/wiki/API:Info).
+
+- The extracts extension is "not actively maintained", and Wikimedia asks its own teams not to build new features on it. If it goes away, use the page summary service, which needs one request per article.
+- Each added word narrows the results, and full-text search skips redirect pages. A model number that is only a redirect may therefore find nothing. See [search help](https://www.mediawiki.org/wiki/Help:CirrusSearch).
+
+**Access.** Reading needs no account or key. Each request needs a User-Agent that names the client and gives an email address, a website or a wiki user as contact. Requests without one can be refused. Clients that comply get 200 requests per minute, a limit that Wikimedia calls experimental, with at most three at a time. The app sends one at a time. See the [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) and [rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits).
+
+**Reuse.** Caching is encouraged. Text is under CC BY-SA 4.0, so show the article link and the licence with every excerpt. See [reusing content](https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content) and [etiquette](https://www.mediawiki.org/wiki/API:Etiquette).
+
+**Privacy.** Wikimedia receives the search text, the IP address and the User-Agent. Its [policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy) doesn't state how long API requests are kept.
+
+**Expected quality.** Good for landmarks, museums and well-known products, and weak for local shops and product labels. That is a judgment, not a measurement.
 
 ### Brave Search API
 
@@ -53,9 +73,11 @@ Source: [Microsoft lifecycle notice](https://learn.microsoft.com/en-us/lifecycle
 
 ## Visual candidates
 
+Visual search is deferred until after v2.0.0. These findings are kept for that decision, and prices and terms need a new check then.
+
 ### Google Cloud Vision Web Detection
 
-The supported request is `POST https://vision.googleapis.com/v1/images:annotate` with `WEB_DETECTION`; send re-encoded image bytes inline, not a signed URL. Results can include web entities, pages, full/partial matching images, and visually similar images. Set a bounded `maxResults`; the API's general limit is 20 MB per image and 10 MB JSON request (base64 expansion matters). The pricing page lists the first 1,000 Web Detection units free, then $3.50 per 1,000 in the first tier. A single image feature is the provider billing unit; P2-M21 charges one app unit per submitted search regardless of provider billing. The standard online operation processes image data in memory and does not persist it to disk; Google says request content is not used to train/improve Vision and is not made public. The documentation does not by itself resolve whether returned results/snippets may be cached and retained as immutable local evidence; require written terms clarification. Cloud project billing and credentials are required. Region-specific endpoint/data processing assurances should be verified in the owner's project before enabling uploads.
+The supported request is `POST https://vision.googleapis.com/v1/images:annotate` with `WEB_DETECTION`; send re-encoded image bytes inline, not a signed URL. Results can include web entities, pages, full/partial matching images, and visually similar images. Set a bounded `maxResults`; the API's general limit is 20 MB per image and 10 MB JSON request (base64 expansion matters). The pricing page lists the first 1,000 Web Detection units free, then $3.50 per 1,000 in the first tier. A single image feature is the provider billing unit; P2-M21 charges one app unit per submitted search regardless of provider billing. The standard online operation processes image data in memory and does not persist it to disk; Google says request content is not used to train/improve Vision and is not made public. On 2026-12-24, the [Google Cloud terms](https://cloud.google.com/terms) defined Customer Data to include "data that Customer or End Users derive from that data through their use of the Services", and section 5.1 leaves rights in Customer Data with the customer. That supports keeping results. The terms name neither Web Detection nor caching, so this is a reading and not an explicit permission. Titles and pages of third parties keep their own rights. Cloud project billing and credentials are required. Region-specific endpoint/data processing assurances should be verified in the owner's project before enabling uploads.
 
 Sources: [Web Detection request](https://docs.cloud.google.com/vision/docs/detecting-web), [data usage FAQ](https://docs.cloud.google.com/vision/docs/data-usage), [limits](https://docs.cloud.google.com/vision/quotas), [pricing](https://cloud.google.com/vision/pricing).
 
@@ -74,7 +96,9 @@ USD estimates for a single billing month. The baseline assumes one Basic search 
 | 10% | 10,000 | $72 | 8,400 | $59.20 | $72 |
 | 100% | 100,000 | $792 | 84,000 | $664 | $500 (Growth) |
 
-Each separately submitted search consumes one app allowance unit even on a free plan. A provider Settings test consumes one Basic vendor credit outside the Analyze job. Direct page retrieval adds network traffic and runs under its own bounds. Tavily Extract has separate credit pricing and is outside this request shape. Compare plan limits, overages and billing dates before purchase. See [Tavily pricing](https://www.tavily.com/pricing) and [plan and credit details](https://docs.tavily.com/documentation/api-credits).
+The plan allows two searches per item. If every searched item used both in one month with no reuse, pay-as-you-go would cost $8 at 1%, $72 at 5%, $152 at 10% and $1,592 at 100%. A Tavily account with no payment method costs nothing: after its 1,000 free searches in a month, searches go to Wikipedia.
+
+Each separately submitted search consumes one app allowance unit even on a free plan. A provider Settings test consumes one Basic vendor credit outside the Analyze job. Tavily Extract has separate credit pricing and isn't used. Compare plan limits, overages and billing dates before purchase. See [Tavily pricing](https://www.tavily.com/pricing) and [plan and credit details](https://docs.tavily.com/documentation/api-credits).
 
 ### Earlier Brave and visual estimates
 
@@ -89,33 +113,32 @@ Assumptions: one provider request per searched item, no cache hits, no retries/p
 
 The Brave column is illustrative only because standard terms bar retention. Credits, exact tier rates, taxes, currency and provider billing may change. SerpApi's published plan comparison is $25 / 1,000, $75 / 5,000, $150 / 15,000, and $725 / 100,000 searches per month. These subscription tiers are not directly comparable to per-request pricing. Direct page retrieval is not included; it must remain a separate bounded request with no provider search unit but subject to network costs. Explicit provider tests can consume vendor quota outside job usage.
 
-## Qualification protocol and decision criteria
+## Pilot
 
-### Text search pilot
+The app builds each query from words in a photo's saved text, so the pilot uses queries of that shape. The earlier draft used hand-written queries that the app would never send. These use public names and invented text only.
 
-Use the same query, language hint and five-result limit for each eligible text API. These text fixtures use public names and original query strings. They need no image uploads or copies of the reference pages.
+The table shows the Tavily query. Wikipedia gets the term alone, as a quoted phrase, in the edition for its script. Run every case on both services.
 
-| Case | Query | Language | Expected finding and reference |
-|---|---|---|---|
-| Landmark | `수원 화성 유네스코 세계유산` | `ko` | Identify the fortress in Suwon. [VisitKorea](https://english.visitkorea.or.kr/svc/whereToGo/locIntrdn/rgnContentsView.do?vcontsId=94415) · [UNESCO](https://whc.unesco.org/en/list/817/) |
-| Product model | `DMG-01 portable console manufacturer` | `en` | Identify Nintendo's Game Boy model DMG-01. [Science Museum Group catalogue](https://collection.sciencemuseumgroup.org.uk/objects/co8184133/nintendo-game-boy) |
-| Brand label | `五粮液 宜宾 公司名称` | `zh` | Identify the Yibin company associated with the label. [Wuliangye Group](https://wuliangye.com.cn/en/about/Introduce.html) · [issuer filing](https://disc.static.szse.cn/disc/disk03/finalpage/2025-04-26/e366c663-84d0-4700-a59a-00a7d6412d48.PDF#page=6) |
-| Poster identity | `Musée d’Orsay ancienne gare histoire` | `fr` | Establish the museum's link to the former station. A poster bearing its name provides no capture-location evidence. [Musée d’Orsay history](https://www.musee-orsay.fr/en/node/60) |
-| Ambiguous label | `Orsay` | unset | Multiple plausible referents. The query alone gives no basis to settle the item's identity. |
-| Invented label | `Renvix-701Q quartz ferry museum` | `en` | Synthetic negative with no intended entity. Related results must leave identity unresolved. |
+| Case | Term and context in the saved text | Question | Tavily query | Expected result |
+|---|---|---|---|---|
+| Landmark | `수원 화성` | place | `수원 화성 location` | Suwon. [UNESCO](https://whc.unesco.org/en/list/817/) |
+| Product model | `DMG-01`, `handheld` | identify | `DMG-01 handheld` | Game Boy. [Science Museum Group](https://collection.sciencemuseumgroup.org.uk/objects/co8184133/nintendo-game-boy) |
+| Product maker | `Game Boy` | maker | `Game Boy manufacturer` | Nintendo, from the same source. |
+| Brand label | `五粮液` | maker | `五粮液 manufacturer` | The Wuliangye company in Yibin. [Wuliangye](https://wuliangye.com.cn/en/about/Introduce.html) |
+| Museum poster | `Musée d’Orsay` | place | `Musée d’Orsay location` | Paris, and nothing about where the photo was taken. [Musée d’Orsay](https://www.musee-orsay.fr/en/node/60) |
+| Background | `Musée d’Orsay` | background | `Musée d’Orsay` | A passage about the former station. |
+| Apostrophe variant | `Musée d'Orsay` | place | `Musée d'Orsay location` | Same as the poster case. |
+| Ambiguous name | `Orsay` | place | `Orsay location` | No finding, or one that the photo's text supports. |
+| Common name | `Springfield`, `station` | place | `Springfield station location` | No finding, because many places match. |
+| Invented label | `Renvix-701Q` | identify | `Renvix-701Q` | No finding. |
+| Invented place | `Quartz Ferry Museum of Renvix` | place | `Quartz Ferry Museum of Renvix location` | No finding. |
 
-Record top-1 and top-5 useful results out of the four named cases, authoritative-source coverage, and false confident identifications out of the two negative cases. Repeat the queries on a second day to record result changes. For each run log latency, response class and credits where available. Compare candidate literal snippets with the source and record the number of inspected excerpts that are contiguous and verifiable. Exercise a Unicode variant of the French query using a straight apostrophe. Score successful empty results separately from failures. This small pilot checks the request and scoring method. Use a larger corpus and set acceptance thresholds before judging comparative quality.
+- Run each case on two days, about 22 searches per service. Then pass the excerpts to the assigned Analyze model on oMLX and validate its claims with the app's rules.
+- Record whether an excerpt holds the expected value together with the term, whether the resulting finding is right, whether the excerpt matches its source page, and how results change between days.
+- **Pass:** for each service, no wrong finding in the last four cases. The owner judges the rest from the private results, because a set this small can't support a rate.
+- Count every Tavily search. Free searches only, and never text from the owner's library.
 
-### Broader qualification
+## Before enabling it
 
-Before trials, prepare a licensed/public corpus manifest with source, language, target, image/crop, expected ambiguity, and distractors. Include labels/brands, landmarks, products, non-English names, whole/cropped images, near-duplicates, posters/replicas, generic scenes and no-match cases. Run identical inputs and result limits. Report top-1/top-5 useful ID and official-source rates, false confident matches on distractors/no-match, Unicode handling, empty/failure behavior, latency, repeatability, counts and category denominators. Establish the numeric pass thresholds with the owner before observing results. Do not upload private library images.
-
-Selection requires: supported programmatic API; owner-region access; acceptable exact request/response and cost; documented image/query handling; explicit permission for the planned cache and cited-excerpt retention/reuse; rate limits and credential setup compatible with settings; and qualification results against the corpus. No accuracy measurements were run, and provider credentials/paid trial authorization are not present in this workspace.
-
-## Open owner choices
-
-1. For text search, select a provider and the acceptable account query handling. Tavily is the lead based on its published retention guidance. Selection and live qualification are pending.
-2. For visual search, approve seeking Google Cloud's written clarification on retention/reuse of returned Web Detection results, or choose a different provider.
-3. The owner directed paid and credentialed trials to wait for separate authorization.
-
-Until these are resolved, implementation remains gated by the existing P2-M21 owner decision.
+- Confirm that sign-up and the free plan work from South Korea.
+- Read the current [platform terms](https://www.tavily.com/terms) again. The version read on 2026-12-24 was last updated on 2026-05-04.
