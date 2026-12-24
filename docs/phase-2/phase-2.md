@@ -77,11 +77,11 @@ Upgrade alt-ai to 6.1.0, add task-level Off reasoning effort, support independen
 
 ### P2-M6 — Import Activity and Statistics
 
-Status: Active
+Status: Done
 
-Move the recent accounts and folders into dialogs, show a matching photo and text in Recent Activity, add the Statistics and Activity Details windows, and make the number of parallel Describe and Analyze requests a setting. Closing this milestone needs the owner's approval. [Owner decisions](milestone-06-import-activity-statistics-overview.md#owner-decisions)
+Moved the recent accounts and folders into dialogs, showed a matching photo and text in Recent Activity, added the Statistics and Activity Details windows, and made the number of parallel Describe and Analyze requests a setting. The owner exempted the checks run by hand and approved closing it on 2026-12-24. [Owner decisions](../archive/phase-2/milestone-06-import-activity-statistics-overview.md#owner-decisions)
 
-[Overview](milestone-06-import-activity-statistics-overview.md) · [Architecture](milestone-06-import-activity-statistics-architecture.md)
+[Overview](../archive/phase-2/milestone-06-import-activity-statistics-overview.md) · [Architecture](../archive/phase-2/milestone-06-import-activity-statistics-architecture.md)
 
 ### P2-M17 — SQLite Preferences
 
