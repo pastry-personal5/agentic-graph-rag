@@ -330,6 +330,19 @@ Item {
             saver.destroy();
         }
 
+        function test_reportButtonsRestoreMinimizedWindows() {
+            for (const report of [shell.statisticsWindow, shell.activityDetailsWindow]) {
+                report.open("");
+                tryCompare(report, "visibility", Window.Windowed);
+                report.showMinimized();
+                tryCompare(report, "visibility", Window.Minimized);
+                report.open("");
+                tryCompare(report, "visibility", Window.Windowed);
+                report.close();
+                tryCompare(report, "visible", false);
+            }
+        }
+
         function test_passiveRecoveryAndRetryHistory() {
             const bottom = control("bottomPane");
             const activity = control("libraryActivity");

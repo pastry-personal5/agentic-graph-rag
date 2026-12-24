@@ -21,7 +21,8 @@ ScaffoldWindow {
     property real now: Date.now()
 
     function open(): void {
-        if (!visible)
+        // A minimized window is still visible, and raising it does not restore it.
+        if (!visible || visibility === Window.Minimized)
             show()
         raise()
         requestActivate()

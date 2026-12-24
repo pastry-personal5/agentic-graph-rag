@@ -34,6 +34,9 @@ ScaffoldWindow {
         if (!visible) {
             show()
             controller.showImportItem("open", shownItem)
+        } else if (visibility === Window.Minimized) {
+            // Raising a minimized window does not restore it.
+            show()
         }
         raise()
         requestActivate()
