@@ -111,7 +111,7 @@ ScrollView {
                                 id: accountHelpButton
                                 objectName: "googleAccountHelp"
                                 text: qsTr("About Google accounts")
-                                helpText: qsTr("Enter the Gmail name or full email address of the account that created the export. Choose a previous account from Recent accounts or press Tab or Right Arrow to accept a suggestion.")
+                                helpText: qsTr("Enter the Gmail name or full email address of the account that created the export. Choose a previous account with Recent Accounts… or press Tab or Right Arrow to accept a suggestion.")
                                 onOpening: root.closeOtherHelp(accountHelpButton)
                             }
                             Item { Layout.fillWidth: true }
@@ -141,8 +141,7 @@ ScrollView {
 
                         RecentImportList {
                             objectName: "recentImportAccounts"
-                            Layout.fillWidth: true
-                            title: qsTr("Recent accounts")
+                            title: qsTr("Recent Accounts")
                             emptyText: qsTr("No recent accounts")
                             clearPrompt: qsTr("Clear all recent accounts? Your import history and current account will be kept.")
                             entries: accountField.history.map(address => ({key: address, label: GoogleAccounts.display(address)}))
@@ -180,7 +179,7 @@ ScrollView {
                                 id: exportHelpButton
                                 objectName: "takeoutExportHelp"
                                 text: qsTr("About Takeout exports")
-                                helpText: qsTr("Choose the extracted Google Takeout folder, select every ZIP or TGZ part of one export, or choose a previous folder from Recent folders. Keep the selected export available until the import finishes.")
+                                helpText: qsTr("Choose the extracted Google Takeout folder, select every ZIP or TGZ part of one export, or choose a previous folder with Recent Folders…. Keep the selected export available until the import finishes.")
                                 onOpening: root.closeOtherHelp(exportHelpButton)
                             }
                             Item { Layout.fillWidth: true }
@@ -231,8 +230,7 @@ ScrollView {
 
                         RecentImportList {
                             objectName: "recentImportFolders"
-                            Layout.fillWidth: true
-                            title: qsTr("Recent folders")
+                            title: qsTr("Recent Folders")
                             emptyText: qsTr("No recent folders")
                             clearPrompt: qsTr("Clear all recent folders? Your current selection and files will be kept.")
                             entries: (root.setup.folderHistory ?? []).map(path => ({
@@ -244,13 +242,8 @@ ScrollView {
                             errorText: root.setup.folderHistoryError ? qsTr("Could not update recent folders. Try again.") : ""
                             onChosen: path => root.recentFolderChosen(path)
                             onRemoveRequested: path => root.recentFolderRemoved(path)
-                        }
-
-                        ShellButton {
-                            visible: root.setup.folderHistoryError ?? false
-                            text: qsTr("Refresh recent folders")
-                            enabled: root.available && !root.startPending && !root.setup.folderHistoryPending
-                            onClicked: root.recentFoldersRefreshRequested()
+                            refreshText: qsTr("Refresh recent folders")
+                            onRefreshRequested: root.recentFoldersRefreshRequested()
                         }
                     }
                 }
