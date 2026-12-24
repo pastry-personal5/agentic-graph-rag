@@ -6,6 +6,9 @@ import QtQuick.Controls.Fusion
 Switch {
     id: root
 
+    // Fusion draws a disabled switch like an enabled one.
+    opacity: enabled ? 1 : 0.5
+
     indicator: Rectangle {
         x: root.leftPadding
         y: (root.height - height) / 2
