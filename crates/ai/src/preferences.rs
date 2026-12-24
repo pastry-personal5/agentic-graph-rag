@@ -66,6 +66,8 @@ DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
         CHECK (parallel_requests BETWEEN 1 AND 4);",
     "ALTER TABLE settings ADD COLUMN show_original_photos INTEGER NOT NULL DEFAULT 1
         CHECK (show_original_photos IN (0, 1));",
+    "ALTER TABLE settings ADD COLUMN web_search INTEGER NOT NULL DEFAULT 0
+        CHECK (web_search IN (0, 1));",
 ];
 
 /// What the app found in `preferences.sqlite3`.
@@ -185,16 +187,20 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
     }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     migrate(&transaction, migrations)?;
-    let (call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos): (
-        i64,
-        String,
-        bool,
-        i64,
-        bool,
-    ) = transaction.query_row(
-        "SELECT call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos FROM settings",
+    let mut value = transaction.query_row(
+        "SELECT call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos,
+             web_search FROM settings",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| {
+            Ok(json!({
+                "call_limit": row.get::<_, i64>(0)?,
+                "throttle": row.get::<_, String>(1)?,
+                "look_up_capture_places": row.get::<_, bool>(2)?,
+                "parallel_requests": row.get::<_, i64>(3)?,
+                "show_original_photos": row.get::<_, bool>(4)?,
+                "web_search": row.get::<_, bool>(5)?,
+            }))
+        },
     )?;
     let backends = transaction
         .prepare(
@@ -230,10 +236,25 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
         })?
         .collect::<Result<Map<_, _>, _>>()?;
     transaction.commit()?;
-    let value = json!({"call_limit": call_limit, "throttle": throttle, "backends": backends,
-        "assignments": assignments, "look_up_capture_places": look_up_capture_places,
-        "parallel_requests": parallel_requests, "show_original_photos": show_original_photos});
+    value["backends"] = json!(backends);
+    value["assignments"] = json!(assignments);
     Preferences::from_value(&value).ok_or(FileState::Unreadable)
+}
+
+fn insert_settings(transaction: &Transaction, preferences: &Preferences) -> rusqlite::Result<()> {
+    transaction.execute(
+        "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests,
+             show_original_photos, web_search) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            preferences.call_limit,
+            preferences.throttle.code(),
+            preferences.look_up_capture_places,
+            preferences.parallel_requests,
+            preferences.show_original_photos,
+            preferences.web_search
+        ],
+    )?;
+    Ok(())
 }
 
 fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<(), FileState> {
@@ -243,10 +264,7 @@ fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<
     migrate(&transaction, migrations)?;
     transaction
         .execute_batch("DELETE FROM settings; DELETE FROM backends; DELETE FROM assignments;")?;
-    transaction.execute(
-        "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-        params![preferences.call_limit, preferences.throttle.code(), preferences.look_up_capture_places, preferences.parallel_requests, preferences.show_original_photos],
-    )?;
+    insert_settings(&transaction, preferences)?;
     for (position, backend) in preferences.backends.iter().enumerate() {
         transaction.execute(
             "INSERT INTO backends (position, id, alias, type, revision, profile_home, endpoint,
@@ -322,11 +340,7 @@ pub fn recent_folders(
     let fresh = version(&transaction)? == 0;
     migrate(&transaction, MIGRATIONS)?;
     if fresh {
-        let defaults = Preferences::default();
-        transaction.execute(
-            "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-            params![defaults.call_limit, defaults.throttle.code(), defaults.look_up_capture_places, defaults.parallel_requests, defaults.show_original_photos],
-        )?;
+        insert_settings(&transaction, &Preferences::default())?;
     }
     match change {
         RecentFolderChange::Read => {}
@@ -373,6 +387,7 @@ mod tests {
             look_up_capture_places: false,
             parallel_requests: 3,
             show_original_photos: false,
+            web_search: true,
             ..Preferences::default()
         };
         preferences.put_backend(Backend {
@@ -571,7 +586,8 @@ mod tests {
             &path,
             "ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN parallel_requests;
-             ALTER TABLE settings DROP COLUMN show_original_photos; PRAGMA user_version = 6;",
+             ALTER TABLE settings DROP COLUMN show_original_photos;
+             ALTER TABLE settings DROP COLUMN web_search; PRAGMA user_version = 6;",
         );
         let mut migrated = read(&path, MIGRATIONS).unwrap();
         let profile = candidate(&migrated, Task::PhotoDescription).unwrap();
@@ -631,6 +647,7 @@ mod tests {
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN parallel_requests;
              ALTER TABLE settings DROP COLUMN show_original_photos;
+             ALTER TABLE settings DROP COLUMN web_search;
              ALTER TABLE settings DROP COLUMN throttle;
              INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
              INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');
@@ -644,6 +661,7 @@ mod tests {
         expected.look_up_capture_places = true;
         expected.parallel_requests = 1;
         expected.show_original_photos = true;
+        expected.web_search = false;
         expected.assignments.insert(
             Task::ReviewTriples,
             agr_domain::ai::Assignment {
@@ -672,6 +690,7 @@ mod tests {
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN parallel_requests;
              ALTER TABLE settings DROP COLUMN show_original_photos;
+             ALTER TABLE settings DROP COLUMN web_search;
              UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
              INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
              INSERT INTO assignments VALUES ('video_description', 'o', 'y', NULL);
@@ -684,6 +703,7 @@ mod tests {
         expected.look_up_capture_places = true;
         expected.parallel_requests = 1;
         expected.show_original_photos = true;
+        expected.web_search = false;
         expected.assignments.insert(
             Task::VideoDescription,
             agr_domain::ai::Assignment {

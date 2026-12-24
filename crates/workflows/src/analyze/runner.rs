@@ -25,7 +25,8 @@ pub fn run(services: &Services, job: &Job, cancel: &Cancel, report: Report<'_>) 
         return Outcome::Waiting(WaitReason::Unknown(Unknown::InvalidProfile));
     };
     // The queue reporting callback is shared by the import and Analyze runners.
-    super::workflow::analyze(service, &store, &claim, cancel, || {
+    let web = services.web.as_deref();
+    super::workflow::analyze(service, web, &store, &claim, cancel, || {
         report(Phase::Analyzing, None)
     })
     .unwrap_or_else(|| {

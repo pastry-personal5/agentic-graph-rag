@@ -89,6 +89,8 @@ pub struct Preferences {
     pub look_up_capture_places: bool,
     /// Activity Details shows photos at full size.
     pub show_original_photos: bool,
+    /// Analyze looks up names from saved text on the web.
+    pub web_search: bool,
 }
 
 impl Default for Preferences {
@@ -101,6 +103,7 @@ impl Default for Preferences {
             parallel_requests: 1,
             look_up_capture_places: true,
             show_original_photos: true,
+            web_search: false,
         }
     }
 }
@@ -263,6 +266,10 @@ impl Preferences {
             show_original_photos: match value.get("show_original_photos") {
                 Some(value) => value.as_bool()?,
                 None => true,
+            },
+            web_search: match value.get("web_search") {
+                Some(value) => value.as_bool()?,
+                None => false,
             },
             ..Preferences::default()
         };

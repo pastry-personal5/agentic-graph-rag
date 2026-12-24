@@ -4,8 +4,7 @@
 
 mod analysis;
 pub mod ask;
-#[cfg(any(test, feature = "test-support"))]
-pub use analysis::Input as AnalysisInput;
+pub use analysis::{Input as AnalysisInput, Step as AnalysisStep};
 pub mod browse;
 pub mod corrections;
 mod describe;

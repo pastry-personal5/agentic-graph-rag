@@ -54,10 +54,11 @@ pub fn request(profile: &Profile, request: &Request, call: Option<&Call>, second
             signature,
             provider_version,
             evidence,
-            repair,
+            pass,
             ..
         }) => {
-            json!({"signature":signature,"provider_version":provider_version,"prompt_version":agr_domain::evidence::PROMPT.version,"schema_version":agr_domain::evidence::SCHEMA_VERSION,"repair":repair,"evidence":evidence.iter().map(|f|json!({"media":f.media,"version":f.version,"field":f.field,"text":f.text,"offset":f.offset})).collect::<Vec<_>>()})
+            let (prompt, schema) = pass.versions();
+            json!({"signature":signature,"provider_version":provider_version,"prompt_version":prompt,"schema_version":schema,"repair":matches!(pass, agr_domain::evidence::Pass::Repair { .. }),"evidence":evidence.iter().map(|f|json!({"media":f.media,"version":f.version,"field":f.field,"text":f.text,"offset":f.offset})).collect::<Vec<_>>()})
         }
         Some(Call::Photo {
             dimensions,

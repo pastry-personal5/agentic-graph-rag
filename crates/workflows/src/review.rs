@@ -29,6 +29,7 @@ pub fn run(services: &Services, job: &Job, cancel: &Cancel, report: Report<'_>) 
     };
     analyze::workflow::dispatch(
         service,
+        &analyze::web::Web::default(),
         &store,
         &claim,
         cancel,

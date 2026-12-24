@@ -1,12 +1,11 @@
 //! Web lookups for Analyze: the text that may be searched, and which service
 //! answers it.
 
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 /// The longest query sent to a service, in bytes.
 pub const QUERY_BYTES: usize = 200;
-/// Requests for one lookup on Wikipedia, which only reads.
-pub const WIKIPEDIA_ATTEMPTS: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -148,16 +147,57 @@ pub enum Problem {
 }
 
 impl Problem {
-    /// How long to wait before asking Wikipedia again, after `attempts`
-    /// requests for this lookup. `None` means that it didn't answer.
-    pub fn wikipedia_wait(self, attempts: u32) -> Option<Duration> {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NoKey => "no_key",
+            Self::Refused => "refused",
+            Self::Exhausted => "exhausted",
+            Self::Busy(_) => "busy",
+            Self::Unavailable => "unavailable",
+            Self::Unsent => "unsent",
+        }
+    }
+
+    /// How long to wait before asking Wikipedia again. `None` means that it
+    /// didn't answer.
+    pub fn wikipedia_wait(self) -> Option<Duration> {
         let wait = match self {
             Self::Busy(Some(wait)) => wait,
             Self::Busy(None) | Self::Unavailable | Self::Unsent => Duration::from_secs(5),
             Self::NoKey | Self::Refused | Self::Exhausted => return None,
         };
-        (attempts < WIKIPEDIA_ATTEMPTS && wait <= Duration::from_secs(60)).then_some(wait)
+        (wait <= Duration::from_secs(60)).then_some(wait)
     }
+}
+
+/// What a service said to one search, as the text that its attempt keeps until
+/// it is saved. `signature` binds it to the texts of the item.
+pub fn answer(signature: &str, source: Source, result: Result<&[Page], Problem>) -> String {
+    let mut answer = json!({"signature": signature, "source": source.id()});
+    match result {
+        Ok(pages) => {
+            let page = |page: &Page| json!([page.title, page.address, page.excerpt]);
+            answer["pages"] = pages.iter().map(page).collect();
+        }
+        Err(problem) => answer["problem"] = json!(problem.code()),
+    }
+    answer.to_string()
+}
+
+/// The service and its pages, or `None` for a problem.
+pub fn answered(answer: &Value) -> Option<(Source, Vec<Page>)> {
+    let pages = answer["pages"].as_array()?.iter().map(|row| {
+        let text = |i: usize| row[i].as_str().map(str::to_owned);
+        Some(Page {
+            title: text(0)?,
+            address: text(1)?,
+            excerpt: text(2)?,
+        })
+    });
+    Some((
+        Source::parse(answer["source"].as_str()?)?,
+        pages.collect::<Option<_>>()?,
+    ))
 }
 
 /// Which service one run of a job asks first. A new run starts with Tavily.
@@ -316,23 +356,38 @@ mod tests {
     }
 
     #[test]
-    fn wikipedia_is_repeated_within_three_attempts() {
+    fn an_answer_keeps_its_pages_and_names_a_problem() {
+        let pages = [Page {
+            title: "수원 화성".into(),
+            address: "https://ko.wikipedia.org/wiki/a".into(),
+            excerpt: "\"Quoted\" text".into(),
+        }];
+        let read = |text: String| serde_json::from_str::<Value>(&text).unwrap();
+        let answer = read(super::answer("s", Source::Wikipedia, Ok(&pages)));
+        assert_eq!(answer["signature"], "s");
+        assert_eq!(answered(&answer), Some((Source::Wikipedia, pages.to_vec())));
+        let empty = read(super::answer("s", Source::Tavily, Ok(&[])));
+        assert_eq!(answered(&empty), Some((Source::Tavily, vec![])));
+        let refused = read(super::answer("s", Source::Tavily, Err(Problem::Refused)));
+        assert_eq!(
+            (answered(&refused), &refused["problem"]),
+            (None, &json!("refused"))
+        );
+    }
+
+    #[test]
+    fn wikipedia_is_asked_again_after_a_short_wait() {
         let seconds = |seconds| Some(Duration::from_secs(seconds));
-        for (problem, attempts, wait) in [
-            (Problem::Busy(seconds(7)), 1, seconds(7)),
-            (Problem::Busy(seconds(60)), 2, seconds(60)),
-            (Problem::Busy(seconds(61)), 1, None),
-            (Problem::Busy(None), 1, seconds(5)),
-            (Problem::Unavailable, 2, seconds(5)),
-            (Problem::Unsent, 1, seconds(5)),
-            (Problem::Unavailable, 3, None),
-            (Problem::Refused, 1, None),
+        for (problem, wait) in [
+            (Problem::Busy(seconds(7)), seconds(7)),
+            (Problem::Busy(seconds(60)), seconds(60)),
+            (Problem::Busy(seconds(61)), None),
+            (Problem::Busy(None), seconds(5)),
+            (Problem::Unavailable, seconds(5)),
+            (Problem::Unsent, seconds(5)),
+            (Problem::Refused, None),
         ] {
-            assert_eq!(
-                problem.wikipedia_wait(attempts),
-                wait,
-                "{problem:?} {attempts}"
-            );
+            assert_eq!(problem.wikipedia_wait(), wait, "{problem:?}");
         }
     }
 }

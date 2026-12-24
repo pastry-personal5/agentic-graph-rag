@@ -46,6 +46,7 @@ impl IntoServices for &Arc<Writable> {
             ai: None,
             media: media(),
             photo_encoder: None,
+            web: None,
         }
     }
 }

@@ -840,7 +840,7 @@ fn check_analysis_reanalysis(
         prompt: agr_domain::evidence::prompt(&input.fields, None, false),
         signature: input.signature,
         evidence: Vec::new(),
-        repair: false,
+        pass: agr_domain::evidence::Pass::Extract { web: false },
         provider_version: None,
     }) else {
         panic!("expected fixture reply")

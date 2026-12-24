@@ -4,17 +4,23 @@
 use super::{Cancel, Claim, Job, Outcome, State, StoreError};
 use crate::{
     ai::{Profile, Task, Throttle, WaitReason},
+    evidence::Pass,
     import::{Interruption, Place},
+    web::{Search, Source},
 };
 use std::{
     collections::VecDeque,
-    sync::Mutex,
+    sync::{Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
 /// Attempts per task, charged or not, before the item fails.
 pub const ATTEMPTS: u32 = 3;
+
+/// Web searches run one at a time, so items with the same lookup share its
+/// answer. One job runs at a time, so a process-wide lock is enough.
+static SEARCHES: Mutex<()> = Mutex::new(());
 
 /// Why a task cannot run now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +157,8 @@ pub struct Lease {
     pub revision: String,
     /// A settled attempt whose result has not been published yet.
     pub held: Option<String>,
+    /// The item is at a web search.
+    pub search: bool,
 }
 
 /// The publication fence: the run is current, the item still exists with the
@@ -230,7 +238,7 @@ pub enum Call {
         prompt: String,
         signature: String,
         evidence: Vec<crate::evidence::Evidence>,
-        repair: bool,
+        pass: Pass,
         provider_version: Option<String>,
     },
     Photo {
@@ -266,8 +274,12 @@ pub enum Call {
         signature: String,
         provider_version: Option<String>,
     },
-    /// Always metered, even when the provider is free.
-    Search(String),
+    /// Always metered, even when the service is free.
+    Search {
+        source: Source,
+        search: Search,
+        signature: String,
+    },
 }
 
 impl Call {
@@ -278,7 +290,7 @@ impl Call {
             | Self::Frame { profile, .. }
             | Self::Review { profile, .. }
             | Self::Analysis { profile, .. } => profile.kind.spec().metered,
-            Self::Search(_) => true,
+            Self::Search { .. } => true,
         }
     }
 }
@@ -297,6 +309,11 @@ pub enum Reply {
     },
     /// The call ended without a known outcome.
     Unknown,
+    /// Ask again after `wait`, or not in this run.
+    Later {
+        sent: bool,
+        wait: Option<Duration>,
+    },
 }
 
 pub trait Provider: Sync {
@@ -338,6 +355,8 @@ pub enum Sent {
     CaptureUnavailable,
     /// Retry with a new attempt if the bound allows.
     Again,
+    /// The same, after the wait that a web search needs.
+    Later(Option<Duration>),
     /// The provider refused for good.
     Refused,
     /// The lease was fenced.
@@ -348,6 +367,8 @@ pub type Resolve<'a> = dyn Fn(Task) -> Result<Profile, WaitReason> + Sync + 'a;
 
 pub enum Preparation {
     Send(Box<Call>),
+    /// The item moved on without a call. It is leased again if work is left.
+    Moved,
     Fail,
     Stop(Outcome),
 }
@@ -386,14 +407,16 @@ impl<S: TaskStore> Dispatcher<'_, S> {
         let started = Instant::now();
         let (reply, call_id) = self.provider.send_leased(lease, &attempt, call);
         let settlement = match &reply {
-            Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => "released",
+            Reply::Unsent
+            | Reply::UnsentPermanent
+            | Reply::CaptureUnavailable
+            | Reply::Later { sent: false, .. } => "released",
             Reply::Answer(_) => "used",
             _ => "used_without_result",
         };
-        let pause = match reply {
-            Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => None,
-            _ => Some(self.throttle.pause(started.elapsed())),
-        };
+        // The pause is for AI backends.
+        let pause = (settlement != "released" && !matches!(call, Call::Search { .. }))
+            .then(|| self.throttle.pause(started.elapsed()));
         let sent = match reply {
             Reply::Unsent => {
                 self.store.release(&attempt.id)?;
@@ -412,13 +435,26 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                 self.store.settle(&attempt.id, None)?;
                 Sent::Refused
             }
-            Reply::Unknown
+            Reply::Later { sent, wait } => {
+                if sent {
+                    self.store.settle(&attempt.id, None)?;
+                } else {
+                    self.store.release(&attempt.id)?;
+                }
+                Sent::Later(wait)
+            }
+            Reply::Unknown if !matches!(call, Call::Model(_)) => {
+                self.store.settle(&attempt.id, None)?;
+                Sent::Refused
+            }
+            // Reading the excerpts is optional, so it is paid for once.
+            Reply::Failed { .. }
                 if matches!(
                     call,
-                    Call::Photo { .. }
-                        | Call::Frame { .. }
-                        | Call::Analysis { .. }
-                        | Call::Review { .. }
+                    Call::Analysis {
+                        pass: Pass::Read,
+                        ..
+                    }
                 ) =>
             {
                 self.store.settle(&attempt.id, None)?;
@@ -476,8 +512,13 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             self.store.fail(lease)?;
             return Ok(None);
         }
+        // Held from the check for a saved answer until the new one is saved.
+        let _search = lease
+            .search
+            .then(|| SEARCHES.lock().unwrap_or_else(PoisonError::into_inner));
         let call = match prepare(lease, profile)? {
             Preparation::Send(call) => *call,
+            Preparation::Moved => return Ok(None),
             Preparation::Fail => {
                 self.store.fail_preparation(lease)?;
                 self.provider.decision(lease, None, "preparation_failed");
@@ -526,6 +567,15 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                     return Ok(None);
                 }
                 Sent::Stale => return Ok(None),
+                Sent::Later(Some(wait)) if number + 1 < ATTEMPTS => {
+                    self.pause(wait);
+                }
+                Sent::Later(_) => {
+                    let reason = WaitReason::WebSearch;
+                    self.store.park(lease, Wait::Reason(reason))?;
+                    self.provider.decision(lease, None, "web_search_wait");
+                    return Ok(Some(Outcome::Waiting(reason)));
+                }
                 Sent::Again if number + 1 < ATTEMPTS => {
                     self.clock.sleep(Duration::from_secs(1 << number));
                 }

@@ -301,7 +301,8 @@ fn dispatch(
         Reply::Answer(_) => "answered",
         Reply::Unsent | Reply::UnsentPermanent | Reply::CaptureUnavailable => "released",
         Reply::Failed { .. } => "failed",
-        Reply::Unknown => "unknown",
+        // Only a web search asks to wait.
+        Reply::Unknown | Reply::Later { .. } => "unknown",
     };
     db.settle_question_attempt(&id, settlement)?;
     if let Some(trace) = calls.trace

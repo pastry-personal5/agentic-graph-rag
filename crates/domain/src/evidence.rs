@@ -1508,6 +1508,45 @@ mod tests {
 /// The graph extraction prompt that every Analyze request sends.
 pub use crate::prompts::GRAPH_CLAIMS as PROMPT;
 pub const SCHEMA_VERSION: u64 = 5;
+
+/// What one Analyze request asks for. `web` also asks for lookups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pass {
+    Extract {
+        web: bool,
+    },
+    Repair {
+        web: bool,
+    },
+    /// Read the excerpts that a web search found.
+    Read,
+}
+
+impl Pass {
+    pub fn schema(self) -> Value {
+        match self {
+            Self::Extract { web } | Self::Repair { web } => schema(web),
+            Self::Read => web::schema(),
+        }
+    }
+
+    /// The versions of the prompt and of the reply.
+    pub fn versions(self) -> (u64, u64) {
+        match self {
+            Self::Extract { .. } | Self::Repair { .. } => (PROMPT.version, SCHEMA_VERSION),
+            Self::Read => (web::PROMPT.version, web::SCHEMA_VERSION),
+        }
+    }
+
+    pub fn stage(self) -> &'static str {
+        match self {
+            Self::Extract { .. } => "analyze_extract",
+            Self::Repair { .. } => "analyze_repair",
+            Self::Read => "analyze_read",
+        }
+    }
+}
+
 /// `feedback` is the rejected reply and its problems, when the model is asked to repair it.
 /// `web` also asks for lookups.
 pub fn prompt(inputs: &[Evidence], feedback: Option<&Value>, web: bool) -> String {

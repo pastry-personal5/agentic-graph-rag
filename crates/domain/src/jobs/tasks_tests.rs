@@ -19,6 +19,8 @@ struct Memory {
 
 struct Inner {
     job: Job,
+    /// Whether every task is at a web search.
+    search: bool,
     /// Item ID to its input revision. Removal deletes the entry.
     items: BTreeMap<String, String>,
     tasks: BTreeMap<String, AiTask>,
@@ -38,6 +40,7 @@ impl Memory {
         let memory = Self {
             inner: Mutex::new(Inner {
                 job,
+                search: false,
                 items: items
                     .iter()
                     .map(|item| (item.to_string(), format!("{item}-v1")))
@@ -124,6 +127,7 @@ impl TaskStore for Memory {
             tasks,
             attempts,
             items,
+            search,
             ..
         } = &mut *inner;
         Ok(tasks
@@ -145,6 +149,7 @@ impl TaskStore for Memory {
                         .values()
                         .find(|attempt| attempt.task == key && attempt.result.is_some())
                         .map(|attempt| attempt.id.clone()),
+                    search: *search,
                 }
             })
             .collect())
@@ -367,9 +372,158 @@ fn remote_calls_and_searches_consume_units_and_local_calls_do_not() {
         workers: 2,
         cancel: &cancel,
     };
-    let sent = dispatcher.attempt(&lease, &Call::Search("kayak".into()));
+    let sent = dispatcher.attempt(&lease, &search_call());
     assert!(matches!(sent, Ok((Sent::Answer(_), None))));
     assert_eq!(store.calls().used, 1);
+}
+
+fn search_call() -> Call {
+    Call::Search {
+        source: crate::web::Source::Wikipedia,
+        search: crate::web::Search {
+            term: "kayak".into(),
+            context: None,
+            question: crate::web::Question::Background,
+        },
+        signature: String::new(),
+    }
+}
+
+/// Run every task of `store` with `call`, pausing two seconds after AI calls.
+fn run_call(
+    store: &Memory,
+    provider: &dyn Provider,
+    clock: &Steps,
+    call: &Call,
+) -> Option<Outcome> {
+    let cancel = Cancel::default();
+    Dispatcher {
+        store,
+        provider,
+        clock,
+        profile: &|_| Ok(profile(Kind::Codex)),
+        default_limit: 5,
+        throttle: Throttle::Seconds(2),
+        workers: 2,
+        cancel: &cancel,
+    }
+    .run_prepared(&store.claim(), |_, _| {
+        Ok(Preparation::Send(Box::new(call.clone())))
+    })
+}
+
+#[test]
+fn a_search_waits_as_the_service_asks_and_then_parks() {
+    let later = |sent, seconds: Option<u64>| Reply::Later {
+        sent,
+        wait: seconds.map(Duration::from_secs),
+    };
+    let unavailable = Outcome::Waiting(WaitReason::WebSearch);
+    for (replies, state, waited, used, sent) in [
+        // An answer after a wait. The Sleep interval is for AI backends.
+        (
+            vec![later(true, Some(3)), Reply::Answer("pages".into())],
+            TaskState::Done,
+            3,
+            2,
+            2,
+        ),
+        // Three requests are the most, and only sent ones use a unit.
+        (
+            vec![
+                later(true, Some(3)),
+                later(false, Some(4)),
+                later(true, Some(5)),
+            ],
+            TaskState::Waiting(Wait::Reason(WaitReason::WebSearch)),
+            7,
+            2,
+            3,
+        ),
+        // A wait that is too long isn't waited for.
+        (
+            vec![later(true, None)],
+            TaskState::Waiting(Wait::Reason(WaitReason::WebSearch)),
+            0,
+            1,
+            1,
+        ),
+    ] {
+        let store = Memory::new(10, &["a"]);
+        let provider = Script::new(replies, Reply::Unknown);
+        let clock = Steps::default();
+        let ended = run_call(&store, &provider, &clock, &search_call());
+        assert_eq!(store.states(), [state]);
+        assert_eq!(
+            ended,
+            (state != TaskState::Done).then_some(unavailable.clone())
+        );
+        let slept: Duration = clock.0.lock().unwrap().iter().sum();
+        assert_eq!(slept, Duration::from_secs(waited));
+        assert_eq!((store.calls().used, store.calls().reserved), (used, 0));
+        assert_eq!(provider.sent.lock().unwrap().len(), sent);
+        assert!(provider.slept.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_reading_request_is_sent_once() {
+    let store = Memory::new(10, &["a"]);
+    let provider = Script::new(vec![], Reply::Failed { retry: true });
+    let call = Call::Analysis {
+        profile: profile(Kind::Codex),
+        prompt: String::new(),
+        signature: String::new(),
+        evidence: vec![],
+        pass: crate::evidence::Pass::Read,
+        provider_version: None,
+    };
+    run_call(&store, &provider, &Steps::default(), &call);
+    assert_eq!(store.states(), [TaskState::Failed]);
+    assert_eq!(store.calls().used, 1);
+}
+
+#[test]
+fn searches_run_one_at_a_time() {
+    static RUNNING: AtomicUsize = AtomicUsize::new(0);
+    static MOST: AtomicUsize = AtomicUsize::new(0);
+    struct Slow;
+    impl Provider for Slow {
+        fn send(&self, _: &Attempt, _: &Call) -> Reply {
+            MOST.fetch_max(RUNNING.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(20));
+            RUNNING.fetch_sub(1, Ordering::SeqCst);
+            Reply::Answer("pages".into())
+        }
+    }
+    let store = Memory::new(10, &["a", "b", "c", "d"]);
+    store.lock().search = true;
+    assert_eq!(
+        run_call(&store, &Slow, &Steps::default(), &search_call()),
+        None
+    );
+    assert_eq!(store.states(), [TaskState::Done; 4]);
+    assert_eq!(MOST.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_step_without_a_call_uses_nothing() {
+    let store = Memory::new(10, &["a"]);
+    let cancel = Cancel::default();
+    let provider = Script::answering();
+    let ended = Dispatcher {
+        store: &store,
+        provider: &provider,
+        clock: &Steps::default(),
+        profile: &|_| Ok(profile(Kind::Codex)),
+        default_limit: 5,
+        throttle: Throttle::Off,
+        workers: 1,
+        cancel: &cancel,
+    }
+    .run_prepared(&store.claim(), |_, _| Ok(Preparation::Moved));
+    assert_eq!((ended, store.calls().used), (None, 0));
+    assert!(provider.sent.lock().unwrap().is_empty());
 }
 
 #[test]

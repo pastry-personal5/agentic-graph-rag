@@ -1,38 +1,78 @@
 //! Recoverable Analyze work and profile resolution.
 use agr_ai::{Service, decode, encode};
 use agr_domain::{
-    ai::{self, Profile, Unknown, WaitReason},
+    ai::{self, Grants, Profile, Unknown, WaitReason},
+    evidence::{self, Pass},
     jobs::{
         Cancel, Claim, Outcome, StoreError,
         tasks::{Call, Dispatcher, Lease, Preparation, SystemClock},
     },
 };
-use agr_library::Jobs;
+use agr_library::{AnalysisInput as Input, AnalysisStep as Step, Jobs};
+use agr_places::web::Client;
+
+use super::web::{Routed, Web};
 
 pub fn analyze(
     service: &Service,
+    client: Option<&Client>,
     store: &Jobs,
     claim: &Claim,
     cancel: &Cancel,
     settled: impl Fn(),
 ) -> Option<Outcome> {
+    let web = Web::new(client);
+    // Whether the job may search is saved with its first run. The switch stops
+    // it at any time.
+    let allowed = std::sync::OnceLock::new();
     dispatch(
         service,
+        &web,
         store,
         claim,
         cancel,
         |lease, profile, provider_version| {
-            let Some(input) = store.analysis_input(lease)? else {
-                return Ok(Preparation::Fail);
+            let switched = service.preferences().web_search && web.client.is_some();
+            // A backend that can act on a page's text never gets one.
+            let wanted = switched && profile.grants == Grants::default();
+            let allowed = allowed.get_or_init(|| store.analysis_web(claim, wanted));
+            let on = (*allowed)? && switched;
+            let analysis = |input: Input, prompt, pass| {
+                Preparation::Send(Box::new(Call::Analysis {
+                    profile,
+                    prompt,
+                    signature: input.signature,
+                    evidence: input.fields,
+                    pass,
+                    provider_version,
+                }))
             };
-            Ok(Preparation::Send(Box::new(Call::Analysis {
-                profile,
-                prompt: agr_domain::evidence::prompt(&input.fields, input.feedback.as_ref(), false),
-                signature: input.signature,
-                evidence: input.fields,
-                repair: input.feedback.is_some(),
-                provider_version,
-            })))
+            Ok(match store.analysis_step(lease, on, web.away())? {
+                None => Preparation::Fail,
+                Some(Step::Moved) => Preparation::Moved,
+                Some(Step::Extract(input)) => {
+                    let feedback = input.feedback.as_ref();
+                    let prompt = evidence::prompt(&input.fields, feedback, on);
+                    let pass = match feedback {
+                        Some(_) => Pass::Repair { web: on },
+                        None => Pass::Extract { web: on },
+                    };
+                    analysis(input, prompt, pass)
+                }
+                Some(Step::Read { input, prompt }) => analysis(input, prompt, Pass::Read),
+                Some(Step::Search { source, .. }) if !web.answers(source) => {
+                    Preparation::Stop(Outcome::Waiting(WaitReason::WebSearch))
+                }
+                Some(Step::Search {
+                    source,
+                    search,
+                    signature,
+                }) => Preparation::Send(Box::new(Call::Search {
+                    source,
+                    search,
+                    signature,
+                })),
+            })
         },
         settled,
     )
@@ -41,6 +81,7 @@ pub fn analyze(
 /// Run a job's planned items with the one profile its first run froze.
 pub(crate) fn dispatch(
     service: &Service,
+    web: &Web<'_>,
     store: &Jobs,
     claim: &Claim,
     cancel: &Cancel,
@@ -87,7 +128,11 @@ pub(crate) fn dispatch(
     };
     Dispatcher {
         store,
-        provider: &service.provider(&store.0.library_id, cancel),
+        provider: &Routed {
+            ai: service.provider(&store.0.library_id, cancel),
+            web,
+            cancel,
+        },
         clock: &SystemClock,
         profile: &resolver,
         default_limit: preferences.call_limit,

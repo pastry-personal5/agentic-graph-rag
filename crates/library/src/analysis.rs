@@ -12,6 +12,9 @@ use agr_domain::{
 };
 use serde_json::{Value, json};
 
+mod steps;
+pub use steps::Step;
+
 /// What Analyze works on. It never includes historical records.
 pub(super) const SCOPE: &str = "NOT coalesce(m.historical,false) AND m.kind IN ['photo', 'video'] AND ($account IS NULL OR EXISTS {
     MATCH (c:AGRCopy {key: m.id + ':' + $account})-[:AGR_COPY_OF]->(m) WHERE NOT coalesce(c.historical,false)
@@ -169,6 +172,7 @@ impl Jobs {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn analysis_input(&self, lease: &Lease) -> Result<Option<Input>, StoreError> {
         let store = self.0.store();
         let tx = store.lock(&self.0.library_id)?;
@@ -218,8 +222,13 @@ pub struct Input {
     pub fields: Vec<Evidence>,
     pub signature: String,
     pub profile: String,
-    /// The rejected reply and its problems, kept out of `signature`.
+    /// The rejected reply and its problems, or the saved web step, kept out of
+    /// `signature`.
     pub feedback: Option<Value>,
+    /// The job may search the web.
+    pub web: bool,
+    /// A web step was saved for other texts.
+    stale: bool,
 }
 
 fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> {
@@ -234,27 +243,36 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
         .iter()
         .map(|e| json!([e.media, e.version, e.field, e.text, e.offset]))
         .collect::<Vec<_>>();
-    let signature = Digest::of(
-        json!([
-            analysis::PROMPT.version,
-            analysis::SCHEMA_VERSION,
-            profile,
-            content,
-            row[11]
-        ])
-        .to_string()
-        .as_bytes(),
-    )
-    .to_string();
-    let feedback = row[9]
+    let mut signed = json!([
+        analysis::PROMPT.version,
+        analysis::SCHEMA_VERSION,
+        profile,
+        content,
+        row[11]
+    ]);
+    let web = row[12] == true;
+    if let Some(signed) = signed.as_array_mut().filter(|_| web) {
+        signed.push(json!([
+            analysis::web::PROMPT.version,
+            analysis::web::SCHEMA_VERSION
+        ]));
+    }
+    let signature = Digest::of(signed.to_string().as_bytes()).to_string();
+    let saved = row[9]
         .as_str()
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .filter(|feedback| feedback["signature"].as_str() == Some(signature.as_str()));
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
+    let stale = saved.as_ref().is_some_and(|saved| {
+        saved["step"].is_string() && saved["signature"].as_str() != Some(signature.as_str())
+    });
+    let feedback =
+        saved.filter(|feedback| feedback["signature"].as_str() == Some(signature.as_str()));
     Ok(Some(Input {
         fields,
         signature,
         profile,
         feedback,
+        web,
+        stale,
     }))
 }
 
@@ -301,7 +319,7 @@ fn gather(tx: &Transaction<'_>, args: Value, primary: &str) -> Result<Option<Gat
                     MATCH (d)-[seen:AGR_OBSERVES]->(f:AGRVideoFrame {media_id: m.id, rendition: m.photo_input})
                     RETURN [seen.start, seen.end, f.key, f.ordinal, f.offset_value, f.offset_timescale]
                     ORDER BY seen.start, f.key
-                }",
+                }, j.analysis_web",
         args,
     )?;
     let Some(row) = rows.into_iter().next() else {
@@ -595,30 +613,49 @@ pub(super) fn dispatch_failed(
     cause: FailureCause,
     failure: &mut Option<FailureCause>,
 ) -> Result<(), Failure> {
-    if let Some(input) = input(tx, lease)?
-        && let Some((producing_attempt, answer, checked)) = verified_fallback(&input)
-    {
-        let mut args = params(lease);
-        args["receipt"] = tx
-            .run(
-                "MATCH (t:AGRTask {key: $key}) RETURN t.key + '#' + toString(coalesce(t.attempt_serial,t.attempts))",
-                args.clone(),
-            )?
-            .first()
-            .and_then(|row| row.first())
-            .cloned()
-            .ok_or(Failure::Protocol)?;
-        return publish_findings(tx, lease, &input, producing_attempt, answer, checked, args);
+    if let Some(input) = input(tx, lease)? {
+        if input.stale {
+            return steps::restart(tx, lease);
+        }
+        if let Some(state) = steps::saved(&input).filter(|state| state["step"] == "search") {
+            return steps::refused(tx, lease, state);
+        }
+        if publish_saved(tx, lease, &input)? {
+            return Ok(());
+        }
     }
     fail(tx, lease, cause, failure)
 }
 
+/// Publish the findings that an earlier reply left, if there is one.
+fn publish_saved(tx: &Transaction<'_>, lease: &Lease, input: &Input) -> Result<bool, Failure> {
+    let Some((producing_attempt, answer, checked)) = verified_fallback(input) else {
+        return Ok(false);
+    };
+    let mut args = params(lease);
+    args["receipt"] = tx
+        .run(
+            "MATCH (t:AGRTask {key: $key}) RETURN t.key + '#' + toString(coalesce(t.attempt_serial,t.attempts))",
+            args.clone(),
+        )?
+        .first()
+        .and_then(|row| row.first())
+        .cloned()
+        .ok_or(Failure::Protocol)?;
+    publish_findings(tx, lease, input, producing_attempt, answer, checked, args)?;
+    Ok(true)
+}
+
 fn verified_fallback(input: &Input) -> Option<(&str, &Value, analysis::Checked)> {
-    let saved = &input.feedback.as_ref()?["fallback"];
+    let feedback = input.feedback.as_ref()?;
+    let saved = &feedback["fallback"];
     let answer = &saved["answer"];
     let attempt = saved["attempt"].as_str()?;
-    let checked = analysis::validated(answer["reply"].as_str()?, &input.fields)?;
-    (!checked.findings.is_empty()).then_some((attempt, answer, checked))
+    let checked =
+        analysis::validate_with(answer["reply"].as_str()?, &input.fields, input.web).ok()?;
+    // Before a web step the reply was accepted, even without findings.
+    (!checked.findings.is_empty() || feedback["step"].is_string())
+        .then_some((attempt, answer, checked))
 }
 
 pub(super) fn retain(
@@ -643,6 +680,7 @@ pub(super) fn retain(
         generation: 0,
         revision: attempt.revision.clone(),
         held: None,
+        search: false,
     };
     let answer: Value = serde_json::from_str(result).unwrap_or(Value::Null);
     if let Some(input) = input(tx, &lease)?
@@ -712,8 +750,27 @@ pub(super) fn publish(
         record_receipt(tx, &args)?;
         return Ok(true);
     }
+    if let Some(state) = steps::saved(&input) {
+        args["receipt"] = json!(attempt.id);
+        if state["step"] == "search" {
+            steps::searched(tx, lease, state, &answer)?;
+        } else {
+            let read = steps::read(
+                tx,
+                lease,
+                &input,
+                &state,
+                &attempt.id,
+                &answer,
+                args.clone(),
+            )?;
+            *response = Some(read);
+        }
+        record_receipt(tx, &args)?;
+        return Ok(true);
+    }
     let reply = answer["reply"].as_str().unwrap_or_default();
-    let checked = analysis::validate(reply, &input.fields);
+    let checked = analysis::validate_with(reply, &input.fields, input.web);
     let mut trace = ResponseTrace::new(&answer, reply, &input, &checked);
     let invalid = checked.is_err();
     let checked = checked.ok();
@@ -783,6 +840,12 @@ pub(super) fn publish(
         *response = Some(trace);
         return Ok(true);
     };
+    if steps::begin(tx, lease, &input, producing_attempt, answer)? {
+        record_receipt(tx, &args)?;
+        trace.action = "searching";
+        *response = Some(trace);
+        return Ok(true);
+    }
     args["receipt"] = json!(attempt.id);
     trace.captured["published_findings"] = json!(checked.findings);
     trace.captured["producing_attempt"] = json!(producing_attempt);
@@ -824,13 +887,16 @@ fn publish_findings(
     checked: analysis::Checked,
     mut args: Value,
 ) -> Result<(), Failure> {
-    args["attempt"] = json!(producing_attempt);
     let mut findings: Vec<_> = checked
         .findings
         .into_iter()
         .enumerate()
         .map(|(i, mut claim)| {
-            claim["id"] = json!(format!("{producing_attempt}:{i}"));
+            // A web finding names the reply that read its excerpt.
+            let attempt = claim["attempt"].as_str().unwrap_or(producing_attempt);
+            let attempt = attempt.to_owned();
+            claim["id"] = json!(format!("{attempt}:{i}"));
+            claim["attempt"] = json!(attempt);
             claim["value_key"] = json!(value_key(&claim, claim["id"].as_str().unwrap_or_default()));
             claim
         })
@@ -845,14 +911,23 @@ fn publish_findings(
             )
         })
         .collect();
-    for finding in &mut findings {
-        if let Some(key) = finding["subject"]
-            .as_str()
-            .and_then(|subject| events.get(subject))
-        {
-            finding["subject_key"] = key.clone();
+    for i in 0..findings.len() {
+        let known = findings[i]["subject_finding"]
+            .as_u64()
+            .and_then(|known| usize::try_from(known).ok());
+        let key = match (known, findings[i]["subject"].as_str()) {
+            (Some(known), _) => Some(findings[known]["value_key"].clone()),
+            (None, Some(subject)) => events.get(subject).cloned(),
+            _ => None,
+        };
+        if let Some(key) = key {
+            findings[i]["subject_key"] = key;
         }
     }
+    let mut attempts = vec![json!(producing_attempt)];
+    attempts.extend(findings.iter().map(|finding| finding["attempt"].clone()));
+    attempts.dedup();
+    args["attempts"] = json!(attempts);
     super::corrections::slots::reconcile(tx, &args["item"], &mut findings)?;
     args["findings"] = json!(findings);
     args["revision"] = tx
@@ -887,9 +962,10 @@ fn publish_findings(
                        value.identity_context = f.identity_context
          CREATE (c:AGRClaim {id: f.id, media_id: $item, description: $description,
                  predicate: f.predicate, slot: f.slot, provisional: f.provisional, source_revision: $revision,
-                 origin: 'ai', effective: size(coalesce(f.unresolved, [])) = 0, job_id: $job, created_ms: $now, attempt: $attempt, backend: $backend, model: $model,
+                 origin: 'ai', effective: size(coalesce(f.unresolved, [])) = 0, job_id: $job, created_ms: $now, attempt: f.attempt, backend: $backend, model: $model,
                  provider_version: $provider_version, connector_version: $connector_version, profile_digest: $profile_digest,
-                 prompt_version: $prompt_version, schema_version: $schema_version})
+                 prompt_version: coalesce(f.prompt_version, $prompt_version),
+                 schema_version: coalesce(f.schema_version, $schema_version)})
          CREATE (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(value)
          WITH c, f UNWIND f.evidence AS e
          MATCH (source:AGRMedia {id: e.media})
@@ -900,10 +976,11 @@ fn publish_findings(
              MERGE (c)-[:AGR_FROM_TEXT]->(text))",
         args.clone(),
     )?;
+    steps::cite(tx, &args)?;
     // Rust resolves each observation citation to its saved frame, checking
     // the frame's owner and rendition again.
     tx.run(
-        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(c:AGRClaim {attempt: $attempt})
+        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(c:AGRClaim) WHERE c.attempt IN $attempts
          MATCH (c)-[cite:AGR_CITES {field: 'observation'}]->(m)
          MATCH (:AGRGeneratedText {id: cite.version})-[o:AGR_OBSERVES]->
                (f:AGRVideoFrame {media_id: m.id, rendition: $revision})
@@ -912,14 +989,14 @@ fn publish_findings(
         args.clone(),
     )?;
     tx.run(
-        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(c:AGRClaim {attempt: $attempt})
+        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(c:AGRClaim) WHERE c.attempt IN $attempts
          UNWIND $findings AS f WITH m, c, f WHERE f.id = c.id
          OPTIONAL MATCH (subject:AGRClaimValue {key: f.subject_key})
          FOREACH (_ IN CASE WHEN subject IS NULL THEN [] ELSE [1] END |
              CREATE (c)-[:AGR_CLAIM_SUBJECT]->(subject))
          WITH m, c
          OPTIONAL MATCH (m)<-[:AGR_CLAIM_OF]-(older:AGRClaim {slot: c.slot})
-         WHERE older.origin = 'ai' AND older.attempt <> $attempt
+         WHERE older.origin = 'ai' AND NOT older.attempt IN $attempts
          WITH m, c, older ORDER BY older.created_ms DESC, older.id DESC
          WITH m, c, head(collect(older)) AS predecessor
          FOREACH (_ IN CASE WHEN predecessor IS NULL THEN [] ELSE [1] END |
@@ -947,28 +1024,34 @@ fn publish_findings(
          MERGE (derived)-[:AGR_UNRESOLVED_WITH]->(owner)",
         args.clone(),
     )?;
-    // Each analysis gives an event a new value. A held location follows its
-    // event there by name, unless a fix holds the event too. Owner corrections do
-    // not, except where the owner undid a review.
+    // Each analysis gives an event and a capture place a new value. A held
+    // location follows its subject there by name, unless a fix holds the subject
+    // too. Owner corrections do not, except where the owner undid a review.
     tx.run(
-        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(held:AGRClaim {effective: true, predicate: 'took_place_at'})
+        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(held:AGRClaim {effective: true})
                -[link:AGR_CLAIM_SUBJECT]->(old:AGRClaimValue)
-         WHERE (held.origin = 'review' OR held.restores IS NOT NULL) AND NOT EXISTS {
-             MATCH (m)<-[:AGR_CLAIM_OF]-(:AGRClaim {effective: true, predicate: 'taken_during'})-[:AGR_CLAIM_VALUE]->(old) }
-         MATCH (m)<-[:AGR_CLAIM_OF]-(event:AGRClaim {effective: true, predicate: 'taken_during'})-[:AGR_CLAIM_VALUE]->(new:AGRClaimValue)
+         WHERE (held.origin = 'review' OR held.restores IS NOT NULL)
+         WITH m, held, link, old, CASE held.predicate WHEN 'took_place_at' THEN 'taken_during'
+             WHEN 'located_in' THEN 'taken_at' END AS named
+         WHERE NOT EXISTS {
+             MATCH (m)<-[:AGR_CLAIM_OF]-(shown:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(old)
+             WHERE shown.predicate IN [named, 'depicts'] }
+         MATCH (m)<-[:AGR_CLAIM_OF]-(subject:AGRClaim {effective: true, predicate: named})-[:AGR_CLAIM_VALUE]->(new:AGRClaimValue)
          WHERE toLower(new.text) = toLower(old.text)
-         WITH held, link, new ORDER BY event.id
+         WITH held, link, new ORDER BY subject.id
          WITH held, link, head(collect(new)) AS new
          DELETE link CREATE (held)-[:AGR_CLAIM_SUBJECT]->(new)",
         args.clone(),
     )?;
+    let item = args["item"].as_str().unwrap_or_default().to_owned();
+    web::retire_links(tx, &[&item])?;
     tx.run(
         "MATCH (j:AGRJob {id: $job}), (w:AGRAnalysisWork {job_id: $job, item: $item}), (m:AGRMedia {id: $item})
          SET w.state = 'done', w.receipt = $receipt, m.analyzed_description_id = $description,
              m.analysis_task = $key, j.analysis_succeeded = coalesce(j.analysis_succeeded, 0) + 1,
              j.analysis_triples = coalesce(j.analysis_triples, 0) + COUNT {
-                 MATCH (m)<-[:AGR_CLAIM_OF]-(claim:AGRClaim {attempt: $attempt, effective: true})
-                       -[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
+                 MATCH (m)<-[:AGR_CLAIM_OF]-(claim:AGRClaim {effective: true})
+                       -[:AGR_CLAIM_VALUE]->(value:AGRClaimValue) WHERE claim.attempt IN $attempts
                  OPTIONAL MATCH (claim)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                  RETURN DISTINCT subject.key, claim.predicate, value.key
              }
@@ -1018,7 +1101,8 @@ pub(super) fn transfer(tx: &Transaction<'_>, from: &str, keep: &str) -> Result<(
          MATCH (old:AGRTask {{key: w.job_id + '|' + $from + '|build_triples'}})
          MERGE (t:AGRTask {{key: w.job_id + '|' + $keep + '|build_triples'}})
          ON CREATE SET t.job_id = w.job_id, t.item = $keep, t.category = 'build_triples',
-             t.state = 'ready', t.attempts = old.attempts, t.analysis_revision = w.description"),
+             t.state = 'ready', t.analysis_revision = w.description,
+             t.attempts = CASE WHEN old.analysis_feedback CONTAINS '\"step\":\"' THEN 0 ELSE old.attempts END"),
         json!({"from": from, "keep": keep}),
     )?;
     web::transfer(tx, from, keep)?;

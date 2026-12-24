@@ -12,6 +12,8 @@ pub struct Services {
     pub ai: Option<Arc<ai_execution::Service>>,
     pub media: Arc<dyn MediaDecoder>,
     pub photo_encoder: Option<Arc<dyn PhotoEncoder>>,
+    /// `None` turns web search off.
+    pub web: Option<Arc<agr_places::web::Client>>,
 }
 
 impl Services {
@@ -31,6 +33,7 @@ impl Services {
             ai,
             media,
             photo_encoder: None,
+            web: None,
         }
     }
 }

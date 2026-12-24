@@ -176,3 +176,4 @@ mod queue;
 mod reimport;
 mod review;
 mod videos;
+mod web;

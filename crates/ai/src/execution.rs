@@ -291,17 +291,9 @@ impl Provider for RunProvider<'_> {
             return (Reply::Unsent, None);
         }
         let mut context = self.context(lease, Some(&attempt.id));
-        if let Call::Analysis {
-            evidence, repair, ..
-        } = call
-        {
+        if let Call::Analysis { evidence, pass, .. } = call {
             context.media = evidence.iter().map(|field| field.media.clone()).collect();
-            context.stage = if *repair {
-                "analyze_repair"
-            } else {
-                "analyze_extract"
-            }
-            .into();
+            context.stage = pass.stage().into();
         }
         if let Call::Review { request, .. } = call {
             context.media = request
@@ -359,6 +351,7 @@ impl Service {
             profile,
             prompt,
             signature,
+            pass,
             provider_version,
             ..
         } = call
@@ -375,7 +368,7 @@ impl Service {
                 profile.task,
             );
             if schema {
-                request.output = OutputMode::JsonSchema(evidence::schema(false));
+                request.output = OutputMode::JsonSchema(pass.schema());
             }
             return self.request(host, profile, request, cancel, 120, (context,call), |answer| {
                 let reply_source = if schema {

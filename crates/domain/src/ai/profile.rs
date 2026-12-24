@@ -57,10 +57,12 @@ pub enum WaitReason {
     Unknown(Unknown),
     NotEnabled,
     CaptureUnavailable,
+    /// Neither web search service answers.
+    WebSearch,
 }
 
 impl WaitReason {
-    pub const ALL: [WaitReason; 26] = [
+    pub const ALL: [WaitReason; 27] = [
         WaitReason::ChooseBackend,
         WaitReason::BackendRemoved,
         WaitReason::ChooseModel,
@@ -87,6 +89,7 @@ impl WaitReason {
         WaitReason::Unknown(Unknown::Unrecognized),
         WaitReason::NotEnabled,
         WaitReason::CaptureUnavailable,
+        WaitReason::WebSearch,
     ];
 
     pub fn from_code(code: &str) -> Option<Self> {
@@ -125,6 +128,7 @@ impl WaitReason {
             },
             WaitReason::NotEnabled => "not_enabled",
             WaitReason::CaptureUnavailable => "capture_unavailable",
+            WaitReason::WebSearch => "web_search_unavailable",
         }
     }
 }

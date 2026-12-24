@@ -10,7 +10,7 @@ use super::{
     review,
 };
 use agr_domain::{
-    ai::Task,
+    ai::{Task, WaitReason},
     jobs::{
         Claim, Job, Kind, Reason, State, StoreError,
         tasks::{AiTask, Attempt, Lease, Settlement, TaskState, TaskStore, Wait, abandon, fence},
@@ -247,7 +247,9 @@ impl TaskStore for Jobs {
                      WITH t OPTIONAL MATCH (m:AGRMedia {{id: t.item}})
                      RETURN {TASK}, coalesce(t.analysis_revision, t.photo_revision, m.digest, ''),
                          head(COLLECT {{ MATCH (a:AGRAttempt {{task: t.key}})
-                             WHERE a.result IS NOT NULL RETURN a.id ORDER BY a.id }}), t.frame"
+                             WHERE a.result IS NOT NULL RETURN a.id ORDER BY a.id }}), t.frame,
+                         // Saved text escapes its quotes, so only the state matches.
+                         coalesce(t.analysis_feedback CONTAINS '\"step\":\"search\"', false)"
                 ),
                 json!({"job": claim.job_id, "generation": claim.generation, "limit": limit}),
             )?;
@@ -264,6 +266,7 @@ impl TaskStore for Jobs {
                         generation: claim.generation,
                         revision: row.get(7)?.as_str()?.into(),
                         held: row.get(8)?.as_str().map(str::to_owned),
+                        search: row.get(10)?.as_bool()?,
                     })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -561,8 +564,11 @@ impl TaskStore for Jobs {
             running(transaction, &lease.task.job_id, lease.generation)?;
             transaction.run(
                 "MATCH (t:AGRTask {key: $key, state: 'leased', lease: $generation})
-                 SET t.state = 'waiting', t.wait = $code, t.lease = null",
-                json!({"key": lease.task.key(), "generation": lease.generation, "code": code}),
+                 SET t.state = 'waiting', t.wait = $code, t.lease = null,
+                     // The next run asks the search services again.
+                     t.attempts = CASE WHEN $again THEN 0 ELSE t.attempts END",
+                json!({"key": lease.task.key(), "generation": lease.generation, "code": code,
+                    "again": wait == Wait::Reason(WaitReason::WebSearch)}),
             )?;
             Ok(())
         })
