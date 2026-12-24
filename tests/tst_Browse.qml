@@ -687,6 +687,131 @@ Item {
             verify(viewer.checked && !capture.checked)
         }
 
+        function themeShell() {
+            const browse = createTemporaryObject(themeStub, root)
+            const search = createTemporaryObject(themeStub, root)
+            const themes = createTemporaryObject(themeStub, root)
+            const shell = createTemporaryObject(themeShellFixture, null, {
+                browseController: browse, searchController: search, themeController: themes
+            })
+            shell.requestActivate()
+            tryCompare(shell, "mainCommandsAvailable", true)
+            shell.run("open_browse", null)
+            const click = item => {
+                verify(waitForPolish(shell))
+                mouseClick(item)
+            }
+            const button = findChild(shell.contentItem, "browseByTheme")
+            click(button)
+            tryCompare(shell, "themesActive", true)
+            verify(button.checked)
+            return {shell, click, browse, search, themes, find: name => findChild(shell.contentItem, name)}
+        }
+
+        function test_themeStatesExplainThemselves_data() {
+            return [
+                {tag: "loading", text: "Loading themes…"},
+                {tag: "failed", text: "Themes could not be loaded.", retry: true},
+                {tag: "libraryEmpty", text: "The library has no photos or videos yet."},
+                {tag: "undescribed", text: "Items need descriptions before they can be analyzed for themes."},
+                {tag: "unanalyzed", waiting: 3, analyze: true,
+                    text: "Nothing is analyzed yet. Analyze finds the themes, activities and things in saved descriptions."},
+                {tag: "noShared", text: "No themes shared by two or more items."},
+                {tag: "noMatch", filter: "x", clear: true, text: "No matching themes."},
+                {tag: "ready", waiting: 1240, analyze: true, text: ""},
+                {tag: "unavailable", waiting: 3, text: "Themes are unavailable until the library is ready."}
+            ]
+        }
+
+        function test_themeStatesExplainThemselves(data) {
+            const window = themeShell()
+            window.themes.setThemes({status: data.tag, waiting: data.waiting ?? 0, filter: data.filter ?? ""}, {})
+            tryCompare(window.find("themesStatus"), "text", data.text)
+            compare(window.find("retryThemes").visible, data.retry === true)
+            compare(window.find("analyzeThemes").visible, data.analyze === true)
+            compare(window.find("clearThemeFilter").visible, data.clear === true)
+            compare(window.find("themeFilter").enabled, data.tag !== "unavailable")
+            compare(window.find("liveSearchStatus").text, "Select a theme.")
+            if (data.tag === "ready")
+                compare(window.find("themesWaiting").text, "%L1 items waiting for analysis".arg(1240))
+            if (data.retry) {
+                window.click(window.find("retryThemes"))
+                compare(window.themes.invocation, "retry")
+            }
+        }
+
+        function test_choosingAThemeShowsItsItems() {
+            const window = themeShell()
+            const themes = window.themes
+            compare(window.browse.invocation, "", "the capture order stays")
+            const known = [{key: "garden", name: "Garden", items: 42}, {key: "sea", name: "Sea", items: 2}]
+            themes.setThemes({rows: known}, {})
+            const list = window.find("themeList")
+            tryCompare(list, "count", 2)
+            tryVerify(() => list.itemAtIndex(0) !== null)
+            window.click(list.itemAtIndex(0))
+            compare(themes.invocation, "theme garden")
+            themes.rows = themes.items(0, 60)
+            themes.setThemes({rows: known, key: "garden", name: "Garden", items: 42}, {status: "ready"})
+            tryCompare(window.find("liveSearchResults"), "count", 60)
+            compare(window.find("resultsHeading").text, "“Garden”")
+            compare(window.find("themeItemCount").text, "42 items")
+            verify(!window.find("searchAccount").visible && !window.find("searchField").visible)
+            keyClick(Qt.Key_Down)
+            compare(themes.invocation, "theme sea")
+
+            // Select All goes to the list that has the focus.
+            const results = window.find("liveSearchResults")
+            results.forceActiveFocus()
+            tryCompare(window.shell, "searchHasFocus", true)
+            compare(window.shell.resultController, themes)
+
+            // A refresh with a new first item keeps the row at the top.
+            const top = list => {
+                const index = list.indexAt(2, list.contentY + 1)
+                return [JSON.parse(themes.rows)[index]?.id, Math.round(list.contentY - (list.itemAtIndex(index)?.y ?? 0))].join(" ")
+            }
+            results.positionViewAtIndex(30, ListView.Beginning)
+            results.contentY += 20
+            compare(top(results), "item-30 20")
+            themes.rows = themes.items(-1, 60)
+            compare(results.count, 61)
+            compare(top(results), "item-30 20")
+
+            // Leaving the view and coming back keeps the position.
+            window.click(window.find("browseByCaptureTime"))
+            tryCompare(window.shell, "themesActive", false)
+            window.click(window.find("browseByTheme"))
+            tryVerify(() => window.find("liveSearchResults")?.count === 61)
+            tryVerify(() => top(window.find("liveSearchResults")) === "item-30 20")
+
+            themes.rows = "[]"
+            themes.setThemes({name: "Garden", rows: [{key: "sea", name: "Sea", items: 2}]}, {status: "gone"})
+            tryCompare(window.find("liveSearchStatus"), "text", "“Garden” no longer has items to show.")
+            tryCompare(window.find("themeList"), "activeFocus", true)
+        }
+
+        function test_themeCommandsLeaveTheView() {
+            const window = themeShell()
+            window.themes.rows = window.themes.items(0, 2)
+            window.themes.setThemes({key: "garden", name: "Garden", items: 2, waiting: 3, updating: true},
+                {status: "ready"}, {account: "a", count: 2, changed: true, removeRevision: "4"})
+            verify(window.find("themesUpdating").visible)
+            verify(!window.find("searchBulkReview").enabled && !window.find("searchBulkRemove").enabled)
+            window.click(window.find("searchForTheme"))
+            compare(window.search.invocation, "search Garden a")
+            compare(window.shell.searchDraft, "Garden")
+            verify(window.shell.searchActive)
+            window.shell.run("open_browse", null)
+            verify(window.shell.themesActive, "Browse returns to Themes")
+            window.click(window.find("analyzeThemes"))
+            verify(window.shell.analysisActive)
+            compare(window.shell.analysisTarget, "a")
+            window.shell.revealInBrowse("row", "")
+            verify(window.shell.browseActive && !window.shell.themesActive)
+            compare(window.browse.invocation, "reveal row")
+        }
+
         function test_removalJobsAreNamedByTheirRanges() {
             const words = createTemporaryObject(jobWordsFixture, root)
             compare(words.title({kind: "remove", removeSummary: "2019", analysisProgress: {total: 5}}),
@@ -779,6 +904,57 @@ Item {
             height: 200
             order: "capture"
             onChosen: order => chosenOrder = order
+        }
+    }
+
+    StubJobs { id: jobs }
+
+    Component {
+        id: themeShellFixture
+
+        App.MainWindow {
+            width: 1500
+            height: 900
+            libraryState: "ready"
+            libraryTarget: ""
+            jobController: jobs
+            openPanel: jobs.panel
+        }
+    }
+
+    Component {
+        id: themeStub
+
+        QtObject {
+            signal removalCommitted(bool restoreFocus)
+            property var state: ({status: "ready", order: "capture", account: "", libraryEpoch: "1",
+                accounts: [{id: "a", address: "a@example.invalid"}, {id: "b", address: "b@example.invalid"}],
+                selected: {}, focus: "", current: "", scroll: "", scrollEpoch: 0, revealEpoch: 0, viewport: "", offset: 0,
+                removal: {busy: false, rows: []}, bulk: {count: null}, dateTree: [], dateNodes: [],
+                search: {status: "idle", themes: {status: "ready", kind: "", filter: "", rows: [], waiting: 0}}})
+            readonly property string view: JSON.stringify(state)
+            property string rows: "[]"
+            property string invocation: ""
+
+            function items(from, to) {
+                return JSON.stringify(Array.from({length: to - from}, (_, i) => ({
+                    id: "item-" + (from + i), kind: "photo", instant: null, localTime: null, image: "", accounts: []
+                })))
+            }
+            function setThemes(themes, search, changes) {
+                state = Object.assign({}, state, changes, {search: Object.assign({status: "idle"}, search, {
+                    themes: Object.assign({status: "ready", kind: "", filter: "", rows: [], waiting: 0}, themes)
+                })})
+            }
+            function chooseTheme(key) { invocation = "theme " + key }
+            function searchFor(text, account) { invocation = "search " + text + " " + account }
+            function setOrder(order) { invocation = "order " + order }
+            function reveal(id, account) { invocation = "reveal " + id }
+            function retrySearch(details) { invocation = "retry" }
+            function rememberViewport(id, offset) {}
+            function loadMore(older) {}
+            function refresh() {}
+            function poll() {}
         }
     }
 

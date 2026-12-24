@@ -1,0 +1,318 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Fusion
+import QtQuick.Layouts
+import "google-accounts.js" as GoogleAccounts
+
+/// Labels that at least two photos or videos share, with item counts. One can
+/// be selected; the list pane shows its items.
+FocusScope {
+    id: root
+
+    required property var controller
+    required property var view
+    property bool upgradeRequired: false
+    property bool analyzeAvailable: false
+    signal analyzeRequested(string account)
+    readonly property var themes: view.search?.themes ?? ({})
+    readonly property string status: upgradeRequired ? "upgrade" : themes.status ?? "unavailable"
+    readonly property bool ready: status !== "upgrade" && status !== "unavailable"
+    readonly property string rowData: JSON.stringify(themes.rows ?? [])
+    readonly property string accountData: JSON.stringify(view.accounts ?? [])
+    readonly property var accounts: [{id: "", address: qsTr("All accounts")}].concat(JSON.parse(accountData))
+
+    function focusList(): void {
+        if (list.count > 0)
+            list.forceActiveFocus()
+        else
+            filter.forceActiveFocus()
+    }
+
+    /// The row at the top, plus the hidden part of it. ListView estimates its
+    /// coordinates, so they don't survive a reload.
+    function scrollPosition(): real {
+        const index = list.indexAt(2, list.contentY + 1)
+        const item = list.itemAtIndex(index)
+        return item ? index + (list.contentY - item.y) / item.height : 0
+    }
+    function restoreScroll(position: real): void {
+        const index = Math.min(Math.floor(position), list.count - 1)
+        list.forceLayout()
+        list.positionViewAtIndex(index, ListView.Beginning)
+        list.contentY += (position - Math.floor(position)) * (list.itemAtIndex(index)?.height ?? 0)
+        list.returnToBounds()
+    }
+
+    /// Change rows in place, so that a refresh keeps the scroll position.
+    function updateModel(): void {
+        const rows = JSON.parse(rowData)
+        for (let index = 0; index < rows.length; index++) {
+            if (index < themeModel.count)
+                themeModel.set(index, rows[index])
+            else
+                themeModel.append(rows[index])
+        }
+        if (themeModel.count > rows.length)
+            themeModel.remove(rows.length, themeModel.count - rows.length)
+    }
+
+    function choose(index: int): void {
+        if (index < 0 || index >= themeModel.count)
+            return
+        controller.chooseTheme(themeModel.get(index).key)
+        list.positionViewAtIndex(index, ListView.Contain)
+    }
+
+    ListModel { id: themeModel }
+
+    onRowDataChanged: updateModel()
+    Component.onCompleted: updateModel()
+
+    Accessible.role: Accessible.Pane
+    Accessible.name: qsTr("Themes")
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 8
+
+        Label {
+            Layout.topMargin: 20
+            Layout.leftMargin: 10
+            text: qsTr("Themes")
+            font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
+        }
+
+        ComboBox {
+            objectName: "themeAccount"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            model: GoogleAccounts.displayRows(root.accounts)
+            textRole: "address"
+            valueRole: "id"
+            currentIndex: Math.max(0, indexOfValue(root.view.account ?? ""))
+            enabled: root.ready && root.accounts.length > 1
+            Accessible.name: qsTr("Account")
+            onActivated: root.controller.setAccount(currentValue)
+        }
+
+        ComboBox {
+            objectName: "themeKind"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            model: [
+                {id: "", label: qsTr("All")},
+                {id: "theme", label: qsTr("Themes")},
+                {id: "activity", label: qsTr("Activities")},
+                {id: "thing", label: qsTr("Things")}
+            ]
+            textRole: "label"
+            valueRole: "id"
+            currentIndex: Math.max(0, indexOfValue(root.themes.kind ?? ""))
+            enabled: root.ready
+            Accessible.name: qsTr("Kind")
+            onActivated: root.controller.setThemeKind(currentValue)
+        }
+
+        ShellField {
+            id: filter
+            objectName: "themeFilter"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            implicitHeight: 32
+            text: root.themes.filter ?? ""
+            placeholderText: qsTr("Filter themes")
+            enabled: root.ready
+            Accessible.name: qsTr("Filter themes")
+            Accessible.searchEdit: true
+            onTextEdited: {
+                root.controller.filterThemes(text)
+                list.positionViewAtBeginning()
+            }
+            Keys.onDownPressed: root.focusList()
+        }
+
+        Label {
+            objectName: "themesWaiting"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            visible: root.themes.waiting > 0 && root.status !== "unanalyzed"
+            wrapMode: Text.WordWrap
+            text: root.themes.waiting === 1 ? qsTr("1 item waiting for analysis")
+                : qsTr("%L1 items waiting for analysis").arg(root.themes.waiting ?? 0)
+        }
+
+        Label {
+            objectName: "themesStatus"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            visible: text !== ""
+            wrapMode: Text.WordWrap
+            color: palette.placeholderText
+            text: {
+                switch (root.status) {
+                case "upgrade": return qsTr("Upgrade the local library in Import to browse by theme.")
+                case "unavailable": return qsTr("Themes are unavailable until the library is ready.")
+                case "loading": return qsTr("Loading themes…")
+                case "updating": return qsTr("Themes are updating.")
+                case "failed": return qsTr("Themes could not be loaded.")
+                case "libraryEmpty": return qsTr("The library has no photos or videos yet.")
+                case "undescribed": return qsTr("Items need descriptions before they can be analyzed for themes.")
+                case "unanalyzed": return qsTr("Nothing is analyzed yet. Analyze finds the themes, activities and things in saved descriptions.")
+                }
+                if (root.themes.outOfDate)
+                    return qsTr("Themes are out of date because the last read failed.")
+                return root.status === "noShared" ? qsTr("No themes shared by two or more items.")
+                    : root.status === "noMatch" ? qsTr("No matching themes.")
+                    : root.themes.updating ? qsTr("Themes are updating.") : ""
+            }
+        }
+
+        BusyIndicator {
+            Layout.alignment: Qt.AlignHCenter
+            visible: running
+            running: root.status === "loading"
+            Accessible.name: qsTr("Loading themes…")
+        }
+
+        ShellButton {
+            objectName: "analyzeThemes"
+            Layout.leftMargin: 10
+            visible: root.ready && root.themes.waiting > 0
+            enabled: root.analyzeAvailable
+            compact: true
+            text: qsTr("Analyze…")
+            onClicked: root.analyzeRequested(root.view.account ?? "")
+        }
+
+        ShellButton {
+            objectName: "retryThemes"
+            Layout.leftMargin: 10
+            visible: root.status === "failed" || root.ready && root.themes.outOfDate === true
+            compact: true
+            text: qsTr("Try again")
+            onClicked: root.controller.retrySearch(false)
+        }
+
+        ShellButton {
+            objectName: "clearThemeFilter"
+            Layout.leftMargin: 10
+            visible: root.status === "noMatch"
+            compact: true
+            text: qsTr("Clear filter")
+            onClicked: {
+                root.controller.filterThemes("")
+                filter.forceActiveFocus()
+            }
+        }
+
+        ListView {
+            id: list
+            objectName: "themeList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            focus: true
+            model: themeModel
+            boundsBehavior: Flickable.StopAtBounds
+            keyNavigationEnabled: false
+            activeFocusOnTab: count > 0
+            Accessible.role: Accessible.List
+            Accessible.name: qsTr("Themes")
+            ScrollBar.vertical: ScrollBar {}
+
+            Keys.onPressed: event => {
+                if (event.key !== Qt.Key_Down && event.key !== Qt.Key_Up)
+                    return
+                let at = -1
+                for (let index = 0; index < themeModel.count; index++) {
+                    if (themeModel.get(index).key === root.themes.key)
+                        at = index
+                }
+                root.choose(at < 0 ? 0 : at + (event.key === Qt.Key_Down ? 1 : -1))
+                event.accepted = true
+            }
+
+            delegate: Item {
+                id: theme
+                required property int index
+                required property string key
+                required property string name
+                required property int items
+                readonly property bool selected: root.themes.key === key
+                readonly property bool focused: list.activeFocus && (selected || !root.themes.key && index === 0)
+                width: ListView.view.width
+                height: 28
+                objectName: "theme:" + key
+                Accessible.role: Accessible.ListItem
+                Accessible.name: qsTr("%1, %L2 items").arg(name).arg(items)
+                Accessible.selectable: true
+                Accessible.selected: selected
+                Accessible.onPressAction: root.choose(index)
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 4
+                    radius: 5
+                    visible: theme.selected || theme.focused || hover.hovered
+                    color: theme.selected ? (list.activeFocus ? palette.highlight : palette.dark) : palette.alternateBase
+                    border.width: theme.focused ? 2 : 0
+                    border.color: palette.accent
+                }
+
+                HoverHandler { id: hover }
+
+                TapHandler {
+                    onTapped: {
+                        list.forceActiveFocus()
+                        root.choose(theme.index)
+                    }
+                }
+
+                ToolTip.visible: hover.hovered && label.truncated
+                ToolTip.delay: 600
+                ToolTip.text: name
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    spacing: 6
+
+                    Label {
+                        id: label
+                        Layout.fillWidth: true
+                        text: theme.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                    }
+
+                    Label {
+                        text: qsTr("%L1").arg(theme.items)
+                        color: palette.placeholderText
+                        font.pixelSize: 11
+                    }
+                }
+            }
+        }
+
+        ShellButton {
+            objectName: "moreThemes"
+            Layout.alignment: Qt.AlignRight
+            Layout.rightMargin: 10
+            Layout.bottomMargin: 12
+            visible: root.ready && root.themes.more === true
+            compact: true
+            text: qsTr("Load more")
+            onClicked: root.controller.moreThemes()
+        }
+    }
+}

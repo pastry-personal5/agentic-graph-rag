@@ -41,7 +41,18 @@ ScaffoldWindow {
     readonly property bool searchActive: destinations[selectedDestination].id === "open_search"
     readonly property bool findAvailable: mainCommandsAvailable && libraryState === "ready"
         && searchController !== null && !importUpgrade
-    readonly property bool searchHasFocus: mainCommandsAvailable && searchActive && !askActive && !browserOpen
+    property var themeController: null
+    readonly property var themeView: themeController ? JSON.parse(themeController.view) : ({})
+    readonly property bool themesActive: browseActive && browsePanes.showingThemes && themeController !== null
+    readonly property string themeStatus: themeView.search?.status ?? ""
+    onThemeStatusChanged: {
+        // The items are gone, and the focus with them.
+        if (themesActive && themeStatus === "gone" && !(workspace.sidePanelItem as Item)?.activeFocus)
+            Qt.callLater(focusBrowse)
+    }
+    /// The controller behind the result list on screen.
+    readonly property var resultController: themesActive ? themeController : activeSearchController
+    readonly property bool searchHasFocus: mainCommandsAvailable && (themesActive || searchActive && !askActive) && !browserOpen
         && (workspace.listItem as SearchResults)?.resultsHaveFocus === true
     readonly property bool correctionsAvailable: libraryState === "ready" && !importUpgrade
         && typeof browseController?.openCorrection === "function"
@@ -49,7 +60,7 @@ ScaffoldWindow {
     property bool historicalShown: false
     readonly property bool historicalAvailable: libraryState === "ready" && !importUpgrade && browseController !== null
     onHistoricalShownChanged: {
-        for (const view of [browseController, searchController, similarityController, graphController, askController])
+        for (const view of [browseController, searchController, similarityController, themeController, graphController, askController])
             view?.setHistorical?.(historicalShown)
     }
     /// The finished import or update whose moves and copies are being confirmed.
@@ -229,12 +240,15 @@ ScaffoldWindow {
     signal setupConfirmed()
     signal setupCanceled()
 
+    function graphSource(): var {
+        return (workspace.contentItem as BrowseDetails) ?? (workspace.contentItem as SearchContent)
+    }
+
     function canRunGraph(command: string): bool {
         if (!mainCommandsAvailable || browserOpen || !graphAvailable)
             return false
         if (command === "show_in_graph")
-            return Boolean((browseActive ? (workspace.contentItem as BrowseDetails)?.graphMedia
-                : searchActive ? (workspace.contentItem as SearchContent)?.graphMedia : ""))
+            return Boolean(graphSource()?.graphMedia)
         return graphActive && (workspace.contentItem as GraphWorkspace)?.canRun(command) === true
     }
 
@@ -242,13 +256,8 @@ ScaffoldWindow {
         if (!canRunGraph(command))
             return
         if (command === "show_in_graph") {
-            if (browseActive) {
-                const details = workspace.contentItem as BrowseDetails
-                showInGraph(details.graphMedia, details.graphAccount)
-            } else if (searchActive) {
-                const details = workspace.contentItem as SearchContent
-                showInGraph(details.graphMedia, details.graphAccount)
-            }
+            const details = graphSource()
+            showInGraph(details.graphMedia, details.graphAccount)
         } else {
             (workspace.contentItem as GraphWorkspace)?.run(command)
         }
@@ -267,6 +276,7 @@ ScaffoldWindow {
             browserOpen = false
             selectedDestination = destinations.findIndex(entry => entry.id === "open_browse")
             browsePanes.showingRemoved = false
+            browsePanes.showingThemes = false
             browseController.reveal(id, account)
             Qt.callLater(focusBrowse)
         }
@@ -286,6 +296,8 @@ ScaffoldWindow {
             if (source !== view)
                 view?.poll?.()
         }
+        if (source !== themeController)
+            themeController?.refresh?.()
         jobController.refreshReports()
     }
 
@@ -308,11 +320,20 @@ ScaffoldWindow {
         function onReviewResolved(items: string): void { root.reviewSelected(JSON.parse(items)) }
     }
 
+    Connections {
+        target: root.themeController
+        ignoreUnknownSignals: true
+        function onTransfersCommitted(): void { root.refreshAfterTransfers(root.themeController) }
+        function onReviewResolved(items: string): void { root.reviewSelected(JSON.parse(items)) }
+    }
+
     function focusBrowse(): void {
         if (!browseActive || browserOpen || !mainWindowActive || consentOpen)
             return
         if (browsePanes.showingRemoved)
             (workspace.contentItem as RemovedItems)?.focusBack()
+        else if (themesActive)
+            (workspace.sidePanelItem as ThemeList)?.focusList()
         else
             (workspace.listItem as BrowseTimeline)?.focusTimeline()
     }
@@ -339,6 +360,16 @@ ScaffoldWindow {
             if (focusQuery)
                 focusSearch()
         })
+    }
+
+    function searchForTheme(text: string, account: string): void {
+        if (!findAvailable)
+            return
+        browserOpen = false
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_search")
+        returnToTextSearch(false)
+        searchDraft = text
+        searchController.searchFor(text, account)
     }
 
     function chooseSearchMode(mode: string): void {
@@ -476,6 +507,7 @@ ScaffoldWindow {
             onReloadRequested: root.browseController.openCorrection(root.correctionMedia)
             onAccepted: {
                 root.activeSearchController?.refresh?.()
+                root.themeController?.refresh?.()
                 if (root.graphActive && root.graphAvailable)
                     root.graphController.enter(root.browseView.revision ?? "")
             }
@@ -632,11 +664,7 @@ ScaffoldWindow {
             if (importSelection.pendingLimit == null && (workspace.contentItem as ImportSetup) !== null)
                 workspace.contentItem.account = account.address
         } else if (task === "analyze") {
-            analysisTarget = analysisSetup.pending?.account ?? account.id
-            showAnalysis("")
-            const setup = workspace.contentItem as AnalyzeSetup
-            if (setup && !analysisSetup.pending)
-                setup.selectWaiting(analysisTarget)
+            analyzeWaiting(account.id)
         } else if (task === "index") {
             indexTarget = indexSetup.pending?.account ?? account.id
             showIndex("")
@@ -684,6 +712,18 @@ ScaffoldWindow {
             (workspace.listItem as ImportHistory)?.focusSelection()
         else
             (workspace.contentItem as IndexSetup)?.focusFirst()
+    }
+
+    /// Open Analyze setup for the waiting items of one account, or of all.
+    function analyzeWaiting(account: string): void {
+        if (!mainCommandsAvailable || !jobsAvailable)
+            return
+        browserOpen = false
+        analysisTarget = analysisSetup.pending?.account ?? account
+        showAnalysis("")
+        const setup = workspace.contentItem as AnalyzeSetup
+        if (setup && !analysisSetup.pending)
+            setup.selectWaiting(analysisTarget)
     }
 
     function showAnalysis(jobId: string): void {
@@ -858,6 +898,7 @@ ScaffoldWindow {
                 root.browseController?.refresh()
                 root.searchController?.poll()
                 root.similarityController?.poll()
+                root.themeController?.refresh()
                 root.jobController.refreshReports()
                 if (root.browseActive)
                     browsePanes.refreshRemovedItems()
@@ -1053,6 +1094,11 @@ ScaffoldWindow {
         id: browsePanes
         controller: root.browseController
         view: root.browseView
+        themeController: root.themeController
+        themeView: root.themeView
+        canRemove: root.jobsAvailable && !root.importUpgrade
+        onAnalyzeRequested: account => root.analyzeWaiting(account)
+        onSearchRequested: (text, account) => root.searchForTheme(text, account)
         similarityAvailable: root.similarityController !== null
         onFindSimilar: (media, account) => root.showSimilar(media, account)
         onTimelineRequested: Qt.callLater(root.focusBrowse)
@@ -1498,12 +1544,14 @@ ScaffoldWindow {
                             : root.updateActive ? updatePanes.updateViewBarPane
                             : root.statusActive ? statusViewBarPane
                             : root.searchActive && root.askController ? searchViewBarPane : null
-                        sidePanel: visible && root.browseActive && root.browseController
+                        sidePanel: visible && root.themesActive ? browsePanes.themeListPane
+                            : visible && root.browseActive && root.browseController
                             && !browsePanes.showingRemoved && root.browseView.order !== "viewer" ? browsePanes.captureDateTreePane : null
                         listContent: !visible ? null
                             : root.askActive ? null
                             : root.searchActive && root.searchController ? searchResultsPane
-                            : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? null : browsePanes.browseListPane)
+                            : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? null
+                                : root.themesActive ? browsePanes.themeItemsPane : browsePanes.browseListPane)
                             : root.updateActive ? (root.jobsAvailable && root.updateView === "history" ? updatePanes.updateListPane : null)
                             : root.indexActive && root.jobsAvailable ? indexPanes.listPane
                             : root.analysisActive ? (root.jobsAvailable && root.analysisView === "history" ? analyzePanes.analysisListPane : null)
@@ -1512,7 +1560,8 @@ ScaffoldWindow {
                             : root.graphActive || root.statusActive ? null : root.destinationList
                         destinationContent: root.askActive ? askPane
                             : root.searchActive && root.searchController ? searchContentPane
-                            : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane : browsePanes.browseDetailsPane)
+                            : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane
+                                : root.themesActive ? browsePanes.themeContentPane : browsePanes.browseDetailsPane)
                             : root.graphActive && root.graphAvailable ? graphPane
                             : root.statusActive ? statusContentPane
                             : root.reviewingUpdate ? transferPane

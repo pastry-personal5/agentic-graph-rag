@@ -16,6 +16,7 @@ ColumnLayout {
     property bool askAvailable: false
     signal askRequested(var media)
     readonly property var similarity: view.search?.similar ?? null
+    readonly property var theme: view.search?.themes ?? null
     signal findSimilar(string media, string account)
     signal backToSearch()
     signal goToIndex()
@@ -86,7 +87,7 @@ ColumnLayout {
     }
 
     Label {
-        visible: !root.similarity
+        visible: !root.similarity && !root.theme
         Layout.topMargin: 20
         Layout.leftMargin: 24
         text: qsTr("Search photos")
@@ -94,7 +95,7 @@ ColumnLayout {
     }
 
     RowLayout {
-        visible: !root.similarity
+        visible: !root.similarity && !root.theme
         Layout.fillWidth: true
         Layout.leftMargin: 24
         Layout.rightMargin: 24
@@ -122,7 +123,7 @@ ColumnLayout {
     }
 
     Label {
-        visible: root.upgradeRequired
+        visible: root.upgradeRequired && !root.theme
         Layout.leftMargin: 24
         text: qsTr("Upgrade the local library in Import to search photos and videos.")
         color: palette.placeholderText
@@ -152,8 +153,17 @@ ColumnLayout {
             text: qsTr("Remove selected from library…")
             enabled: root.canRemove && !root.view.bulk?.resolving && !root.view.paging
                      && Boolean(root.view.removeRevision) && !root.view.changed
-            onClicked: root.controller.prepareRemoval(false, qsTr("Search results"))
+            onClicked: root.controller.prepareRemoval(false, root.theme?.name ?? qsTr("Search results"))
         }
+    }
+
+    Label {
+        objectName: "themesUpdating"
+        Layout.leftMargin: 24
+        Layout.rightMargin: 24
+        visible: (root.view.count ?? 0) > 1 && root.theme?.updating === true
+        text: qsTr("Themes are updating.")
+        color: palette.placeholderText
     }
 
     ShellButton {

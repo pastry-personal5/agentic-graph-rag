@@ -16,7 +16,7 @@ Native.MenuBar {
         else if (command === "selectAll" && shell.timelineHasFocus)
             shell.browseController.selectAll()
         else if (command === "selectAll" && shell.searchHasFocus)
-            shell.searchController.selectAll()
+            shell.resultController.selectAll()
         else if (field)
             field[command]()
     }

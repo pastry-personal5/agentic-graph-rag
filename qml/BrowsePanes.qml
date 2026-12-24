@@ -9,6 +9,20 @@ QtObject {
     required property var view
     required property bool upgradeRequired
     property bool showingRemoved: false
+    property bool showingThemes: false
+    property var themeController: null
+    property var themeView: ({})
+    /// Hiding the view unloads its lists.
+    property real themeScroll: 0
+    property real themeItemScroll: 0
+    readonly property string themeLibrary: themeView.libraryEpoch ?? ""
+    onThemeLibraryChanged: {
+        themeScroll = 0
+        themeItemScroll = 0
+    }
+    property bool canRemove: false
+    signal analyzeRequested(string account)
+    signal searchRequested(string text, string account)
     property bool removedRefreshPending: false
     readonly property bool removalBusy: view.removal?.busy ?? false
     property bool similarityAvailable: false
@@ -33,10 +47,12 @@ QtObject {
 
     function chooseView(viewId: string): void {
         showingRemoved = viewId === "removed"
+        showingThemes = viewId === "themes"
         if (showingRemoved)
             refreshRemovedItems()
         else {
-            controller.setOrder(viewId)
+            if (!showingThemes)
+                controller.setOrder(viewId)
             timelineRequested()
         }
     }
@@ -65,6 +81,7 @@ QtObject {
             order: panes.view.order ?? "capture"
             enabledViews: panes.view.status !== "unavailable"
             showingRemoved: panes.showingRemoved
+            showingThemes: panes.showingThemes
             onChosen: viewId => panes.chooseView(viewId)
         }
     }
@@ -74,6 +91,51 @@ QtObject {
         CaptureDateTree {
             controller: panes.controller
             view: panes.view
+        }
+    }
+
+    readonly property Component themeListPane: Component {
+
+        ThemeList {
+            controller: panes.themeController
+            view: panes.themeView
+            upgradeRequired: panes.upgradeRequired
+            analyzeAvailable: panes.reviewAvailable
+            onAnalyzeRequested: account => panes.analyzeRequested(account)
+            Component.onCompleted: Qt.callLater(restoreScroll, panes.themeScroll)
+            Component.onDestruction: panes.themeScroll = scrollPosition()
+        }
+    }
+
+    readonly property Component themeItemsPane: Component {
+
+        SearchResults {
+            controller: panes.themeController
+            view: panes.themeView
+            onSearchRequested: (text, account) => panes.searchRequested(text, account)
+            Component.onCompleted: Qt.callLater(restoreScroll, panes.themeItemScroll)
+            Component.onDestruction: panes.themeItemScroll = scrollPosition()
+        }
+    }
+
+    readonly property Component themeContentPane: Component {
+
+        SearchContent {
+            controller: panes.themeController
+            view: panes.themeView
+            draft: ""
+            upgradeRequired: panes.upgradeRequired
+            canRemove: panes.canRemove
+            graphAvailable: panes.graphAvailable
+            similarityAvailable: panes.similarityAvailable
+            onFindSimilar: (id, account) => panes.findSimilar(id, account)
+            correctionsAvailable: panes.correctionsAvailable
+            reviewAvailable: panes.reviewAvailable
+            onReviewRequested: media => panes.reviewRequested(media)
+            onChangeRequested: change => panes.changeRequested(change)
+            onCorrectRequested: (media, source) => panes.correctRequested(media, source)
+            onShowInGraph: (id, account) => panes.showInGraph(id, account)
+            onRevealRequested: (media, account, historical) => panes.revealRequested(media, account, historical)
         }
     }
 

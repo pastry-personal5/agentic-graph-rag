@@ -13,6 +13,7 @@ MainWindow {
     browseController: browse
     searchController: search
     similarityController: similarity
+    themeController: themes
     graphController: graph
     askController: ask
     openPanel: panel
@@ -26,6 +27,7 @@ MainWindow {
         browse.bind(browseLibrary)
         search.bindSearch(browseLibrary)
         similarity.bindSearch(browseLibrary)
+        themes.bindThemes(browseLibrary)
         similarityActive = false
         transferJob = ""
         graph.bind(browseLibrary)
@@ -65,6 +67,11 @@ MainWindow {
 
     BrowseController {
         id: similarity
+        onRecoveryRequested: controller.checkReady()
+    }
+
+    BrowseController {
+        id: themes
         onRecoveryRequested: controller.checkReady()
     }
 
@@ -125,6 +132,14 @@ MainWindow {
         onTriggered: root.activeSearchController?.poll()
     }
 
+    Timer {
+        interval: 1500
+        repeat: true
+        triggeredOnStart: true
+        running: root.themesActive && !root.browserOpen && root.browseLibrary !== "" && !root.shuttingDown
+        onTriggered: themes.poll()
+    }
+
     Component.onCompleted: {
         jobs.attach()
         controller.retry()
@@ -134,6 +149,7 @@ MainWindow {
             browse.bind("")
             search.bindSearch("")
             similarity.bindSearch("")
+            themes.bindThemes("")
             graph.bind("")
             ask.bind("")
             controller.close()

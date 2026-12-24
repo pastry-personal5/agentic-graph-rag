@@ -12,10 +12,21 @@ ColumnLayout {
     required property var view
     readonly property var search: view.search ?? ({})
     readonly property var similarity: search.similar ?? null
-    function scrollPosition(): real { return results.contentY }
+    readonly property var theme: search.themes ?? null
+    signal searchRequested(string text, string account)
+    /// The row at the top, plus the hidden part of it. ListView estimates its
+    /// coordinates, so they don't survive a reload.
+    function scrollPosition(): real {
+        const index = results.indexAt(2, results.contentY + 1)
+        const item = results.itemAtIndex(index)
+        return item ? index + (results.contentY - item.y) / item.height : 0
+    }
     function restoreScroll(position: real): void {
-        results.contentY = Math.max(results.originY, Math.min(position, results.originY
-            + Math.max(0, results.contentHeight - results.height)))
+        const index = Math.min(Math.floor(position), results.count - 1)
+        results.forceLayout()
+        results.positionViewAtIndex(index, ListView.Beginning)
+        results.contentY += (position - Math.floor(position)) * (results.itemAtIndex(index)?.height ?? 0)
+        results.returnToBounds()
     }
     readonly property var rows: JSON.parse(controller.rows)
     readonly property bool resultsHaveFocus: results.activeFocus
@@ -34,10 +45,19 @@ ColumnLayout {
                 resultModel.setProperty(index, "rowJson", data)
             index++
         }
+        // A theme keeps its rows until a refresh replaces them. Hold the row
+        // at the top of the view in place.
+        const refreshed = theme !== null && index < resultModel.count && rows.length > 0
+        const position = refreshed ? scrollPosition() : 0
+        const anchor = refreshed ? resultModel.get(Math.floor(position)).rowId : ""
         if (index < resultModel.count)
             resultModel.remove(index, resultModel.count - index)
         for (; index < rows.length; index++)
             resultModel.append({rowId: rows[index].id, rowJson: JSON.stringify(rows[index])})
+        if (refreshed) {
+            const at = rows.findIndex(row => row.id === anchor)
+            restoreScroll(at < 0 ? position : at + position % 1)
+        }
     }
 
     ListModel { id: resultModel }
@@ -46,14 +66,41 @@ ColumnLayout {
     Component.onCompleted: updateModel()
 
     Label {
+        objectName: "resultsHeading"
+        Layout.fillWidth: true
         Layout.topMargin: 20
         Layout.leftMargin: 14
-        text: root.similarity ? qsTr("Similar photos") : qsTr("Search results")
+        Layout.rightMargin: 14
+        text: root.theme ? (root.theme.name ? qsTr("“%1”").arg(root.theme.name) : qsTr("Theme"))
+            : root.similarity ? qsTr("Similar photos") : qsTr("Search results")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
         font.weight: Font.DemiBold
         Accessible.role: Accessible.Heading
     }
 
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: 14
+        Layout.rightMargin: 14
+        visible: Boolean(root.theme?.key)
+
+        Label {
+            objectName: "themeItemCount"
+            Layout.fillWidth: true
+            text: qsTr("%L1 items").arg(root.theme?.items ?? 0)
+            color: palette.placeholderText
+        }
+        ShellButton {
+            objectName: "searchForTheme"
+            compact: true
+            text: qsTr("Search for this theme")
+            onClicked: root.searchRequested(root.theme.name, root.view.account ?? "")
+        }
+    }
+
     ComboBox {
+        visible: !root.theme
         objectName: "searchAccount"
         Layout.fillWidth: true
         Layout.leftMargin: 14
@@ -76,6 +123,19 @@ ColumnLayout {
         color: palette.placeholderText
         visible: text !== ""
         text: {
+            if (root.theme) {
+                switch (root.search.status) {
+                case "idle": return qsTr("Select a theme.")
+                case "gone": return qsTr("“%1” no longer has items to show.").arg(root.theme.name)
+                case "loading": return qsTr("Loading items…")
+                case "updating": return qsTr("Themes are updating.")
+                case "failed": return !root.rows.length ? qsTr("The items could not be loaded.")
+                    : root.theme.updating || root.theme.outOfDate ? qsTr("These items are out of date.")
+                    : qsTr("More items could not be loaded.")
+                case "unavailable": return ""
+                default: return root.search.loadingMore ? qsTr("Loading more items…") : ""
+                }
+            }
             if (root.search.status !== "loading" && root.search.status !== "failed") {
                 switch (root.similarity?.reason) {
                 case "anchorMissing": return qsTr("The source photo is no longer available.")
@@ -134,7 +194,7 @@ ColumnLayout {
         keyNavigationEnabled: false
         activeFocusOnTab: count > 0
         Accessible.role: Accessible.List
-        Accessible.name: qsTr("Search results")
+        Accessible.name: root.theme ? qsTr("Items with this theme") : qsTr("Search results")
         model: resultModel
 
         Connections {
@@ -183,7 +243,8 @@ ColumnLayout {
         visible: root.search.more || root.search.status === "failed" || root.search.status === "refreshFailed" || retryIndex
         readonly property bool retryIndex: ["indexPopulating", "indexUnavailable"].includes(root.similarity?.reason)
         enabled: !root.search.loadingMore
-        text: retryIndex || root.search.status === "failed" || root.search.status === "refreshFailed" ? qsTr("Retry") : qsTr("Load more")
+        text: retryIndex || root.search.status === "failed" || root.search.status === "refreshFailed"
+            ? (root.theme ? qsTr("Try again") : qsTr("Retry")) : qsTr("Load more")
         onClicked: {
             if (retryIndex || root.search.status === "failed" || root.search.status === "refreshFailed")
                 root.controller.retrySearch(false)
