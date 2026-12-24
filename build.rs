@@ -51,6 +51,7 @@ fn main() {
         "qml/SettingsModelTree.qml",
         "qml/SettingsPermissions.qml",
         "qml/SettingsThrottling.qml",
+        "qml/SettingsWeb.qml",
         "qml/Workspace.qml",
         "qml/WorkspaceViewBar.qml",
         "qml/StatusDashboard.qml",
@@ -113,6 +114,7 @@ fn main() {
         "qml/ShellButton.qml",
         "qml/ShellField.qml",
         "qml/ShellCheckBox.qml",
+        "qml/ShellSwitch.qml",
     ]))
     // The default watches the whole repository, including `target`, so every build is stale.
     .crate_include_root(None)

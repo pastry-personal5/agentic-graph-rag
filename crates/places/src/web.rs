@@ -2,7 +2,7 @@
 //! can't be used. [`agr_domain::web`] chooses the service and the query.
 
 use crate::{configured_key, escaped, https_send};
-use agr_domain::web::{Page, Problem, Search, Source};
+use agr_domain::web::{Page, Problem, Question, Search, Source};
 use serde_json::{Value, json};
 use std::{ffi::CString, path::PathBuf, time::Duration};
 
@@ -31,6 +31,10 @@ pub struct Response {
     pub retry: Option<Duration>,
     pub body: Vec<u8>,
 }
+
+/// A Tavily key that can only be compared. It has no `Debug`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Key(String);
 
 type Transport = Box<dyn Fn(&Request) -> Response + Send + Sync>;
 
@@ -65,8 +69,22 @@ impl Client {
         self.key().is_some()
     }
 
-    fn key(&self) -> Option<String> {
+    /// The key, unless it can't be sent as one header line.
+    pub fn key(&self) -> Option<Key> {
         configured_key(self.environment.clone(), &self.config, "tavily")
+            .filter(|key| !key.chars().any(char::is_control))
+            .map(Key)
+    }
+
+    /// Send one fixed public search. Returns `ok` or the code of the problem.
+    pub fn test(&self, source: Source) -> &'static str {
+        let search = Search {
+            term: "Musée d'Orsay".into(),
+            context: None,
+            question: Question::Place,
+        };
+        self.search(source, &search)
+            .map_or_else(Problem::code, |_| "ok")
     }
 
     /// Send one request. The caller accounts for it and decides what follows.
@@ -74,10 +92,7 @@ impl Client {
         let query = search.query(source);
         let request = match source {
             Source::Tavily => {
-                let key = self.key().ok_or(Problem::NoKey)?;
-                if key.chars().any(char::is_control) {
-                    return Err(Problem::Refused);
-                }
+                let Key(key) = self.key().ok_or(Problem::NoKey)?;
                 Request {
                     url: "https://api.tavily.com/search".into(),
                     headers: vec![
@@ -390,12 +405,12 @@ mod tests {
             Err(Problem::NoKey)
         );
         assert_eq!(client.search(Source::Wikipedia, &poster()), Ok(vec![]));
+        assert_eq!(client.test(Source::Tavily), "no_key");
+        assert_eq!(client.test(Source::Wikipedia), "ok");
         // A key that can't be one header line is never sent.
         let client = Client::scripted(Some("Synthetic\nX-Other: 1"), |_| panic!("sent"));
-        assert_eq!(
-            client.search(Source::Tavily, &poster()),
-            Err(Problem::Refused)
-        );
+        assert!(client.key().is_none());
+        assert_eq!(client.test(Source::Tavily), "no_key");
         let root = TempDirectory::new();
         agr_platform::files::write_private(
             &root.0,
@@ -539,7 +554,7 @@ mod tests {
             )
             .into(),
         );
-        let key = client.key().expect("Tavily key is unavailable");
+        let Key(key) = client.key().expect("Tavily key is unavailable");
         // Reading the usage costs nothing. Paid searches need the owner's approval.
         let usage = https(&Request {
             url: "https://api.tavily.com/usage".into(),

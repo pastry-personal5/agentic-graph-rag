@@ -89,6 +89,7 @@ pub(super) fn view_row(view: &View) -> Value {
             Payload::Remove { summary, .. } => Some(summary),
             _ => None,
         },
+        "analysisWebReason": job.web_reason,
         "analysisProgress": job.analysis.map(|p| json!({"total": p.total, "succeeded": p.succeeded,
             "settled": p.settled(), "skipped": p.skipped, "failed": p.failed, "triples": p.triples, "kept": p.kept, "checked": p.checked})),
         "calls": {

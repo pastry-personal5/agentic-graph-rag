@@ -439,6 +439,8 @@ pub struct Job {
     pub progress: Option<Progress>,
     pub checkpoint: Option<Box<UpdateCheckpoint>>,
     pub analysis: Option<AnalysisProgress>,
+    /// Why the analysis searches Wikipedia instead of Tavily.
+    pub web_reason: Option<String>,
     pub calls: Calls,
 }
 
@@ -493,6 +495,7 @@ impl Job {
             progress: None,
             checkpoint: None,
             analysis: None,
+            web_reason: None,
             calls: Calls {
                 limit: Some(request.limit),
                 ..Calls::default()

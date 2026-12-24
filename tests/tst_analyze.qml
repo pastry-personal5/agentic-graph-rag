@@ -188,6 +188,53 @@ Item {
             compare(findChild(pane, "startAnalysis").enabled, data.all > 0)
         }
 
+        function test_setupSaysWhetherItSearchesTheWeb() {
+            const estimate = {photos: 4, all: 3, waiting: 2, metered: true, accounts: []}
+            const pane = createTemporaryObject(setupPane, stage, {setup: {account: "", estimate: estimate, webSearch: true}})
+            verify(pane)
+            const line = findChild(pane, "analysisWebSearch")
+            verify(line.text.includes("On"))
+            verify(line.text.includes("up to 2 lookups and 1 more AI call per item"))
+            pane.setup = {account: "", estimate: estimate, webSearch: false}
+            verify(line.text.includes("Off"))
+            verify(!line.text.includes("lookups"))
+        }
+
+        function test_progressSaysWhyItUsesWikipedia_data() {
+            return [
+                {tag: "no_key", text: "no Tavily key"},
+                {tag: "refused", text: "refused"},
+                {tag: "exhausted", text: "no searches left"},
+                {tag: "busy", text: "busy"}
+            ]
+        }
+
+        function test_progressSaysWhyItUsesWikipedia(data) {
+            const job = {id: "one", kind: "analyze", state: "running", analysisWebReason: data.tag,
+                analysisProgress: {total: 2, succeeded: 0, settled: 0, skipped: 0, failed: 0, triples: 0}}
+            const pane = createTemporaryObject(progressPane, stage, {job: job, issues: {rows: []}})
+            verify(pane)
+            const line = findChild(pane, "analysisWebReason")
+            verify(line.visible)
+            verify(line.text.includes("Wikipedia"))
+            verify(line.text.includes(data.text))
+            pane.job = Object.assign({}, job, {analysisWebReason: null})
+            verify(!line.visible)
+            pane.job = Object.assign({}, job, {state: "done"})
+            verify(!line.visible)
+        }
+
+        function test_unansweredSearchesHaveTheirOwnStopText() {
+            const pane = createTemporaryObject(progressPane, stage, {
+                job: {id: "one", kind: "analyze", state: "stopped", reason: "wait:web_search_unavailable"},
+                issues: {rows: []}
+            })
+            verify(pane)
+            const text = findChild(pane, "analysisOutcome").text
+            verify(text.includes("Web search unavailable"))
+            verify(text.includes("turn off web search"))
+        }
+
         function test_retriesUnavailableEstimate() {
             const pane = createTemporaryObject(setupPane, stage, {
                 setup: {account: "", estimateFailed: true}

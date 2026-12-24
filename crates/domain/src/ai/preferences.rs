@@ -167,6 +167,18 @@ impl Preferences {
         }
     }
 
+    /// The Analyze backend, while it may read files or run commands. Text from
+    /// the web never reaches such a backend, so it keeps web search off.
+    pub fn web_search_blocked(&self) -> Option<&Backend> {
+        let id = self.assignment(Task::BuildTriples).backend?;
+        self.backend(&id)
+            .filter(|backend| backend.grants != Grants::default())
+    }
+
+    pub fn searches_web(&self) -> bool {
+        self.web_search && self.web_search_blocked().is_none()
+    }
+
     /// Choosing another backend clears the model and effort.
     pub fn assign(&mut self, task: Task, backend: &str) {
         let assignment = self.assignments.entry(task).or_default();

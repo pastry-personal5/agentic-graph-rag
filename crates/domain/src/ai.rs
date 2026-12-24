@@ -595,6 +595,28 @@ mod tests {
     }
 
     #[test]
+    fn a_backend_that_can_act_keeps_web_search_off() {
+        let mut preferences = Preferences {
+            web_search: true,
+            ..Preferences::default()
+        };
+        preferences.put_backend(codex("a", "main"));
+        preferences.put_backend(codex("b", "other"));
+        assert!(preferences.searches_web());
+        preferences.assign(Task::BuildTriples, "a");
+        // Only the backend that analyzes counts.
+        preferences.set_grants("b", Grants::default().with_run_commands(true));
+        assert!(preferences.searches_web());
+        preferences.set_grants("a", Grants::default().with_read_files(true));
+        assert_eq!(preferences.web_search_blocked().unwrap().alias, "main");
+        assert!(!preferences.searches_web());
+        preferences.set_grants("a", Grants::default());
+        assert!(preferences.searches_web());
+        preferences.web_search = false;
+        assert!(!preferences.searches_web());
+    }
+
+    #[test]
     fn validates_stored_preferences() {
         let mut preferences = Preferences {
             call_limit: 42,

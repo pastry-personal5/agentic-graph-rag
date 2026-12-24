@@ -11,6 +11,20 @@ QtObject {
     property int nextId: 1
     property var usage: null
 
+    property var webServices: ({key: true, tavily: "", wikipedia: ""})
+    function webSearchServices(): string { return JSON.stringify(webServices) }
+    property bool failWebSearch: false
+    function setWebSearch(on: bool): bool {
+        call("setWebSearch", [on])
+        if (!failWebSearch)
+            update(next => next.webSearch = on)
+        return !failWebSearch
+    }
+    function testWebSearch(): void {
+        call("testWebSearch", [])
+        webServices = {key: webServices.key, tavily: webServices.key ? "testing" : "no_key", wikipedia: "testing"}
+    }
+
     function geoapifyUsage(): string { return JSON.stringify(usage) }
     function setLookUpCapturePlaces(enabled: bool): bool {
         calls = [...calls, {name: "setLookUpCapturePlaces", args: [enabled]}]
@@ -44,6 +58,7 @@ QtObject {
                 defaultHost: "127.0.0.1", defaultPort: "8196"}
         ]
         return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", parallelRequests: 1, parallelRequestsFailed: false, lookUpCapturePlaces: true, showOriginalPhotos: true,
+            webSearch: false, webSearchBlocked: "",
             types: types, backends: [], tasks: tasks}
     }
 
@@ -52,6 +67,8 @@ QtObject {
         nextId = 1
         state = fresh()
         usage = null
+        failWebSearch = false
+        webServices = {key: true, tavily: "", wikipedia: ""}
         publish()
     }
 

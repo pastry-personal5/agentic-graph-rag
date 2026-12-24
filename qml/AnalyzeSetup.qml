@@ -142,6 +142,15 @@ ScrollView {
                     }
 
                     Label {
+                        objectName: "analysisWebSearch"
+                        Layout.fillWidth: true
+                        visible: typeof root.setup.webSearch === "boolean"
+                        text: root.setup.webSearch ? qsTr("Web search: On. Adds up to 2 lookups and 1 more AI call per item.")
+                            : qsTr("Web search: Off")
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
                         Layout.fillWidth: true
                         visible: root.count > 0 && typeof root.estimate.metered !== "boolean"
                         text: qsTr("The call estimate is unavailable. Check Graph extraction in Settings.")

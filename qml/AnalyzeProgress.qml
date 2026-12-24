@@ -55,6 +55,7 @@ ScrollView {
                 Label { visible: !root.indexing; text: root.job.analysisAll ? qsTr("All items") : qsTr("Waiting items") }
 
                 Label {
+                    objectName: "analysisOutcome"
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: words.outcome(root.job)
@@ -97,6 +98,13 @@ ScrollView {
                         to: Math.max(root.progress?.total ?? 0, 1)
                         value: root.progress?.settled ?? 0
                         Accessible.name: root.indexing ? qsTr("Index progress") : qsTr("Analysis progress")
+                    }
+                    Label {
+                        objectName: "analysisWebReason"
+                        Layout.fillWidth: true
+                        visible: !root.finished && text !== ""
+                        text: words.webReason(root.job?.analysisWebReason ?? "")
+                        wrapMode: Text.WordWrap
                     }
                     Label {
                         visible: !root.indexing && Boolean(root.progress)

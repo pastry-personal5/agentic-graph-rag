@@ -1137,7 +1137,8 @@ impl ffi::JobController {
             .map(|start| json!({"account": start.account, "all": start.all, "limit": start.limit}));
         text(
             &json!({"estimate": self.analysis_estimate, "account": self.analysis_account,
-            "pending": pending, "estimateFailed": self.analysis_estimate_failed}),
+            "pending": pending, "estimateFailed": self.analysis_estimate_failed,
+            "webSearch": crate::settings_controller::searches_web()}),
         )
     }
 

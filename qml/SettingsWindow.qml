@@ -176,11 +176,22 @@ ScaffoldWindow {
                     }
                 }
 
+                SettingsWeb {
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    Layout.bottomMargin: 26
+                    Layout.fillWidth: true
+                    visible: root.selectedCategory === "webSettings"
+                    controller: root.controller
+                    view: root.view
+                    mutedText: root.mutedText
+                }
+
                 Label {
                     Layout.leftMargin: 26
                     Layout.rightMargin: 26
                     Layout.fillWidth: true
-                    visible: root.selectedCategory === "webSettings" || root.selectedCategory === "shortcutSettings"
+                    visible: root.selectedCategory === "shortcutSettings"
                     text: qsTr("Controls for this category will be available in a later milestone.")
                     color: root.mutedText
                     wrapMode: Text.WordWrap

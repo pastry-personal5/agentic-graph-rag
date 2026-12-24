@@ -212,6 +212,17 @@ QtObject {
         }
     }
 
+    /// Why an analysis searches Wikipedia instead of Tavily.
+    function webReason(code: string): string {
+        switch (code) {
+        case "no_key": return qsTr("Searching Wikipedia, because there is no Tavily key.")
+        case "refused": return qsTr("Searching Wikipedia, because Tavily refused the key.")
+        case "exhausted": return qsTr("Searching Wikipedia, because the Tavily plan has no searches left.")
+        case "busy": return qsTr("Searching Wikipedia while Tavily is busy.")
+        default: return ""
+        }
+    }
+
     /// Calls used against the job's limit.
     function calls(job: var): string {
         const calls = job?.calls ?? {}
@@ -294,6 +305,8 @@ QtObject {
             return qsTr("The app could not read Geoapify usage. Resume to retry. Saved texts are available in Browse.")
         case "call_limit":
             return qsTr("This job reached its call limit. Raise the limit above the calls used and reserved, then resume.")
+        case "wait:web_search_unavailable":
+            return qsTr("Web search unavailable. Tavily and Wikipedia didn't answer. Resume to try again, or turn off web search in Settings and resume to finish without it.")
         case "repeated_item":
             return qsTr("Google Photos returned to an item this update already visited. Start a new update.")
         default:

@@ -12,6 +12,8 @@ use agr_domain::ai::{
     Task, Throttle, WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed,
     ollama_endpoint, omlx_endpoint,
 };
+use agr_domain::web::Source;
+use agr_places::web;
 use agr_platform::app_log::AppLog;
 use alt_ai::Client;
 use cxx_qt::{CxxQtType, Threading};
@@ -24,7 +26,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{
-        Weak,
+        Arc, Weak,
         mpsc::{self, Sender},
     },
 };
@@ -58,6 +60,20 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "reduceMotion"]
         fn reduce_motion(self: &SettingsController) -> bool;
+
+        /// Whether a Tavily key is set, and the last test of each service.
+        #[qinvokable]
+        #[cxx_name = "webSearchServices"]
+        fn web_search_services(self: &SettingsController) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "setWebSearch"]
+        fn set_web_search(self: Pin<&mut SettingsController>, on: bool) -> bool;
+
+        /// Sends one fixed public search to each service.
+        #[qinvokable]
+        #[cxx_name = "testWebSearch"]
+        fn test_web_search(self: Pin<&mut SettingsController>);
 
         /// Loads preferences and checks every backend again.
         #[qinvokable]
@@ -183,7 +199,7 @@ thread_local! {
 }
 
 /// Sets the private directory that holds `preferences.sqlite3`, and the
-/// config file that may hold the oMLX key.
+/// config file that may hold the oMLX and Tavily keys.
 pub fn connect(directory: PathBuf, config: PathBuf, log: Weak<AppLog>) {
     PATHS.with(|slot| {
         slot.replace(Some(SettingsPaths {
@@ -214,6 +230,10 @@ pub fn throttle() -> agr_domain::ai::Throttle {
 
 pub fn look_up_capture_places() -> bool {
     saved_preferences().look_up_capture_places
+}
+
+pub fn searches_web() -> bool {
+    saved_preferences().searches_web()
 }
 
 /// The saved default call limit for new jobs and the calls a new job needs,
@@ -272,6 +292,15 @@ type Listing = Result<Vec<ModelDescriptor>, ListError>;
 /// Identifies one support question: a task on a backend revision, model, and effort.
 type SupportKey = (String, u64, String, bool, Option<Effort>, bool, Task);
 
+/// A test of Tavily and Wikipedia, in that order. It shows only while the key
+/// that it began with is still in use.
+struct WebTest {
+    key: Option<web::Key>,
+    results: [&'static str; 2],
+}
+
+const TESTING: &str = "testing";
+
 #[derive(Default)]
 pub struct SettingsControllerRust {
     directory: Option<PathBuf>,
@@ -291,6 +320,10 @@ pub struct SettingsControllerRust {
     /// `None` while checking.
     support: HashMap<SupportKey, Option<Support>>,
     tests: HashMap<String, &'static str>,
+    web: Option<Arc<web::Client>>,
+    web_test: Option<WebTest>,
+    /// The number of the current test, so an earlier one can't report late.
+    web_tests: u64,
 }
 
 pub(crate) fn geoapify_usage() -> QString {
@@ -347,6 +380,7 @@ impl ffi::SettingsController {
         if state.directory.is_none()
             && let Some(paths) = PATHS.with(|slot| slot.borrow().clone())
         {
+            state.web = Some(Arc::new(web::Client::new(paths.config.clone())));
             state.host = Host::capture(&paths.directory, paths.config, paths.log);
             state.directory = Some(paths.directory);
             state.sender = state.host.clone().and_then(start_worker);
@@ -733,6 +767,33 @@ impl ffi::SettingsController {
         saved
     }
 
+    fn web_search_services(&self) -> QString {
+        QString::from(self.rust().web_services().to_string().as_str())
+    }
+
+    fn set_web_search(mut self: Pin<&mut Self>, on: bool) -> bool {
+        let saved = self.as_mut().rust_mut().set_web_search(on);
+        self.view_changed();
+        saved
+    }
+
+    fn test_web_search(mut self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        let Some((test, client)) = self.as_mut().rust_mut().begin_web_test() else {
+            return;
+        };
+        for source in [Source::Tavily, Source::Wikipedia] {
+            let (qt, client) = (qt.clone(), client.clone());
+            std::thread::spawn(move || {
+                let result = client.test(source);
+                let _ = qt.queue(move |mut controller| {
+                    let mut state = controller.as_mut().rust_mut();
+                    state.finish_web_test(test, source, result);
+                });
+            });
+        }
+    }
+
     fn set_show_original_photos(mut self: Pin<&mut Self>, enabled: bool) -> bool {
         let mut state = self.as_mut().rust_mut();
         let previous = state.preferences.clone();
@@ -744,6 +805,53 @@ impl ffi::SettingsController {
 }
 
 impl SettingsControllerRust {
+    fn set_web_search(&mut self, on: bool) -> bool {
+        if on && self.preferences.web_search_blocked().is_some() {
+            return false;
+        }
+        self.web_test = None;
+        self.web_tests += 1;
+        let previous = self.preferences.clone();
+        self.preferences.web_search = on;
+        self.save(previous)
+    }
+
+    /// Returns the number of a new test, or `None` while one is running.
+    fn begin_web_test(&mut self) -> Option<(u64, Arc<web::Client>)> {
+        let client = self.web.clone()?;
+        let key = client.key();
+        if let Some(test) = &self.web_test
+            && test.key == key
+            && test.results.contains(&TESTING)
+        {
+            return None;
+        }
+        self.web_test = Some(WebTest {
+            key,
+            results: [TESTING; 2],
+        });
+        self.web_tests += 1;
+        Some((self.web_tests, client))
+    }
+
+    fn finish_web_test(&mut self, test: u64, source: Source, result: &'static str) {
+        if let Some(current) = &mut self.web_test
+            && test == self.web_tests
+        {
+            current.results[usize::from(source == Source::Wikipedia)] = result;
+        }
+    }
+
+    fn web_services(&self) -> Value {
+        let key = self.web.as_ref().and_then(|client| client.key());
+        let [tavily, wikipedia] = self
+            .web_test
+            .as_ref()
+            .filter(|test| test.key == key)
+            .map_or([""; 2], |test| test.results);
+        json!({"key": key.is_some(), "tavily": tavily, "wikipedia": wikipedia})
+    }
+
     /// Saves, or restores `previous` when saving fails.
     fn save(&mut self, previous: Preferences) -> bool {
         let saved = match (&self.directory, self.file) {
@@ -973,6 +1081,8 @@ impl SettingsControllerRust {
             "callLimit": limit_text,
             "lookUpCapturePlaces": self.preferences.look_up_capture_places,
             "showOriginalPhotos": self.preferences.show_original_photos,
+            "webSearch": self.preferences.web_search,
+            "webSearchBlocked": self.preferences.web_search_blocked().map_or("", |row| &row.alias),
             "callLimitError": limit_error,
             "throttle": throttle_text,
             "throttleError": throttle_error,
@@ -1304,6 +1414,63 @@ mod tests {
         assert_eq!(profile.model, preset);
         assert_eq!(profile.effort, Some(Effort::ExtraHigh));
         assert_eq!(state.task_view(task)["effort"], "xhigh");
+    }
+
+    #[test]
+    fn a_web_test_ends_with_its_key_or_switch() {
+        let root = TempDirectory::new();
+        let key = |key: &str| {
+            let text = format!("config: {{backend: {{tavily: {{api_key: '{key}'}}}}}}");
+            agr_platform::files::write_private(&root.0, "config.yaml", text.as_bytes()).unwrap();
+        };
+        key("Synthetic-1");
+        let mut state = SettingsControllerRust {
+            directory: Some(root.0.join("app")),
+            file: Some(FileState::Ready),
+            web: Some(Arc::new(web::Client::new(root.0.join("config.yaml")))),
+            ..SettingsControllerRust::default()
+        };
+        let shown = |state: &SettingsControllerRust| {
+            let view = state.web_services();
+            (
+                view["tavily"].as_str().unwrap().to_owned(),
+                view["wikipedia"].as_str().unwrap().to_owned(),
+            )
+        };
+        let none = || (String::new(), String::new());
+        assert_eq!(shown(&state), none());
+        assert_eq!(state.web_services()["key"], true);
+
+        let (test, _) = state.begin_web_test().unwrap();
+        assert_eq!(shown(&state), ("testing".into(), "testing".into()));
+        assert!(state.begin_web_test().is_none());
+        state.finish_web_test(test, Source::Wikipedia, "ok");
+        assert_eq!(shown(&state), ("testing".into(), "ok".into()));
+
+        // The key changes before Tavily answers.
+        key("Synthetic-2");
+        state.finish_web_test(test, Source::Tavily, "refused");
+        assert_eq!(shown(&state), none());
+        let (next, _) = state.begin_web_test().unwrap();
+        state.finish_web_test(test, Source::Tavily, "refused");
+        assert_eq!(shown(&state), ("testing".into(), "testing".into()));
+        state.finish_web_test(next, Source::Tavily, "ok");
+
+        // So does the switch.
+        assert!(state.set_web_search(true));
+        assert!(state.preferences.web_search);
+        state.finish_web_test(next, Source::Wikipedia, "unavailable");
+        assert_eq!(shown(&state), none());
+
+        // A backend that can act keeps the switch off.
+        state.preferences.put_backend(backend("main", Kind::Codex));
+        state.preferences.assign(Task::BuildTriples, "main");
+        let grants = agr_domain::ai::Grants::default().with_read_files(true);
+        state.preferences.set_grants("main", grants);
+        assert!(!state.set_web_search(true));
+        assert_eq!(state.view()["webSearchBlocked"], "main");
+        assert!(state.set_web_search(false));
+        assert_eq!(state.view()["webSearch"], false);
     }
 
     #[test]

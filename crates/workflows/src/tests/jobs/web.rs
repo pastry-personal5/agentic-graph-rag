@@ -584,6 +584,7 @@ fn disposable_neo4j_falls_back_to_wikipedia() {
     assert_eq!(outcome(&done), (State::Done, 7, 0, 3));
     assert_eq!(world.sent(), ["wikipedia Orsay", "wikipedia DMG-01"]);
     assert_eq!(reason("no-key"), "no_key");
+    assert_eq!(done.web_reason.as_deref(), Some("no_key"));
     assert_eq!(
         world.findings("a"),
         [
@@ -651,7 +652,7 @@ fn disposable_neo4j_falls_back_to_wikipedia() {
     let done = resume(&queue, "down", 20);
     assert_eq!(outcome(&done), (State::Done, 9, 0, 3));
     assert_eq!(world.sent(), ["tavily Orsay", "tavily DMG-01"]);
-    assert_eq!(reason("down"), Value::Null);
+    assert_eq!(done.web_reason, None);
     assert_eq!(world.findings("a"), ORSAY_FOUND);
     drop(queue);
 

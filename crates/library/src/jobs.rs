@@ -43,7 +43,8 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              j.analysis_account, j.analysis_all, j.analysis_total, j.analysis_succeeded,
              j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary, j.reimport_through,
              j.look_up_capture_places, j.index_account, j.index_failed, j.reason_detail,
-             j.review_from, j.review_to, j.review_zone, j.review_selected, j.review_calls, j.review_kept, j.review_checked"
+             j.review_from, j.review_to, j.review_zone, j.review_selected, j.review_calls, j.review_kept, j.review_checked,
+             j.analysis_web_reason"
     )
 });
 
@@ -189,6 +190,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 kept: row[53].as_u64().unwrap_or_default(),
                 checked: row[54].as_u64().unwrap_or_default(),
             }),
+            web_reason: text(55),
             // Jobs from schema 7 have no counts.
             calls: Calls {
                 limit: row

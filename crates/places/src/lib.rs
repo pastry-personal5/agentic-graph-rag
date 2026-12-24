@@ -94,6 +94,11 @@ pub fn has_configured_key(config: &Path) -> bool {
 }
 
 impl Service {
+    /// The web search client with the same private configuration.
+    pub fn web(&self) -> web::Client {
+        web::Client::new(self.config.clone())
+    }
+
     pub fn new(directory: PathBuf, config: PathBuf) -> Self {
         let key = std::env::var("GEOAPIFY_API_KEY").ok();
         Self {

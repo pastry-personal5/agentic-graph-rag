@@ -120,6 +120,64 @@ Item {
             verify(named("geoapifyCredits").text.startsWith("12 of 3,000 credits available"))
         }
 
+        function test_turnsWebSearchOnAndExplainsIt() {
+            settings.selectedCategory = "webSettings"
+            const web = named("webSearchSwitch")
+            verify(!web.checked)
+            verify(web.enabled)
+            verify(named("webSearchPrivacy").text.includes("names"))
+            mouseClick(web)
+            compare(lastCall().name, "setWebSearch")
+            compare(lastCall().args, [true])
+            verify(web.checked)
+            // A change that isn't saved goes back.
+            stub.failWebSearch = true
+            mouseClick(web)
+            compare(lastCall().args, [false])
+            tryCompare(web, "checked", true)
+        }
+
+        function test_webSearchWaitsForASafeBackend() {
+            settings.selectedCategory = "webSettings"
+            stub.update(next => { next.webSearch = true; next.webSearchBlocked = "work-codex" })
+            const web = named("webSearchSwitch")
+            verify(!web.enabled)
+            verify(!web.checked)
+            verify(named("webSearchBlocked").text.includes("work-codex"))
+            stub.update(next => next.webSearchBlocked = "")
+            verify(web.enabled)
+            verify(web.checked)
+            compare(count("webSearchBlocked"), 0)
+        }
+
+        function test_showsAndTestsBothSearchServices() {
+            stub.webServices = {key: false, tavily: "", wikipedia: ""}
+            settings.selectedCategory = "webSettings"
+            const tavily = named("tavilyState")
+            const wikipedia = named("wikipediaState")
+            const button = named("testWebSearch")
+            verify(tavily.text.includes("config.backend.tavily.api_key"))
+            verify(tavily.text.includes("Wikipedia"))
+            stub.webServices = {key: true, tavily: "", wikipedia: ""}
+            tryVerify(() => tavily.text.includes("Key found"))
+            verify(named("webSearchTestNote").text.includes("one Tavily search"))
+
+            mouseClick(button)
+            compare(lastCall().name, "testWebSearch")
+            verify(tavily.text.includes("Testing"))
+            verify(!button.enabled)
+            for (const [code, text] of [["refused", "refused"], ["exhausted", "no searches left"],
+                    ["busy", "busy"], ["unavailable", "didn't answer"], ["unsent", "connect"]]) {
+                stub.webServices = {key: true, tavily: code, wikipedia: "ok"}
+                tryVerify(() => tavily.text.includes(text), 5000, code)
+                verify(wikipedia.text.includes("Working"))
+            }
+            stub.webServices = {key: true, tavily: "ok", wikipedia: "unavailable"}
+            tryVerify(() => tavily.text.includes("Working"))
+            verify(wikipedia.text.includes("didn't answer"))
+            verify(button.enabled)
+        }
+
         function test_addsAndEditsBackendRows() {
             settings.selectedCategory = "backendSettings"
             mouseClick(named("addBackendButton"))

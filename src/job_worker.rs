@@ -637,6 +637,7 @@ impl Service {
         library.places = self.places.clone();
         library.log = self.log.as_ref().map_or_else(Weak::new, Arc::downgrade);
         let mut services = Services::new(library, self.ai.clone(), self.media.clone());
+        services.web = self.places.as_ref().map(|places| Arc::new(places.web()));
         let package = std::env::var_os("AGR_DINOV2_MODEL")
             .map(PathBuf::from)
             .or_else(|| {
