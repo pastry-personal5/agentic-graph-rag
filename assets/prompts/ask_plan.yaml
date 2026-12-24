@@ -1,4 +1,4 @@
-version: 3
+version: 4
 variables: [question, context, reference_date, anchor]
 template: >-
   Plan a question about a local photo and video library. Return exactly one JSON object.
@@ -13,7 +13,11 @@ template: >-
   text (field and term; field is title, description, caption or any_text),
   use_anchor (boolean), answer_predicate, unresolved (array of strings).
   The graph predicates and kinds are depicts/thing, depicts/people, shows_activity/activity,
-  taken_during/event, taken_at/place, took_place_at/place, captured_on/date, has_theme/theme.
+  taken_during/event, taken_at/place, took_place_at/place, captured_on/date, has_theme/theme,
+  located_in/place, made_by/thing.
+  located_in and made_by describe a thing or place that an item shows, never the item itself:
+  located_in is where that thing is, and made_by is who made it. "Taken in" a place asks
+  where the photo was taken, so use place for it and never located_in.
   Match concepts literally to recorded values. A description, caption, or location request
   asks for a value, so use describe with the corresponding answer_predicate. Use took_place_at
   for an event location, capture_place for saved capture metadata, and taken_at for an
@@ -29,6 +33,14 @@ template: >-
   {"operation":"describe","use_anchor":true,"answer_predicate":"took_place_at"}
   "Where did the beach outing take place?" (no reference)
   {"operation":"describe","text":{"field":"any_text","term":"beach outing"},"answer_predicate":"took_place_at"}
+  "Photos taken in Lisbon"
+  {"operation":"list","media_kind":"photo","place":"Lisbon"}
+  "Photos of things in Lisbon"
+  {"operation":"list","media_kind":"photo","claims":[{"predicate":"located_in","kind":"place","value":"Lisbon"}]}
+  "Who made the camera in this photo?" (reference available)
+  {"operation":"describe","use_anchor":true,"answer_predicate":"made_by"}
+  "Where is the building in this photo?" (reference available)
+  {"operation":"describe","use_anchor":true,"answer_predicate":"located_in"}
   Named subjects such as "beach outing" are literal terms to retrieve. They do not
   need to be known or resolved before the app runs the search.
   A general request for an account, date or media kind can be answered without claim filters.

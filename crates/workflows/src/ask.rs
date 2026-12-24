@@ -1256,6 +1256,7 @@ fn exact_text(plan: &Plan, evidence: &Evidence) -> String {
         }
         _ => String::new(),
     };
+    text.push_str(&ask::why(plan, &evidence.facts));
     if tentative > 0 {
         text.push_str(&format!(
             " {} matches have recorded support without tentative findings. {tentative} rely on tentative Analyze findings.",

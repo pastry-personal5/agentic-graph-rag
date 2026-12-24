@@ -99,6 +99,32 @@ fn path_scope(confirmed: bool) -> String {
         AND (m=owner OR (NOT coalesce(member.provisional,false) AND NOT coalesce(support.provisional,false)))")
 }
 
+/// Match a place or maker link with the item's own finding of what it is about.
+/// A photo that shares only the thing has a link of its own.
+fn link_match(confirmed: bool) -> String {
+    let (link, shown) = (claim_scope("c", "m"), claim_scope("member", "m"));
+    let authority = if confirmed {
+        "AND NOT coalesce(c.provisional,false) AND NOT coalesce(member.provisional,false)"
+    } else {
+        ""
+    };
+    format!(
+        "MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)<-[:AGR_CLAIM_VALUE]-(member:AGRClaim)
+         WHERE {link} AND {shown} {authority} AND EXISTS {{ (member)-[:AGR_CLAIM_OF]->(m) }}
+           AND [c.predicate,member.predicate,subject.kind] IN $about"
+    )
+}
+
+/// Each link predicate with the findings that it can be about.
+fn about() -> Value {
+    let pairs = ["located_in", "made_by"].into_iter().flat_map(|link| {
+        let subjects = agr_domain::corrections::subjects(link).iter();
+        subjects.map(move |(predicate, kind)| [link, predicate, kind])
+    });
+    json!(pairs.collect::<Vec<_>>())
+}
+
 fn claim_match(confirmed: bool, path: bool) -> String {
     let value = "v.kind=f.kind AND normalize(toLower(coalesce(v.owner_name,v.text)))=normalize(toLower(f.value))";
     if path {
@@ -109,13 +135,14 @@ fn claim_match(confirmed: bool, path: bool) -> String {
         );
     }
     let scoped = claim_scope("c", "m");
+    let linked = link_match(confirmed);
     let authority = if confirmed {
         "AND NOT coalesce(c.provisional,false)"
     } else {
         ""
     };
     format!(
-        "EXISTS {{
+        "EXISTS {{ {linked} AND c.predicate=f.predicate AND {value} }} OR EXISTS {{
         MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
         WHERE {scoped} {authority} AND c.predicate=f.predicate AND {value}
         AND NOT EXISTS {{ MATCH (c)-[:AGR_CLAIM_SUBJECT]->() }}
@@ -132,7 +159,7 @@ fn all_claims(plan: &Plan, confirmed: bool) -> String {
             .any(|f| (f.predicate == "took_place_at") == path)
         {
             conditions.push(format!(
-                "ALL(f IN ${parameter} WHERE {})",
+                "ALL(f IN ${parameter} WHERE ({}))",
                 claim_match(confirmed, path)
             ));
         }
@@ -180,6 +207,7 @@ fn params(plan: &Plan, scope: &Scope) -> Value {
         "place":plan.place,
         "direct_claims":plan.claims.iter().filter(|f|f.predicate!="took_place_at").collect::<Vec<_>>(),
         "path_claims":plan.claims.iter().filter(|f|f.predicate=="took_place_at").collect::<Vec<_>>(),
+        "about":about(),
         "field":plan.text.as_ref().map(|text| &text.field),
         "text":plan.text.as_ref().map(|text| &text.term),
     })
@@ -318,10 +346,12 @@ impl Browse {
         } else {
             // Exact results supply matching media and the scoped query. Fetch
             // a bounded set of evidence for membership when a graph filter exists.
+            // A link comes first, because the answer names what it is about.
+            let link = plan.claims.iter().find(|f| ask::is_link(&f.predicate));
             self.ask_facts(
                 &rows,
                 scope,
-                plan.claims.first().map(|f| f.predicate.as_str()),
+                link.or(plan.claims.first()).map(|f| f.predicate.as_str()),
             )?
         };
         Ok(Evidence {
@@ -345,7 +375,7 @@ impl Browse {
     ) -> Result<Vec<Fact>, Failure> {
         let scoped = claim_scope("c", "m");
         let args = json!({"media":media.iter().map(|m| &m.id).collect::<Vec<_>>(),
-            "account":scope.account,"predicate":predicate,"limit":ask::MAX_FACTS,
+            "account":scope.account,"predicate":predicate,"limit":ask::MAX_FACTS,"about":about(),
             "types":agr_domain::evidence::PREDICATES});
         let mut facts: Vec<Fact> = Vec::new();
         if predicate.is_none_or(|p| p == "took_place_at") {
@@ -373,6 +403,24 @@ impl Browse {
                         RETURN DISTINCT normalize(toLower(coalesce(other.owner_name,other.text)))
                     }}>1}} AS result
                 ORDER BY m.id,c.id LIMIT $limit"),args.clone())?;
+            for row in rows {
+                facts.push(ask::decode(&row[0]).map_err(|_| Failure::Protocol)?);
+            }
+        }
+        if predicate.is_none_or(ask::is_link) {
+            let linked = link_match(false);
+            let rows = self.query(
+                &format!("MATCH (m:AGRMedia) WHERE m.id IN $media
+                 {linked} AND ($predicate IS NULL OR c.predicate=$predicate)
+                 WITH m,c,v,subject,member ORDER BY m.id,c.id,member.id
+                 WITH m,c,v,subject,head(collect(member)) AS member
+                 RETURN {{id:c.id,owner:m.id,subject_media:m.id,predicate:c.predicate,subject:subject.key,
+                    entity:v.key,value:coalesce(v.owner_name,v.text),origin:c.origin,
+                    provisional:coalesce(c.provisional,false) OR coalesce(member.provisional,false),
+                    required:member.id,citations:[],web:[page IN COLLECT {{ {cited} }} WHERE NOT page.note]}} AS result
+                 ORDER BY m.id,c.id LIMIT $limit", cited = crate::web::CITED),
+                args.clone(),
+            )?;
             for row in rows {
                 facts.push(ask::decode(&row[0]).map_err(|_| Failure::Protocol)?);
             }
@@ -405,7 +453,7 @@ impl Browse {
         if !missing.is_empty() {
             let rows = self.query(
                 &format!("MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c:AGRClaim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                 WHERE c.id IN $ids AND c.predicate='taken_during' AND {scoped}
+                 WHERE c.id IN $ids AND {scoped}
                  RETURN {{id:c.id,owner:m.id,predicate:c.predicate,subject:null,entity:v.key,
                     value:coalesce(v.owner_name,v.text),origin:c.origin,provisional:coalesce(c.provisional,false),
                     required:null,citations:[]}} AS result"),
@@ -545,6 +593,7 @@ impl Browse {
                 subject_media: None,
                 supporting_membership: None,
                 conflicting: false,
+                web: vec![],
                 citations: vec![Citation {
                     media,
                     version,
@@ -948,5 +997,104 @@ mod tests {
         assert!(db.cached_answer("key", 0).unwrap().is_none());
         db.cache_answer("stale-insert", &answer).unwrap();
         assert!(db.cached_answer("stale-insert", 0).unwrap().is_none());
+    }
+
+    #[test]
+    #[ignore = "requires a disposable Neo4j instance"]
+    fn disposable_neo4j_asks_about_shown_places() {
+        let fixture = FixtureLibrary::new();
+        fixture.initialize();
+        // `poster` shows a museum that is in Paris. `trip` was taken there.
+        // `other` shows the same museum, but its link was replaced.
+        fixture.query(
+            "CREATE (:AGRAccount {id:'a',key:'a',address:'a@example.invalid'}),
+                (orsay:AGRClaimValue {key:'orsay',kind:'thing',text:'Musée d’Orsay',shared:true})
+             WITH orsay UNWIND ['poster','trip','other'] AS id
+             CREATE (m:AGRMedia {id:id,kind:'photo',current_description_id:id+'-text',analyzed_description_id:id+'-text'}),
+                (:AGRCopy {key:id+':a',account_id:'a',media_id:id})-[:AGR_COPY_OF]->(m),
+                (:AGRGeneratedText {id:id+'-text',kind:'photo_description',text:'Musée d’Orsay'})-[:AGR_TEXT_OF]->(m)
+             WITH orsay,m WHERE m.id <> 'trip'
+             CREATE (c:AGRClaim {id:m.id+'-thing',media_id:m.id,predicate:'depicts',origin:'ai',effective:true})-[:AGR_CLAIM_OF]->(m),
+                (c)-[:AGR_CLAIM_VALUE]->(orsay),
+                (c)-[:AGR_CITES {version:m.id+'-text',field:'description',start:0,end:16,quote:'Musée d’Orsay'}]->(m)",
+        );
+        fixture.query("MATCH (m:AGRMedia {id:'trip'}) SET m.owner_place='Paris'");
+        fixture.query(
+            "MATCH (orsay:AGRClaimValue {key:'orsay'})
+             UNWIND [['poster','located_in','place','Paris',true],['poster','made_by','thing','Gae Aulenti',true],
+                     ['other','located_in','place','Paris',false]] AS row
+             MATCH (m:AGRMedia {id:row[0]})
+             CREATE (c:AGRClaim {id:row[0]+'-'+row[1],media_id:m.id,predicate:row[1],origin:'ai',effective:row[4],provisional:true})
+                    -[:AGR_CLAIM_OF]->(m),
+                (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:row[0]+row[1],kind:row[2],text:row[3]}),
+                (c)-[:AGR_CLAIM_SUBJECT]->(orsay),
+                (c)-[:AGR_CITES {version:m.id+'-text',field:'description',start:0,end:16,quote:'Musée d’Orsay'}]->(m),
+                (c)-[:AGR_CITES_WEB {start:0,end:22,quote:'Musée d’Orsay in Paris'}]->
+                    (:AGRWebFinding {key:c.id,service:'tavily',title:'Museums',address:'https://example.org/museums',
+                        excerpt:'Musée d’Orsay in Paris',retrieved_ms:5})",
+        );
+        let db = fixture.browse(1);
+        let scope = Scope {
+            account: Some("a".into()),
+            anchor: None,
+            zone: "UTC".into(),
+            reference_date: "2026-12-24".into(),
+            historical: false,
+        };
+        let read = |plan: &str| {
+            db.ask_page(&Plan::parse(plan).unwrap(), &scope, None)
+                .unwrap()
+                .value
+        };
+        let ids = |plan: &str| {
+            let rows = read(plan).rows;
+            rows.into_iter().map(|media| media.id).collect::<Vec<_>>()
+        };
+        let link = |predicate: &str, kind: &str, value: &str| {
+            format!(
+                r#"{{"operation":"list","claims":[{{"predicate":"{predicate}","kind":"{kind}","value":"{value}"}}]}}"#
+            )
+        };
+
+        // Photos taken in Paris, then photos of things in Paris.
+        assert_eq!(ids(r#"{"operation":"list","place":"Paris"}"#), ["trip"]);
+        assert!(ids(&link("taken_at", "place", "Paris")).is_empty());
+        assert_eq!(ids(&link("located_in", "place", "paris")), ["poster"]);
+        assert_eq!(ids(&link("made_by", "thing", "Gae Aulenti")), ["poster"]);
+        assert_eq!(
+            ids(&link("depicts", "thing", "Musée d’Orsay")),
+            ["other", "poster"]
+        );
+        assert!(ids(&link("depicts", "thing", "Gae Aulenti")).is_empty());
+
+        // The reason is the museum, with the page that places it.
+        let found = read(&link("located_in", "place", "Paris"));
+        assert_eq!(found.coverage.tentative, 1);
+        let place = found
+            .facts
+            .iter()
+            .position(|fact| fact.predicate == "located_in");
+        let fact = &found.facts[place.unwrap()];
+        assert_eq!(fact.web[0].address, "https://example.org/museums");
+        let block = ask::block(&found.facts, place.unwrap(), Some("located_in")).unwrap();
+        assert!(
+            block.text.contains(
+                "shows Musée d’Orsay, which is in Paris, according to “Museums” on example.org"
+            ),
+            "{}",
+            block.text
+        );
+        let all = db.ask_facts(&found.rows, &scope, None).unwrap();
+        let kinds: Vec<_> = all.iter().map(|fact| fact.predicate.as_str()).collect();
+        assert_eq!(kinds, ["located_in", "made_by", "depicts", "description"]);
+
+        // Without the museum there is no reason left.
+        fixture.query("MATCH (c:AGRClaim {id:'poster-thing'}) SET c.rejected=true");
+        assert!(ids(&link("located_in", "place", "Paris")).is_empty());
+        assert!(
+            db.ask_facts(&found.rows, &scope, Some("located_in"))
+                .unwrap()
+                .is_empty()
+        );
     }
 }

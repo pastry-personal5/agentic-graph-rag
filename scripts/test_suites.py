@@ -111,7 +111,7 @@ database("similarity-scale", "disposable_neo4j_scales_similarity_reader", "", "e
 database("db-corrections", "disposable_neo4j_applies_owner_corrections disposable_neo4j_resolves_correction_merge disposable_neo4j_preserves_choices_for_rolled_back_merge_target disposable_neo4j_analyze_respects_owner_correction_races", "crates/library/src/corrections crates/domain/src/corrections.rs")
 database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/library/src/graph crates/domain/src/graph.rs")
 database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
-database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
+database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_asks_about_shown_places disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
 database("db-themes", "disposable_neo4j_groups_findings_into_themes disposable_neo4j_themes_follow_corrections disposable_neo4j_themes_follow_review_fixes", "crates/library/src/themes crates/domain/src/themes.rs")
 database("themes-scale", "disposable_neo4j_measures_themes", "", "expensive-db")

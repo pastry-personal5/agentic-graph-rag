@@ -241,6 +241,9 @@ pub struct Fact {
     pub supporting_membership: Option<String>,
     #[serde(default)]
     pub conflicting: bool,
+    /// The web passages behind a place or maker link.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub web: Vec<crate::web::Cited>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -312,8 +315,9 @@ pub fn block(facts: &[Fact], index: usize, predicate: Option<&str>) -> Option<Bl
     let mut subject = None;
     if let Some(required) = &fact.required {
         let member = facts.iter().find(|other| &other.id == required)?;
-        if fact.predicate != "took_place_at"
-            || member.predicate != "taken_during"
+        if !crate::corrections::subjects(&fact.predicate)
+            .iter()
+            .any(|(predicate, _)| *predicate == member.predicate)
             || fact.subject.is_none()
             || member.entity != fact.subject
             || Some(&member.owner) != fact.subject_media.as_ref()
@@ -323,7 +327,7 @@ pub fn block(facts: &[Fact], index: usize, predicate: Option<&str>) -> Option<Bl
             return None;
         }
         tentative |= member.provisional;
-        subject = Some(member.value.as_str());
+        subject = Some(member);
         for cite in &member.citations {
             if !citations.contains(cite) {
                 citations.push(cite.clone());
@@ -353,6 +357,8 @@ pub fn block(facts: &[Fact], index: usize, predicate: Option<&str>) -> Option<Bl
         "taken_during" => "was taken during",
         "taken_at" => "was taken at",
         "took_place_at" if subject.is_some() => "took place at",
+        "located_in" if subject.is_some() => "is in",
+        "made_by" if subject.is_some() => "was made by",
         "captured_on" => "was captured on",
         "has_theme" => "has the theme",
         "description" => "is described as",
@@ -368,7 +374,23 @@ pub fn block(facts: &[Fact], index: usize, predicate: Option<&str>) -> Option<Bl
         .and_then(|c| c.media.title.as_deref())
         .unwrap_or("Library item");
     let media_subject = format!("“{label}”");
-    let subject = subject.unwrap_or(&media_subject);
+    // A photo of something isn't a photo from there, so say what it shows first.
+    let subject = match subject {
+        Some(member) if is_link(&fact.predicate) => {
+            let shows = if member.predicate == "taken_at" {
+                "was taken at"
+            } else {
+                "shows"
+            };
+            format!("{media_subject} {shows} {}, which", member.value)
+        }
+        Some(member) => member.value.clone(),
+        None => media_subject,
+    };
+    let source = fact.web.first().map_or(String::new(), |page| {
+        let host = page.address.split('/').nth(2).unwrap_or(&page.address);
+        format!(", according to “{}” on {host}", page.title)
+    });
     let prefix = if tentative { "Tentative finding: " } else { "" };
     let value = if matches!(fact.predicate.as_str(), "title" | "description" | "caption") {
         format!("“{}”", fact.value)
@@ -376,9 +398,50 @@ pub fn block(facts: &[Fact], index: usize, predicate: Option<&str>) -> Option<Bl
         fact.value.clone()
     };
     Some(Block {
-        text: format!("{prefix}{subject} {verb} {value}."),
+        text: format!("{prefix}{subject} {verb} {value}{source}."),
         citations,
     })
+}
+
+/// Whether a predicate describes something that an item shows, not the item.
+pub fn is_link(predicate: &str) -> bool {
+    matches!(predicate, "located_in" | "made_by")
+}
+
+/// Why an exact answer matched, when it did so through what the items show.
+pub fn why(plan: &Plan, facts: &[Fact]) -> String {
+    let mut text = String::new();
+    for filter in plan.claims.iter().filter(|f| is_link(&f.predicate)) {
+        let mut names: Vec<_> = facts
+            .iter()
+            .filter(|fact| {
+                fact.predicate == filter.predicate
+                    && fact.value.to_lowercase() == filter.value.to_lowercase()
+            })
+            .filter_map(|fact| {
+                let member = facts.iter().find(|f| Some(&f.id) == fact.required.as_ref());
+                Some(member?.value.as_str())
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        if names.is_empty() {
+            continue;
+        }
+        let names = names[..names.len().min(3)].join(", ");
+        text += &if filter.predicate == "located_in" {
+            format!(
+                " These items show something in {}: {names}. They may have been taken somewhere else.",
+                filter.value
+            )
+        } else {
+            format!(
+                " These items show something made by {}: {names}.",
+                filter.value
+            )
+        };
+    }
+    text
 }
 
 #[cfg(test)]
@@ -438,6 +501,144 @@ mod tests {
             Plan::parse(r#"{"operation":"similar","use_anchor":true,"from_date":"2020-01-01"}"#)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_link_says_what_is_shown_and_where_that_is() {
+        let media = |id: &str| Media {
+            id: id.into(),
+            title: Some("Poster wall".into()),
+            kind: "photo".into(),
+            date: None,
+            capture_ms: None,
+            thumbnail: None,
+            recipe: None,
+            bytes: None,
+            score_millionths: None,
+            historical: false,
+        };
+        let fact = |id: &str, predicate: &str, value: &str| Fact {
+            id: id.into(),
+            owner: "m".into(),
+            predicate: predicate.into(),
+            subject: None,
+            entity: Some(id.into()),
+            value: value.into(),
+            origin: "ai".into(),
+            provisional: false,
+            citations: vec![Citation {
+                media: media("m"),
+                version: "text".into(),
+                field: "description".into(),
+                quote: value.into(),
+                start: Some(0),
+                end: Some(1),
+                frame_ms: None,
+                frame_key: None,
+            }],
+            required: None,
+            subject_media: None,
+            supporting_membership: None,
+            conflicting: false,
+            web: vec![],
+        };
+        let link = |predicate: &str, value: &str| Fact {
+            subject: Some("orsay".into()),
+            subject_media: Some("m".into()),
+            required: Some("orsay".into()),
+            provisional: true,
+            web: vec![crate::web::Cited {
+                service: "wikipedia".into(),
+                title: "Musée d'Orsay".into(),
+                address: "https://en.wikipedia.org/wiki/Mus%C3%A9e_d%27Orsay".into(),
+                quote: "The Musée d'Orsay is a museum in Paris".into(),
+                excerpt: String::new(),
+                retrieved_ms: 0,
+                note: false,
+            }],
+            ..fact("link", predicate, value)
+        };
+        let shown = fact("orsay", "depicts", "Musée d’Orsay");
+        let facts = [link("located_in", "Paris"), shown.clone()];
+        let answer = block(&facts, 0, Some("located_in")).unwrap();
+        assert_eq!(
+            answer.text,
+            "Tentative finding: “Poster wall” shows Musée d’Orsay, which is in Paris, \
+             according to “Musée d'Orsay” on en.wikipedia.org."
+        );
+        assert_eq!(answer.citations.len(), 2);
+        // The model sees the passage too.
+        assert!(packet(&facts, &[], |_| true).0.contains("museum in Paris"));
+
+        let mut owner = link("made_by", "Gae Aulenti");
+        (owner.web, owner.provisional) = (vec![], false);
+        let cafe = Fact {
+            predicate: "taken_at".into(),
+            ..shown.clone()
+        };
+        assert_eq!(
+            block(&[owner.clone(), shown.clone()], 0, None)
+                .unwrap()
+                .text,
+            "“Poster wall” shows Musée d’Orsay, which was made by Gae Aulenti."
+        );
+        assert_eq!(
+            block(&[link("located_in", "Paris"), cafe.clone()], 0, None).map(|block| block
+                .text
+                .contains("was taken at Musée d’Orsay, which is in Paris")),
+            Some(true)
+        );
+        // An exact answer names what it matched, without a claim about the photo.
+        let plan = |predicate: &str, kind: &str, value: &str| {
+            Plan::parse(&format!(r#"{{"operation":"list","claims":[{{"predicate":"{predicate}","kind":"{kind}","value":"{value}"}}]}}"#)).unwrap()
+        };
+        let reason = |plan: &Plan| {
+            why(
+                plan,
+                &[link("located_in", "Paris"), shown.clone(), owner.clone()],
+            )
+        };
+        assert_eq!(
+            reason(&plan("located_in", "place", "paris")),
+            " These items show something in paris: Musée d’Orsay. They may have been taken somewhere else."
+        );
+        assert_eq!(
+            reason(&plan("made_by", "thing", "Gae Aulenti")),
+            " These items show something made by Gae Aulenti: Musée d’Orsay."
+        );
+        assert_eq!(reason(&plan("located_in", "place", "Berlin")), "");
+        assert_eq!(reason(&plan("depicts", "thing", "Musée d’Orsay")), "");
+
+        // A link needs what it is about, and a maker is never of a place.
+        assert!(block(&[link("located_in", "Paris")], 0, None).is_none());
+        assert!(block(&[owner, cafe], 0, None).is_none());
+        let event = Fact {
+            predicate: "taken_during".into(),
+            ..shown
+        };
+        assert!(block(&[link("located_in", "Paris"), event], 0, None).is_none());
+    }
+
+    #[test]
+    fn a_shown_place_is_never_where_a_photo_was_taken() {
+        let things = Plan::parse(r#"{"operation":"list","media_kind":"photo","claims":[{"predicate":"located_in","kind":"place","value":"Paris"}]}"#).unwrap();
+        assert!(explicit_cues_match("Photos of things in Paris", &things));
+        for question in [
+            "Photos taken in Paris",
+            "photos I've taken  near paris",
+            "Which photos were taken at Paris?",
+        ] {
+            assert!(!explicit_cues_match(question, &things), "{question}");
+        }
+        assert!(explicit_cues_match(
+            "Photos taken in May of things in Paris",
+            &things
+        ));
+        let st_ives = Plan::parse(r#"{"operation":"list","media_kind":"photo","claims":[{"predicate":"located_in","kind":"place","value":"St. Ives"}]}"#).unwrap();
+        assert!(!explicit_cues_match("Photos taken in St Ives", &st_ives));
+        let taken =
+            Plan::parse(r#"{"operation":"list","media_kind":"photo","place":"Paris"}"#).unwrap();
+        assert!(explicit_cues_match("Photos taken in Paris", &taken));
     }
 
     #[test]
@@ -628,7 +829,9 @@ pub fn packet(
             .citations
             .iter()
             .take(3)
-            .map(|c| redact(&c.quote).chars().take(320).collect::<String>())
+            .map(|c| &c.quote)
+            .chain(fact.web.iter().take(1).map(|page| &page.quote))
+            .map(|quote| redact(quote).chars().take(320).collect::<String>())
             .collect();
         let member = fact
             .required
@@ -656,11 +859,13 @@ pub fn packet(
 /// Catch unambiguous operation and media-kind cues that a planner omitted.
 /// Other languages and complex intent still use the model and corpus qualification.
 pub fn explicit_cues_match(question: &str, plan: &Plan) -> bool {
-    let words: Vec<_> = question
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect();
+    let split = |text: &str| -> Vec<String> {
+        text.split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let words = split(question);
     let has = |word: &str| words.iter().any(|w| w == word);
     let exact_count = words.windows(2).any(|w| w == ["how", "many"]);
     if exact_count && plan.operation != Operation::Count {
@@ -677,6 +882,17 @@ pub fn explicit_cues_match(question: &str, plan: &Plan) -> bool {
         } else if photos && plan.media_kind.is_some() {
             return false;
         }
+    }
+    // Where a photo was taken is never answered with where a shown thing is.
+    let phrase = format!(" {} ", words.join(" "));
+    if plan.claims.iter().any(|filter| {
+        let place = split(&filter.value).join(" ");
+        filter.predicate == "located_in"
+            && ["in", "at", "near"]
+                .iter()
+                .any(|at| phrase.contains(&format!(" taken {at} {place} ")))
+    }) {
+        return false;
     }
     if has("earliest") && plan.operation != Operation::Earliest {
         return false;
