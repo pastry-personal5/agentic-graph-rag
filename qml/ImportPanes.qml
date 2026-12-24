@@ -69,6 +69,7 @@ QtObject {
             onCommandRequested: (command, job) => panes.commandRequested(command, job)
             onMoreIssuesRequested: failed => panes.controller.moreIssues(failed)
             onMoreDuplicatesRequested: panes.controller.moreDuplicates()
+            onLatestActivityShown: panes.controller.holdRecentActivity()
         }
     }
 

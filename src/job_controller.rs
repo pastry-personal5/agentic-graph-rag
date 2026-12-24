@@ -8,7 +8,7 @@ use crate::{
 use agr_ai::preferences::RecentFolderChange;
 use agr_domain::{
     ai,
-    browse::{Duplicates, Position},
+    browse::{Duplicates, Position, ThumbnailRef},
     import::{Account, Interruption},
     jobs::{
         Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, UpdateCheckpoint,
@@ -226,6 +226,10 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "moreViewerIssues"]
         fn more_viewer_issues(self: &JobController, failed: bool);
+        /// The card now shows the latest activity, so its preview must stay.
+        #[qinvokable]
+        #[cxx_name = "holdRecentActivity"]
+        fn hold_recent_activity(self: Pin<&mut JobController>);
         #[qinvokable]
         #[cxx_name = "refreshReports"]
         fn refresh_reports(self: Pin<&mut JobController>);
@@ -518,6 +522,8 @@ pub struct JobControllerRust {
 #[derive(Default)]
 struct RecentImport {
     data: agr_library::ImportActivity,
+    /// The preview the card shows, which can be older than `data`.
+    held: Option<ThumbnailRef>,
     images: u64,
 }
 
@@ -537,9 +543,21 @@ impl RecentImport {
         browse_images::register(
             self.images,
             Some(root),
-            data.photo.iter().filter_map(|row| row.thumbnail.as_ref()),
+            data.photo
+                .iter()
+                .filter_map(|row| row.thumbnail.as_ref())
+                .chain(&self.held),
         );
         self.data = data;
+    }
+
+    /// Keep the current preview loadable while newer results arrive.
+    fn hold(&mut self) {
+        self.held = self
+            .data
+            .photo
+            .as_ref()
+            .and_then(|row| row.thumbnail.clone());
     }
 
     fn json(&self) -> Value {
@@ -549,8 +567,7 @@ impl RecentImport {
                 "localTime": row.local_time, "image": browse_images::source(self.images, row.thumbnail.as_ref()),
             })),
             "text": self.data.text.as_ref().map(|text| json!({
-                "id": text.id, "media": text.media, "kind": text.kind, "instant": text.instant,
-                "localTime": text.local_time, "title": text.title, "description": text.description,
+                "id": text.id, "title": text.title, "description": text.description,
             })),
         })
     }
@@ -972,6 +989,10 @@ impl ffi::JobController {
                 after: Some(last.clone()),
             });
         }
+    }
+
+    fn hold_recent_activity(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().import_activity.hold();
     }
 
     fn refresh_reports(mut self: Pin<&mut Self>) {
@@ -2894,4 +2915,48 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     drop(engine);
     sink(changed(2, job("after", 10)));
     connect(None);
+}
+
+#[cfg(test)]
+#[test]
+fn held_preview_stays_registered_until_the_card_moves_on() {
+    use agr_domain::browse::Row;
+
+    let asset = |digest: &str| ThumbnailRef {
+        digest: digest.into(),
+        recipe: 1,
+        bytes: 1,
+    };
+    let activity = |digest: &str| agr_library::ImportActivity {
+        photo: Some(Row {
+            position: Position {
+                id: digest.into(),
+                instant_ms: None,
+            },
+            viewer: None,
+            accounts: vec![],
+            filename: "photo.jpg".into(),
+            title: None,
+            kind: "photo".into(),
+            local_time: None,
+            thumbnail: Some(asset(digest)),
+            historical: false,
+        }),
+        text: None,
+    };
+    let mut recent = RecentImport::default();
+    let loads = |recent: &RecentImport| {
+        ["a", "b", "c"].map(|digest| {
+            let version = browse_images::version(&asset(digest));
+            browse_images::browse_thumbnail_registered(recent.images, &version)
+        })
+    };
+    recent.show(Path::new("/library"), activity("a"));
+    recent.hold();
+    recent.show(Path::new("/library"), activity("b"));
+    recent.show(Path::new("/library"), activity("c"));
+    assert_eq!(loads(&recent), [true, false, true]);
+    recent.hold();
+    recent.show(Path::new("/library"), activity("c"));
+    assert_eq!(loads(&recent), [false, false, true]);
 }

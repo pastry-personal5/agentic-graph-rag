@@ -175,7 +175,7 @@ fn disposable_neo4j_describes_takeout_videos() {
     assert_eq!((done.calls.used, done.calls.failed), (0, 2));
 
     let activity = services.library.import_activity("videos").unwrap();
-    assert_eq!(activity.photo.unwrap().filename, "photo.jpg");
+    let shown = activity.photo.unwrap();
     let text = activity.text.unwrap();
     let saved = fixture.query(
         "MATCH (j:AGRJob {id: 'videos'})
@@ -184,9 +184,31 @@ fn disposable_neo4j_describes_takeout_videos() {
     );
     assert_eq!(
         saved,
-        [[json!(text.id), json!(text.media), json!(text.kind)]]
+        [[json!(text.id), json!(shown.position.id), json!(shown.kind)]]
     );
     assert!(!text.title.is_empty() && !text.description.is_empty());
+    // Whichever item was described last, its own row comes with its text.
+    for kind in ["photo", "video"] {
+        fixture.query(&format!(
+            "MATCH (d:AGRGeneratedText {{job_id: 'videos', kind: '{kind}_description'}})
+             WITH d LIMIT 1 MATCH (j:AGRJob {{id: 'videos'}}) SET j.latest_description = d.id RETURN d.id"
+        ));
+        let activity = services.library.import_activity("videos").unwrap();
+        let (shown, text) = (activity.photo.unwrap(), activity.text.unwrap());
+        assert_eq!(shown.kind, kind);
+        assert!(text.id.contains(&shown.position.id), "{}", text.id);
+    }
+    // A removed description falls back to the newest one that is left.
+    fixture
+        .query("MATCH (j:AGRJob {id: 'videos'}) SET j.latest_description = 'removed' RETURN j.id");
+    let activity = services.library.import_activity("videos").unwrap();
+    assert!(
+        activity
+            .text
+            .unwrap()
+            .id
+            .contains(&activity.photo.unwrap().position.id)
+    );
     assert!(
         services
             .library

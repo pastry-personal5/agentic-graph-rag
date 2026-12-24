@@ -102,6 +102,8 @@ QtObject {
     function moreUpdateCopies(likely: bool): void { call("moreUpdateCopies", likely) }
     function moreViewerIssues(failed: bool): void { call("moreViewerIssues", failed) }
     function refreshReports(): void { call("refreshReports") }
+    property int activityHolds: 0
+    function holdRecentActivity(): void { activityHolds += 1 }
     function openUpdate(id: string): void {
         call("openUpdate", id)
         openedUpdate = JSON.stringify({id: id, job: JSON.parse(active).jobs.find(job => job.id === id) ?? null})

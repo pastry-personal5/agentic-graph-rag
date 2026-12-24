@@ -858,41 +858,52 @@ Item {
             const bar = within(pane, "importProgressBar");
             const status = within(pane, "importStatus");
             tryCompare(bar, "value", 0.25);
-            const update = (result, described) => {
+            const update = (photo, result, described) => {
                 const row = Object.assign({}, job, {
                     phase: "describing",
                     progress: Object.assign({}, job.progress, {cursor: 4, added: 4}),
                     calls: {described: described}
                 });
                 jobs.opened = JSON.stringify({id: job.id, job: row, recent: {
-                    photo: {id: "latest-photo", kind: "photo", image: ""},
+                    photo: {id: photo, kind: photo, image: "", localTime: "2026-01-01"},
                     text: result
                 }});
             };
-            update(null, 0);
+            update("photo", null, 0);
             tryCompare(status, "text", "Running · Writing titles and descriptions · 100%");
             compare(bar.indeterminate, false);
             const title = within(pane, "importRecentTitle");
-            tryCompare(title, "text", "No title or description generated yet");
+            tryCompare(title, "text", "No title or description yet");
 
-            const video = {id: "first", media: "video", kind: "video", title: "Opening frames",
+            const video = {id: "first", title: "Opening frames",
                 description: "A long description of the opening frames. ".repeat(90)};
-            update(video, 1);
+            update("video", video, 1);
             tryCompare(title, "text", video.title);
-            compare(within(pane, "importRecentTextSource").text, "From a video");
+            const activity = within(pane, "importRecentPhoto");
+            compare(activity.Accessible.name, "Video poster image");
             const description = within(pane, "importRecentDescription");
             compare(description.text, video.description);
 
             description.forceActiveFocus();
-            update({id: "second", media: "latest-photo", kind: "photo", title: "Photo title",
+            const holds = jobs.activityHolds;
+            update("photo", {id: "second", title: "Photo title",
                 description: "The saved photo description."}, 2);
             tryCompare(within(pane, "descriptionsWritten"), "text", "2 descriptions written");
             compare(title.text, video.title);
+            compare(activity.Accessible.name, "Video poster image");
+            compare(jobs.activityHolds, holds);
             const showLatest = within(pane, "importShowLatest");
             verify(showLatest.visible);
             showLatest.clicked();
             tryCompare(title, "text", "Photo title");
             compare(description.text, "The saved photo description.");
+            compare(activity.Accessible.name, "Photo");
+            compare(jobs.activityHolds, holds + 1);
+
+            // A removal clears the pair even while the owner is reading it.
+            description.forceActiveFocus();
+            jobs.opened = JSON.stringify({id: job.id, job: job, recent: {photo: null, text: null}});
+            tryCompare(title, "text", "No title or description yet");
         }
 
         function test_importProgressInfoOverlaysAreExclusive() {

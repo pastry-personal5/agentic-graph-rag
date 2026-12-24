@@ -1,6 +1,6 @@
 # P2-M6 — Import Activity and Statistics Architecture
 
-Status: Planned
+Status: Active
 
 Reuse the current recent-list component, import activity query, exchange log and window scaffold. The plan adds no dependency and no library schema version. [Overview](milestone-06-import-activity-statistics-overview.md)
 

@@ -9,31 +9,40 @@ ProgressCard {
 
     required property string jobId
     required property var recent
-    readonly property var photo: recent?.photo ?? null
-    readonly property var latest: recent?.text ?? null
+    /// The photo and text on screen. They change together.
     property var shown: null
-    readonly property bool waiting: Boolean(latest) && latest.id !== shown?.id
+    readonly property var photo: shown?.photo ?? null
+    readonly property var saved: shown?.text ?? null
+    readonly property bool waiting: itemOf(recent) !== itemOf(shown)
+    /// The card shows the newest item, so its preview must stay available.
+    signal latestShown()
+
+    function itemOf(pair: var): string {
+        return pair?.text?.id ?? pair?.photo?.id ?? ""
+    }
 
     function showLatest(): void {
-        shown = latest
-        if (reading)
+        if (reading && itemOf(recent) !== itemOf(shown))
             reading.contentY = 0
+        shown = recent
+        latestShown()
     }
 
     onJobIdChanged: showLatest()
-    onLatestChanged: {
-        if (!latest || !shown || recent === null || latest.id === shown.id
-                || (!description.activeFocus && reading.contentY <= 0))
+    onRecentChanged: {
+        // Compare here, because "waiting" can still hold the previous result.
+        const same = itemOf(recent) === itemOf(shown)
+        const held = shown?.text && (description.activeFocus || reading.contentY > 0)
+        if (same || !recent?.photo || !held)
             showLatest()
     }
     Component.onCompleted: showLatest()
 
     title: qsTr("Recent Activity")
     helpName: "importRecentHelp"
-    helpText: qsTr("The photo follows the import order. The title and description update when a result is saved, so they may come from a different item.")
+    helpText: qsTr("Shows the item whose title and description were saved last. Before any text is saved, it shows the latest imported photo.")
 
     BrowseCapture { id: captured; photo: root.photo }
-    BrowseCapture { id: generated; photo: root.shown }
 
     GridLayout {
         Layout.fillWidth: true
@@ -46,12 +55,6 @@ ProgressCard {
             Layout.fillWidth: true
             Layout.preferredWidth: 160
             spacing: 6
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Latest Photo")
-                wrapMode: Text.WordWrap
-                font.weight: Font.DemiBold
-            }
             Rectangle {
                 id: preview
                 Layout.fillWidth: true
@@ -69,7 +72,7 @@ ProgressCard {
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
-                    Accessible.name: qsTr("Latest photo")
+                    Accessible.name: root.photo?.kind === "video" ? qsTr("Video poster image") : qsTr("Photo")
                     Accessible.role: Accessible.Graphic
                 }
                 Label {
@@ -102,10 +105,12 @@ ProgressCard {
             RowLayout {
                 Layout.fillWidth: true
                 Label {
+                    objectName: "importRecentTitle"
                     Layout.fillWidth: true
-                    text: qsTr("Latest Generated Text")
-                    wrapMode: Text.WordWrap
-                    font.weight: Font.DemiBold
+                    text: root.saved?.title ?? qsTr("No title or description yet")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pointSize: root.saved ? 14 : 12
                 }
                 ShellButton {
                     objectName: "importShowLatest"
@@ -114,29 +119,11 @@ ProgressCard {
                     onClicked: root.showLatest()
                 }
             }
-            Label {
-                objectName: "importRecentTitle"
-                Layout.fillWidth: true
-                text: root.shown?.title ?? qsTr("No title or description generated yet")
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font.pointSize: root.shown ? 14 : 12
-            }
-            Label {
-                objectName: "importRecentTextSource"
-                Layout.fillWidth: true
-                visible: Boolean(root.shown) && root.shown.media !== root.photo?.id
-                text: [root.shown?.kind === "video" ? qsTr("From a video") : qsTr("From another photo"),
-                    generated.instantText || generated.localText].filter(Boolean).join(" · ")
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font.pointSize: 11
-            }
             ScrollView {
                 objectName: "importDescriptionScroll"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 140
-                visible: Boolean(root.shown)
+                visible: Boolean(root.saved)
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -151,7 +138,7 @@ ProgressCard {
                         id: description
                         objectName: "importRecentDescription"
                         width: Math.max(0, reading.width - 12)
-                        text: root.shown?.description ?? ""
+                        text: root.saved?.description ?? ""
                         textFormat: TextEdit.PlainText
                         font.pointSize: 12
                         wrapMode: TextEdit.Wrap

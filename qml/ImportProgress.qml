@@ -24,6 +24,7 @@ ScrollView {
     signal commandRequested(string command, var job)
     signal moreIssuesRequested(bool failed)
     signal moreDuplicatesRequested()
+    signal latestActivityShown()
 
     function focusControls(): void {
         if (!controls.focusFirst())
@@ -270,6 +271,7 @@ ScrollView {
                     Layout.rowSpan: root.wide ? 2 : 1
                     jobId: root.job?.id ?? ""
                     recent: root.recent
+                    onLatestShown: root.latestActivityShown()
                     onInfoOpening: {
                         card.closeInfo()
                         usage.closeInfo()

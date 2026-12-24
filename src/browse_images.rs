@@ -97,7 +97,7 @@ fn browse_thumbnail_max_side() -> i32 {
     THUMBNAIL_SIDE
 }
 
-fn browse_thumbnail_registered(epoch: u64, version: &str) -> bool {
+pub(crate) fn browse_thumbnail_registered(epoch: u64, version: &str) -> bool {
     ASSETS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

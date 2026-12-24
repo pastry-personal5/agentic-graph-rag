@@ -18,6 +18,7 @@ use agr_domain::{
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+/// One item of an import: a photo or video, and the text saved for it.
 #[derive(Default)]
 pub struct ImportActivity {
     pub photo: Option<agr_domain::browse::Row>,
@@ -26,10 +27,6 @@ pub struct ImportActivity {
 
 pub struct ImportText {
     pub id: String,
-    pub media: String,
-    pub kind: String,
-    pub instant: Option<i64>,
-    pub local_time: Option<String>,
     pub title: String,
     pub description: String,
 }
@@ -609,17 +606,25 @@ impl Writable {
         command.commit(self, transaction, session.progress)
     }
 
-    /// Page a job's issues in work order, either the files that could not be
-    /// imported or the notices.
-    /// Read both items from committed provenance, scoped to this import.
+    /// Read the item described last, or the latest imported photo before any
+    /// text is saved. One read returns both parts, so they always match.
     pub fn import_activity(&self, job: &str) -> Result<ImportActivity, Failure> {
         let rows = self.store().select(
             &format!(
                 "MATCH (j:AGRJob {{id: $job, kind: 'import'}})
                  MATCH (s:AGRImport {{request_id: j.id}})
+                 OPTIONAL MATCH (d:AGRGeneratedText {{id: j.latest_description}})-[:AGR_TEXT_OF]->(described:AGRMedia)
+                 OPTIONAL CALL (j, described) {{
+                    WITH j, described WHERE described IS NULL
+                    MATCH (old:AGRGeneratedText {{job_id: j.id}})-[:AGR_TEXT_OF]->(media:AGRMedia)
+                    WHERE old.kind IN ['photo_description', 'video_description']
+                    RETURN old, media ORDER BY old.created_ms DESC, old.id DESC LIMIT 1
+                 }}
+                 WITH j, s, coalesce(d, old) AS description, coalesce(described, media) AS subject
                  OPTIONAL MATCH (:AGRSource {{key: s.latest_photo_source}})-[:AGR_SOURCE_OF]->(latest:AGRMedia {{kind: 'photo'}})
-                 OPTIONAL CALL (s, latest) {{
-                    WITH s, latest WHERE latest IS NULL
+                 WHERE subject IS NULL
+                 OPTIONAL CALL (s, subject, latest) {{
+                    WITH s, subject, latest WHERE subject IS NULL AND latest IS NULL
                     MATCH (r:AGRReceipt {{import_id: s.id, operation: 'batch'}})
                     WHERE size(r.photo_sources) > 0
                     WITH r ORDER BY r.cursor DESC
@@ -630,27 +635,18 @@ impl Writable {
                     }}
                     RETURN photo AS receipt_photo LIMIT 1
                  }}
-                 OPTIONAL CALL (j, s, latest, receipt_photo) {{
-                    WITH j, s, latest, receipt_photo
-                    WHERE s.latest_photo_source IS NULL AND latest IS NULL AND receipt_photo IS NULL
+                 OPTIONAL CALL (j, s, subject, latest, receipt_photo) {{
+                    WITH j, s, subject, latest, receipt_photo
+                    WHERE subject IS NULL AND s.latest_photo_source IS NULL AND latest IS NULL AND receipt_photo IS NULL
                     MATCH (t:AGRTask {{job_id: j.id, category: 'photo_description'}})
                     MATCH (:AGRSource {{key: t.photo_source}})-[:AGR_SOURCE_OF]->(photo:AGRMedia {{kind: 'photo'}})
                     RETURN photo AS legacy_photo ORDER BY t.photo_position DESC LIMIT 1
                  }}
-                 OPTIONAL MATCH (d:AGRGeneratedText {{id: j.latest_description}})-[:AGR_TEXT_OF]->(described:AGRMedia)
-                 OPTIONAL CALL (j, d) {{
-                    WITH j, d WHERE d IS NULL
-                    MATCH (old:AGRGeneratedText {{job_id: j.id}})-[:AGR_TEXT_OF]->(media:AGRMedia)
-                    WHERE old.kind IN ['photo_description', 'video_description']
-                    RETURN old, media ORDER BY old.created_ms DESC, old.id DESC LIMIT 1
-                 }}
-                 WITH j, coalesce(latest, receipt_photo, legacy_photo) AS m,
-                      coalesce(d, old) AS description, coalesce(described, media) AS subject
-                 OPTIONAL MATCH (title:AGRGeneratedText {{id: j.id + '|' + subject.id + '|' + subject.kind + '_title'}})-[:AGR_TEXT_OF]->(subject)
+                 WITH j, description, coalesce(subject, latest, receipt_photo, legacy_photo) AS m
+                 OPTIONAL MATCH (title:AGRGeneratedText {{id: j.id + '|' + m.id + '|' + m.kind + '_title'}})-[:AGR_TEXT_OF]->(m)
                  RETURN CASE WHEN m IS NULL THEN null ELSE {} END,
                      CASE WHEN title IS NULL OR description IS NULL THEN null ELSE {{
-                         id: description.id, media: subject.id, kind: subject.kind, instant: subject.capture_ms,
-                         local_time: subject.local_time, title: title.text, description: description.text
+                         id: description.id, title: title.text, description: description.text
                      }} END", browse::row_fields()
             ),
             json!({"job": job}),
@@ -673,10 +669,6 @@ impl Writable {
         } else {
             Some(ImportText {
                 id: field("id")?,
-                media: field("media")?,
-                kind: field("kind")?,
-                instant: text["instant"].as_i64(),
-                local_time: text["local_time"].as_str().map(str::to_owned),
                 title: field("title")?,
                 description: field("description")?,
             })
@@ -684,6 +676,8 @@ impl Writable {
         Ok(ImportActivity { photo, text })
     }
 
+    /// Page a job's issues in work order, either the files that could not be
+    /// imported or the notices.
     pub fn import_issues(
         &self,
         job_id: &str,
