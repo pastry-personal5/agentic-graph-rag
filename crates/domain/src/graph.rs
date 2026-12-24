@@ -299,6 +299,8 @@ pub struct EvidencePage {
     pub endpoints: Vec<Node>,
     pub claim: Option<ClaimRecord>,
     pub items: EvidenceItems,
+    /// Web passages, sent with the first page of citations.
+    pub web: Vec<crate::web::Cited>,
     pub next: Option<EvidenceCursor>,
     pub revision: u64,
 }

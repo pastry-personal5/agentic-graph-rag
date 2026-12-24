@@ -10,8 +10,8 @@ pub struct Counts {
     pub described: u64,
     pub analyzed: u64,
     pub analysis_triples: u64,
-    /// Web-backed subset of Analyze triples, available when M21 publishes web evidence.
-    pub web_search_triples: Option<u64>,
+    /// Analyze triples that cite a web page.
+    pub web_search_triples: u64,
     pub indexed: u64,
     pub missing_text: u64,
     pub saved_place: u64,

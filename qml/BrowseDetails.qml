@@ -37,8 +37,7 @@ Item {
     readonly property string graphAccount: view.account ?? ""
     readonly property string captureText: detail?.ownerCapture ?? capture.detailText
     readonly property RemoveItemSheet confirmation: removeSheetLoader.item as RemoveItemSheet
-    readonly property bool confirmationOpen: (confirmation?.visible ?? false) || creditTarget !== null
-    property var creditTarget: null
+    readonly property bool confirmationOpen: (confirmation?.visible ?? false) || website.target !== null
     property var removalTarget: null
 
     onCurrentItemChanged: {
@@ -56,6 +55,10 @@ Item {
             captured_on: qsTr("Analysis finding"),
             has_theme: qsTr("Theme")
         }
+        if (finding.predicate === "located_in")
+            return qsTr("%1 is located in %2").arg(finding.subject ?? "").arg(finding.value)
+        if (finding.predicate === "made_by")
+            return qsTr("%1 is made by %2").arg(finding.subject ?? "").arg(finding.value)
         const label = labels[finding.predicate]
         return label ? qsTr("%1: %2").arg(label).arg(finding.value) : finding.value
     }
@@ -244,84 +247,22 @@ Item {
                 wrapMode: Text.Wrap
                 color: palette.placeholderText
             }
-        }
-    }
 
-    component Attribution: RowLayout {
-        id: credit
-
-        required property string label
-        required property string url
-        required property string buttonName
-        spacing: 4
-
-        Label {
-            text: credit.label
-            color: palette.placeholderText
-            font.pixelSize: 11
-        }
-
-        BitmapButton {
-            id: linkButton
-
-            objectName: credit.buttonName
-            implicitWidth: 24
-            implicitHeight: 24
-            text: qsTr("Open website for %1").arg(credit.label)
-            icon.source: "icons/external_link.png"
-            icon.width: 14
-            icon.height: 14
-            onClicked: root.creditTarget = {url: credit.url, button: linkButton}
-        }
-    }
-
-    Loader {
-        active: root.creditTarget !== null
-        onLoaded: (item as Dialog).open()
-
-        sourceComponent: Dialog {
-            id: creditDialog
-
-            readonly property string destination: root.creditTarget?.url ?? ""
-
-            objectName: "capturePlaceCreditConfirmation"
-            parent: root
-            anchors.centerIn: parent
-            width: Math.max(240, Math.min(390, root.width - 24))
-            modal: true
-            focus: true
-            closePolicy: Popup.CloseOnEscape
-            title: qsTr("Open external website?")
-            onOpened: cancelCredit.forceActiveFocus()
-            onClosed: {
-                const button = root.creditTarget?.button
-                root.creditTarget = null
-                if (button?.visible)
-                    button.forceActiveFocus()
-            }
-            onAccepted: Qt.openUrlExternally(destination)
-
-            contentItem: Label {
-                width: creditDialog.availableWidth
-                text: qsTr("Open %1 in your browser?").arg(creditDialog.destination)
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-            }
-
-            footer: DialogButtonBox {
-                ShellButton {
-                    id: cancelCredit
-                    objectName: "cancelCapturePlaceCredit"
-                    text: qsTr("Cancel")
-                    DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-                }
-
-                ShellButton {
-                    text: qsTr("Open Website")
-                    DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            Repeater {
+                model: entry.modelData.finding.web ?? []
+                delegate: WebSource {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    source: modelData
+                    onOpenRequested: (url, button) => website.ask(url, button)
                 }
             }
         }
+    }
+
+    OpenWebsite {
+        id: website
+        host: root
     }
 
     ScrollView {
@@ -663,13 +604,15 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 10
 
-                                Attribution {
+                                WebLink {
+                                    onOpenRequested: (url, button) => website.ask(url, button)
                                     label: qsTr("Powered by Geoapify")
                                     buttonName: "capturePlaceProviderCredit"
                                     url: "https://www.geoapify.com/"
                                 }
 
-                                Attribution {
+                                WebLink {
+                                    onOpenRequested: (url, button) => website.ask(url, button)
                                     label: qsTr("© OpenStreetMap contributors")
                                     buttonName: "capturePlaceSourceCredit"
                                     url: "https://www.openstreetmap.org/copyright"

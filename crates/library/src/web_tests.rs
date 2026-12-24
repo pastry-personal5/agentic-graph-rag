@@ -277,3 +277,157 @@ fn disposable_neo4j_removes_links_with_a_corroborating_photo() {
     // `m` still uses the lookup, for its next analysis.
     assert_eq!(counts(&fixture), (1, 1));
 }
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance"]
+fn disposable_neo4j_shows_web_sources() {
+    use agr_domain::{
+        browse::Located,
+        graph::{EvidenceGroup, RelationId},
+        web::Cited,
+    };
+
+    let fixture = FixtureLibrary::new();
+    seed(&fixture);
+    fixture.query(
+        "CREATE (:AGRAccount {id: 'a', address: 'owner@example.invalid'})
+         WITH 1 AS one MATCH (m:AGRMedia)
+         CREATE (:AGRCopy {key: m.id + ':a', account_id: 'a', media_id: m.id, viewer_count: 0})-[:AGR_COPY_OF]->(m),
+                (:AGRSource {key: m.id + '-source', account_id: 'a', kind: 'takeout'})-[:AGR_SOURCE_OF]->(m)",
+    );
+    let library = Arc::new(fixture.open("app").unwrap());
+    let jobs = Jobs(library.clone());
+    let key = jobs
+        .write(|tx| {
+            let found = [page("Orsay")];
+            Ok(super::save(
+                tx,
+                "m",
+                Source::Wikipedia,
+                &search("Orsay"),
+                &found,
+                7,
+            )?)
+        })
+        .unwrap()
+        .remove(0);
+    link(&fixture, "m", &key);
+    let db = fixture.browse(1);
+    let cited = |note| Cited {
+        service: "wikipedia".into(),
+        title: "Orsay".into(),
+        address: "https://example.org/Orsay".into(),
+        quote: "Orsay".into(),
+        excerpt: "Orsay is in Paris.".into(),
+        retrieved_ms: 7,
+        note,
+    };
+
+    // Browse names the subject of a link and shows both kinds of source.
+    let findings = || {
+        let Located::Found(details) = db.details(None, "m").unwrap() else {
+            panic!("the photo is missing")
+        };
+        details.findings
+    };
+    let shown = findings();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(
+        (&shown[0].subject, &shown[0].web),
+        (&None, &vec![cited(true)])
+    );
+    assert_eq!(
+        (shown[1].value.as_str(), shown[1].subject.as_deref()),
+        ("Paris", Some("Orsay"))
+    );
+    assert_eq!(shown[1].web, [cited(false)]);
+
+    // Traverse shows them once, beside the citations of the photo's own text.
+    let evidence = |claim: &str, group| {
+        db.graph_evidence(&RelationId::Claim(claim.into()), group, None)
+            .unwrap()
+            .value
+            .unwrap()
+            .unwrap()
+            .web
+    };
+    assert_eq!(
+        evidence("m-place", EvidenceGroup::Citations),
+        [cited(false)]
+    );
+    assert_eq!(evidence("m-thing", EvidenceGroup::Citations), [cited(true)]);
+    assert!(evidence("m-place", EvidenceGroup::History).is_empty());
+
+    // Status counts a place that the web gave, not the finding with only a note.
+    let web = |status: agr_domain::status::Snapshot| {
+        (
+            status.unique.web_search_triples,
+            status.accounts[0].counts.web_search_triples,
+        )
+    };
+    assert_eq!(web(db.status_coverage().unwrap()), (1, 1));
+
+    // The owner can link what the item shows, and nothing else.
+    let revision = std::cell::Cell::new(0);
+    let correct = |changes: Vec<Change>| {
+        let command = Command {
+            library: library.library_id.clone(),
+            media: "m".into(),
+            key: format!("edit-{}", revision.get()),
+            revision: revision.get(),
+            changes,
+        };
+        library
+            .correct(&command)
+            .map(|_| revision.set(revision.get() + 1))
+    };
+    let add = |predicate: &str, kind: &str, value: &str, subject: Option<&str>| Change::Add {
+        predicate: predicate.into(),
+        kind: kind.into(),
+        value: value.into(),
+        subject: subject.map(Into::into),
+    };
+    correct(vec![add("taken_at", "place", "Harbor Cafe", None)]).unwrap();
+    let cafe = db.correction("m").unwrap().unwrap().claims;
+    let cafe = cafe.iter().find(|claim| claim.predicate == "taken_at");
+    let cafe = cafe.unwrap().entity.clone().unwrap();
+    for refused in [
+        add("made_by", "thing", "Nintendo", None),
+        add("made_by", "thing", "Nintendo", Some(&cafe)),
+        add("made_by", "thing", "Nintendo", Some("m-place")),
+        add("depicts", "thing", "Lamp", Some("orsay")),
+    ] {
+        assert_eq!(
+            correct(vec![refused]),
+            Err(crate::corrections::Problem::Invalid("claim"))
+        );
+    }
+    correct(vec![
+        add("located_in", "place", "Busan", Some(&cafe)),
+        add("made_by", "thing", "Victor Laloux", Some("orsay")),
+    ])
+    .unwrap();
+    let linked: Vec<_> = findings()
+        .into_iter()
+        .filter(|finding| finding.owner)
+        .map(|finding| (finding.value, finding.subject))
+        .collect();
+    assert_eq!(
+        linked,
+        [
+            ("Busan".into(), Some("Harbor Cafe".into())),
+            ("Victor Laloux".into(), Some("Orsay".into())),
+            ("Harbor Cafe".into(), None),
+        ]
+    );
+    let claims = db.correction("m").unwrap().unwrap().claims;
+    let busan = claims.iter().find(|claim| claim.value == "Busan").unwrap();
+    assert_eq!(busan.subject.as_deref(), Some("Harbor Cafe"));
+
+    // A finding that the owner rejects no longer counts.
+    correct(vec![Change::Reject {
+        claim: "m-place".into(),
+    }])
+    .unwrap();
+    assert_eq!(web(db.status_coverage().unwrap()), (0, 0));
+}

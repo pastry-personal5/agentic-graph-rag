@@ -247,6 +247,7 @@ impl GraphControllerRust {
         for (&group, item) in &self.evidence {
             let mut rows = Vec::new();
             let mut header = Value::Null;
+            let mut web = Vec::new();
             for page in &item.pages {
                 if group == EvidenceLane::Citations && header.is_null() {
                     let preferred = match &page.relationship.id {
@@ -260,6 +261,7 @@ impl GraphControllerRust {
                         "media": page.endpoints.iter().filter(|node| matches!(node, Node::Media(_)))
                             .map(|node| node_value(node, epoch, preferred)).collect::<Vec<_>>()});
                 }
+                web.extend(&page.web);
                 match &page.items {
                     EvidenceItems::Claims(claims) => rows.extend(claims.iter().map(claim_value)),
                     EvidenceItems::Citations(citations) => rows.extend(citations.iter().map(|cite| {
@@ -271,7 +273,7 @@ impl GraphControllerRust {
             }
             evidence.insert(
                 group.key().into(),
-                json!({"header": header, "rows": rows, "more": item.next.is_some()}),
+                json!({"header": header, "rows": rows, "web": web, "more": item.next.is_some()}),
             );
         }
         let states: BTreeMap<_, _> = self

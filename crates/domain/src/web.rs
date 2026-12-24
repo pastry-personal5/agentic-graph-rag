@@ -1,6 +1,7 @@
 //! Web lookups for Analyze: the text that may be searched, and which service
 //! answers it.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,20 @@ impl Source {
             .into_iter()
             .find(|source| source.id() == id)
     }
+}
+
+/// A saved web passage that a finding cites, or a note about what it shows.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Cited {
+    pub service: String,
+    pub title: String,
+    pub address: String,
+    pub quote: String,
+    /// The whole saved excerpt, which contains the quote.
+    pub excerpt: String,
+    #[serde(rename = "date")]
+    pub retrieved_ms: i64,
+    pub note: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

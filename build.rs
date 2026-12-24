@@ -115,6 +115,9 @@ fn main() {
         "qml/ShellField.qml",
         "qml/ShellCheckBox.qml",
         "qml/ShellSwitch.qml",
+        "qml/WebSource.qml",
+        "qml/WebLink.qml",
+        "qml/OpenWebsite.qml",
     ]))
     // The default watches the whole repository, including `target`, so every build is stale.
     .crate_include_root(None)

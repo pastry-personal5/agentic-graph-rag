@@ -10,6 +10,9 @@ ColumnLayout {
 
     required property var claims
     property bool editable: true
+    /// What the chosen type can be about, as findings of this item.
+    readonly property var about: predicate.currentValue?.about ?? []
+    readonly property bool needsSubject: about.length > 0
     signal edited(var claim)
 
     function clearDraft(): void {
@@ -20,7 +23,7 @@ ColumnLayout {
     function updateDraft(): void {
         const kind = predicate.currentValue
         edited(kind ? {Add: {predicate: kind.predicate, kind: kind.kind, value: value.text.trim(),
-            subject: kind.predicate === "took_place_at" ? subject.currentValue ?? null : null}} : null)
+            subject: needsSubject ? subject.currentValue ?? null : null}} : null)
     }
 
     ComboBox {
@@ -38,7 +41,9 @@ ColumnLayout {
             {label: GraphLabels.relation("shows_activity"), type: {predicate: "shows_activity", kind: "activity"}},
             {label: GraphLabels.relation("taken_during"), type: {predicate: "taken_during", kind: "event"}},
             {label: GraphLabels.relation("taken_at"), type: {predicate: "taken_at", kind: "place"}},
-            {label: GraphLabels.relation("took_place_at"), type: {predicate: "took_place_at", kind: "place"}},
+            {label: GraphLabels.relation("took_place_at"), type: {predicate: "took_place_at", kind: "place", about: ["taken_during event"]}},
+            {label: GraphLabels.relation("located_in"), type: {predicate: "located_in", kind: "place", about: ["depicts thing", "taken_at place"]}},
+            {label: GraphLabels.relation("made_by"), type: {predicate: "made_by", kind: "thing", about: ["depicts thing"]}},
             {label: GraphLabels.relation("captured_on"), type: {predicate: "captured_on", kind: "date"}},
             {label: GraphLabels.relation("has_theme"), type: {predicate: "has_theme", kind: "theme"}}
         ]
@@ -47,13 +52,15 @@ ColumnLayout {
 
     ComboBox {
         id: subject
+        objectName: "correctionNewSubject"
         Layout.fillWidth: true
         enabled: root.editable
-        visible: predicate.currentValue?.predicate === "took_place_at"
-        Accessible.name: qsTr("Event")
+        visible: root.needsSubject
+        Accessible.name: predicate.currentValue?.predicate === "took_place_at" ? qsTr("Event")
+            : predicate.currentValue?.predicate === "made_by" ? qsTr("Thing") : qsTr("Thing or place")
         textRole: "value"
         valueRole: "entity"
-        model: root.claims.filter(claim => !claim.rejected && claim.kind === "event")
+        model: root.claims.filter(claim => !claim.rejected && root.about.includes(claim.predicate + " " + claim.kind))
         onActivated: root.updateDraft()
     }
 

@@ -8,12 +8,12 @@ Item {
     height: 800
 
     readonly property var accountA: { return {id:"a",address:"a@example.invalid",imported:true,takeout:{counts:{photos:100,videos:7,other:2},scanned_ms:1000},counts:{
-        total:3,photos:2,waiting:3,described:1,analyzed:2,analysis_triples:4,web_search_triples:null,indexed:1,missing_text:1,
+        total:3,photos:2,waiting:3,described:1,analyzed:2,analysis_triples:4,web_search_triples:1,indexed:1,missing_text:1,
         saved_place:0,unavailable_place:1,skipped_place:0,pending_place:1,unknown_place:1,
         analysis_eligible:0,zero_triples:1,index_eligible:1,import_only:0,update_only:0,both:1,unknown_source:2
     }} }
     readonly property var accountB: { return {id:"b",address:"b@example.invalid",imported:true,counts:{
-        total:12,photos:10,waiting:2,described:11,analyzed:11,analysis_triples:17,web_search_triples:null,indexed:9,missing_text:1,
+        total:12,photos:10,waiting:2,described:11,analyzed:11,analysis_triples:17,web_search_triples:3,indexed:9,missing_text:1,
         saved_place:12,unavailable_place:0,skipped_place:0,pending_place:0,unknown_place:0,
         analysis_eligible:1,zero_triples:1,index_eligible:1,import_only:0,update_only:1,both:0,unknown_source:11
     }} }
@@ -61,9 +61,9 @@ Item {
             const dashboard = findChild(shell.contentItem, "statusDashboard")
             verify(dashboard)
             compare(findChild(dashboard, "statusMetric_analysis_triples_unique").text, "21")
-            compare(findChild(dashboard, "statusMetric_web_search_triples_unique").text, "—")
+            compare(findChild(dashboard, "statusMetric_web_search_triples_unique").text, "1")
             compare(findChild(dashboard, "statusMetric_analysis_triples_b").text, "17")
-            compare(findChild(dashboard, "statusMetric_web_search_triples_b").text, "—")
+            compare(findChild(dashboard, "statusMetric_web_search_triples_b").text, "3")
             compare(dashboard.sortedAccounts[0].id, "a")
             dashboard.sortRequested("total", true)
             compare(dashboard.sortedAccounts[0].id, "b")
@@ -83,7 +83,7 @@ Item {
             const analysis = findChild(dashboard, "statusAnalysisCard")
             verify(analysis)
             compare(analysis.rows.find(row => row[0] === "Analyze triples")[1], 17)
-            compare(analysis.rows.find(row => row[0] === "Web-search triples")[1], "Planned (M21)")
+            compare(analysis.rows.find(row => row[0] === "Web-search triples")[1], 3)
 
             jobs.calls = []
             dashboard.taskRequested("analyze", host.accountB)
@@ -133,7 +133,7 @@ Item {
             for (const key of Object.keys(host.accountA.counts))
                 zero[key] = 0
             browse.view = JSON.stringify({coverage:{state:"ready", snapshot:{
-                accounts: [], unique: Object.assign(zero, {web_search_triples: null})
+                accounts: [], unique: zero
             }}})
             tryVerify(() => table.visible)
             compare(findChild(table, "statusMetric_total_unique").text, "0")

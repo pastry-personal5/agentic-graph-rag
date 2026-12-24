@@ -57,7 +57,9 @@ const FINDINGS: &str = "findings: COLLECT {
     }, COLLECT {
         MATCH (c)<-[:AGR_UNRESOLVED_WITH]-(:AGRClaim)-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue)
         RETURN DISTINCT value.text AS label ORDER BY label LIMIT 24
-    }, c.change, c.restores IS NOT NULL] AS finding ORDER BY c.predicate, v.text
+    }, c.change, c.restores IS NOT NULL, head(COLLECT {
+        MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue) RETURN coalesce(subject.owner_name, subject.text)
+    }), COLLECT { {WEB_CITED} }] AS finding ORDER BY c.predicate, v.text
 }";
 
 /// What `read_row` expects for item `m`.
@@ -454,7 +456,8 @@ impl Browse {
     /// Details open for a hidden item too, so a link to it can explain itself.
     pub fn details(&self, scope: Option<&str>, id: &str) -> Result<Located<Details>, Failure> {
         let rows = self.query(
-            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {TITLE}, {DESCRIPTION}, {FINDINGS}, {ACCOUNTS}}} AS result"),
+            &format!("MATCH (m:AGRMedia {{id: $id}}) RETURN m {{.*, {TITLE}, {DESCRIPTION}, {}, {ACCOUNTS}}} AS result",
+                FINDINGS.replace("{WEB_CITED}", crate::web::CITED)),
             json!({"id": id}),
         )?;
         locate(rows, scope, |value| {
@@ -1061,6 +1064,8 @@ fn findings(value: &Value) -> Result<Vec<Finding>, Failure> {
                 .collect();
             finding.change = optional_string(&row[7]);
             finding.restored = row[8] == true;
+            finding.subject = optional_string(&row[9]);
+            finding.web = crate::web::cited(&row[10])?;
             Ok(finding)
         })
         .collect()

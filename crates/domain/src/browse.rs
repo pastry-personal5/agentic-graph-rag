@@ -192,7 +192,10 @@ pub struct Details {
 pub struct Finding {
     pub predicate: String,
     pub value: String,
+    /// What a place or maker link is about.
+    pub subject: Option<String>,
     pub offsets: Vec<crate::media::Offset>,
+    pub web: Vec<crate::web::Cited>,
     pub owner: bool,
     pub rejected: bool,
     /// An undo brought this value back.
@@ -215,7 +218,9 @@ impl Finding {
         Self {
             predicate,
             value,
+            subject: None,
             offsets,
+            web: vec![],
             owner: false,
             rejected: false,
             restored: false,

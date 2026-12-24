@@ -26,7 +26,7 @@ Dialog {
     readonly property var allChanges: fieldChanges.concat(Object.values(claimChanges).filter(Boolean))
     readonly property bool validDraft: allChanges.length > 0 && allChanges.every(change => {
         if (change.Add)
-            return change.Add.value && (change.Add.predicate !== "took_place_at" || change.Add.subject)
+            return change.Add.value && (change.Add.subject || !newClaim.needsSubject)
         if (change.Replace)
             return change.Replace.value
         if (change.Rename)

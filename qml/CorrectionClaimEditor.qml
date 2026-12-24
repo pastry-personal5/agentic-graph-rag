@@ -41,7 +41,9 @@ ColumnLayout {
             font.weight: Font.DemiBold
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            text: qsTr("%1 · %2").arg(GraphLabels.relation(root.claim.predicate)).arg(root.claim.value)
+            objectName: "correctionClaim-" + root.claim.id
+            text: (root.claim.subject ? qsTr("%1 · ").arg(root.claim.subject) : "")
+                + qsTr("%1 · %2").arg(GraphLabels.relation(root.claim.predicate)).arg(root.claim.value)
         }
 
         ComboBox {

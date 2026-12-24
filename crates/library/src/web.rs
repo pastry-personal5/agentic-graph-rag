@@ -4,7 +4,7 @@
 use crate::{Failure, neo4j::Transaction};
 use agr_domain::{
     import::Digest,
-    web::{Page, Search, Source},
+    web::{Cited, Page, Search, Source},
 };
 use serde_json::{Value, json};
 
@@ -27,6 +27,15 @@ fn key(source: Source, search: &Search) -> String {
 fn strings(value: &Value) -> Vec<String> {
     let values = value.as_array().into_iter().flatten();
     values.filter_map(Value::as_str).map(Into::into).collect()
+}
+
+/// What [`cited`] reads: the passages and notes of claim `c`.
+pub(super) const CITED: &str = "MATCH (c)-[link:AGR_CITES_WEB|AGR_WEB_NOTE]->(w:AGRWebFinding)
+    RETURN w {.service, .title, .address, .excerpt, quote: link.quote, date: w.retrieved_ms,
+        note: type(link) = 'AGR_WEB_NOTE'} AS cited ORDER BY type(link), w.key";
+
+pub(super) fn cited(value: &Value) -> Result<Vec<Cited>, Failure> {
+    serde_json::from_value(value.clone()).map_err(|_| Failure::Protocol)
 }
 
 /// The findings of a saved answer, which `item` now uses. Tavily goes first. An

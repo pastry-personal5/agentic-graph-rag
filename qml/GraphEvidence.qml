@@ -160,6 +160,25 @@ ColumnLayout {
         }
     }
 
+    OpenWebsite {
+        id: website
+        visible: false
+        host: root
+    }
+
+    Repeater {
+        model: root.evidence?.web ?? []
+        delegate: DetailCard {
+            id: page
+
+            required property var modelData
+            contentItem: WebSource {
+                source: page.modelData
+                onOpenRequested: (url, button) => website.ask(url, button)
+            }
+        }
+    }
+
     ShellButton {
         visible: root.evidence?.more ?? false
         compact: true
@@ -169,8 +188,9 @@ ColumnLayout {
     }
 
     Label {
+        objectName: "graphNoExcerpt"
         Layout.fillWidth: true
-        visible: Boolean(root.claim) && (root.evidence?.rows?.length ?? 0) === 0
+        visible: Boolean(root.claim) && (root.evidence?.rows?.length ?? 0) === 0 && (root.evidence?.web?.length ?? 0) === 0
         wrapMode: Text.WordWrap
         color: palette.placeholderText
         text: qsTr("No supporting excerpt is available.")

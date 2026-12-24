@@ -224,6 +224,57 @@ Item {
                 ["Owner correction · authoritative", "Restored by you", "Rejected by owner"])
         }
 
+        function test_webFindingsShowTheirSource() {
+            const app = createTemporaryObject(browseFixture, root)
+            verify(app)
+            const source = {service: "wikipedia", title: "Musée <b>d’Orsay</b>", address: "https://fr.wikipedia.org/wiki/Orsay",
+                quote: "Orsay is a museum in Paris", excerpt: "The Orsay is a museum in Paris, France.", date: Date.UTC(2026, 11, 24, 12), note: false}
+            app.stub.update({details: {
+                row: {id: "poster", kind: "photo", accounts: ["fixture@example.invalid"], instant: null}, duration: null, poster: null,
+                findings: [
+                    {predicate: "depicts", value: "Orsay", timestamps: [], web: [Object.assign({}, source, {service: "tavily", note: true})]},
+                    {predicate: "located_in", value: "Paris", subject: "Orsay", timestamps: [], web: [source]},
+                    {predicate: "made_by", value: "Nintendo", subject: "Game Boy", timestamps: [], owner: true}
+                ]
+            }})
+            tryVerify(() => findChild(app.details, "browseFinding2") !== null)
+            const [shown, link, maker] = [0, 1, 2].map(i => findChild(app.details, "browseFinding" + i))
+            compare(findChild(link, "browseFindingText").text, "Orsay is located in Paris")
+            compare(findChild(maker, "browseFindingText").text, "Game Boy is made by Nintendo")
+            compare(findChild(maker, "webSource"), null)
+
+            const quote = findChild(link, "webSourceQuote")
+            compare(quote.text, "“Orsay is a museum in Paris”")
+            compare(findChild(shown, "webSourceQuote").text, "Background: “Orsay is a museum in Paris”")
+            const heading = findChild(link, "webSourceTitle")
+            verify(heading.text.startsWith("Musée <b>d’Orsay</b> · "), heading.text)
+            verify(heading.text.includes("2026") || heading.text.includes("26"), heading.text)
+            for (const part of ["webSourceQuote", "webSourceTitle", "webSourceExcerpt", "webSourceAddress"])
+                compare(findChild(link, part).textFormat, Text.PlainText)
+            compare(findChild(link, "webSourceAddress").text, source.address)
+            const excerpt = findChild(link, "webSourceExcerpt")
+            compare(excerpt.visible, false)
+            findChild(link, "webSourceContext").click()
+            tryCompare(excerpt, "visible", true)
+            compare(excerpt.text, source.excerpt)
+
+            // Only Wikipedia needs the licence. Both links ask before they open.
+            compare(findChild(shown, "webLicenceLink").visible, false)
+            for (const [button, address] of [["webSourceLink", source.address],
+                    ["webLicenceLink", "https://creativecommons.org/licenses/by-sa/4.0/"]]) {
+                const opener = findChild(link, button)
+                compare(opener.visible, true)
+                tryVerify(() => findChild(app.details, "openWebsiteConfirmation") === null)
+                opener.click()
+                const dialog = findChild(app.details, "openWebsiteConfirmation")
+                tryCompare(dialog, "opened", true)
+                compare(dialog.destination, address)
+                compare(app.details.confirmationOpen, true)
+                mouseClick(findChild(dialog.footer, "cancelOpenWebsite"))
+                tryCompare(app.details, "confirmationOpen", false)
+            }
+        }
+
         function test_capturePlaceShowsServiceAndSourceAttribution() {
             const app = createTemporaryObject(browseFixture, root)
             verify(app)
@@ -237,10 +288,10 @@ Item {
             compare(provider.text, "Open website for Powered by Geoapify")
             verify(waitForPolish(app))
             mouseClick(provider)
-            const dialog = findChild(app.details, "capturePlaceCreditConfirmation")
+            const dialog = findChild(app.details, "openWebsiteConfirmation")
             tryCompare(dialog, "opened", true)
             compare(dialog.destination, "https://www.geoapify.com/")
-            mouseClick(findChild(dialog.footer, "cancelCapturePlaceCredit"))
+            mouseClick(findChild(dialog.footer, "cancelOpenWebsite"))
             tryCompare(app.details, "confirmationOpen", false)
             tryCompare(provider, "activeFocus", true)
             verify(findChild(app.details, "capturePlaceSourceCredit").visible)

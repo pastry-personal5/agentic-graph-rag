@@ -45,7 +45,9 @@ impl Browse {
                      place:{PLACE},
                      claims:COLLECT {{
                          MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                          RETURN {{id:c.id, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name, v.text),
+                           subject:coalesce(subject.owner_name, subject.text),
                            owner:c.origin = 'owner', rejected:coalesce(c.rejected, false),
                            restored:c.restores IS NOT NULL,
                            entity:CASE WHEN v.kind <> 'date' THEN v.key END,
@@ -199,7 +201,7 @@ fn validate(command: &Command) -> Result<(), Problem> {
                 "claim",
                 None,
                 corrections::claim_value(predicate, kind, value)
-                    && (predicate == "took_place_at") == subject.is_some(),
+                    && corrections::subjects(predicate).is_empty() == subject.is_none(),
             ),
             Replace { claim, value } => (
                 "claim",
@@ -360,14 +362,16 @@ pub(crate) fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), 
         }
     }
     args["end"] = json!(args["value"].as_str().ok_or(Failure::Protocol)?.len());
+    args["about"] = json!(corrections::subjects(
+        args["predicate"].as_str().ok_or(Failure::Protocol)?
+    ));
     let rows = tx.run(
         "MATCH (m:AGRMedia {id:$media})
          OPTIONAL MATCH (previous:AGRClaim {id:$prior})-[:AGR_CLAIM_OF]->(m)
          OPTIONAL MATCH (subject:AGRClaimValue {key:$subject})
-         WHERE $prior IS NOT NULL OR subject.kind = 'event' AND EXISTS {
-             MATCH (m)<-[:AGR_CLAIM_OF]-(event:AGRClaim {effective:true, predicate:'taken_during'})
-                   -[:AGR_CLAIM_VALUE]->(subject)
-             WHERE NOT coalesce(event.rejected,false)
+         WHERE $prior IS NOT NULL OR EXISTS {
+             MATCH (m)<-[:AGR_CLAIM_OF]-(shown:AGRClaim {effective:true})-[:AGR_CLAIM_VALUE]->(subject)
+             WHERE [shown.predicate, subject.kind] IN $about AND NOT coalesce(shown.rejected,false)
          }
          WITH m, previous, subject WHERE $subject IS NULL OR subject IS NOT NULL
          MERGE (v:AGRClaimValue {key:coalesce($entity, $edit)})

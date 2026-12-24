@@ -64,13 +64,20 @@ impl Browse {
                         OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
                         RETURN DISTINCT subject.key,c.predicate,v.key
                     }} AS analysis_triples,
+                    COUNT {{
+                        MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                        WHERE c.origin IN ['ai','review'] AND NOT coalesce(c.rejected,false)
+                            AND EXISTS {{ (c)-[:AGR_CITES_WEB]->() }}
+                        OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
+                        RETURN DISTINCT subject.key,c.predicate,v.key
+                    }} AS web_triples,
                     analyzed AND NOT EXISTS {{
                         MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective:true}})-[:AGR_CLAIM_VALUE]->(:AGRClaimValue)
                         WHERE NOT coalesce(c.rejected,false)
                     }} AS zero_triples
                  UNWIND accounts + [null] AS account
                  WITH account, photo, indexed, texts, place_state, analyzed, thumbnail,
-                    analysis_eligible, described, zero_triples, analysis_triples,
+                    analysis_eligible, described, zero_triples, analysis_triples, web_triples,
                     EXISTS {{ MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)
                         WHERE (account IS NULL OR s.account_id = account) AND coalesce(s.kind,'takeout') = 'takeout' }} AS imported,
                     EXISTS {{ MATCH (m)<-[:AGR_SOURCE_OF]-(s:AGRSource)
@@ -81,6 +88,7 @@ impl Browse {
                      count(CASE WHEN described THEN 1 END) AS described,
                      count(CASE WHEN analyzed THEN 1 END) AS analyzed,
                      sum(analysis_triples) AS analysis_triples,
+                     sum(web_triples) AS web_triples,
                      count(CASE WHEN indexed THEN 1 END) AS indexed,
                      count(CASE WHEN NOT texts THEN 1 END) AS missing_text,
                      count(CASE WHEN place_state = 'saved' THEN 1 END) AS saved_place,
@@ -96,7 +104,7 @@ impl Browse {
                      count(CASE WHEN imported AND updated THEN 1 END) AS both,
                      count(CASE WHEN NOT imported AND NOT updated THEN 1 END) AS unknown_source
                  RETURN {{account:account, counts:{{
-                     total:total, photos:photos, waiting:waiting, described:described, analyzed:analyzed, analysis_triples:analysis_triples, web_search_triples:null, indexed:indexed, missing_text:missing_text, saved_place:saved_place, unavailable_place:unavailable_place, skipped_place:skipped_place, pending_place:pending_place, unknown_place:unknown_place, analysis_eligible:analysis_eligible, zero_triples:zero_triples, index_eligible:index_eligible, import_only:import_only, update_only:update_only, both:both, unknown_source:unknown_source
+                     total:total, photos:photos, waiting:waiting, described:described, analyzed:analyzed, analysis_triples:analysis_triples, web_search_triples:web_triples, indexed:indexed, missing_text:missing_text, saved_place:saved_place, unavailable_place:unavailable_place, skipped_place:skipped_place, pending_place:pending_place, unknown_place:unknown_place, analysis_eligible:analysis_eligible, zero_triples:zero_triples, index_eligible:index_eligible, import_only:import_only, update_only:update_only, both:both, unknown_source:unknown_source
                  }}}} AS result"
             ),
             json!({"recipe":THUMBNAIL_RECIPE,"max_bytes":THUMBNAIL_BYTES}),
@@ -250,13 +258,7 @@ mod tests {
         assert_eq!(snapshot.unique.analysis_triples, 2);
         assert_eq!(snapshot.accounts[0].counts.analysis_triples, 1);
         assert_eq!(snapshot.accounts[1].counts.analysis_triples, 1);
-        assert_eq!(snapshot.unique.web_search_triples, None);
-        assert!(
-            snapshot
-                .accounts
-                .iter()
-                .all(|account| account.counts.web_search_triples.is_none())
-        );
+        assert_eq!(snapshot.unique.web_search_triples, 0);
         assert_eq!(snapshot.unique.skipped_place, 1);
         assert_eq!(snapshot.unique.pending_place, 1);
         assert_eq!(snapshot.unique.index_eligible, 1);

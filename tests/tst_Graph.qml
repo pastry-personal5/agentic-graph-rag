@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import "../qml" as App
+import "../qml/graph-labels.js" as GraphLabels
 
 Item {
     id: host
@@ -187,6 +188,44 @@ Item {
             tryCompare(evidence, "visible", true)
             compare(evidence.contentY, 100)
             compare(pane.controller.relationshipReads, 1)
+        }
+
+        function test_webEvidenceShowsItsSource() {
+            const pane = createTemporaryObject(fixture, host)
+            verify(!!pane, "Component exists")
+            const source = {service: "wikipedia", title: qsTr("Quayside"), address: "https://en.wikipedia.org/wiki/Quayside",
+                quote: qsTr("The Quayside is in Newcastle"), excerpt: qsTr("The Quayside is in Newcastle, England."), date: 0, note: false}
+            const edge = Object.assign({}, pane.edge, {kind: "located_in"})
+            pane.controller.data = Object.assign({}, pane.controller.data, {
+                edges: [edge], groups: [{key: "outgoing", rows: [edge], more: false}], selectedEdge: edge.key,
+                evidence: {citations: {rows: [], web: [source],
+                    header: {relation: edge, from: pane.harbor, to: pane.place, claim: {id: "place", origin: "ai", provisional: true}, media: []}}}
+            })
+            const row = findChild(pane, "graphRelationship-claim:place")
+            verify(!!row, "Object exists")
+            mouseClick(row)
+            const evidence = findChild(pane, "graphEvidence")
+            verify(!!evidence, "Object exists")
+            tryCompare(evidence, "visible", true)
+            const quote = findChild(evidence, "webSourceQuote")
+            verify(!!quote, "Object exists")
+            compare(quote.text, "“The Quayside is in Newcastle”")
+            compare(findChild(evidence, "webLicenceLink").visible, true)
+            compare(findChild(evidence, "graphNoExcerpt").visible, false)
+            findChild(evidence, "webSourceLink").click()
+            const dialog = findChild(evidence, "openWebsiteConfirmation")
+            verify(!!dialog, "Object exists")
+            tryCompare(dialog, "opened", true)
+            compare(dialog.destination, source.address)
+            mouseClick(findChild(dialog.footer, "cancelOpenWebsite"))
+            tryVerify(() => findChild(evidence, "openWebsiteConfirmation") === null)
+        }
+
+        function test_filtersOfferPlaceAndMakerLinks() {
+            for (const kind of ["located_in", "made_by"])
+                verify(GraphLabels.relationKeys().includes(kind))
+            compare(GraphLabels.relation("located_in"), "Located in")
+            compare(GraphLabels.relation("made_by"), "Made by")
         }
 
         function test_emptyLoadingFailedAndMissingFocus() {

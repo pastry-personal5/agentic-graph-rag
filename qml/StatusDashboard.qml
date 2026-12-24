@@ -182,11 +182,7 @@ Pane {
                     Layout.maximumWidth: table.availableWidth
                     Layout.topMargin: 6
                     Layout.bottomMargin: 9
-                    text: {
-                        const coverage = qsTr("Shared items count once in each account and once in the unique library. Analyze triples count current effective findings. Takeout counts show each account’s latest recorded scan.")
-                        return (root.snapshot?.unique?.web_search_triples ?? null) === null
-                            ? qsTr("%1 Web triple counts are planned for M21.").arg(coverage) : coverage
-                    }
+                    text: qsTr("Shared items count once in each account and once in the unique library. Analyze triples count current effective findings, and web triples are those that cite a web page. Takeout counts show each account’s latest recorded scan.")
                     color: palette.placeholderText
                     wrapMode: Text.WordWrap
                 }
@@ -312,7 +308,7 @@ Pane {
                         [qsTr("Needs description evidence"), total - completed - (root.counts.analysis_eligible ?? 0)],
                         [qsTr("Analyzed with zero triples"), root.counts.zero_triples ?? 0],
                         [qsTr("Analyze triples"), root.counts.analysis_triples ?? 0],
-                        [qsTr("Web-search triples"), root.counts.web_search_triples ?? qsTr("Planned (M21)")]]
+                        [qsTr("Web-search triples"), root.counts.web_search_triples ?? 0]]
                     StatusActions {
                         account: root.account ?? {id: "", address: "", counts: {}}
                         ready: root.ready

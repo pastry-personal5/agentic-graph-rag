@@ -95,7 +95,7 @@ pub(crate) fn details_json(
             // Exact offsets on either side of a window edge can round to
             // the same displayed millisecond.
             timestamps.dedup();
-            json!({"predicate": finding.predicate, "value": finding.value, "timestamps": timestamps,
+            json!({"predicate": finding.predicate, "value": finding.value, "subject": finding.subject, "web": finding.web, "timestamps": timestamps,
                 "owner":finding.owner, "rejected":finding.rejected, "restored":finding.restored, "change":finding.change, "competing":finding.competing, "unresolved":finding.unresolved})
         }).collect::<Vec<_>>(),
     })

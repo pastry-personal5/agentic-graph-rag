@@ -95,6 +95,53 @@ Item {
             compare(value.text, "")
         }
 
+        function test_linksNeedAThingOrPlaceThatTheItemShows() {
+            const dialog = editor()
+            const claim = (id, predicate, kind, value, rejected) => ({id, predicate, kind, value, rejected: Boolean(rejected),
+                entity: "entity-" + id, subject: null, owner: false, restored: false, entity_revision: 0, shared: false, links: 1})
+            dialog.response = {status: "loading"}
+            dialog.response = {status: "ready", snapshot: {media: "photo", revision: 1,
+                title: "Harbor", description: "", capture: null, place: "Town", claims: [
+                    claim("party", "taken_during", "event", "Party"), claim("lamp", "depicts", "thing", "Lamp", true),
+                    claim("orsay", "depicts", "thing", "Orsay"), claim("cafe", "taken_at", "place", "Harbor Cafe"),
+                    Object.assign(claim("paris", "located_in", "place", "Paris"), {subject: "Orsay"})]}}
+            const predicate = findChild(dialog, "correctionNewPredicate")
+            const subject = findChild(dialog, "correctionNewSubject")
+            const value = findChild(dialog, "correctionNewValue")
+            verify(!!subject, "Object exists")
+            const choose = kind => {
+                predicate.currentIndex = predicate.model.findIndex(entry => entry.type?.predicate === kind)
+                predicate.activated(predicate.currentIndex)
+            }
+            const options = () => subject.model.map(entry => entry.value)
+            choose("depicts")
+            compare(subject.visible, false)
+            choose("took_place_at")
+            compare(options(), ["Party"])
+            choose("made_by")
+            compare(subject.visible, true)
+            compare(options(), ["Orsay"])
+            value.text = "Gae Aulenti"
+            value.textEdited()
+            compare(dialog.allChanges[0].Add, {predicate: "made_by", kind: "thing", value: "Gae Aulenti", subject: "entity-orsay"})
+            compare(dialog.validDraft, true)
+            choose("located_in")
+            compare(options(), ["Orsay", "Harbor Cafe"])
+            subject.currentIndex = 1
+            subject.activated(1)
+            compare(dialog.allChanges[0].Add.subject, "entity-cafe")
+            compare(findChild(dialog.contentItem, "correctionClaim-paris").text, "Orsay · Located in · Paris")
+
+            // Without anything to link, there is nothing to save.
+            dialog.response = {status: "loading"}
+            dialog.response = {status: "ready", snapshot: {media: "photo", revision: 1,
+                title: "Harbor", description: "", capture: null, place: "Town", claims: []}}
+            choose("made_by")
+            value.text = "Nintendo"
+            value.textEdited()
+            compare(dialog.validDraft, false)
+        }
+
         function test_merge_requires_choice() {
             const dialog = createTemporaryObject(picker, host)
             verify(!!dialog, "Component exists")

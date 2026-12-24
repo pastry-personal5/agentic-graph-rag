@@ -90,6 +90,7 @@ impl Browse {
                 endpoints,
                 claim: None,
                 items: EvidenceItems::Citations(vec![]),
+                web: vec![],
                 next: None,
                 revision,
             }));
@@ -159,11 +160,26 @@ impl Browse {
             }
             _ => (EvidenceItems::Citations(vec![]), None),
         };
+        let web = match id {
+            RelationId::Claim(id) if group == EvidenceGroup::Citations && cursor.is_none() => {
+                let rows = self.query(
+                    &format!(
+                        "MATCH (c:AGRClaim {{id: $id}}) RETURN COLLECT {{ {} }} AS result",
+                        crate::web::CITED
+                    ),
+                    json!({"id": id}),
+                )?;
+                rows.first()
+                    .map_or(Ok(vec![]), |row| crate::web::cited(&row[0]))?
+            }
+            _ => vec![],
+        };
         Ok(Some(EvidencePage {
             relationship,
             endpoints,
             claim,
             items,
+            web,
             next: after.map(|after| EvidenceCursor {
                 relation: id.clone(),
                 group,

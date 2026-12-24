@@ -65,6 +65,8 @@ pub struct Claim {
     pub rejected: bool,
     /// An undo brought this value back.
     pub restored: bool,
+    /// What an event, place or maker link is about.
+    pub subject: Option<String>,
     pub entity: Option<String>,
     pub entity_revision: u64,
     pub shared: bool,
@@ -85,6 +87,17 @@ pub fn claim_value(predicate: &str, kind: &str, value: &str) -> bool {
         && text(value, 120, false)
         && (kind != "date"
             || (value.len() == 10 && quicktime_capture(value).1.as_deref() == Some(value)))
+}
+
+/// The findings, as predicate and kind, that a link can be about. Empty when
+/// the predicate describes the item itself.
+pub fn subjects(predicate: &str) -> &'static [(&'static str, &'static str)] {
+    match predicate {
+        "took_place_at" => &[("taken_during", "event")],
+        "located_in" => &[("depicts", "thing"), ("taken_at", "place")],
+        "made_by" => &[("depicts", "thing")],
+        _ => &[],
+    }
 }
 
 /// Returns the indexed instant, if comparable, and the original local precision.
