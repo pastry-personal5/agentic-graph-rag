@@ -43,7 +43,8 @@ const BLOCK: usize = 1 << 20;
 pub(super) struct BlockFile {
     file: Arc<File>,
     length: u64,
-    blocks: Arc<[Digest]>,
+    /// Absent when the caller checks what it reads itself.
+    blocks: Option<Arc<[Digest]>>,
     pub(super) state: PartState,
     position: u64,
     loaded: Option<usize>,
@@ -53,7 +54,25 @@ pub(super) struct BlockFile {
 
 impl BlockFile {
     pub(super) fn inventory_bytes(&self) -> usize {
-        self.blocks.len() * size_of::<Digest>()
+        self.blocks.as_ref().map_or(0, |blocks| blocks.len()) * size_of::<Digest>()
+    }
+
+    /// Open a part without reading it whole first.
+    pub(super) fn unchecked(file: File, cancel: &Cancel) -> Result<Self, Interruption> {
+        let length = file
+            .metadata()
+            .map_err(|_| Interruption::SourceUnavailable)?
+            .len();
+        Ok(Self {
+            file: Arc::new(file),
+            length,
+            blocks: None,
+            state: PartState::default(),
+            position: 0,
+            loaded: None,
+            buffer: vec![],
+            cancel: cancel.clone(),
+        })
     }
 
     pub(super) fn scan(file: File, cancel: &Cancel) -> Result<(Digest, Self), Interruption> {
@@ -82,7 +101,7 @@ impl BlockFile {
             Self {
                 file: Arc::new(file),
                 length,
-                blocks: blocks.into(),
+                blocks: Some(blocks.into()),
                 state: PartState::default(),
                 position: 0,
                 loaded: None,
@@ -121,7 +140,12 @@ impl Read for BlockFile {
             let read = read_block(&self.file, &mut self.buffer, (block * BLOCK) as u64)
                 .inspect_err(|_| self.state.unavailable.store(true, Ordering::Relaxed))?;
             self.buffer.truncate(read);
-            if Digest::of(&self.buffer) != self.blocks[block] {
+            let changed = match &self.blocks {
+                Some(blocks) => Digest::of(&self.buffer) != blocks[block],
+                // The file shrank after it was opened.
+                None => self.buffer.len() <= (self.position % BLOCK as u64) as usize,
+            };
+            if changed {
                 self.state.changed.store(true, Ordering::Relaxed);
                 return Err(io::ErrorKind::InvalidData.into());
             }

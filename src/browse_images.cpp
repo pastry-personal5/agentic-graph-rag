@@ -3,6 +3,7 @@
 
 #include <QBuffer>
 #include <QCache>
+#include <QColorSpace>
 #include <QImageReader>
 #include <QMutex>
 #include <QQuickImageProvider>
@@ -64,10 +65,34 @@ public:
         return image;
     }
 };
+
+/// The full-size photo in Activity Details, which was already checked and
+/// limited when it was rendered.
+class ImportPhotos final : public QQuickImageProvider {
+public:
+    ImportPhotos() : QQuickImageProvider(Image, ForceAsynchronousImageLoading) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize&) override {
+        bool valid = false;
+        const auto bytes = agr::import_photo(id.toULongLong(&valid));
+        if (!valid || !size || bytes.empty())
+            return {};
+        auto data = QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::ReadOnly);
+        auto image = QImageReader(&buffer, "jpeg").read();
+        // An original sent unchanged can have a wider color space.
+        if (image.colorSpace().isValid() && image.colorSpace() != QColorSpace(QColorSpace::SRgb))
+            image.convertToColorSpace(QColorSpace(QColorSpace::SRgb), QImage::Format_RGB32);
+        *size = image.size();
+        return image;
+    }
+};
 }
 
 void agr::install_browse_images(QQmlApplicationEngine& engine) {
     engine.addImageProvider(QStringLiteral("browse"), new BrowseImages);
+    engine.addImageProvider(QStringLiteral("import"), new ImportPhotos);
 }
 
 void agr::clear_browse_images() {
@@ -80,6 +105,12 @@ extern "C" qsizetype browse_fixture_image_bytes(const char* id, int side) {
     BrowseImages provider;
     QSize size;
     return provider.requestImage(QString::fromUtf8(id), &size, QSize(side, side)).sizeInBytes();
+}
+
+extern "C" int import_fixture_image_width(const char* id) {
+    ImportPhotos provider;
+    QSize size;
+    return provider.requestImage(QString::fromUtf8(id), &size, {}).width();
 }
 
 extern "C" qsizetype browse_fixture_cache_cost() {

@@ -351,6 +351,8 @@ pub struct ItemRead {
     pub item: ImportItem,
     /// The requests that produced its text, while they are in the log.
     pub requests: Option<TextRequests>,
+    /// Where the import's files are now.
+    pub selection: Option<Selection>,
 }
 
 struct OpenQueue {
@@ -919,7 +921,13 @@ impl Service {
                                         .flatten()
                                 },
                             );
-                            Box::new(ItemRead { item, requests })
+                            let job = queue.store().job(&id).ok().flatten();
+                            let selection = job.and_then(|job| job.payload.export().cloned());
+                            Box::new(ItemRead {
+                                item,
+                                requests,
+                                selection,
+                            })
                         });
                     self.send(Update::ImportItem {
                         epoch,

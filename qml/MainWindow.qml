@@ -1290,6 +1290,7 @@ ScaffoldWindow {
 
     ImportActivityDetails {
         id: activityDetails
+        showOriginals: JSON.parse(root.settingsController?.view ?? "{}").showOriginalPhotos ?? true
         transientParent: root
         controller: root.jobController
         opened: root.openedImport

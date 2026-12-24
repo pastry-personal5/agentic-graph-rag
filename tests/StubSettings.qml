@@ -19,6 +19,15 @@ QtObject {
         return true
     }
 
+    property bool failOriginalPhotos: false
+    function setShowOriginalPhotos(enabled: bool): bool {
+        calls = [...calls, {name: "setShowOriginalPhotos", args: [enabled]}]
+        if (!failOriginalPhotos)
+            state.showOriginalPhotos = enabled
+        publish()
+        return !failOriginalPhotos
+    }
+
     function fresh(): var {
         const tasks = ["photo_description", "video_description",
             "build_triples", "review_triples", "answer"].map(id => ({
@@ -34,7 +43,7 @@ QtObject {
             {value: "omlx", label: "oMLX Chat Completions - Local", homeHint: null, grants: "none",
                 defaultHost: "127.0.0.1", defaultPort: "8196"}
         ]
-        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", parallelRequests: 1, parallelRequestsFailed: false, lookUpCapturePlaces: true,
+        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", parallelRequests: 1, parallelRequestsFailed: false, lookUpCapturePlaces: true, showOriginalPhotos: true,
             types: types, backends: [], tasks: tasks}
     }
 

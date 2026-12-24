@@ -5,8 +5,8 @@ use crate::compose::composed;
 use agr_domain::{
     import::{
         Account, AccountConflictDetails, AttachedSidecar, Digest, Hasher, INVENTORY_VERSION,
-        Interruption, Issue, PartName, Problem, Sidecar, TakeoutFileCounts, associate, check_parts,
-        fingerprint, parse_sidecar,
+        Interruption, Issue, Original, PartName, Problem, Sidecar, TakeoutFileCounts, associate,
+        check_parts, fingerprint, parse_sidecar,
     },
     jobs::{self, Cancel},
 };
@@ -483,6 +483,119 @@ impl Source {
 /// Match the account metadata a folder selection declares, before its
 /// inventory is built. Archives expose no readable account file until they
 /// are opened, so they always pass.
+/// Larger files are not read whole for display.
+const ORIGINAL_BYTES: u64 = 512 << 20;
+
+/// Read one imported file again without checking the rest of its export. Only
+/// bytes with the recorded digest are returned. `parts` remembers which archive
+/// each part was found in, because the library records only part digests.
+pub fn read_original(
+    selection: &Selection,
+    original: &Original,
+    parts: &mut HashMap<String, PathBuf>,
+    limits: &Limits,
+) -> Result<Vec<u8>, Interruption> {
+    if original.bytes > ORIGINAL_BYTES.min(limits.media_bytes) {
+        return Err(Interruption::LimitExceeded);
+    }
+    let result = match selection {
+        Selection::Folder(root) => logical_path(original.path.as_bytes(), limits)
+            .ok_or(Interruption::SourceChanged)
+            .and_then(|path| open_inside(&service_parent(root)?, &path))
+            .and_then(|file| {
+                verified(&mut Stoppable(file, &limits.cancel), original)
+                    .map_err(|_| Interruption::SourceUnavailable)?
+                    .ok_or(Interruption::SourceChanged)
+            }),
+        Selection::Archives(paths) => {
+            // The entry's number within its part follows the part's digest.
+            let (part, ordinal) = original
+                .locator
+                .rsplit_once('/')
+                .and_then(|(part, ordinal)| Some((part, ordinal.parse().ok()?)))
+                .ok_or(Interruption::SourceChanged)?;
+            let mut paths: Vec<_> = paths.iter().take(limits.parts).collect();
+            let known = parts.get(part);
+            paths.sort_by_key(|path| Some(*path) != known);
+            let mut failure = None;
+            let found = paths.into_iter().find_map(|path| {
+                if limits.cancel.is_set() {
+                    return None;
+                }
+                // A missing or damaged part can leave the right one readable.
+                let bytes =
+                    read_entry(path, ordinal, original, limits).unwrap_or_else(|reason| {
+                        failure.get_or_insert(reason);
+                        None
+                    })?;
+                parts.insert(part.to_owned(), path.clone());
+                Some(bytes)
+            });
+            found.ok_or_else(|| failure.unwrap_or(Interruption::SourceChanged))
+        }
+    };
+    if limits.cancel.is_set() {
+        return Err(Interruption::NotRunning);
+    }
+    result
+}
+
+/// The entry at `ordinal`, if it is the recorded file.
+fn read_entry(
+    path: &Path,
+    ordinal: u64,
+    original: &Original,
+    limits: &Limits,
+) -> Result<Option<Vec<u8>>, Interruption> {
+    let file = open_regular(path)?;
+    let mut magic = [0; 2];
+    file.read_at(&mut magic, 0)
+        .map_err(|_| Interruption::SourceUnavailable)?;
+    let mut body = BlockFile::unchecked(file, &limits.cancel)?;
+    let state = body.state.clone();
+    let named = |raw: &[u8]| logical_path(raw, limits).as_deref() == Some(original.path.as_str());
+    if magic == [0x1f, 0x8b] {
+        let mut stream = TarStream::new(body, limits.clone());
+        while let Some(entry) = stream.advance()? {
+            if stream.next > ordinal {
+                return if entry.kind == EntryKind::File && named(&entry.path) {
+                    verified(&mut stream, original).map_err(|_| state.fault())
+                } else {
+                    Ok(None)
+                };
+            }
+        }
+        return Ok(None);
+    }
+    let damaged = |_| state.fault();
+    let mut archive = ZipIterable::try_new(body.clone(), Config::default()).map_err(damaged)?;
+    let entries = archive.files().map_err(damaged)?;
+    let Some(entry) = usize::try_from(ordinal)
+        .ok()
+        .filter(|ordinal| *ordinal < limits.entries)
+        .and_then(|ordinal| entries.nth(ordinal))
+    else {
+        return Ok(None);
+    };
+    let entry = OwnedZipFileEntry::from(entry.map_err(damaged)?);
+    if entry.is_dir() || !named(entry.name_raw()) {
+        return Ok(None);
+    }
+    let mut reader = entry
+        .as_ref()
+        .with_reader(&mut body, ZipReadOptions::new())
+        .map_err(|_| state.fault())?;
+    verified(&mut reader, original).map_err(|_| state.fault())
+}
+
+/// The bytes, unless they are not the recorded ones.
+fn verified(reader: &mut dyn Read, original: &Original) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = vec![];
+    // One extra byte shows a file that grew.
+    reader.take(original.bytes + 1).read_to_end(&mut bytes)?;
+    Ok((Digest::of(&bytes) == original.digest).then_some(bytes))
+}
+
 pub fn check_account_files(
     selection: &Selection,
     expected: &Account,

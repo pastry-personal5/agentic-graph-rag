@@ -100,6 +100,17 @@ Item {
             compare(lastCall().name, "setLookUpCapturePlaces")
             compare(lastCall().args, [false])
             verify(!lookup.checked)
+            const originals = named("showOriginalPhotos")
+            verify(originals.checked)
+            mouseClick(originals)
+            compare(lastCall().name, "setShowOriginalPhotos")
+            compare(lastCall().args, [false])
+            tryCompare(originals, "checked", false)
+            stub.failOriginalPhotos = true
+            mouseClick(originals)
+            compare(lastCall().args, [true])
+            verify(!originals.checked, "a failed save keeps the saved value")
+            stub.failOriginalPhotos = false
             compare(named("geoapifyCredits").text, "Geoapify usage is unavailable.")
             stub.usage = {available: 0, next: Date.now() + 60000, providerRetryUnknown: false}
             tryVerify(() => named("geoapifyCredits").text.startsWith("0 of 3,000 credits available"))

@@ -37,6 +37,36 @@ ColumnLayout {
             checked = Qt.binding(() => root.view.lookUpCapturePlaces ?? true)
     }
 
+    Switch {
+        id: originals
+        objectName: "showOriginalPhotos"
+        text: qsTr("Show original photos in Activity Details")
+        enabled: root.controller !== null && root.view.file !== "busy" && root.view.file !== "newer"
+        checked: root.view.showOriginalPhotos ?? true
+        onToggled: if (!root.controller.setShowOriginalPhotos(checked))
+            checked = Qt.binding(() => root.view.showOriginalPhotos ?? true)
+
+        indicator: Rectangle {
+            x: originals.leftPadding
+            y: (originals.height - height) / 2
+            implicitWidth: 34
+            implicitHeight: 20
+            radius: 10
+            color: originals.checked ? originals.palette.accent : originals.palette.button
+            border.width: originals.visualFocus ? 2 : 1
+            border.color: originals.checked || originals.visualFocus ? originals.palette.accent : originals.palette.placeholderText
+
+            Rectangle {
+                x: originals.visualPosition * (parent.width - width - 6) + 3
+                anchors.verticalCenter: parent.verticalCenter
+                width: 14
+                height: 14
+                radius: 7
+                color: originals.checked ? "#201638" : originals.palette.placeholderText
+            }
+        }
+    }
+
     Label {
         Layout.topMargin: 12
         text: qsTr("Geoapify usage")

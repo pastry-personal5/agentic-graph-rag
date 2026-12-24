@@ -23,7 +23,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 | Category | Controls in the settings pane |
 |----------|------------------------------|
-| **Import** | **Look up capture places**, followed by **Geoapify usage** and the next eligible lookup time. |
+| **Import** | **Look up capture places** and **Show original photos in Activity Details**, followed by **Geoapify usage** and the next eligible lookup time. |
 | **AI Task** | **Default call limit**, **Task assignments**, and **Copy task assignment**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
 | **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
 | **Web search** | Placeholder for independent text and visual provider controls in [P2-M21](phase-2/phase-2.md#p2-m21--web-research). |
@@ -31,7 +31,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 
 ## Import settings layout
 
-**Look up capture places** defaults to on. A new Takeout job saves the setting and uses it again on resume. Below it, **Geoapify usage** shows the app’s available credits out of 3,000 as a rolling 24-hour estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](archive/phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
+**Look up capture places** defaults to on. A new Takeout job saves the setting and uses it again on resume. **Show original photos in Activity Details** also defaults to on and applies to an open window at once. Below them, **Geoapify usage** shows the app’s available credits out of 3,000 as a rolling 24-hour estimate and the next eligible lookup time when waiting and known. **View usage in Geoapify** opens MyProjects in the system browser. Use a text status when the retry time is unavailable. [P1-M34 quota display](archive/phase-1/milestone-34-photo-capture-place-architecture.md#quota-display)
 
 ## AI backends layout
 

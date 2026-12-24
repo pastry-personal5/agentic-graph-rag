@@ -87,6 +87,8 @@ pub struct Preferences {
     /// AI requests a job sends at once.
     pub parallel_requests: u32,
     pub look_up_capture_places: bool,
+    /// Activity Details shows photos at full size.
+    pub show_original_photos: bool,
 }
 
 impl Default for Preferences {
@@ -98,6 +100,7 @@ impl Default for Preferences {
             throttle: Throttle::Off,
             parallel_requests: 1,
             look_up_capture_places: true,
+            show_original_photos: true,
         }
     }
 }
@@ -254,6 +257,10 @@ impl Preferences {
                 None => 1,
             },
             look_up_capture_places: match value.get("look_up_capture_places") {
+                Some(value) => value.as_bool()?,
+                None => true,
+            },
+            show_original_photos: match value.get("show_original_photos") {
                 Some(value) => value.as_bool()?,
                 None => true,
             },

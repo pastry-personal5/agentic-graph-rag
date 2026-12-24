@@ -11,6 +11,8 @@ mod exchange_cli;
 #[cfg(target_os = "macos")]
 mod graph_controller;
 #[cfg(target_os = "macos")]
+mod import_photos;
+#[cfg(target_os = "macos")]
 mod job_controller;
 #[cfg(target_os = "macos")]
 mod job_worker;

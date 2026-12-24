@@ -64,6 +64,8 @@ DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
     "ALTER TABLE assignments ADD COLUMN effort_explicit INTEGER NOT NULL DEFAULT 0 CHECK (effort_explicit IN (0, 1));",
     "ALTER TABLE settings ADD COLUMN parallel_requests INTEGER NOT NULL DEFAULT 1
         CHECK (parallel_requests BETWEEN 1 AND 4);",
+    "ALTER TABLE settings ADD COLUMN show_original_photos INTEGER NOT NULL DEFAULT 1
+        CHECK (show_original_photos IN (0, 1));",
 ];
 
 /// What the app found in `preferences.sqlite3`.
@@ -183,15 +185,16 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
     }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     migrate(&transaction, migrations)?;
-    let (call_limit, throttle, look_up_capture_places, parallel_requests): (
+    let (call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos): (
         i64,
         String,
         bool,
         i64,
+        bool,
     ) = transaction.query_row(
-        "SELECT call_limit, throttle, look_up_capture_places, parallel_requests FROM settings",
+        "SELECT call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos FROM settings",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
     let backends = transaction
         .prepare(
@@ -229,7 +232,7 @@ fn read(path: &Path, migrations: &[&str]) -> Result<Preferences, FileState> {
     transaction.commit()?;
     let value = json!({"call_limit": call_limit, "throttle": throttle, "backends": backends,
         "assignments": assignments, "look_up_capture_places": look_up_capture_places,
-        "parallel_requests": parallel_requests});
+        "parallel_requests": parallel_requests, "show_original_photos": show_original_photos});
     Preferences::from_value(&value).ok_or(FileState::Unreadable)
 }
 
@@ -241,8 +244,8 @@ fn write(path: &Path, preferences: &Preferences, migrations: &[&str]) -> Result<
     transaction
         .execute_batch("DELETE FROM settings; DELETE FROM backends; DELETE FROM assignments;")?;
     transaction.execute(
-        "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests) VALUES (1, ?1, ?2, ?3, ?4)",
-        params![preferences.call_limit, preferences.throttle.code(), preferences.look_up_capture_places, preferences.parallel_requests],
+        "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+        params![preferences.call_limit, preferences.throttle.code(), preferences.look_up_capture_places, preferences.parallel_requests, preferences.show_original_photos],
     )?;
     for (position, backend) in preferences.backends.iter().enumerate() {
         transaction.execute(
@@ -321,8 +324,8 @@ pub fn recent_folders(
     if fresh {
         let defaults = Preferences::default();
         transaction.execute(
-            "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests) VALUES (1, ?1, ?2, ?3, ?4)",
-            params![defaults.call_limit, defaults.throttle.code(), defaults.look_up_capture_places, defaults.parallel_requests],
+            "INSERT INTO settings (id, call_limit, throttle, look_up_capture_places, parallel_requests, show_original_photos) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+            params![defaults.call_limit, defaults.throttle.code(), defaults.look_up_capture_places, defaults.parallel_requests, defaults.show_original_photos],
         )?;
     }
     match change {
@@ -369,6 +372,7 @@ mod tests {
             throttle: agr_domain::ai::Throttle::Auto,
             look_up_capture_places: false,
             parallel_requests: 3,
+            show_original_photos: false,
             ..Preferences::default()
         };
         preferences.put_backend(Backend {
@@ -559,7 +563,8 @@ mod tests {
         sql(
             &path,
             "ALTER TABLE assignments DROP COLUMN effort_explicit;
-             ALTER TABLE settings DROP COLUMN parallel_requests; PRAGMA user_version = 6;",
+             ALTER TABLE settings DROP COLUMN parallel_requests;
+             ALTER TABLE settings DROP COLUMN show_original_photos; PRAGMA user_version = 6;",
         );
         let mut migrated = read(&path, MIGRATIONS).unwrap();
         let profile = candidate(&migrated, Task::PhotoDescription).unwrap();
@@ -613,6 +618,7 @@ mod tests {
              ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN parallel_requests;
+             ALTER TABLE settings DROP COLUMN show_original_photos;
              ALTER TABLE settings DROP COLUMN throttle;
              INSERT INTO backends VALUES (5, 'q', 'qwen', 'qwen_acp', 1, '/q', '', 0, 1, 1);
              INSERT INTO assignments VALUES ('review_triples', 'q', 'qwen3.6:35b-a3b', 'high');
@@ -625,6 +631,7 @@ mod tests {
         expected.throttle = agr_domain::ai::Throttle::Off;
         expected.look_up_capture_places = true;
         expected.parallel_requests = 1;
+        expected.show_original_photos = true;
         expected.assignments.insert(
             Task::ReviewTriples,
             agr_domain::ai::Assignment {
@@ -652,6 +659,7 @@ mod tests {
              ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN parallel_requests;
+             ALTER TABLE settings DROP COLUMN show_original_photos;
              UPDATE assignments SET task = 'photo_title' WHERE task = 'photo_description';
              INSERT INTO assignments VALUES ('video_title', 'a', 'x', NULL);
              INSERT INTO assignments VALUES ('video_description', 'o', 'y', NULL);
@@ -663,6 +671,7 @@ mod tests {
         }
         expected.look_up_capture_places = true;
         expected.parallel_requests = 1;
+        expected.show_original_photos = true;
         expected.assignments.insert(
             Task::VideoDescription,
             agr_domain::ai::Assignment {

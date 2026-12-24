@@ -149,6 +149,9 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "setLookUpCapturePlaces"]
         fn set_look_up_capture_places(self: Pin<&mut SettingsController>, enabled: bool) -> bool;
+        #[qinvokable]
+        #[cxx_name = "setShowOriginalPhotos"]
+        fn set_show_original_photos(self: Pin<&mut SettingsController>, enabled: bool) -> bool;
 
         /// `auto`, or whole seconds.
         #[qinvokable]
@@ -729,6 +732,15 @@ impl ffi::SettingsController {
         self.view_changed();
         saved
     }
+
+    fn set_show_original_photos(mut self: Pin<&mut Self>, enabled: bool) -> bool {
+        let mut state = self.as_mut().rust_mut();
+        let previous = state.preferences.clone();
+        state.preferences.show_original_photos = enabled;
+        let saved = state.save(previous);
+        self.view_changed();
+        saved
+    }
 }
 
 impl SettingsControllerRust {
@@ -960,6 +972,7 @@ impl SettingsControllerRust {
             }),
             "callLimit": limit_text,
             "lookUpCapturePlaces": self.preferences.look_up_capture_places,
+            "showOriginalPhotos": self.preferences.show_original_photos,
             "callLimitError": limit_error,
             "throttle": throttle_text,
             "throttleError": throttle_error,

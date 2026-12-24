@@ -41,8 +41,8 @@ pub use jobs::Jobs;
 pub use previews::{FramePreview, MissingPreviews};
 pub use review::{CHANGES_PAGE, Check as ReviewCheck, Undone};
 pub use updates::{UpdateWriter, ViewerIssue};
-pub use writable::Staged;
 pub use writable::Writable;
+pub use writable::{Staged, stage};
 
 pub use native::new_id;
 

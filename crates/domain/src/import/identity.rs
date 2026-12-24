@@ -2,12 +2,33 @@ use super::Interruption;
 use sha2::{Digest as _, Sha256};
 use std::{collections::BTreeSet, fmt};
 
+/// An imported file as the library recorded it, enough to find it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Original {
+    pub path: String,
+    pub locator: String,
+    pub bytes: u64,
+    pub digest: Digest,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Digest(pub [u8; 32]);
 
 impl Digest {
     pub fn of(bytes: &[u8]) -> Self {
         Self(Sha256::digest(bytes).into())
+    }
+
+    /// Reads the text form that `Display` writes.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut digest = [0; 32];
+        if text.len() != 64 || !text.is_ascii() {
+            return None;
+        }
+        for (index, byte) in digest.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
+        }
+        Some(Self(digest))
     }
 }
 

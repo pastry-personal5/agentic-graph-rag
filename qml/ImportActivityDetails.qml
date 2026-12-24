@@ -19,6 +19,9 @@ ScaffoldWindow {
     readonly property var requests: item.requests ?? null
     readonly property string itemId: saved?.id ?? photo?.id ?? ""
     readonly property bool video: photo?.kind === "video"
+    /// Off limits the photo to the size that Describe uses.
+    property bool showOriginals: true
+    readonly property var original: item.original ?? null
     /// The sizes the owner chose. A smaller window limits only the sizes in use.
     property real textHeight: 180
     property real columnWidth: 320
@@ -34,6 +37,13 @@ ScaffoldWindow {
         }
         raise()
         requestActivate()
+    }
+
+    /// The export is read only for the size in use.
+    function loadPhoto(): void {
+        if (visible && photo && !video)
+            controller.loadImportPhoto(viewer.zoomed ? 0
+                : Math.ceil(Math.max(viewer.width, viewer.height) * Screen.devicePixelRatio), showOriginals)
     }
 
     function recorded(value: var, format: string): string {
@@ -56,7 +66,13 @@ ScaffoldWindow {
     minimumWidth: 900
     minimumHeight: 640
     onClosing: controller?.closeImportItem()
+    onItemChanged: Qt.callLater(loadPhoto)
+    onShowOriginalsChanged: {
+        viewer.fit()
+        Qt.callLater(loadPhoto)
+    }
     onItemIdChanged: {
+        viewer.fit()
         reading.contentY = 0
         const column = cards.contentItem as Flickable
         if (column)
@@ -160,6 +176,7 @@ ScaffoldWindow {
                     objectName: "activityPreview"
                     anchors.fill: parent
                     anchors.margins: 8
+                    visible: !viewer.ready
                     source: root.photo?.image ?? ""
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
@@ -167,9 +184,21 @@ ScaffoldWindow {
                     Accessible.role: Accessible.Graphic
                     Accessible.name: root.video ? qsTr("Video poster image") : qsTr("Photo")
                 }
+                PhotoViewer {
+                    id: viewer
+                    objectName: "activityPhoto"
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    photo: root.original
+                    onZoomedIn: {
+                        root.controller.pauseImportItem()
+                        root.loadPhoto()
+                    }
+                    onSizeSettled: root.loadPhoto()
+                }
                 Label {
                     anchors.centerIn: parent
-                    visible: preview.status !== Image.Ready
+                    visible: preview.visible && preview.status !== Image.Ready
                     text: !root.photo ? qsTr("No photo processed yet")
                         : preview.status === Image.Loading ? qsTr("Loading preview…") : qsTr("Preview unavailable")
                 }
@@ -178,7 +207,7 @@ ScaffoldWindow {
                     anchors.left: parent.left
                     anchors.bottom: parent.bottom
                     anchors.margins: 14
-                    visible: preview.status === Image.Ready
+                    visible: preview.visible && preview.status === Image.Ready
                     padding: 5
                     text: root.video ? qsTr("Poster image") : qsTr("Preview")
                     font.pixelSize: 12

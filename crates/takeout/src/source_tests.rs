@@ -816,3 +816,145 @@ fn counts_takeout_file_entries_before_decoding() {
         assert_eq!(source.file_counts(), expected);
     }
 }
+
+fn recorded(source: &Source) -> Vec<Original> {
+    let media = source.work.iter().filter_map(|work| match &work.item {
+        Item::Media { digest, .. } => Some(Original {
+            path: work.path.clone(),
+            locator: work.locator.clone(),
+            bytes: work.bytes,
+            digest: *digest,
+        }),
+        _ => None,
+    });
+    media.collect()
+}
+
+#[test]
+fn one_original_is_read_from_every_kind_of_export() {
+    let root = TempDirectory::new();
+    let files = sample();
+    let folder = root.0.join("folder");
+    write_folder(&folder, &files);
+    let zips = write_parts(&root.0, "zip", &files, 3, write_zip);
+    let tgzs = write_parts(&root.0, "tgz", &files, 3, write_tgz);
+    let limits = Limits::default();
+    let mut parts = HashMap::new();
+    for selection in [
+        Selection::Folder(folder.clone()),
+        Selection::Archives(zips.clone()),
+        Selection::Archives(tgzs.clone()),
+    ] {
+        let originals = recorded(&open(selection.clone()).unwrap());
+        assert_eq!(originals.len(), 3);
+        for original in &originals {
+            let expected = &files.iter().find(|file| file.0 == original.path).unwrap().1;
+            let read = read_original(&selection, original, &mut parts, &limits);
+            assert_eq!(read.as_ref(), Ok(expected), "{selection:?}");
+            let other = Original {
+                digest: Digest::of(b"other"),
+                ..original.clone()
+            };
+            let read = read_original(&selection, &other, &mut parts, &limits);
+            assert_eq!(read, Err(Interruption::SourceChanged));
+            let outside = Original {
+                path: format!("Takeout/../{}", original.path),
+                ..original.clone()
+            };
+            let read = read_original(&selection, &outside, &mut parts, &limits);
+            assert_eq!(read, Err(Interruption::SourceChanged));
+        }
+        let stopped = Limits::default();
+        stopped.cancel.set();
+        let read = read_original(&selection, &originals[0], &mut parts, &stopped);
+        assert_eq!(read, Err(Interruption::NotRunning));
+        let large = Original {
+            bytes: ORIGINAL_BYTES + 1,
+            ..originals[0].clone()
+        };
+        let read = read_original(&selection, &large, &mut parts, &limits);
+        assert_eq!(read, Err(Interruption::LimitExceeded));
+    }
+    // Each archive's digest leads to its file.
+    assert_eq!(parts.len(), zips.len() + tgzs.len());
+    // Without one part, the photos in the others can still be read.
+    for paths in [zips, tgzs] {
+        let selection = Selection::Archives(paths.clone());
+        let originals = recorded(&open(selection.clone()).unwrap());
+        fs::remove_file(&paths[0]).unwrap();
+        let read: Vec<_> = originals
+            .iter()
+            .map(|original| read_original(&selection, original, &mut parts, &limits))
+            .collect();
+        assert!(read.iter().any(|read| read.is_ok()));
+        assert!(read.contains(&Err(Interruption::SourceUnavailable)));
+    }
+    let selection = Selection::Folder(folder.clone());
+    let originals = recorded(&open(selection.clone()).unwrap());
+    let path = folder.join(&originals[0].path);
+    fs::remove_file(&path).unwrap();
+    let mut read = |original| read_original(&selection, original, &mut parts, &limits);
+    assert_eq!(read(&originals[0]), Err(Interruption::SourceUnavailable));
+    symlink(folder.join(&originals[1].path), &path).unwrap();
+    assert_eq!(read(&originals[0]), Err(Interruption::SourceChanged));
+}
+
+/// Run by hand: `cargo test -p agr-takeout --release one_original_from_a_large -- --ignored --nocapture`.
+#[test]
+#[ignore = "writes 1 GB of synthetic archives"]
+fn one_original_from_a_large_tgz_export() {
+    let root = TempDirectory::new();
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    // Compresses by a few percent, as photos do, so every byte is decoded.
+    let mut photo = |bytes: usize| -> Vec<u8> {
+        std::iter::repeat_with(|| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let byte = (state >> 32) as u8;
+            if state.is_multiple_of(6) {
+                byte & 0x0f
+            } else {
+                byte
+            }
+        })
+        .take(bytes)
+        .collect()
+    };
+    let paths: Vec<_> = (1..=4)
+        .map(|part| {
+            let files: Files = (0..64)
+                .map(|i| (format!("{ENGLISH}/{part}-{i}.jpg"), photo(4 << 20)))
+                .collect();
+            let path = root.0.join(format!("{PART}{part:03}.tgz"));
+            write_tgz(&path, &files);
+            let last = files.into_iter().last().unwrap();
+            (path, last)
+        })
+        .collect();
+    let (last_path, bytes) = paths[3].1.clone();
+    let original = Original {
+        path: last_path,
+        locator: "digest/0/63".into(),
+        bytes: bytes.len() as u64,
+        digest: Digest::of(&bytes),
+    };
+    let size: u64 = paths
+        .iter()
+        .map(|(path, _)| fs::metadata(path).unwrap().len())
+        .sum();
+    let mut parts = HashMap::new();
+    let selection = Selection::Archives(paths.iter().map(|(path, _)| path.clone()).collect());
+    let mut time = || {
+        let began = std::time::Instant::now();
+        let read = read_original(&selection, &original, &mut parts, &Limits::default());
+        assert!(read == Ok(bytes.clone()));
+        began.elapsed()
+    };
+    println!(
+        "last photo of {} MB in 4 parts: first read {:?}, once its part is known {:?}",
+        size >> 20,
+        time(),
+        time()
+    );
+}

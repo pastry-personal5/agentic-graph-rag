@@ -26,9 +26,11 @@ mod ffi {
         fn browse_thumbnail_max_side() -> i32;
         fn browse_thumbnail_registered(epoch: u64, version: &str) -> bool;
         fn browse_thumbnail(epoch: u64, version: &str) -> Vec<u8>;
+        fn import_photo(id: u64) -> Vec<u8>;
     }
 }
 
+use crate::import_photos::image_bytes as import_photo;
 pub use ffi::install_browse_images;
 
 struct Assets {
@@ -116,7 +118,19 @@ pub(crate) fn verify_provider() {
     unsafe extern "C" {
         fn browse_fixture_image_bytes(id: *const std::ffi::c_char, side: i32) -> isize;
         fn browse_fixture_cache_cost() -> isize;
+        fn import_fixture_image_width(id: *const std::ffi::c_char) -> i32;
     }
+
+    let photo = crate::import_photos::Image::new(OFFSET_JPEG.to_vec(), [1, 1]);
+    let id = photo.source().replace("image://import/", "");
+    let width = |id: &str| {
+        let id = CString::new(id).unwrap();
+        // The fixture reads the NUL-terminated ID before returning.
+        unsafe { import_fixture_image_width(id.as_ptr()) }
+    };
+    assert!(width(&id) > 0);
+    drop(photo);
+    assert_eq!((width(&id), width("x")), (0, 0));
 
     let root = TempDirectory::new();
     let store = |bytes: &[u8]| {

@@ -272,6 +272,22 @@ fn render_original(
     render_photo(path, formats, capacity, PHOTO_SIDE, max_pixels, accept)
 }
 
+/// Allows a photo of the most pixels to be encoded without shrinking it.
+const DISPLAY_BYTES: usize = 128 << 20;
+
+/// Render a photo upright for the screen, as a JPEG with at most `max_side`
+/// pixels on its longest side.
+pub fn render_display(path: &Path, max_side: usize) -> Option<PreparedPhoto> {
+    render_photo(
+        path,
+        &[PhotoFormat::Jpeg],
+        DISPLAY_BYTES,
+        max_side,
+        OMLX_MAX_PIXELS,
+        &|_, bytes| Some(bytes),
+    )
+}
+
 fn render_photo(
     path: &Path,
     formats: &[PhotoFormat],

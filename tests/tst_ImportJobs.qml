@@ -151,6 +151,60 @@ Item {
             jobs.importItem = JSON.stringify(Object.assign({}, item, {requests: Object.assign({}, item.requests, {conversion: {needed: false}})}));
             compare(value("activityConversion"), "Not needed");
 
+            // The photo opens fitted, and zooms to actual size and back.
+            const image = Qt.resolvedUrl("../qml/preview/harbor.jpg").toString();
+            const withOriginal = Object.assign({}, item, {original: {source: image, width: 4000, height: 3000}});
+            const loads = () => jobs.calls.filter(call => call.startsWith("loadImportPhoto"));
+            jobs.importItem = JSON.stringify(withOriginal);
+            const viewer = find("activityPhoto");
+            tryCompare(viewer, "ready", true);
+            compare(find("activityPreview").visible, false);
+            compare(find("activityPreviewLabel").visible, false);
+            const shown = find("photoImage");
+            verify(shown.width <= viewer.width && shown.height <= viewer.height, "fitted");
+            tryVerify(() => loads().length > 0 && !loads()[loads().length - 1].startsWith("loadImportPhoto 0 "));
+            const pauses = paused();
+            // QtTest spaces its clicks too far apart for a double tap, so call its handler.
+            viewer.toggle(viewer.width / 2, viewer.height / 2);
+            tryCompare(viewer, "zoomed", true);
+            compare(paused(), pauses + 1);
+            compare(loads()[loads().length - 1], "loadImportPhoto 0 true");
+            compare(shown.width, 4000 / viewer.Screen.devicePixelRatio);
+            // Every edge can be reached.
+            viewer.contentX = viewer.contentWidth - viewer.width;
+            viewer.contentY = viewer.contentHeight - viewer.height;
+            compare(shown.x + shown.width - viewer.contentX, viewer.width);
+            compare(shown.y + shown.height - viewer.contentY, viewer.height);
+            viewer.zoomTo(10, 0, 0);
+            compare(viewer.shownScale, 1);
+            viewer.toggle(5, 5);
+            compare(viewer.zoomed, false);
+            compare(viewer.contentX, 0);
+            viewer.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            tryCompare(viewer, "zoomed", true);
+            // The setting applies to the open window at once.
+            details.showOriginals = false;
+            compare(viewer.zoomed, false);
+            tryVerify(() => loads()[loads().length - 1].endsWith(" false"));
+            details.showOriginals = true;
+            // Another photo shows its preview again, and opens fitted.
+            viewer.toggle(5, 5);
+            jobs.importItem = JSON.stringify(video);
+            compare(viewer.zoomed, false);
+            compare(viewer.visible, false);
+            compare(find("activityPreview").visible, true);
+            const before2 = loads().length;
+            wait(0);
+            compare(loads().length, before2, "a video has no original");
+            // A photo smaller than its area stays at actual size.
+            jobs.importItem = JSON.stringify(Object.assign({}, item, {original: {source: image, width: 100, height: 80}}));
+            tryCompare(viewer, "ready", true);
+            compare(shown.width, 100 / viewer.Screen.devicePixelRatio);
+            viewer.toggle(5, 5);
+            compare(viewer.zoomed, false);
+            jobs.importItem = JSON.stringify(item);
+
             // At the minimum size, nothing is hidden, and the last card can be reached.
             details.width = details.minimumWidth;
             details.height = details.minimumHeight;
@@ -160,8 +214,8 @@ Item {
             find("activityTextDivider").resized(5000);
             find("activityColumnDivider").resized(-5000);
             tryVerify(() => find("activityPhotoArea").width >= 360 && find("activityPhotoArea").height >= 190);
-            verify(text.mapToItem(null, 0, text.height).y <= details.height);
-            verify(cards.mapToItem(null, cards.width, 0).x <= details.width);
+            tryVerify(() => text.mapToItem(null, 0, text.height).y <= details.height);
+            tryVerify(() => cards.mapToItem(null, cards.width, 0).x <= details.width);
             verify(text.width > cards.width + find("activityPhotoArea").width, "the text spans the full width");
             find("activityTextDivider").resized(0);
             find("activityColumnDivider").resized(0);

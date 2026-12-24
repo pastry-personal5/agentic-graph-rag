@@ -4,7 +4,7 @@ mod identity;
 mod metadata;
 mod sidecar;
 
-pub use identity::{Account, Digest, Hasher, PartName, check_parts, fingerprint};
+pub use identity::{Account, Digest, Hasher, Original, PartName, check_parts, fingerprint};
 pub use metadata::{
     AccountValues, Candidate, Effective, Observation, Origin, Place, Resolution, Resolver, Summary,
     account_values, exif_time, iso6709, quicktime_capture, quicktime_time,

@@ -1,7 +1,10 @@
 //! One item of an import at a time, for the Activity Details window.
 use super::{Failure, ImportActivity, ImportText};
 use crate::{Writable, browse::Browse};
-use agr_domain::browse::{Details, Located};
+use agr_domain::{
+    browse::{Details, Located},
+    import::{Digest, Original},
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -19,6 +22,8 @@ pub enum Step {
 pub struct ImportItem {
     pub activity: ImportActivity,
     pub details: Option<Details>,
+    /// The photo's file in its export. `None` for a video.
+    pub original: Option<Original>,
     /// How the text was generated. `None` without a text.
     pub origin: Option<TextOrigin>,
     pub previous: bool,
@@ -103,6 +108,7 @@ impl Writable {
         }
         Ok(ImportItem {
             details: self.item_details(&activity)?,
+            original: self.original(&activity)?,
             activity,
             ..ImportItem::default()
         })
@@ -152,6 +158,7 @@ impl Writable {
         };
         Ok(Some(ImportItem {
             details: self.item_details(&activity)?,
+            original: self.original(&activity)?,
             activity,
             origin: Some(TextOrigin {
                 created_ms: row[4].as_u64().ok_or(Failure::Protocol)?,
@@ -161,6 +168,27 @@ impl Writable {
             }),
             previous: false,
             next: false,
+        }))
+    }
+
+    fn original(&self, activity: &ImportActivity) -> Result<Option<Original>, Failure> {
+        let (Some(photo), Some(key)) = (&activity.photo, &activity.source_key) else {
+            return Ok(None);
+        };
+        if photo.kind != "photo" {
+            return Ok(None);
+        }
+        let rows = self.store().select(
+            "MATCH (s:AGRSource {key: $key}) RETURN s.path, s.locator, s.bytes, s.digest",
+            json!({"key": key}),
+        )?;
+        Ok(rows.first().and_then(|row| {
+            Some(Original {
+                path: row[0].as_str()?.to_owned(),
+                locator: row[1].as_str()?.to_owned(),
+                bytes: row[2].as_u64()?,
+                digest: Digest::parse(row[3].as_str()?)?,
+            })
         }))
     }
 
@@ -193,6 +221,8 @@ mod tests {
              WITH i, right('0000000' + toString(i), 7) AS name
              CREATE (m:AGRMedia {{id: 'm' + name, kind: 'photo', filename: name + '.jpg', summary: '{{}}'}})
              WITH i, m, 'job|' + m.id + '|photo_' AS key
+             CREATE (:AGRSource {{key: 'source' + i, path: toString(i) + '.jpg',
+                 locator: 'part/0/' + i, bytes: i, digest: '{}'}})
              CREATE (:AGRTask {{key: key + 'description', job_id: 'job', item: m.id,
                  category: 'photo_description', state: 'done'}})
              CREATE (:AGRGeneratedText {{id: key + 'title', job_id: 'job', text: 'Title ' + i}})-[:AGR_TEXT_OF]->(m)
@@ -200,7 +230,8 @@ mod tests {
                  text: 'Text ' + i, created_ms: i / 2, backend: 'omlx', model: 'model',
                  attempt_id: key + 'description#1', source_key: 'source' + i}})-[:AGR_TEXT_OF]->(m)
              RETURN count(d)",
-            first + count - 1
+            first + count - 1,
+            "ab".repeat(32)
         ));
     }
 
@@ -225,6 +256,15 @@ mod tests {
         assert_eq!(item.activity.source_key.as_deref(), Some("source4"));
         assert_eq!(item.activity.photo.unwrap().position.id, "m0000004");
         assert!(item.details.is_some());
+        let original = item.original.unwrap();
+        assert_eq!(
+            (
+                original.path.as_str(),
+                original.locator.as_str(),
+                original.bytes
+            ),
+            ("4.jpg", "part/0/4", 4)
+        );
         let origin = item.origin.unwrap();
         assert_eq!(origin.attempts, [format!("{}#1", id(4))]);
         assert_eq!(

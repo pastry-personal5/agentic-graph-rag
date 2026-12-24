@@ -76,6 +76,7 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Add shortcut button | Add shortcut | `addShortcutButton` | `add_shortcut_button` | Bitmap plus button immediately left of Reset. Starts recording another shortcut for the action. |
 | Reset shortcut button | Reset to Factory Default | `resetShortcutButton` | `reset_shortcut_button` | Restores the action's full list of factory shortcuts. |
 | Call limit settings | Default call limit | `callLimitSettings` | `call_limit_settings` | Control in AI Task for the default call limit of new jobs. |
+| Original photos switch | Show original photos in Activity Details | `showOriginalPhotos` | — | Shows photos at full size instead of at most 2,180 pixels. On by default. |
 | Capture-place lookup checkbox | Look up capture places | `lookUpCapturePlaces` | — | Sets the lookup policy for new Takeout imports. |
 | Skip capture-place lookup action | Continue without capture places… | `continueWithoutCapturePlacesButton` | `continue_without_capture_places` | Offers to skip the pending and remaining lookups on a stopped Takeout job. |
 

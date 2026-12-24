@@ -2,14 +2,14 @@
 //! decision about jobs.
 
 use crate::{
-    browse_images,
+    browse_images, import_photos,
     job_worker::{Act, Command, DUPLICATE_PAGE, HISTORY_PAGE, ISSUE_PAGE, ItemRead, Update},
 };
 use agr_ai::{exchanges::figures::Conversion, preferences::RecentFolderChange};
 use agr_domain::{
     ai,
     browse::{Duplicates, Position, ThumbnailRef},
-    import::{Account, Interruption},
+    import::{Account, Interruption, Original},
     jobs::{
         Job, Kind, Notice, Payload, Reason, Request, Selection, Snapshot, State, UpdateCheckpoint,
         View,
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     ffi::{CStr, CString, c_char, c_void},
-    path::Path,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::mpsc::Sender,
 };
@@ -244,6 +244,12 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "pauseImportItem"]
         fn pause_import_item(self: Pin<&mut JobController>);
+        /// Load the shown photo from its export. `side` is the longest side in
+        /// pixels, or 0 for actual size. Without `originals`, the size is
+        /// limited to what Describe uses.
+        #[qinvokable]
+        #[cxx_name = "loadImportPhoto"]
+        fn load_import_photo(self: Pin<&mut JobController>, side: i32, originals: bool);
         #[qinvokable]
         #[cxx_name = "closeImportItem"]
         fn close_import_item(self: Pin<&mut JobController>);
@@ -608,6 +614,72 @@ fn activity_json(data: &agr_library::ImportActivity, images: u64) -> Value {
     })
 }
 
+/// The longest side the graphics card can show.
+const TEXTURE_SIDE: usize = 16_384;
+
+/// The photo of the shown item, once it is read from the export.
+#[derive(Default)]
+struct ShownPhoto {
+    of: Option<Original>,
+    originals: bool,
+    /// The largest side asked for. A failed photo is not read again.
+    asked: usize,
+    image: Option<import_photos::Image>,
+    /// Actual size: the longest side of the photo, or its limit.
+    actual: usize,
+    ticket: u64,
+}
+
+impl ShownPhoto {
+    /// Forget the photo and any reply on its way.
+    fn reset(&mut self, of: Option<Original>) {
+        *self = Self {
+            of,
+            ticket: self.ticket + 1,
+            ..Self::default()
+        };
+    }
+
+    /// The side to render, or `None` if a larger or equal one is on its way.
+    fn want(&mut self, side: usize, originals: bool, longest: usize) -> Option<usize> {
+        let original = self.of.clone()?;
+        if self.originals != originals {
+            self.reset(Some(original));
+            self.originals = originals;
+        }
+        let limit = if originals {
+            TEXTURE_SIDE
+        } else {
+            agr_domain::media::DESCRIBE_SIDE
+        };
+        self.actual = longest.min(limit);
+        let side = if side == 0 {
+            self.actual
+        } else {
+            side.min(self.actual)
+        };
+        if side <= self.asked {
+            return None;
+        }
+        self.asked = side;
+        self.ticket += 1;
+        Some(side)
+    }
+
+    fn json(&self) -> Value {
+        let Some(image) = &self.image else {
+            return Value::Null;
+        };
+        let [width, height] = image.dimensions;
+        // Scale the rendered size up to the photo's own.
+        let scale = self.actual as f64 / width.max(height).max(1) as f64;
+        json!({
+            "source": image.source(),
+            "width": (width as f64 * scale).round(), "height": (height as f64 * scale).round(),
+        })
+    }
+}
+
 /// What Activity Details shows. It has its own place in the import, apart from
 /// Recent Activity.
 #[derive(Default)]
@@ -620,6 +692,10 @@ struct ItemView {
     /// The item that was asked for by name.
     asked: Option<String>,
     shown: Option<Box<ItemRead>>,
+    /// The open library's private folder.
+    root: PathBuf,
+    photo: ShownPhoto,
+    loader: Option<import_photos::Loader>,
     images: u64,
     request: u64,
     pending: bool,
@@ -644,6 +720,10 @@ impl ItemView {
     /// Forget the shown item and any reply on its way.
     fn clear(&mut self) {
         self.shown = None;
+        self.photo.reset(None);
+        if let Some(loader) = &self.loader {
+            loader.clear();
+        }
         self.drop_reply();
         self.following = true;
         self.opening = false;
@@ -690,6 +770,13 @@ impl ItemView {
         if text(&read).is_none() {
             self.following = true;
         }
+        if self.photo.of != read.item.original {
+            self.photo.reset(read.item.original.clone());
+            if let Some(loader) = &self.loader {
+                loader.clear();
+            }
+        }
+        self.root = root.to_owned();
         self.shown = Some(read);
     }
 
@@ -703,9 +790,11 @@ impl ItemView {
             origin,
             previous,
             next,
+            original: _,
         } = &read.item;
         let mut value = activity_json(activity, self.images);
         value["following"] = json!(self.following);
+        value["original"] = self.photo.json();
         value["previous"] = json!(previous);
         value["next"] = json!(next);
         value["details"] = details.as_ref().map_or(Value::Null, |details| {
@@ -1205,6 +1294,49 @@ impl ffi::JobController {
             let item = &mut self.as_mut().rust_mut().item;
             item.following = false;
             item.drop_reply();
+            self.import_item_changed();
+        }
+    }
+
+    fn load_import_photo(mut self: Pin<&mut Self>, side: i32, originals: bool) {
+        let receiver = self.qt_thread();
+        let view = &mut self.as_mut().rust_mut().item;
+        let Some(read) = &view.shown else { return };
+        let (Some(original), Some(selection)) = (&read.item.original, &read.selection) else {
+            return;
+        };
+        let dimensions = read
+            .item
+            .details
+            .as_ref()
+            .and_then(|details| details.dimensions);
+        let longest = dimensions.map_or(0, |(width, height)| width.max(height)) as usize;
+        let changed = view.photo.originals != originals && view.photo.image.is_some();
+        if let Some(side) = view.photo.want(side.max(0) as usize, originals, longest) {
+            let ticket = view.photo.ticket;
+            let load = import_photos::Load {
+                root: view.root.clone(),
+                selection: selection.into(),
+                original: original.clone(),
+                side,
+                done: Box::new(move |image| {
+                    let _ = receiver.queue(move |controller| controller.show_photo(ticket, image));
+                }),
+            };
+            view.loader
+                .get_or_insert_with(import_photos::Loader::start)
+                .load(load);
+        }
+        if changed {
+            self.import_item_changed();
+        }
+    }
+
+    fn show_photo(mut self: Pin<&mut Self>, ticket: u64, image: Option<import_photos::Image>) {
+        let photo = &mut self.as_mut().rust_mut().item.photo;
+        // A late photo belongs to an item that is no longer shown.
+        if photo.ticket == ticket && image.is_some() {
+            photo.image = image;
             self.import_item_changed();
         }
     }
@@ -3252,6 +3384,43 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
 
 #[cfg(test)]
 #[test]
+fn activity_details_asks_for_a_photo_once_per_size() {
+    let original = |path: &str| Original {
+        path: path.into(),
+        locator: path.into(),
+        bytes: 1,
+        digest: agr_domain::import::Digest::of(path.as_bytes()),
+    };
+    let mut photo = ShownPhoto::default();
+    assert_eq!(photo.want(0, true, 6000), None, "nothing is shown");
+    photo.reset(Some(original("a")));
+    assert_eq!(photo.want(1200, true, 6000), Some(1200));
+    assert_eq!(photo.want(1000, true, 6000), None);
+    assert_eq!(photo.want(0, true, 6000), Some(6000));
+    assert_eq!(
+        photo.want(9000, true, 6000),
+        None,
+        "never larger than the photo"
+    );
+    photo.image = Some(import_photos::Image::new(vec![1], [3000, 1500]));
+    let size = |photo: &ShownPhoto| {
+        let json = photo.json();
+        (json["width"].as_f64(), json["height"].as_f64())
+    };
+    assert_eq!(size(&photo), (Some(6000.0), Some(3000.0)));
+    // Turned off, the full size is never rendered and the original goes away.
+    let ticket = photo.ticket;
+    let limit = agr_domain::media::DESCRIBE_SIDE;
+    assert_eq!(photo.want(0, false, 6000), Some(limit));
+    assert!(photo.image.is_none() && photo.ticket > ticket);
+    assert_eq!(photo.want(0, true, 6000), Some(6000));
+    photo.reset(Some(original("b")));
+    assert_eq!(photo.want(0, true, 30_000), Some(TEXTURE_SIDE));
+    photo.reset(Some(original("c")));
+    assert_eq!(photo.want(1200, true, 300), Some(300), "a small photo");
+}
+
+#[test]
 fn activity_details_stays_on_a_paused_item() {
     let read = |id: &str, next: bool| {
         Box::new(ItemRead {
@@ -3268,6 +3437,7 @@ fn activity_details_stays_on_a_paused_item() {
                 ..Default::default()
             },
             requests: None,
+            selection: None,
         })
     };
     let at = |id: &str| Some(Step::At(id.into()));

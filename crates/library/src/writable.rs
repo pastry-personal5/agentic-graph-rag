@@ -254,22 +254,8 @@ impl Writable {
         &self.database_id
     }
 
-    /// Create a private temporary file. Its lock marks it as active.
     pub fn stage(&self, extension: &str) -> Result<Staged, Failure> {
-        let path = self
-            .root
-            .join(STAGING)
-            .join(format!("{}.{extension}", native::new_id()?));
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|_| Failure::Storage)?;
-        let staged = Staged { file, path };
-        native::lock(staged.file.as_raw_fd())
-            .then_some(staged)
-            .ok_or(Failure::Storage)
+        stage(&self.root, extension)
     }
 
     /// Remove files left by a stopped process. Active files stay locked.
@@ -378,6 +364,24 @@ fn files(directory: &Path) -> Result<Vec<PathBuf>, Failure> {
                 .collect()
         })
         .map_err(|_| Failure::Storage)
+}
+
+/// Create a private temporary file in a library's folder. Its lock marks it as
+/// active.
+pub fn stage(root: &Path, extension: &str) -> Result<Staged, Failure> {
+    let path = root
+        .join(STAGING)
+        .join(format!("{}.{extension}", native::new_id()?));
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|_| Failure::Storage)?;
+    let staged = Staged { file, path };
+    native::lock(staged.file.as_raw_fd())
+        .then_some(staged)
+        .ok_or(Failure::Storage)
 }
 
 /// A private temporary file that is removed when dropped.
