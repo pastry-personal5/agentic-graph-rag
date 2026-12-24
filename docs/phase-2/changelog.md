@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Finished the remaining P2-M6 checks in the native app and fixed a photo that stayed blurry in **Activity Details** after moving the window to a sharper screen. One run of the native suites, the owner's trackpad and screen checks, and approval remain. [Evidence](milestone-06-import-activity-statistics-overview.md#evidence)
+
 - 2026-12-24 — Finished the P2-M5 fixes, tests and native Settings check. On Ollama, Review now offers only the efforts that its support check accepts. An Analyze reply saved without a connector version is no longer recorded as 5.4.0. The live oMLX and Ask suites pass. The live Codex suite is blocked by the account's weekly usage limit, so the milestone stays open. [Evidence](milestone-05-media-describe-overview.md#evidence)
 
 - 2026-12-24 — Checked the P2-M5 plans against the code. The features were built on 2026-12-23, but the checklist showed nothing as done. The architecture now describes the code, and the checklist separates finished work, with its evidence, from open work. The review found two small defects that are planned but not fixed: on Ollama, Review can offer an effort that its support check rejects, and an Analyze reply saved without a connector version is recorded as 5.4.0. The live runs predate later fixes and must be repeated. [Remaining work](milestone-05-media-describe-overview.md#remaining-work)
