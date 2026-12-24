@@ -50,6 +50,8 @@ Flickable {
     activeFocusOnTab: ready
     onWidthChanged: settle.restart()
     onHeightChanged: settle.restart()
+    // A screen with another scale needs other pixels for the same size.
+    Screen.onDevicePixelRatioChanged: settle.restart()
     ScrollBar.horizontal: ScrollBar {}
     ScrollBar.vertical: ScrollBar {}
 

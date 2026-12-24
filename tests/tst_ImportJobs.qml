@@ -166,6 +166,11 @@ Item {
             const shown = find("photoImage");
             verify(shown.width <= viewer.width && shown.height <= viewer.height, "fitted");
             tryVerify(() => loads().length > 0 && !loads()[loads().length - 1].startsWith("loadImportPhoto 0 "));
+            // Another screen can have another scale, so the size in use is asked for again.
+            wait(350); // A load for the opening size can still be due.
+            const loadsBefore = loads().length;
+            viewer.Screen.devicePixelRatioChanged();
+            tryVerify(() => loads().length > loadsBefore);
             const pauses = paused();
             // QtTest spaces its clicks too far apart for a double tap, so call its handler.
             viewer.toggle(viewer.width / 2, viewer.height / 2);
