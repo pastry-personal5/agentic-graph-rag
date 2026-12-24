@@ -239,6 +239,23 @@ impl Browse {
         self.binding.store().select(&statement, params)
     }
 
+    /// The rows of these items that still exist, in this order.
+    pub(super) fn rows(&self, ids: &[&String]) -> Result<Vec<Row>, Failure> {
+        self.query(
+            &format!(
+                "UNWIND range(0,size($ids)-1) AS position
+                 WITH position, $ids[position] AS media
+                 MATCH (m:AGRMedia {{id:media}})
+                 RETURN {} AS result ORDER BY position",
+                row_fields()
+            ),
+            json!({"ids": ids}),
+        )?
+        .iter()
+        .map(|row| read_row(&row[0]))
+        .collect()
+    }
+
     pub(super) fn guarded(&self, statement: &str, params: &mut Value) -> String {
         params["library"] = json!(self.binding.library_id);
         params["schema"] = json!(SCHEMA_VERSION);

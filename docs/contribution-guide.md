@@ -111,6 +111,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-places` | Scripted Geoapify lookups, quota stop/resume and continuation without places. |
 | `db-browse` | Capture order, account filters, date tree, snapshot isolation and query plans. |
 | `db-graph`, `graph-scale` | Graph projection, filters, provenance, bounded paging, observed account order, and the explicit 100,000-item synthetic Traverse benchmark. |
+| `db-themes`, `themes-scale` | Theme membership, corrections, Review fixes and paging, and the explicit 100,000-item theme benchmark. |
 | `db-search`, `search-scale` | Saved-text matching, ranked paging, and the explicit 100,000-item synthetic Search benchmark. |
 | `db-ask` | Account-scoped matching and citations, scripted Ask investigation, revision refresh, answer reuse and question attempts. |
 

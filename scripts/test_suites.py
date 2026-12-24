@@ -112,6 +112,8 @@ database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/li
 database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
 database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
+database("db-themes", "disposable_neo4j_groups_findings_into_themes disposable_neo4j_themes_follow_corrections disposable_neo4j_themes_follow_review_fixes", "crates/library/src/themes crates/domain/src/themes.rs")
+database("themes-scale", "disposable_neo4j_measures_themes", "", "expensive-db")
 database("search-scale", "disposable_neo4j_measures_photo_search", "", "expensive-db")
 database("db-browse", "disposable_neo4j_browses_capture_time disposable_neo4j_hides_historical_records", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
 database("db-transfers", "disposable_neo4j_matches_transfers disposable_neo4j_records_transfers", "crates/library/src/transfers crates/domain/src/transfers.rs crates/library/src/duplicates.rs")

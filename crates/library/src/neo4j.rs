@@ -1,6 +1,6 @@
 use super::{
     Failure,
-    native::{Password, REQUEST_TIMEOUT, Transport},
+    native::{Password, REQUEST_TIMEOUT, RESPONSE_LIMIT, Transport},
     settings::Target,
 };
 use agr_domain::library::{SCHEMA_VERSION, SERVER_VERSION};
@@ -136,6 +136,22 @@ impl<'a> Store<'a> {
         self.query(&self.target.database, statement, params, timeout)
     }
 
+    /// `select_with_timeout` for a response of at most `limit` bytes. The
+    /// server also stops the statement, which it otherwise finishes after the
+    /// app has stopped waiting.
+    pub(super) fn select_up_to(
+        &self,
+        limit: usize,
+        statement: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Vec<Vec<Value>>, Failure> {
+        let seconds = timeout.as_millis().div_ceil(1000) as u64;
+        let body =
+            json!({"statement": statement, "parameters": params, "maxExecutionTime": seconds});
+        self.send(limit, &self.target.database, statement, &body, timeout)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture_query(&self, statement: &str) -> Result<Vec<Vec<Value>>, Failure> {
         self.read(statement)
@@ -149,10 +165,12 @@ impl<'a> Store<'a> {
         });
         let (status, response) = self
             .transport
-            .post(
-                &self.target.database,
+            .request(
+                c"POST",
+                &format!("/db/{}/query/v2", self.target.database),
                 &request.to_string(),
                 Some(self.password),
+                STATEMENT_TIMEOUT,
             )
             .unwrap();
         let mut response = accepted(status, &response).unwrap();
@@ -170,11 +188,27 @@ impl<'a> Store<'a> {
         parameters: Value,
         timeout: Duration,
     ) -> Result<Vec<Vec<Value>>, Failure> {
-        let body = json!({ "statement": statement, "parameters": parameters }).to_string();
+        let body = json!({ "statement": statement, "parameters": parameters });
+        self.send(RESPONSE_LIMIT, database, statement, &body, timeout)
+    }
+
+    fn send(
+        &self,
+        limit: usize,
+        database: &str,
+        statement: &str,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<Vec<Vec<Value>>, Failure> {
         let path = format!("/db/{database}/query/v2");
-        let (status, response) =
-            self.transport
-                .request(c"POST", &path, &body, Some(self.password), timeout)?;
+        let (status, response) = self.transport.request_up_to(
+            limit,
+            c"POST",
+            &path,
+            &body.to_string(),
+            Some(self.password),
+            timeout,
+        )?;
         #[cfg(feature = "test-support")]
         if std::env::var_os("AGR_FIXTURE_SETTINGS").is_some()
             && let Ok(value) = serde_json::from_slice::<Value>(&response)

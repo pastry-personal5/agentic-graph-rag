@@ -16,33 +16,12 @@ impl Query {
         if input.chars().count() > 256 {
             return Err(TooLong);
         }
-        let mut terms = Vec::new();
-        let mut word = String::new();
-        let mut han = false;
-        let mut finish = |word: &mut String| {
-            if !word.is_empty() {
-                let word = std::mem::take(word);
-                if !terms.contains(&word) {
-                    terms.push(word);
-                }
-            }
-        };
-        for ch in input.chars() {
-            if marks::contains(ch) {
-                if !word.is_empty() {
-                    word.push(ch);
-                }
-            } else if ch.is_alphanumeric() {
-                if is_han(ch) != han {
-                    finish(&mut word);
-                    han = is_han(ch);
-                }
-                word.extend(ch.to_lowercase());
-            } else {
-                finish(&mut word);
+        let mut terms: Vec<String> = Vec::new();
+        for word in words(input) {
+            if !terms.contains(&word) {
+                terms.push(word);
             }
         }
-        finish(&mut word);
         if terms.len() > 16 {
             return Err(TooLong);
         }
@@ -62,50 +41,101 @@ impl Query {
     }
 }
 
+/// The key that groups labels which differ only in letter case, punctuation or
+/// word form. It keeps word order and is never shown.
+pub fn fold(label: &str) -> String {
+    // The last form is the plural. The first is a guessed singular, which
+    // splits pairs such as prize and prizes.
+    let words = words(label);
+    let key: Vec<_> = words.iter().filter_map(|word| forms(word).pop()).collect();
+    key.join(" ")
+}
+
+/// Lowercase words in order. Han text next to other text is a separate word.
+fn words(input: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut han = false;
+    let mut finish = |word: &mut String| {
+        if !word.is_empty() {
+            words.push(std::mem::take(word));
+        }
+    };
+    for ch in input.chars() {
+        if marks::contains(ch) {
+            if !word.is_empty() {
+                word.push(ch);
+            }
+        } else if ch.is_alphanumeric() {
+            if is_han(ch) != han {
+                finish(&mut word);
+                han = is_han(ch);
+            }
+            word.extend(ch.to_lowercase());
+        } else {
+            finish(&mut word);
+        }
+    }
+    finish(&mut word);
+    words
+}
+
 fn is_han(ch: char) -> bool {
     matches!(ch,
         '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{20000}'..='\u{2ffff}' | '\u{30000}'..='\u{3347f}' | '\u{3007}')
 }
 
-const IRREGULAR: &[(&str, &str)] = &[
-    ("woman", "women"),
-    ("man", "men"),
-    ("person", "people"),
-    ("child", "children"),
-    ("foot", "feet"),
-    ("tooth", "teeth"),
-    ("mouse", "mice"),
-    ("goose", "geese"),
-    ("knife", "knives"),
-    ("leaf", "leaves"),
-    ("shelf", "shelves"),
-    ("bus", "buses"),
-    ("photo", "photos"),
-    ("potato", "potatoes"),
-    ("tomato", "tomatoes"),
-    ("movie", "movies"),
-    ("cookie", "cookies"),
-    ("pie", "pies"),
-    ("tie", "ties"),
-    ("shoe", "shoes"),
-    ("lens", "lenses"),
-    ("gas", "gases"),
-    ("canvas", "canvases"),
-    ("status", "statuses"),
-    ("quiz", "quizzes"),
+/// Each group lists the singular first and the preferred plural last.
+const IRREGULAR: &[&[&str]] = &[
+    &["woman", "women"],
+    &["man", "men"],
+    &["person", "people"],
+    &["child", "children"],
+    &["foot", "feet"],
+    &["tooth", "teeth"],
+    &["mouse", "mice"],
+    &["goose", "geese"],
+    &["knife", "knives"],
+    &["leaf", "leaves"],
+    &["shelf", "shelves"],
+    &["bus", "buses"],
+    &["photo", "photos"],
+    &["potato", "potatoes"],
+    &["tomato", "tomatoes"],
+    &["movie", "movies"],
+    &["cookie", "cookies"],
+    &["pie", "pies"],
+    &["tie", "ties"],
+    &["shoe", "shoes"],
+    &["lens", "lenses"],
+    &["gas", "gases"],
+    &["canvas", "canvases"],
+    &["status", "statuses"],
+    &["quiz", "quizzes"],
+    &["wolf", "wolves"],
+    &["hero", "heroes"],
+    &["cactus", "cactuses", "cacti"],
+    &["ski", "skis"],
+    &["scarf", "scarfs", "scarves"],
+    &["volcano", "volcanos", "volcanoes"],
+    &["mango", "mangos", "mangoes"],
+    &["loaf", "loaves"],
+    &["snowman", "snowmen"],
+    &["bookshelf", "bookshelves"],
+    &["tv", "tvs"],
 ];
 const INVARIANT: &[&str] = &["fish", "sheep", "deer", "species", "series", "news"];
 
 fn forms(term: &str) -> Vec<String> {
+    if let Some(group) = IRREGULAR.iter().find(|group| group.contains(&term)) {
+        return group.iter().map(|&word| word.into()).collect();
+    }
     if term.len() < 3
         || !term.bytes().all(|ch| ch.is_ascii_lowercase())
         || INVARIANT.contains(&term)
     {
         return vec![term.into()];
-    }
-    if let Some(&(singular, plural)) = IRREGULAR.iter().find(|&&(a, b)| term == a || term == b) {
-        return vec![singular.into(), plural.into()];
     }
     let mut variants = regular_forms(term);
     // A regular rule must not invent a singular or plural for a word with
@@ -113,7 +143,7 @@ fn forms(term: &str) -> Vec<String> {
     variants.retain(|word| {
         word == term
             || (!INVARIANT.contains(&word.as_str())
-                && !IRREGULAR.iter().any(|&(a, b)| word == a || word == b))
+                && !IRREGULAR.iter().any(|group| group.contains(&word.as_str())))
     });
     variants
 }
@@ -219,9 +249,51 @@ mod tests {
             assert!(forms(a).contains(&b.into()), "{a} → {b}");
             assert!(forms(b).contains(&a.into()), "{b} → {a}");
         }
+        for group in [
+            &["wolf", "wolves"][..],
+            &["hero", "heroes"],
+            &["cactus", "cactuses", "cacti"],
+            &["ski", "skis"],
+            &["scarf", "scarfs", "scarves"],
+            &["volcano", "volcanos", "volcanoes"],
+            &["mango", "mangos", "mangoes"],
+            &["loaf", "loaves"],
+            &["snowman", "snowmen"],
+            &["bookshelf", "bookshelves"],
+            &["tv", "tvs"],
+        ] {
+            for word in group {
+                assert_eq!(forms(word), group, "{word}");
+            }
+        }
         assert_eq!(forms("五粮液"), ["五粮液"]);
         assert_eq!(forms("len"), ["len"]);
         assert_eq!(forms("canva"), ["canva"]);
         assert_eq!(forms("new"), ["new"]);
+    }
+
+    #[test]
+    fn labels_fold_to_one_key_across_case_and_word_forms() {
+        for (a, b) in [
+            ("Garden", "gardens"),
+            ("prize", "prizes"),
+            ("avalanche", "avalanches"),
+            ("axe", "axes"),
+            ("brownie", "brownies"),
+            ("city", "Cities"),
+            ("woman", "women"),
+            ("TV", "TVs"),
+            ("mangos", "mangoes"),
+            ("cacti", "cactuses"),
+            ("tea ceremony", "Tea-Ceremonies"),
+        ] {
+            assert_eq!(fold(a), fold(b), "{a} / {b}");
+        }
+        assert_ne!(fold("house boat"), fold("boat house"));
+        assert_ne!(fold("kayak"), fold("카약"));
+        assert_ne!(fold("new york new york"), fold("new york"));
+        let long = "a b c d e f g h i j k l m n o p q r";
+        assert_eq!(fold(long).split(' ').count(), 18);
+        assert_eq!(fold("— !? 🎉"), "");
     }
 }

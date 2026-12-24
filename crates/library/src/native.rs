@@ -101,6 +101,7 @@ fn password_is_validated_and_terminated_at_construction() {
 }
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_millis(4500);
+pub const RESPONSE_LIMIT: usize = 1024 * 1024;
 
 pub struct Transport {
     target: Target,
@@ -152,13 +153,26 @@ impl Transport {
         password: Option<&Password>,
         timeout: Duration,
     ) -> Result<(u16, Vec<u8>), Failure> {
+        self.request_up_to(RESPONSE_LIMIT, method, path, body, password, timeout)
+    }
+
+    /// `request` for a response of at most `limit` bytes.
+    pub fn request_up_to(
+        &self,
+        limit: usize,
+        method: &CStr,
+        path: &str,
+        body: &str,
+        password: Option<&Password>,
+        timeout: Duration,
+    ) -> Result<(u16, Vec<u8>), Failure> {
         let url = CString::new(format!("{}{path}", self.target.endpoint()))
             .map_err(|_| Failure::Settings)?;
         let body = CString::new(body).map_err(|_| Failure::Protocol)?;
         let address = SocketAddr::from((self.target.host, self.target.port));
         let socket = TcpStream::connect_timeout(&address, Duration::from_secs(2))
             .map_err(|_| Failure::Unavailable)?;
-        let mut response = vec![0; 1024 * 1024];
+        let mut response = vec![0; limit];
         let mut length = 0;
         // Ownership of fd moves to the adapter. It verifies the actual
         // connected peer and writes at most response.len() bytes.

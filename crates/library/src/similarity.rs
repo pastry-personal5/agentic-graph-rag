@@ -458,7 +458,7 @@ impl Writable {
 }
 
 use crate::{
-    browse::{Browse, read_row, row_fields, visible},
+    browse::{Browse, visible},
     neo4j::VectorIndexState,
 };
 pub use agr_domain::similarity::Continuation;
@@ -683,16 +683,7 @@ impl Browse {
         let end = (offset + page_size).min(snapshot.rows.len());
         let ranking = &snapshot.rows[offset..end];
         let ids: Vec<_> = ranking.iter().map(|neighbor| &neighbor.media_id).collect();
-        let rows = self.query(
-            &format!(
-                "UNWIND range(0,size($ids)-1) AS position
-                 WITH position, $ids[position] AS media
-                 MATCH (m:AGRMedia {{id:media}})
-                 RETURN {} AS result ORDER BY position",
-                row_fields()
-            ),
-            json!({"ids":ids}),
-        )?;
+        let rows = self.rows(&ids)?;
         if self.revision()? != revision
             || self.observe_vector_index()? != (index_state, index_epoch)
             || rows.len() != ranking.len()
@@ -700,10 +691,9 @@ impl Browse {
             return Ok(SimilarResult::Restart);
         }
         let rows = rows
-            .iter()
+            .into_iter()
             .zip(ranking)
             .map(|(row, expected)| {
-                let row = read_row(&row[0])?;
                 if row.position.id != expected.media_id {
                     return Err(Failure::Protocol);
                 }

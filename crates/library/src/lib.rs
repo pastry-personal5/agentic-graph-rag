@@ -26,6 +26,7 @@ mod settings;
 pub mod similarity;
 pub mod status;
 mod tasks;
+pub mod themes;
 pub mod transfers;
 mod updates;
 mod viewer_browse;

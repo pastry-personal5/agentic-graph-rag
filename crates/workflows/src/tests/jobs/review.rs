@@ -1412,6 +1412,88 @@ fn disposable_neo4j_undoes_reviews() {
 
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_themes_follow_review_fixes() {
+    let world = World::new();
+    // Two photos of each label, so that a theme shows when one item leaves it.
+    let labels = ["kayak", "canoe", "paddle", "raft", "dog", "pup", "puppy"];
+    let text = labels.map(|label| format!("A {label}.")).join(" ");
+    let found = |labels: &[&str]| {
+        let found = labels
+            .iter()
+            .map(|label| thing(label, &format!("A {label}.")));
+        found.collect::<Vec<_>>()
+    };
+    world.photo("t0", Some(1), &text, found(&labels));
+    world.photo("t1", Some(9), &text, found(&["kayak", "canoe", "paddle"]));
+    world.photo("t2", Some(17), &text, found(&["pup", "puppy"]));
+    world.photo("t3", Some(25), &text, found(&["pup"]));
+    world.photo("t4", None, &text, found(&["puppy"]));
+    world.photo("t5", None, &text, found(&["pup"]));
+    world.analyze("seed", false);
+    // t3 to t5 share the values of t2, so a merge there reaches them.
+    world.fixture.query(
+        "MATCH (:AGRMedia {id: 't2'})<-[:AGR_CLAIM_OF]-()-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c)-[link:AGR_CLAIM_VALUE]->(own {text: v.text})
+         WHERE m.id IN ['t3', 't4', 't5'] AND own <> v
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(v) DELETE link",
+    );
+    let db = world.fixture.browse(1);
+    let themes = || {
+        let list = std::sync::Arc::new(db.themes(&Default::default()).unwrap().unwrap());
+        let themes = list.themes.iter().map(|theme| {
+            let page = db.theme_items(&list, &theme.key, 48).unwrap().unwrap();
+            assert_eq!(page.total as u64, theme.items);
+            let ids: Vec<_> = page.rows.iter().map(|row| &*row.position.id).collect();
+            format!("{}: {}", theme.name, ids.join(" "))
+        });
+        let mut themes: Vec<_> = themes.collect();
+        themes.sort_unstable();
+        themes
+    };
+    let original = [
+        "canoe: t1 t0",
+        "kayak: t1 t0",
+        "paddle: t1 t0",
+        "pup: t3 t2 t0 t5",
+        "puppy: t2 t0 t4",
+    ];
+    assert_eq!(themes(), original);
+
+    script(
+        "t1",
+        [json!({"observation": "A red raft. A dog.",
+            "verdicts": {"kayak": correct("raft", "A red raft"), "canoe": remove("A red raft"),
+                "paddle": {"verdict": "uncertain"}},
+            "additions": [{"predicate": "depicts", "type": "thing", "value": "dog", "reason": "Visible.",
+                "evidence": [{"input": 0, "quote": "A dog"}]}]})],
+    );
+    script("t2", [json!({"merges": [["pup", "puppy"]]})]);
+    world.review("review", &["t1", "t2"]);
+    let uncertain = world.findings("t1");
+    assert!(
+        uncertain.contains(&"paddle? review".into()),
+        "{uncertain:?}"
+    );
+    // Every photo whose finding used the retired value moves with it. The
+    // value that more findings use survives.
+    assert_eq!(
+        themes(),
+        [
+            "dog: t1 t0",
+            "paddle: t1 t0",
+            "pup: t3 t2 t0 t4 t5",
+            "raft: t1 t0"
+        ]
+    );
+
+    for (at, change) in world.changes("review").iter().enumerate() {
+        world.undo(&format!("undo-{at}"), change);
+    }
+    assert_eq!(themes(), original);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
 fn disposable_neo4j_review_never_returns_refused_values() {
     let world = World::new();
     let fixture = &world.fixture;

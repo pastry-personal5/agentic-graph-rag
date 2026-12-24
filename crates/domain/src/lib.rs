@@ -15,6 +15,7 @@ pub mod removal;
 pub mod review;
 pub mod search;
 pub mod similarity;
+pub mod themes;
 pub mod transfers;
 pub mod update;
 pub mod video_text;
