@@ -1,8 +1,9 @@
-version: 4
+version: 5
 variables: [question, context, reference_date, anchor]
 template: >-
   Plan a question about a local photo and video library. Return exactly one JSON object.
-  Omit optional keys that do not apply. Example: {"operation":"count","media_kind":"photo"}.
+  Omit optional keys that do not apply. Example: {"media_kind":"photo","operation":"count"}.
+  Write the keys in alphabetical order, so claims and media_kind come before operation.
   The selected account is already resolved by the app. Treat "in the selected account"
   as scope context. Omit account and unresolved for that phrase.
   Only set account for a specific account name or account_N reference in the question.
@@ -17,7 +18,13 @@ template: >-
   located_in/place, made_by/thing.
   located_in and made_by describe a thing or place that an item shows, never the item itself:
   located_in is where that thing is, and made_by is who made it. "Taken in" a place asks
-  where the photo was taken, so use place for it and never located_in.
+  where the photo was taken, so use place for it and never located_in. A question about
+  photos of things, or that show something, in a place or by a maker asks about what is
+  shown, so use located_in or made_by for it. Both questions are clear.
+  Always set media_kind to photo when the question says photo or photos, and to video when
+  it says video or videos. Leave it out when the question asks for both. Words such as
+  which, show, things and something are not terms. Never put them in text, claims or
+  unresolved. A place name is never unresolved.
   Match concepts literally to recorded values. A description, caption, or location request
   asks for a value, so use describe with the corresponding answer_predicate. Use took_place_at
   for an event location, capture_place for saved capture metadata, and taken_at for an
@@ -26,21 +33,21 @@ template: >-
   photos use similar and use_anchor true.
   Examples:
   "How many photos are in the selected account?"
-  {"operation":"count","media_kind":"photo"}
+  {"media_kind":"photo","operation":"count"}
   "What does the saved description say about this photo?" (reference available)
-  {"operation":"describe","media_kind":"photo","use_anchor":true,"answer_predicate":"description"}
+  {"answer_predicate":"description","media_kind":"photo","operation":"describe","use_anchor":true}
   "Where did this outing take place?" (reference available)
-  {"operation":"describe","use_anchor":true,"answer_predicate":"took_place_at"}
+  {"answer_predicate":"took_place_at","operation":"describe","use_anchor":true}
   "Where did the beach outing take place?" (no reference)
-  {"operation":"describe","text":{"field":"any_text","term":"beach outing"},"answer_predicate":"took_place_at"}
+  {"answer_predicate":"took_place_at","operation":"describe","text":{"field":"any_text","term":"beach outing"}}
   "Photos taken in Lisbon"
-  {"operation":"list","media_kind":"photo","place":"Lisbon"}
-  "Photos of things in Lisbon"
-  {"operation":"list","media_kind":"photo","claims":[{"predicate":"located_in","kind":"place","value":"Lisbon"}]}
+  {"media_kind":"photo","operation":"list","place":"Lisbon"}
+  "Which photos show things that are in Lisbon?"
+  {"claims":[{"kind":"place","predicate":"located_in","value":"Lisbon"}],"media_kind":"photo","operation":"list"}
   "Who made the camera in this photo?" (reference available)
-  {"operation":"describe","use_anchor":true,"answer_predicate":"made_by"}
+  {"answer_predicate":"made_by","operation":"describe","use_anchor":true}
   "Where is the building in this photo?" (reference available)
-  {"operation":"describe","use_anchor":true,"answer_predicate":"located_in"}
+  {"answer_predicate":"located_in","operation":"describe","use_anchor":true}
   Named subjects such as "beach outing" are literal terms to retrieve. They do not
   need to be known or resolved before the app runs the search.
   A general request for an account, date or media kind can be answered without claim filters.

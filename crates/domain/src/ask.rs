@@ -503,6 +503,22 @@ mod tests {
         );
     }
 
+    /// oMLX writes the keys in the order of the schema, which is sorted. After
+    /// "operation" it can't go back to add claims or media_kind.
+    #[test]
+    fn plan_examples_write_their_keys_in_schema_order() {
+        let template = &crate::prompts::ASK_PLAN.template;
+        let mut examples = 0;
+        for (start, _) in template.match_indices("{\"") {
+            let rest = &template[start..];
+            let mut values = serde_json::Deserializer::from_str(rest).into_iter();
+            let example: serde_json::Value = values.next().unwrap().unwrap();
+            assert_eq!(rest[..values.byte_offset()], example.to_string());
+            examples += 1;
+        }
+        assert!(examples > 5);
+    }
+
     #[test]
     fn a_link_says_what_is_shown_and_where_that_is() {
         let media = |id: &str| Media {

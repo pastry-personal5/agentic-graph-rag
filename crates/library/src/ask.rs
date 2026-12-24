@@ -136,13 +136,15 @@ fn claim_match(confirmed: bool, path: bool) -> String {
     }
     let scoped = claim_scope("c", "m");
     let linked = link_match(confirmed);
+    // A page often names the country too, as in "Paris, France".
+    let within = "c.predicate='located_in' AND v.kind=f.kind AND normalize(toLower(coalesce(v.owner_name,v.text))) STARTS WITH normalize(toLower(f.value))+','";
     let authority = if confirmed {
         "AND NOT coalesce(c.provisional,false)"
     } else {
         ""
     };
     format!(
-        "EXISTS {{ {linked} AND c.predicate=f.predicate AND {value} }} OR EXISTS {{
+        "EXISTS {{ {linked} AND c.predicate=f.predicate AND ({value} OR {within}) }} OR EXISTS {{
         MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
         WHERE {scoped} {authority} AND c.predicate=f.predicate AND {value}
         AND NOT EXISTS {{ MATCH (c)-[:AGR_CLAIM_SUBJECT]->() }}
@@ -1060,6 +1062,14 @@ mod tests {
         assert_eq!(ids(r#"{"operation":"list","place":"Paris"}"#), ["trip"]);
         assert!(ids(&link("taken_at", "place", "Paris")).is_empty());
         assert_eq!(ids(&link("located_in", "place", "paris")), ["poster"]);
+        // A page often names the country too.
+        let place = "MATCH (v:AGRClaimValue {key:'posterlocated_in'}) SET v.text=";
+        fixture.query(&format!("{place}'Paris, France'"));
+        for (value, found) in [("paris", true), ("Paris, France", true), ("Par", false)] {
+            let ids = ids(&link("located_in", "place", value));
+            assert_eq!(ids.len(), usize::from(found), "{value}");
+        }
+        fixture.query(&format!("{place}'Paris'"));
         assert_eq!(ids(&link("made_by", "thing", "Gae Aulenti")), ["poster"]);
         assert_eq!(
             ids(&link("depicts", "thing", "Musée d’Orsay")),
