@@ -35,7 +35,8 @@ ScaffoldWindow {
     }
 
     function count(value: var): string {
-        return qsTr("%L1").arg(value ?? 0)
+        // The compiled form of "%L1" does not group the digits of a `var`.
+        return Number(value ?? 0).toLocaleString(Qt.locale(), "f", 0)
     }
 
     objectName: "statisticsWindow"

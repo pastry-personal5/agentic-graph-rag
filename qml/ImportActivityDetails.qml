@@ -228,6 +228,8 @@ ScaffoldWindow {
                 from: -root.columnLimit
                 to: -280
                 value: -root.shownColumnWidth
+                // A Slider keeps a value that it limited to an earlier range.
+                onFromChanged: value = Qt.binding(() => -root.shownColumnWidth)
                 Accessible.name: qsTr("Details width")
                 onResized: size => root.columnWidth = Math.max(280, Math.min(root.columnLimit, -size))
             }
@@ -388,6 +390,7 @@ ScaffoldWindow {
             from: 120
             to: root.textLimit
             value: root.shownTextHeight
+            onToChanged: value = Qt.binding(() => root.shownTextHeight)
             Accessible.name: qsTr("Title and description height")
             onResized: size => root.textHeight = Math.max(120, Math.min(root.textLimit, size))
         }
@@ -446,6 +449,7 @@ ScaffoldWindow {
                             wrapMode: TextEdit.Wrap
                             readOnly: true
                             selectByMouse: true
+                            background: null
                             Accessible.name: qsTr("Generated description")
                             onPressed: root.controller.pauseImportItem()
                         }

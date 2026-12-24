@@ -103,6 +103,9 @@ Item {
             verify(jobs.calls.includes("showImportItem open "));
             jobs.show(jobs.row("one", "running", {}));
             compare(find("activityDetailsEmpty").visible, false);
+            // A drag starts from the size in use.
+            tryCompare(find("activityTextDivider"), "value", details.textHeight);
+            tryCompare(find("activityColumnDivider"), "value", -details.columnWidth);
             // Before any text, the buttons have nowhere to go.
             const photo = {id: "p1", kind: "photo", instant: null, localTime: "2024-05-01T10:00:00", image: ""};
             jobs.importItem = JSON.stringify({following: true, previous: false, next: false, photo: photo, text: null});
