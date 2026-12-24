@@ -6,6 +6,10 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Checked the P2-M20 plans against the code on `main` after P2-M6 landed there. The refresh design covered polling only, but opening an item during an Analyze job would also have cleared the list, and a refresh would have lost any position beyond the first page. Added those paths, failed and slow reads, the missing empty states, saved scroll positions and leaving Themes for **Show in Browse**. No owner decision changed. [Architecture](milestone-20-theme-browser-architecture.md#states-and-refresh)
+
+- 2026-12-24 — Reviewed the P2-M20 plans again after P2-M22 and P2-M24 were built. Corrected the theme key, which would have split pairs such as “prize” and “prizes”, and the content pane, which lacked the actions for several selected items. Added the effect of review fixes, the wiring each new view needs, separate read lanes and the P2-M24 Themes check. The owner decided to keep uncertain findings in themes, add five irregular word pairs to the shared word forms, choose the speed target after measuring, and finish P2-M6 first. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions) · [Architecture](milestone-20-theme-browser-architecture.md)
+
 - 2026-12-24 — The owner split **Average speed** in the P2-M6 Statistics window into rows for the session and the last 1, 5 and 15 minutes, and added **Pace** rows for the session average and the latest work. Import batches now save when they were committed and how long they took. [Overview](milestone-06-import-activity-statistics-overview.md#statistics)
 
 - 2026-12-24 — Implemented P2-M6 with two departures from its plan. The app remembers which file held each TGZ or ZIP part it has read, instead of saving archive names with the import, so earlier imports benefit too. Decoding a photo for Activity Details is a function of the media adapter, not a new `MediaDecoder` method. The milestone stays active until the open checks pass and the owner approves. [Evidence](milestone-06-import-activity-statistics-overview.md#evidence)

@@ -22,13 +22,20 @@ On 2026-12-23 the owner approved these decisions:
 6. **Selection.** Let **Select all** cover the loaded items, as in Search, and refuse a bulk removal if the library changed after the items were selected. The Browse timeline instead selects every matching item, loaded or not.
 7. **Events.** Leave outings and other events out. Each unedited event finding has its own graph node, so grouping by name could present separate outings as one. Traverse and Ask keep showing events with their evidence.
 
+On 2026-12-24 the owner added these decisions:
+
+8. **Uncertain findings.** Keep an item in a theme when Review marks its finding uncertain, as Search does. Browse details label the finding **Changed by review** and link to the change.
+9. **Word pairs.** Add “wolf” and “wolves”, “hero” and “heroes”, “cactus” and “cacti”, “ski” and “skis”, and “scarf” and “scarves” to the shared word forms. Search then matches both forms too.
+10. **Speed target.** Choose the target after the reads are measured, before the interface is built.
+11. **Order.** Finish and merge P2-M6 before starting this milestone.
+
 ## Scope
 
 **In scope**
 
 - A paged theme list with item counts, for all accounts or one account.
 - The selected theme's photos and videos, each canonical item listed once, with the existing details, findings, corrections, **Show in Graph** and removal actions.
-- Results that follow new analyses, owner corrections, merges, removals and account changes.
+- Results that follow new analyses, owner corrections, review fixes and their undo, merges, removals and account changes.
 - The number of items waiting for analysis, with a note that themes may be incomplete until they are analyzed.
 
 **Out of scope**
@@ -48,16 +55,17 @@ Before implementation:
 
 Before building the interface:
 
-- [ ] Record list and item timings on the 100,000-item fixture with findings, the owner's approval of the latency target, and the resulting choice between on-demand reads and a stored label. [Measurement gate](milestone-20-theme-browser-architecture.md#measurement-gate)
+- [ ] Record list and item timings on the 100,000-item fixture with findings, the latency target that the owner chooses from them, and the resulting choice between on-demand reads and a stored label. [Measurement gate](milestone-20-theme-browser-architecture.md#measurement-gate)
 
 Acceptance:
 
 - [ ] On disposable Neo4j, verify that separate graph nodes with the same label form one theme, that counts are distinct canonical items and equal the number of listed items, and that letter case, word forms, non-English labels and the two-item minimum behave as decided.
 - [ ] Verify owner corrections: a rejected or replaced finding leaves its old theme, an added or replacement finding joins the right one, a shared rename moves every linked item, and a separated finding follows the documented rule. Competing and unresolved AI findings stay out.
+- [ ] Verify [review fixes](milestone-20-theme-browser-architecture.md#review-fixes): corrected, removed, added, merged and uncertain findings, and the undo of each. Record the result in P2-M24's checklist as well.
 - [ ] Verify account scope with shared items, theme counts and items with **Show historical records** off and on, videos, canonical merge, removal and reimport.
-- [ ] Verify stable paging, rejection of a page request after the library changes, and refresh during a running Analyze job that keeps the selected theme, item and scroll position while they still exist.
-- [ ] Verify that **Select all** covers loaded items only and that a bulk removal prepared before a library change is refused.
-- [ ] In Qt Quick, verify loading, nothing analyzed, no shared themes, partial analysis, no filter matches, a theme that disappears, read failure with retry, and unavailable library states. Verify switching Browse views preserves each view's state.
+- [ ] Verify stable paging, rejection of a page request after the library changes, and refresh during a running Analyze job that keeps the selected theme, item and scroll position while they still exist, including with several pages loaded and when an item is opened during the job.
+- [ ] Verify that **Select all**, from the list and from the **Edit** menu, covers loaded items only, that **Review selected…** passes the same items, and that a bulk removal prepared before a library change is refused.
+- [ ] In Qt Quick, verify loading, an empty library, nothing described, nothing analyzed, no theme selected, no shared themes, partial analysis, no filter matches, a theme that disappears, read failure with retry, and unavailable library states. Verify that switching Browse views or leaving Browse preserves each view's state and scroll position, and that **Show in Browse** leaves Themes.
 - [ ] In the native app with synthetic data at 1500 × 900 and a wider size, verify the view bar, theme list, items, details, **Search for this theme**, **Find similar photos**, **Show in Graph** and return navigation with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
-- [ ] Record `make check`, the new `db-themes` suite, `db-search` for the shared word forms, any other database suite `make test-changed` selects for the changed paths, and the `themes-scale` measurements under the [required validation](../contribution-guide.md#required-validation).
+- [ ] Record `make check`, `make test-focused SUITES=native`, the new `db-themes` suite, `db-search` for the shared word forms, `db-browse` for the worker, `db-review` and `db-corrections` for the claims themes read, and the `themes-scale` measurements under the [required validation](../contribution-guide.md#required-validation). `make test-changed` selects every suite because the new modules edit `lib.rs`, so record the unrelated database suites as not applicable. Add `db-upgrade` if the measurement gate needs a schema version.
 - [ ] Update the [affected documentation](milestone-20-theme-browser-architecture.md#documentation) in the same change.
