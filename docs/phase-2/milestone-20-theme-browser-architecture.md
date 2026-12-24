@@ -1,6 +1,6 @@
 # P2-M20 — Theme Browser Architecture
 
-Status: Planned
+Status: Active
 
 Compute themes on demand from effective findings and show them as a third way to browse. This design follows the [owner decisions](milestone-20-theme-browser-overview.md#owner-decisions).
 
@@ -103,6 +103,27 @@ Before building the interface, add a `themes-scale` suite with 100,000 items, ab
 
 - **Target met:** ship the on-demand reads. The schema stays at 17, or at the version current when this milestone starts.
 - **Target missed:** store the folded label on `AGRClaimValue` with an index in the next schema version. Write it wherever a value's text or owner name is set: Analyze publication, Review publication (`save_versions`), owner add, replace, separate and rename, and the rename reset during removal. Canonical merge and undo reuse existing values. Backfill it in the backed-up upgrade. Extend `db-upgrade` for this path.
+
+#### Measurements
+
+Measured on 2026-12-24 with a release build and the disposable server (512 MB heap): 100,000 items, 1,000,000 effective findings, 360,022 distinct spellings and 55,022 themes. The owner has not chosen the target yet.
+
+| Read | First | Warm median | Warm p95 |
+| --- | --- | --- | --- |
+| Theme list, all accounts | 4,228 ms | 3,533 ms | 3,795 ms |
+| Theme list, one of five accounts | 2,026 ms | 1,781 ms | 2,026 ms (5 runs) |
+| Theme list, one kind | 1,289 ms | 1,299 ms | 1,308 ms (5 runs) |
+| First item page, theme with 50,000 items | 1,292 ms | 1,036 ms | 1,050 ms |
+| First item page, theme with 2 items | 1,053 ms | 1,004 ms | 1,053 ms (5 runs) |
+| Next item page | 5 ms | 4 ms | 6 ms (5 runs) |
+| Refresh with ten item pages loaded | 4,862 ms | 4,533 ms | 4,862 ms (5 runs) |
+
+“First” follows the creation of the fixture, so its data was already in memory. A p95 of 5 runs is the slowest run and can be the first one. The other rows have 20 runs. A debug build takes about 7 seconds for the list.
+
+- The list response holds 22.8 MB and the items of the largest theme 2.0 MB. Theme reads therefore allow 64 MiB instead of the usual 1 MiB response. The list statement takes 63 MB of server memory. Collecting its rows into one value exceeded the 358 MB transaction limit.
+- A Browse page takes 4 ms alone, and can wait for a whole theme read on the shared worker.
+- Neo4j keeps running a statement after the app stops waiting. Theme reads send `maxExecutionTime`, which stops it, and `db-themes` checks this.
+- In a separate trial with a stored, indexed label, the list statement took about 1.3 seconds and needed no second count. The items of a rare theme took under 10 ms, and 50,000 items about 0.2 seconds. The backfill took 3.4 seconds. This trial timed single statements while another suite ran, so treat it as an estimate.
 
 ## Desktop
 

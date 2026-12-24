@@ -117,7 +117,7 @@ Repaired invalid event claims, enforced event subjects in structured output, and
 
 ### P2-M20 — Theme Browser
 
-Status: Planned
+Status: Active
 
 Browse photos and videos by shared subject. Group them by the labels of their effective findings, with owner corrections applied, and leave text and visual matches to Search. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions)
 

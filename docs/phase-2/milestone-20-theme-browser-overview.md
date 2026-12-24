@@ -1,6 +1,6 @@
 # P2-M20 — Theme Browser
 
-Status: Planned
+Status: Active
 
 Let the owner browse photos and videos by shared subjects, such as gardens, tea ceremonies, and coastal landscapes. Group items by the labels of their effective findings, with owner corrections applied.
 

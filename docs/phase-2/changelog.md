@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Started P2-M20 at the owner's direction while P2-M6 is still active. Built the word pairs, the theme reads and their database suites, and measured the reads on 100,000 items. The interface waits for the owner's latency target. [Measurements](milestone-20-theme-browser-architecture.md#measurements)
+
 - 2026-12-24 — The owner reopened the P2-M6 Statistics window. It now shows average speeds with and without sleep, the average sleep interval, output speeds in tok/s, and **Active AI backend** with two cells to a row. The exchange log records the sleep after each AI call, so earlier imports show “Not recorded” for the values that need it. [Overview](milestone-06-import-activity-statistics-overview.md#statistics)
 
 - 2026-12-24 — The owner approved six more word pairs for P2-M20: volcano, mango, loaf, snowman, bookshelf and TV. A trial of the rule showed that exact pairs would stop Search from matching “mango” with “mangos”, so the plan now lists all valid plurals of a word together. [Architecture](milestone-20-theme-browser-architecture.md#theme-membership)
