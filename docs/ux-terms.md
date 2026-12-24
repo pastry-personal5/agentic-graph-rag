@@ -111,9 +111,15 @@ This section covers current and planned components. Use these names and labels i
 | Similar photos | Similar photos | `liveSearchResults` | `live_search_results` | The same list in similarity mode, with ranked photo results and index coverage. |
 | Answer | Answer | `answer` | `answer` | Written response with citations to supporting evidence. |
 | Supporting photos | Supporting photos | `supportingPhotos` | `supporting_photos` | Evidence for a question, available even when the app cannot provide a written answer. |
-| Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Bitmap buttons for capture time order, Google Photos order, and **Removed items**. |
+| Browse view bar | Browse views | `browseViewBar` | `browse_view_bar` | Bitmap buttons for capture time order, Google Photos order, themes, and **Removed items**. |
 | Capture time view button | Browse by capture time | `browseByCaptureTime` | `browse_by_capture_time` | Shows the capture date tree and lists the selected nodes by capture time across accounts. |
 | Google Photos order view button | Browse by Google Photos order | `browseByGooglePhotosOrder` | `browse_by_google_photos_order` | Lists one account's items in the sequence observed in Google Photos. |
+| Theme view button | Browse by theme | `browseByTheme` | `browse_by_theme` | Shows **Themes** and lists the selected theme's items. |
+| Theme list | Themes | `themeList` | `theme_list` | Side panel list of labels that at least two items share, with item counts. One theme can be selected. |
+| Theme account selector | Account | `themeAccount` | `theme_account` | Limits theme counts and items to one account. |
+| Theme kind selector | Kind | `themeKind` | `theme_kind` | Shows all labels, or only themes, activities or things. |
+| Theme filter | Filter themes | `themeFilter` | `theme_filter` | Filters the theme list by name. |
+| Theme search button | Search for this theme | `searchForTheme` | `search_for_theme` | Opens Basic Search with the theme's name and account. |
 | Capture date tree | Date groups | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
 | Date group actions | Date group actions | `dateGroupsMoreButton` | `date_groups_more_button` | Opens the three-dot menu in the Date groups heading. |
 | Remove date groups action | Remove selected from library… | `removeDateGroupsAction` | `remove_date_groups_action` | Opens bulk removal confirmation for the selected date groups. |

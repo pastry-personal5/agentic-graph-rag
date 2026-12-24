@@ -1067,10 +1067,40 @@ fn verify_themes(
     });
     deliver(request, 2, detail(row("b", 1)));
 
-    // A continuation that the library outran keeps the rows.
-    with_controller(&mut |controller| controller.load_more(true));
-    deliver(receive(), 3, Data::ThemeItems(None));
+    // Only the loaded items are selected, and Remove and Review resolve them the same way.
+    with_controller(&mut |mut controller| {
+        controller.as_mut().select_all();
+        assert_eq!(controller.count, Some(3));
+        controller.prepare_removal(false, &QString::from("Gardens"));
+    });
+    let request = receive();
+    assert!(matches!(
+        &request.action,
+        Action::Resolve {
+            selection,
+            revision: Some(2),
+            ..
+        } if selection.base == Default::default()
+            && selection.overrides == ["a", "b", "new"].map(|id| (id.to_owned(), true)).into()
+    ));
+    let ids = ["new", "b", "a"].map(String::from).to_vec();
+    let resolved = Data::Resolved {
+        ids,
+        elsewhere: 0,
+        returns: 0,
+    };
+    deliver(request, 2, resolved);
     with_controller(&mut |controller| {
+        assert!(controller.bulk.is_some());
+        controller.load_more(true);
+    });
+
+    // A continuation that the library outran keeps the rows, and the prepared
+    // removal is refused.
+    deliver(receive(), 3, Data::ThemeItems(None));
+    with_controller(&mut |mut controller| {
+        controller.as_mut().confirm_removal();
+        assert_eq!(controller.removal_notice, "stale");
         assert_eq!(controller.rows.len(), 3);
         assert_eq!(panel(&controller)["updating"], true);
         elapse(controller);

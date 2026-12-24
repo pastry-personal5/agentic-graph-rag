@@ -68,6 +68,8 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | View change | `view_review_change` | Finding in Item details or Graph details | None | Open the review change behind a finding. |
 | Remove from library… | `remove_from_library` | Item details | None | Open the confirmation sheet for removing the selected item from the local library. |
 | Remove selected from library… | `remove_selected_from_library` | Browse or Search selection | None | Open the confirmation sheet for removing items from the selected date groups or list results in one job. |
+| Browse by theme | `browse_by_theme` | Browse | None | Show the themes and the items of the selected theme. |
+| Search for this theme | `search_for_theme` | Browse by theme | None | Open Basic Search with the theme's name and account. |
 | Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
 | Allow reimport | `allow_reimport` | Removed items | None | Make the selected removed item eligible for a future import or update. |
 | New import | `new_import` | Import | None | Open the setup for a Takeout import. |

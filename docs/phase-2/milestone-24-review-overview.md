@@ -40,6 +40,6 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 - [x] Reanalysis of an unchanged item keeps corrections, removals, additions and merges when a finding cites the same or an overlapping passage. The same value from a separate passage is a new occurrence. Changed media, descriptions or cited neighbors release a fix.
 - [x] Undo of one change and of a whole review preserves newer edits, restores merged links and event locations, reports what it skipped, and survives restart and reanalysis.
 - [x] Review uses the ordinary queue, call limits, Stop, Resume and Cancel, and saved changes remain.
-- [ ] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current.
+- [ ] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current. P2-M20 checked **Themes** on 2026-12-24: `db-themes` covers corrected, removed, added, merged and uncertain findings, and the undo of each.
 - [x] Upgrade, canonical merge, removal and frame preview cleanup pass on disposable fixtures.
 - [ ] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).

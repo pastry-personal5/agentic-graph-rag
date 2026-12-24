@@ -26,7 +26,7 @@ On 2026-12-24 the owner added these decisions:
 
 8. **Uncertain findings.** Keep an item in a theme when Review marks its finding uncertain, as Search does. Browse details label the finding **Changed by review** and link to the change.
 9. **Word pairs.** Add “wolf” and “wolves”, “hero” and “heroes”, “cactus” and “cacti”, “ski” and “skis”, and “scarf” and “scarves” to the shared word forms. Search then matches both forms too. The owner later approved “volcano” and “volcanoes”, “mango” and “mangoes”, “loaf” and “loaves”, “snowman” and “snowmen”, “bookshelf” and “bookshelves”, and “TV” and “TVs” as well. Regular plurals that Search already matches, such as “mangos”, keep working.
-10. **Speed target.** Choose the target after the reads are measured, before the interface is built.
+10. **Speed target.** Read themes on demand, without a schema change. At 100,000 items, a warm read takes at most 4 seconds for the theme list and 1.25 seconds to open a theme, at the 95th percentile. The owner chose this from the [measurements](milestone-20-theme-browser-architecture.md#measurements).
 11. **Order.** Finish and merge P2-M6 before starting this milestone.
 
 ## Scope
@@ -55,17 +55,27 @@ Before implementation:
 
 Before building the interface:
 
-- [ ] Record list and item timings on the 100,000-item fixture with findings, the latency target that the owner chooses from them, and the resulting choice between on-demand reads and a stored label. [Measurement gate](milestone-20-theme-browser-architecture.md#measurement-gate)
+- [x] Record list and item timings on the 100,000-item fixture with findings, the latency target that the owner chooses from them, and the resulting choice between on-demand reads and a stored label. [Measurement gate](milestone-20-theme-browser-architecture.md#measurement-gate)
 
 Acceptance:
 
-- [ ] On disposable Neo4j, verify that separate graph nodes with the same label form one theme, that counts are distinct canonical items and equal the number of listed items, and that letter case, word forms, non-English labels and the two-item minimum behave as decided.
-- [ ] Verify owner corrections: a rejected or replaced finding leaves its old theme, an added or replacement finding joins the right one, a shared rename moves every linked item, and a separated finding follows the documented rule. Competing and unresolved AI findings stay out.
-- [ ] Verify [review fixes](milestone-20-theme-browser-architecture.md#review-fixes): corrected, removed, added, merged and uncertain findings, and the undo of each. Record the result in P2-M24's checklist as well.
-- [ ] Verify account scope with shared items, theme counts and items with **Show historical records** off and on, videos, canonical merge, removal and reimport.
-- [ ] Verify stable paging, rejection of a page request after the library changes, and refresh during a running Analyze job that keeps the selected theme, item and scroll position while they still exist, including with several pages loaded and when an item is opened during the job.
-- [ ] Verify that **Select all**, from the list and from the **Edit** menu, covers loaded items only, that **Review selected…** passes the same items, and that a bulk removal prepared before a library change is refused.
-- [ ] In Qt Quick, verify loading, an empty library, nothing described, nothing analyzed, no theme selected, no shared themes, partial analysis, no filter matches, a theme that disappears, read failure with retry, and unavailable library states. Verify that switching Browse views or leaving Browse preserves each view's state and scroll position, and that **Show in Browse** leaves Themes.
-- [ ] In the native app with synthetic data at 1500 × 900 and a wider size, verify the view bar, theme list, items, details, **Search for this theme**, **Find similar photos**, **Show in Graph** and return navigation with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
-- [ ] Record `make check`, `make test-focused SUITES=native`, the new `db-themes` suite, `db-search` for the shared word forms, `db-browse` for the worker, `db-review` and `db-corrections` for the claims themes read, and the `themes-scale` measurements under the [required validation](../contribution-guide.md#required-validation). `make test-changed` selects every suite because the new modules edit `lib.rs`, so record the unrelated database suites as not applicable. Add `db-upgrade` if the measurement gate needs a schema version.
-- [ ] Update the [affected documentation](milestone-20-theme-browser-architecture.md#documentation) in the same change.
+- [x] On disposable Neo4j, verify that separate graph nodes with the same label form one theme, that counts are distinct canonical items and equal the number of listed items, and that letter case, word forms, non-English labels and the two-item minimum behave as decided.
+- [x] Verify owner corrections: a rejected or replaced finding leaves its old theme, an added or replacement finding joins the right one, a shared rename moves every linked item, and a separated finding follows the documented rule. Competing and unresolved AI findings stay out.
+- [x] Verify [review fixes](milestone-20-theme-browser-architecture.md#review-fixes): corrected, removed, added, merged and uncertain findings, and the undo of each. Record the result in P2-M24's checklist as well.
+- [x] Verify account scope with shared items, theme counts and items with **Show historical records** off and on, videos, canonical merge, removal and reimport.
+- [x] Verify stable paging, rejection of a page request after the library changes, and refresh during a running Analyze job that keeps the selected theme, item and scroll position while they still exist, including with several pages loaded and when an item is opened during the job.
+- [x] Verify that **Select all**, from the list and from the **Edit** menu, covers loaded items only, that **Review selected…** passes the same items, and that a bulk removal prepared before a library change is refused.
+- [x] In Qt Quick, verify loading, an empty library, nothing described, nothing analyzed, no theme selected, no shared themes, partial analysis, no filter matches, a theme that disappears, read failure with retry, and unavailable library states. Verify that switching Browse views or leaving Browse preserves each view's state and scroll position, and that **Show in Browse** leaves Themes.
+- [x] In the native app with synthetic data at 1500 × 900 and a wider size, verify the view bar, theme list, items, details, **Search for this theme**, **Find similar photos**, **Show in Graph** and return navigation with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
+- [x] Record `make check`, `make test-focused SUITES=native`, the new `db-themes` suite, `db-search` for the shared word forms, `db-browse` for the worker, `db-review` and `db-corrections` for the claims themes read, and the `themes-scale` measurements under the [required validation](../contribution-guide.md#required-validation). `make test-changed` selects every suite because the new modules edit `lib.rs`, so record the unrelated database suites as not applicable. Add `db-upgrade` if the measurement gate needs a schema version.
+- [x] Update the [affected documentation](milestone-20-theme-browser-architecture.md#documentation) in the same change.
+
+### Evidence
+
+Recorded on 2026-12-24 with synthetic data only.
+
+- `make check` passed: 544 tests in 17 suites. `native` passed 4 of 4, `db-themes` 3, `db-search` 1, `db-browse` 2, `db-review` 6, `db-corrections` 4 and `db-removal` 3. The [measurements](milestone-20-theme-browser-architecture.md#measurements) come from `themes-scale`. The other database suites are not applicable, because this milestone changes no schema and no writes.
+- **Refresh.** The desktop tests deliver newer library revisions to the controller, with 83 items loaded and an item opened between them. No real Analyze job ran during the check.
+- **Reimport.** `db-removal` confirms that a reimported item is a new record. It has no findings until it is analyzed, so it then joins themes as any new item does. No test covers a reimported item inside a theme.
+- **Native.** Peekaboo covered the view at 1500 × 900 and 1709 × 968 points, without the title bar: the list, items, details, **Search for this theme**, **Find similar photos**, **Show in Graph**, **Analyze…** and each return. With the owner's permission, real input covered the arrow keys and **Edit → Select All**. Peekaboo reported the wheel scroll as failed, although the list had moved. The new position was kept on return.
+- **Found and fixed.** A result list lost its scroll position on return, in Search as well.

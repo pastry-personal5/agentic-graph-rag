@@ -106,7 +106,7 @@ Before building the interface, add a `themes-scale` suite with 100,000 items, ab
 
 #### Measurements
 
-Measured on 2026-12-24 with a release build and the disposable server (512 MB heap): 100,000 items, 1,000,000 effective findings, 360,022 distinct spellings and 55,022 themes. The owner has not chosen the target yet.
+Measured on 2026-12-24 with a release build and the disposable server (512 MB heap): 100,000 items, 1,000,000 effective findings, 360,022 distinct spellings and 55,022 themes. The owner then chose on-demand reads with a warm p95 of at most 4 seconds for the list and 1.25 seconds for the first item page. Every measured p95 meets it, and the schema stays at 17.
 
 | Read | First | Warm median | Warm p95 |
 | --- | --- | --- | --- |
@@ -122,7 +122,7 @@ Measured on 2026-12-24 with a release build and the disposable server (512 MB he
 
 - The list response holds 22.8 MB and the items of the largest theme 2.0 MB. Theme reads therefore allow 64 MiB instead of the usual 1 MiB response. The list statement takes 63 MB of server memory. Collecting its rows into one value exceeded the 358 MB transaction limit.
 - A Browse page takes 4 ms alone, and can wait for a whole theme read on the shared worker.
-- Neo4j keeps running a statement after the app stops waiting. Theme reads send `maxExecutionTime`, which stops it, and `db-themes` checks this.
+- Neo4j keeps running a statement after the app stops waiting. Theme reads send `maxExecutionTime`, which stops it, and `db-themes` checks this. The limit is 10 seconds. A read that misses it counts as failed and doesn't start a connection check.
 - In a separate trial with a stored, indexed label, the list statement took about 1.3 seconds and needed no second count. The items of a rare theme took under 10 ms, and 50,000 items about 0.2 seconds. The backfill took 3.4 seconds. This trial timed single statements while another suite ran, so treat it as an estimate.
 
 ## Desktop
@@ -160,8 +160,8 @@ Browse → Browse by theme
 | `crates/domain/src/search/live.rs`, new `themes.rs`, `lib.rs` | Shared folding function, theme types and cursors. |
 | `crates/library/src/` new `themes.rs`, `lib.rs` | List and item reads. |
 | `src/browse_worker.rs` | Theme list and item actions. |
-| `src/browse_controller.rs`, `src/browse_controller/search.rs` | Theme mode, stale replies and paced refresh. |
-| `qml/Main.qml` | The fourth controller: `bindSearch` on a library change and at shutdown, and a poll timer that runs only while the view is shown. |
+| `src/browse_controller.rs`, `src/browse_controller/search.rs`, new `src/browse_controller/themes.rs` | Theme mode, stale replies and paced refresh. |
+| `qml/Main.qml` | The fourth controller: `bindThemes` on a library change and at shutdown, and a poll timer that runs only while the view is shown. |
 | `qml/MainWindow.qml` | Side panel, list and content selection, focus, and the item and selection commands, which now assume that Browse means the capture-order or Google Photos order controller. Also every place that names each controller: `onHistoricalShownChanged`, `refreshAfterTransfers`, the `Connections` for `transfersCommitted` and `reviewResolved`, the refresh after a correction or a finished **Remove** job, `confirmationOpen`, `canRunGraph` and `runGraph`. `focusBrowse` and `revealInBrowse` need the new view too. |
 | `qml/MainMenu.qml` | **Select All** for the theme list. It calls the text search controller whenever a result list has focus, so it also misses **Similar photos** today. Send it to the controller behind the focused list. |
 | `qml/BrowseViewBar.qml`, `qml/BrowsePanes.qml` | The new view. `chooseView` currently passes every ID except `removed` to `setOrder`. |

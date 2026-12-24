@@ -6,7 +6,9 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
-- 2026-12-24 — Started P2-M20 at the owner's direction while P2-M6 is still active. Built the word pairs, the theme reads and their database suites, and measured the reads on 100,000 items. The interface waits for the owner's latency target. [Measurements](milestone-20-theme-browser-architecture.md#measurements)
+- 2026-12-24 — Built **Browse by theme** for P2-M20. The owner chose on-demand reads, with a warm p95 of at most 4 seconds for the list and 1.25 seconds to open a theme at 100,000 items, so the schema stays at 17. The native walkthrough found that a list could lose its scroll position on return, which also affected Search, and **Edit → Select All** now reaches **Similar photos** as well. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions)
+
+- 2026-12-24 — Started P2-M20 at the owner's direction while P2-M6 is still active. Built the word pairs, the theme reads and their database suites, and measured the reads on 100,000 items. [Measurements](milestone-20-theme-browser-architecture.md#measurements)
 
 - 2026-12-24 — The owner reopened the P2-M6 Statistics window. It now shows average speeds with and without sleep, the average sleep interval, output speeds in tok/s, and **Active AI backend** with two cells to a row. The exchange log records the sleep after each AI call, so earlier imports show “Not recorded” for the values that need it. [Overview](milestone-06-import-activity-statistics-overview.md#statistics)
 

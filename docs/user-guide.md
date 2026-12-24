@@ -135,6 +135,17 @@ Select **Browse by Google Photos order**, the list icon, and choose an account t
 - Use Up and Down Arrow to move through rows. Command-click toggles an item. Shift-click and Shift–Arrow select a range. Command–A in the timeline or **More (•••) → Select all** selects matching items throughout the current view. Browse marks each selected row with a checkmark and shows the full selection count. Escape or **Clear selection** in the **More** menu (•••) returns to the current item.
 - Committed items can appear while an import runs. When **Library changes available** appears, select **Refresh** to reload around your current position and keep the current item if it still matches.
 
+## Browse by theme
+
+Open **Browse** and select **Browse by theme**, the tag icon. **Themes** lists the themes, activities and things that at least two of your photos or videos share, most items first. Singular and plural forms count as one theme. Translations and synonyms stay separate. Select a theme to list its items, newest first.
+
+- Choose an account, or show only themes, activities or things. **Filter themes** finds a theme by name.
+- Themes come from **Analyze**. When items are waiting for it, the panel shows how many, and **Analyze…** opens the setup for them.
+- **Search for this theme** looks for the same word in saved titles, descriptions and findings.
+- To move an item out of a theme or into another one, use **Correct details…** on the item.
+- **Select all** covers the items loaded so far. Use **Load more** to include others.
+- The list updates by itself, about every 10 seconds at most while a job runs. With a very large library, a read can take a few seconds.
+
 ## Analyze
 
 1. In **Settings → AI Task → Task assignments**, assign a backend to **Build graph triples from descriptions**.
