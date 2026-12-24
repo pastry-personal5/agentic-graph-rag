@@ -202,8 +202,10 @@ ScaffoldWindow {
     readonly property bool mainWindowActive: active && !settingsWindowActive
     readonly property bool mainCommandsAvailable: mainWindowActive && !consentOpen && !shuttingDown
     /// The active window that belongs to this one and has no commands of its own.
-    readonly property Window toolWindow: statistics.visible && statistics.active ? statistics : null
+    readonly property Window toolWindow: statistics.visible && statistics.active ? statistics
+        : activityDetails.visible && activityDetails.active ? activityDetails : null
     readonly property alias statisticsWindow: statistics
+    readonly property alias activityDetailsWindow: activityDetails
     readonly property bool settingsAvailable: (mainWindowActive || settingsWindowActive || toolWindow) && !consentOpen && !shuttingDown
     readonly property Window commandWindow: settingsWindowActive ? settings : toolWindow ?? root
     property Component destinationList
@@ -1091,6 +1093,7 @@ ScaffoldWindow {
         onDraftReimportEdited: value => root.importReimportDraft = value
         onAccountEdited: account => root.importAccount = account
         onStatisticsRequested: statistics.open()
+        onDetailsRequested: item => activityDetails.open(item)
     }
 
     IndexPanes {
@@ -1275,10 +1278,18 @@ ScaffoldWindow {
         shuttingDown = true
         settings.close()
         statistics.close()
+        activityDetails.close()
     }
 
     ImportStatistics {
         id: statistics
+        transientParent: root
+        controller: root.jobController
+        opened: root.openedImport
+    }
+
+    ImportActivityDetails {
+        id: activityDetails
         transientParent: root
         controller: root.jobController
         opened: root.openedImport

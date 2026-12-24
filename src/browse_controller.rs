@@ -25,7 +25,8 @@ mod presentation;
 mod search;
 mod transfers;
 mod window;
-use presentation::{details_json, located_notice, row_json};
+pub(crate) use presentation::details_json;
+use presentation::{located_notice, row_json};
 
 #[cfg(test)]
 use agr_domain::browse::{Page, ViewerPosition};

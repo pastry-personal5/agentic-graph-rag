@@ -22,6 +22,9 @@ QtObject {
         // An empty geometry or a zero height means nothing was saved yet.
         property rect geometry
         property rect statisticsGeometry
+        property rect activityGeometry
+        property real activityTextHeight
+        property real activityColumnWidth
         property real bottomHeight
         property bool bottomExpanded
         property int bottomTab
@@ -50,6 +53,15 @@ QtObject {
         when: root.ready && window.visibility === Window.Windowed
         restoreMode: Binding.RestoreNone
     }
+    property Binding activity: Binding {
+        readonly property Window window: root.shell.activityDetailsWindow
+
+        target: saved
+        property: "activityGeometry"
+        value: Qt.rect(window.x, window.y, window.width, window.height)
+        when: root.ready && window.visibility === Window.Windowed
+        restoreMode: Binding.RestoreNone
+    }
     property bool ready: false
 
     function place(window: Window, geometry: rect): void {
@@ -72,6 +84,12 @@ QtObject {
         const shell = root.shell
         place(shell, saved.geometry)
         place(shell.statisticsWindow, saved.statisticsGeometry)
+        const details = shell.activityDetailsWindow
+        place(details, saved.activityGeometry)
+        if (saved.activityTextHeight > 0)
+            details.textHeight = saved.activityTextHeight
+        if (saved.activityColumnWidth > 0)
+            details.columnWidth = saved.activityColumnWidth
         if (saved.bottomHeight > 0)
             shell.bottomHeight = saved.bottomHeight
         try {
@@ -97,6 +115,8 @@ QtObject {
         } catch (unreadable) {
             // Keep the default filters.
         }
+        saved.activityTextHeight = Qt.binding(() => details.textHeight)
+        saved.activityColumnWidth = Qt.binding(() => details.columnWidth)
         saved.graphForceLayout = Qt.binding(() => shell.graphForceLayout)
         saved.graphFilters = Qt.binding(() => shell.graphFilters)
         saved.graphInspectorWidth = Qt.binding(() => shell.graphInspectorWidth)

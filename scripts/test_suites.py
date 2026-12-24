@@ -119,6 +119,8 @@ database("transfers-scale", "disposable_neo4j_measures_transfers", "", "expensiv
 database("db-update", "disposable_neo4j_updates_the_library", "crates/library/src/updates crates/library/src/sessions src/library_tests/update src/viewer_playback src/library_update crates/domain/src/update")
 database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restart", "crates/library/src/sessions src/job_worker crates/library/src/writable", "database")
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
+database("db-import-items", "disposable_neo4j_steps_through_import_items", "crates/library/src/imports crates/library/src/browse")
+database("import-items-scale", "disposable_neo4j_measures_import_items", "", "expensive-db")
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
 database("live-codex", "disposable_neo4j_describes_takeout_videos_with_codex", "", "live-db")
 database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")

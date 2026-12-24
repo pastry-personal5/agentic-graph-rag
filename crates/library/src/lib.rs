@@ -33,7 +33,10 @@ mod writable;
 mod writes;
 
 pub use describe::{PlannedFrame, VideoWork};
-pub use imports::{Batch, ImportActivity, ImportError, IssueRow, Outcome, Prepared, Session};
+pub use imports::item::{ImportItem, Step, TextOrigin};
+pub use imports::{
+    Batch, ImportActivity, ImportError, ImportText, IssueRow, Outcome, Prepared, Session,
+};
 pub use jobs::Jobs;
 pub use previews::{FramePreview, MissingPreviews};
 pub use review::{CHANGES_PAGE, Check as ReviewCheck, Undone};

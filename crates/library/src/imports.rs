@@ -1,6 +1,8 @@
 //! Import records in Neo4j. Each write runs behind the library's write lock
 //! and leaves a receipt that proves whether it committed.
 
+pub mod item;
+
 use super::{
     Failure, Fault, browse, interrupt, jobs, native, neo4j::Transaction, removal,
     writable::Writable, writes,
@@ -26,6 +28,8 @@ use std::{
 pub struct ImportActivity {
     pub photo: Option<agr_domain::browse::Row>,
     pub text: Option<ImportText>,
+    /// The `AGRSource` the item came from.
+    pub source_key: Option<String>,
 }
 
 pub struct ImportText {
@@ -639,23 +643,26 @@ impl Writable {
                     CALL (r) {{
                         UNWIND range(0, size(r.photo_sources) - 1) AS idx
                         MATCH (:AGRSource {{key: r.photo_sources[idx]}})-[:AGR_SOURCE_OF]->(photo:AGRMedia {{kind: 'photo'}})
-                        RETURN photo ORDER BY idx LIMIT 1
+                        RETURN photo, r.photo_sources[idx] AS source ORDER BY idx LIMIT 1
                     }}
-                    RETURN photo AS receipt_photo LIMIT 1
+                    RETURN photo AS receipt_photo, source AS receipt_source LIMIT 1
                  }}
                  OPTIONAL CALL (j, s, subject, latest, receipt_photo) {{
                     WITH j, s, subject, latest, receipt_photo
                     WHERE subject IS NULL AND s.latest_photo_source IS NULL AND latest IS NULL AND receipt_photo IS NULL
                     MATCH (t:AGRTask {{job_id: j.id, category: 'photo_description'}})
                     MATCH (:AGRSource {{key: t.photo_source}})-[:AGR_SOURCE_OF]->(photo:AGRMedia {{kind: 'photo'}})
-                    RETURN photo AS legacy_photo ORDER BY t.photo_position DESC LIMIT 1
+                    RETURN photo AS legacy_photo, t.photo_source AS legacy_source ORDER BY t.photo_position DESC LIMIT 1
                  }}
-                 WITH j, description, coalesce(subject, latest, receipt_photo, legacy_photo) AS m
+                 WITH j, description, coalesce(subject, latest, receipt_photo, legacy_photo) AS m,
+                     CASE WHEN subject IS NOT NULL THEN description.source_key
+                         WHEN latest IS NOT NULL THEN s.latest_photo_source
+                         ELSE coalesce(receipt_source, legacy_source) END AS source
                  OPTIONAL MATCH (title:AGRGeneratedText {{id: j.id + '|' + m.id + '|' + m.kind + '_title'}})-[:AGR_TEXT_OF]->(m)
                  RETURN CASE WHEN m IS NULL THEN null ELSE {} END,
                      CASE WHEN title IS NULL OR description IS NULL THEN null ELSE {{
                          id: description.id, title: title.text, description: description.text
-                     }} END", browse::row_fields()
+                     }} END, source", browse::row_fields()
             ),
             json!({"job": job}),
         )?;
@@ -681,7 +688,11 @@ impl Writable {
                 description: field("description")?,
             })
         };
-        Ok(ImportActivity { photo, text })
+        Ok(ImportActivity {
+            photo,
+            text,
+            source_key: row[2].as_str().map(str::to_owned),
+        })
     }
 
     /// The time spent importing entries, if it was recorded from the start, and

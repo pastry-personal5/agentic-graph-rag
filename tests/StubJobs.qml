@@ -105,6 +105,10 @@ QtObject {
     property string statistics: JSON.stringify({id: "", ready: false})
     property int statisticsLoads: 0
     function loadStatistics(): void { statisticsLoads += 1 }
+    property string importItem: JSON.stringify({following: true, previous: false, next: false})
+    function showImportItem(step: string, id: string): void { call("showImportItem", step, id) }
+    function pauseImportItem(): void { call("pauseImportItem") }
+    function closeImportItem(): void { call("closeImportItem") }
     property int activityHolds: 0
     function holdRecentActivity(): void { activityHolds += 1 }
     function openUpdate(id: string): void {

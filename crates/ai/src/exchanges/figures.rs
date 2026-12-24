@@ -42,6 +42,106 @@ pub struct Figures {
     pub complete: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conversion {
+    /// The original file was sent unchanged.
+    NotNeeded,
+    Took(Duration),
+}
+
+/// The requests that produced one saved text. A video has one per frame, and
+/// the times, tokens and sizes are their totals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRequests {
+    pub count: u64,
+    /// Photos only. `None` when it was not recorded.
+    pub conversion: Option<Conversion>,
+    pub response_ms: f64,
+    pub effort: Option<String>,
+    /// The width and height of the image sent.
+    pub dimensions: Option<[u64; 2]>,
+    /// `None` unless every request reported it.
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub prompt_bytes: u64,
+    pub image_bytes: u64,
+    pub output_bytes: u64,
+}
+
+impl Store {
+    /// `None` when any of the requests is no longer in the log.
+    pub fn text_requests(
+        &self,
+        library: &str,
+        attempts: &[String],
+    ) -> rusqlite::Result<Option<TextRequests>> {
+        let Some(db) = self.open_to_read()? else {
+            return Ok(None);
+        };
+        let tx = db.unchecked_transaction()?;
+        let now: i64 = tx.query_row(
+            "SELECT max(observed,?1) FROM clock",
+            [(self.clock)()],
+            |row| row.get(0),
+        )?;
+        let mut record =
+            tx.prepare("SELECT payload FROM records WHERE library=?1 AND id=?2 AND expires>?3")?;
+        let mut read = |id: String| {
+            record
+                .query_row(params![library, id, now], |row| row.get::<_, String>(0))
+                .optional()
+        };
+        let mut total: Option<TextRequests> = None;
+        for attempt in attempts {
+            let (Some(sent), Some(reply)) = (
+                read(format!("exchange:{attempt}"))?,
+                read(format!("exchange:{attempt}:terminal"))?,
+            ) else {
+                return Ok(None);
+            };
+            let sent: Value = serde_json::from_str(&sent).unwrap_or_default();
+            let Some(answer) = answer(&sent, &reply) else {
+                return Ok(None);
+            };
+            let sum = total.get_or_insert_with(|| {
+                let provenance = &sent["provenance"];
+                TextRequests {
+                    count: 0,
+                    conversion: if provenance["reused_original"] == true {
+                        Some(Conversion::NotNeeded)
+                    } else {
+                        duration(&provenance["conversion"]).map(Conversion::Took)
+                    },
+                    response_ms: 0.0,
+                    effort: backend(&sent).and_then(|backend| backend.effort),
+                    dimensions: serde_json::from_value(provenance["dimensions"].clone()).ok(),
+                    input_tokens: Some(0),
+                    output_tokens: Some(0),
+                    prompt_bytes: 0,
+                    image_bytes: 0,
+                    output_bytes: 0,
+                }
+            });
+            let add = |sum: Option<u64>, next: Option<u64>| Some(sum? + next?);
+            sum.count += 1;
+            sum.response_ms += answer.ms;
+            sum.input_tokens = add(sum.input_tokens, answer.input_tokens);
+            sum.output_tokens = add(sum.output_tokens, answer.output_tokens);
+            sum.prompt_bytes += answer.prompt_bytes;
+            sum.image_bytes += answer.image_bytes;
+            sum.output_bytes += answer.output_bytes;
+        }
+        Ok(total)
+    }
+}
+
+fn duration(value: &Value) -> Option<Duration> {
+    Some(Duration::new(
+        value["secs"].as_u64()?,
+        u32::try_from(value["nanos"].as_u64()?).ok()?,
+    ))
+}
+
 struct Finished {
     item: String,
     started: i64,
@@ -317,9 +417,8 @@ fn answer(sent: &Value, payload: &str) -> Option<Answer> {
             .filter_map(|part| part["bytes"].as_u64())
             .sum()
     };
-    let total = &received["timings"]["total"];
     Some(Answer {
-        ms: total["secs"].as_f64()? * 1000.0 + total["nanos"].as_f64()? / 1e6,
+        ms: duration(&received["timings"]["total"])?.as_secs_f64() * 1000.0,
         input_tokens: received["usage"]["input_tokens"].as_u64(),
         output_tokens: received["usage"]["output_tokens"].as_u64(),
         prompt_bytes: bytes("text"),
@@ -463,6 +562,68 @@ mod tests {
         assert_eq!((expired.items, expired.response_ms), (0, None));
         at(RETENTION_MS + 20_000);
         assert_eq!(log.read(&store, None).unwrap(), empty);
+    }
+
+    #[test]
+    fn a_text_has_the_figures_of_its_own_requests() {
+        let root = TempDirectory::new();
+        let store = Store::local(root.0.clone());
+        let log = |attempt: &str, provenance: Value, tokens| {
+            let mut request = sent("model", 1);
+            request["provenance"] = provenance;
+            let exchange = store.begin(&context("a", attempt, 1), &request).unwrap();
+            assert!(store.append(&exchange, "terminal", "response", &reply(1500, tokens)));
+        };
+        let read = |attempts: &[&str]| {
+            let attempts: Vec<_> = attempts.iter().map(|id| id.to_string()).collect();
+            store.text_requests("library", &attempts).unwrap()
+        };
+        assert_eq!(read(&["photo#1"]), None);
+        let converted = json!({"dimensions": [640, 480], "reused_original": false,
+            "conversion": Duration::from_millis(250)});
+        log("photo#1", json!({"dimensions": [1, 1]}), Some((1, 1)));
+        log("photo#2", converted, Some((400, 100)));
+        let photo = TextRequests {
+            count: 1,
+            conversion: Some(Conversion::Took(Duration::from_millis(250))),
+            response_ms: 1500.0,
+            effort: Some("high".into()),
+            dimensions: Some([640, 480]),
+            input_tokens: Some(400),
+            output_tokens: Some(100),
+            prompt_bytes: 100,
+            image_bytes: 5000,
+            output_bytes: 10,
+        };
+        assert_eq!(
+            read(&["photo#2"]),
+            Some(photo.clone()),
+            "a retry has its own figures"
+        );
+        assert_eq!(
+            read(&["photo#1"]).unwrap().conversion,
+            None,
+            "logged before M6"
+        );
+        log(
+            "same#1",
+            json!({"reused_original": true, "conversion": null}),
+            None,
+        );
+        let same = read(&["same#1"]).unwrap();
+        assert_eq!(same.conversion, Some(Conversion::NotNeeded));
+        assert_eq!((same.input_tokens, same.output_tokens), (None, None));
+
+        // Totals cover all frames of a video, or are left out.
+        let video = read(&["photo#1", "photo#2"]).unwrap();
+        assert_eq!(
+            (video.count, video.response_ms, video.image_bytes),
+            (2, 3000.0, 10_000)
+        );
+        assert_eq!(video.input_tokens, Some(401));
+        assert_eq!(read(&["photo#2", "same#1"]).unwrap().output_tokens, None);
+        assert_eq!(read(&["photo#2", "gone#1"]), None);
+        assert_eq!(read(&[]), None);
     }
 
     /// Run by hand: `cargo test -p agr-ai --release large_log -- --ignored --nocapture`.

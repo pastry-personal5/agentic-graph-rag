@@ -239,6 +239,9 @@ pub enum Call {
         media_type: &'static str,
         dimensions: [usize; 2],
         metadata: Box<OriginalPhotoMetadata>,
+        /// The time spent converting the photo, or `None` when the original
+        /// file is sent unchanged.
+        conversion: Option<std::time::Duration>,
         preparation_version: u64,
         provider_version: Option<String>,
     },

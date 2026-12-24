@@ -18,6 +18,7 @@ use std::{
     io::{ErrorKind, Read},
     os::unix::fs::OpenOptionsExt,
     path::Path,
+    sync::Arc,
 };
 
 pub const PAGE_SIZE: usize = 48;
@@ -68,7 +69,7 @@ pub(super) fn row_fields() -> String {
 }
 
 pub struct Browse {
-    pub(super) binding: Writable,
+    pub(super) binding: Arc<Writable>,
     pub(super) session: u64,
     pub(super) vector_observation: std::sync::Mutex<(Option<crate::neo4j::VectorIndexState>, u64)>,
     /// Capture-order reads return only items in these date tree nodes.
@@ -144,7 +145,7 @@ impl Connection {
             return Err(Failure::UpgradeRequired);
         }
         Ok(Browse {
-            binding,
+            binding: Arc::new(binding),
             session,
             vector_observation: std::sync::Mutex::default(),
             filter: None,
@@ -154,6 +155,17 @@ impl Connection {
 }
 
 impl Browse {
+    /// Read through a library that is already open for writing.
+    pub(super) fn of(binding: Arc<Writable>) -> Self {
+        Self {
+            binding,
+            session: 0,
+            vector_observation: std::sync::Mutex::default(),
+            filter: None,
+            historical: false,
+        }
+    }
+
     pub fn library_id(&self) -> &str {
         &self.binding.library_id
     }

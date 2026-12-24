@@ -59,7 +59,7 @@ fn transfer_json(known: &Transfer, media: &str, accounts: &[AccountOption]) -> V
     })
 }
 
-pub(super) fn details_json(
+pub(crate) fn details_json(
     details: &Details,
     accounts: &[AccountOption],
     image_epoch: u64,

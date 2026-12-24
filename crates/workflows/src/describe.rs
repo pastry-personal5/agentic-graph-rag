@@ -314,7 +314,9 @@ pub fn prepare(
         )
         .then_some(bytes)
     };
+    let started = std::time::Instant::now();
     let photo = media.render_original(path, formats, profile.kind, &accept);
+    let elapsed = started.elapsed();
     photo.map_or(Preparation::Fail, |photo| {
         if !agr_domain::media::describe_request_fits(
             profile.kind,
@@ -331,6 +333,7 @@ pub fn prepare(
             media_type: photo.format.mime(),
             dimensions: photo.dimensions,
             metadata: Box::new(photo.metadata),
+            conversion: (!photo.reused_original).then_some(elapsed),
             preparation_version: agr_domain::photo_text::PREPARATION_VERSION,
             provider_version: None,
         }))
@@ -481,6 +484,7 @@ mod tests {
                 dimensions: [2, 1],
                 metadata: OriginalPhotoMetadata::default(),
                 format,
+                reused_original: true,
             })
         }
     }

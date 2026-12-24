@@ -93,6 +93,95 @@ Item {
                       === "Finish the account’s initial import, then start a new update.");
         }
 
+        function test_activityDetailsWindow() {
+            const details = shell.activityDetailsWindow;
+            const find = name => findChild(details, name);
+            const value = name => find(name).value;
+            details.open("");
+            tryCompare(details, "visible", true);
+            compare(find("activityDetailsEmpty").visible, true);
+            verify(jobs.calls.includes("showImportItem open "));
+            jobs.show(jobs.row("one", "running", {}));
+            compare(find("activityDetailsEmpty").visible, false);
+            // Before any text, the buttons have nowhere to go.
+            const photo = {id: "p1", kind: "photo", instant: null, localTime: "2024-05-01T10:00:00", image: ""};
+            jobs.importItem = JSON.stringify({following: true, previous: false, next: false, photo: photo, text: null});
+            compare(find("activityTitle").text, "No title or description yet");
+            for (const name of ["activityPrevious", "activityNext", "activityLatest"])
+                compare(find(name).enabled, false, name);
+            compare(value("activityConversion"), "Not recorded");
+            compare(value("activityBackend"), "Not recorded");
+
+            const item = {
+                following: false, previous: true, next: true, photo: photo,
+                text: {id: "t1", title: "A title", description: "word ".repeat(2000)},
+                details: {format: "public.jpeg", size: [4000, 3000], capturePlace: "Lisbon", location: null, row: {accounts: ["a@example.com"]}},
+                origin: {backend: "oMLX", model: "model", created: 1000},
+                requests: {count: 1, responseTime: 2500, conversion: {needed: true, time: 250}, effort: null,
+                    size: [2180, 1635], inputTokens: null, outputTokens: 90, promptBytes: 3000, imageBytes: 500000, outputBytes: 900}
+            };
+            jobs.importItem = JSON.stringify(item);
+            compare(find("activityTitle").text, "A title");
+            compare(find("activityPlace").text, "Lisbon");
+            compare(value("activityConversion"), "250 ms");
+            compare(value("activityResponseTime"), Number(2.5).toLocaleString(Qt.locale(), "f", 1) + " s");
+            compare(value("activityInputTokens"), "Not recorded");
+            compare(value("activityEffort"), "Use backend default");
+            compare(value("activitySentSize"), "%L1 × %L2 pixels".arg(2180).arg(1635));
+            compare(find("activityRequests").visible, false);
+            for (const [name, call] of [["activityPrevious", "previous"], ["activityNext", "next"], ["activityLatest", "latest"]]) {
+                compare(find(name).enabled, true, name);
+                find(name).clicked();
+                compare(jobs.calls[jobs.calls.length - 1], "showImportItem " + call + " ");
+            }
+            // Reading the text pauses following, and a new item starts at the top.
+            const paused = () => jobs.calls.filter(call => call === "pauseImportItem").length;
+            const reading = find("activityReading");
+            const before = paused();
+            tryVerify(() => reading.contentHeight > reading.height);
+            reading.contentY = 40;
+            compare(paused(), before + 1);
+            const video = Object.assign({}, item, {photo: Object.assign({}, photo, {kind: "video"}),
+                text: {id: "t2", title: "Other", description: "Short"},
+                requests: Object.assign({}, item.requests, {count: 8, conversion: null})});
+            jobs.importItem = JSON.stringify(video);
+            compare(reading.contentY, 0);
+            compare(find("activityConversion").visible, false);
+            compare(value("activityRequests"), "8");
+            jobs.importItem = JSON.stringify(Object.assign({}, item, {requests: Object.assign({}, item.requests, {conversion: {needed: false}})}));
+            compare(value("activityConversion"), "Not needed");
+
+            // At the minimum size, nothing is hidden, and the last card can be reached.
+            details.width = details.minimumWidth;
+            details.height = details.minimumHeight;
+            tryCompare(details, "width", details.minimumWidth);
+            const text = find("activityTextCard");
+            const cards = find("activityCards");
+            find("activityTextDivider").resized(5000);
+            find("activityColumnDivider").resized(-5000);
+            tryVerify(() => find("activityPhotoArea").width >= 360 && find("activityPhotoArea").height >= 190);
+            verify(text.mapToItem(null, 0, text.height).y <= details.height);
+            verify(cards.mapToItem(null, cards.width, 0).x <= details.width);
+            verify(text.width > cards.width + find("activityPhotoArea").width, "the text spans the full width");
+            find("activityTextDivider").resized(0);
+            find("activityColumnDivider").resized(0);
+            tryCompare(text, "height", 120);
+            tryCompare(cards, "width", 280);
+            const column = cards.contentItem;
+            column.contentY = column.contentHeight - column.height;
+            const last = find("activityOutputBytes");
+            verify(last.mapToItem(cards, 0, last.height).y <= cards.height);
+
+            compare(shell.commandWindow === shell || shell.commandWindow === details, true);
+            details.close();
+            tryCompare(details, "visible", false);
+            compare(jobs.calls[jobs.calls.length - 1], "closeImportItem");
+            details.open("t9");
+            verify(jobs.calls.includes("showImportItem open t9"));
+            shell.close();
+            tryCompare(details, "visible", false);
+        }
+
         function test_statisticsWindow() {
             const statistics = shell.statisticsWindow;
             const cell = name => findChild(statistics, name).value;

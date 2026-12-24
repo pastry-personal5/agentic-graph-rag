@@ -326,6 +326,7 @@ fn render_photo(
                 dimensions,
                 metadata: original_metadata(metadata.get(..metadata_length).unwrap_or_default()),
                 format,
+                reused_original,
             });
         }
     }

@@ -61,11 +61,12 @@ pub fn request(profile: &Profile, request: &Request, call: Option<&Call>, second
         }
         Some(Call::Photo {
             dimensions,
+            conversion,
             preparation_version,
             provider_version,
             ..
         }) => {
-            json!({"dimensions":dimensions,"provider_version":provider_version,"prompt_version":agr_domain::photo_text::PROMPT.version,"preparation_version":preparation_version,"schema_version":agr_domain::photo_text::SCHEMA_VERSION})
+            json!({"dimensions":dimensions,"conversion":conversion,"reused_original":conversion.is_none(),"provider_version":provider_version,"prompt_version":agr_domain::photo_text::PROMPT.version,"preparation_version":preparation_version,"schema_version":agr_domain::photo_text::SCHEMA_VERSION})
         }
         Some(Call::Frame {
             dimensions,

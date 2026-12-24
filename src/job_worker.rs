@@ -2,7 +2,7 @@
 //! runs. Nothing here depends on Qt or on an open window.
 
 use agr_ai::{
-    exchanges::figures::RequestLog,
+    exchanges::figures::{RequestLog, TextRequests},
     preferences::{self, RecentFolderChange},
 };
 use agr_domain::{ai::Throttle, media::MediaDecoder};
@@ -15,7 +15,9 @@ use agr_domain::{
     },
     update::ViewerPort,
 };
-use agr_library::{Connection, Failure, IssueRow, Jobs, Undone, ViewerIssue, Writable};
+use agr_library::{
+    Connection, Failure, ImportItem, IssueRow, Jobs, Step, Undone, ViewerIssue, Writable,
+};
 use agr_platform::app_log::{AppLog, Level};
 use agr_takeout::source;
 use agr_workflows::Runner;
@@ -135,6 +137,12 @@ pub enum Command {
         id: String,
         request: u64,
     },
+    /// Read the item that Activity Details shows.
+    ImportItem {
+        id: String,
+        request: u64,
+        step: Step,
+    },
     /// Read more of an import's figures, until they are complete.
     Statistics {
         id: String,
@@ -236,6 +244,13 @@ pub enum Update {
         root: PathBuf,
         activity: Option<agr_library::ImportActivity>,
     },
+    ImportItem {
+        epoch: u64,
+        id: String,
+        request: u64,
+        root: PathBuf,
+        item: Option<Box<ItemRead>>,
+    },
     Statistics {
         epoch: u64,
         id: String,
@@ -330,6 +345,12 @@ pub enum Update {
     },
     Refused(&'static str),
     UpgradeFailed(&'static str),
+}
+
+pub struct ItemRead {
+    pub item: ImportItem,
+    /// The requests that produced its text, while they are in the log.
+    pub requests: Option<TextRequests>,
 }
 
 struct OpenQueue {
@@ -715,312 +736,336 @@ impl Service {
             return;
         };
         let (epoch, queue) = (open.epoch, &open.queue);
-        let result = match command {
-            Command::Start(request)
-                if matches!(request.payload.kind(), Kind::Import | Kind::Remove) =>
-            {
-                queue.start(&request).map(|job| {
-                    let _ = self.wake.try_send(());
-                    if job.payload.kind() == Kind::Import {
-                        self.publish_import_accounts(&open);
-                    }
-                    self.send(Update::Started(job));
-                })
-            }
-            Command::EstimateIndex { request, account } => {
-                let mut value = open.library.index_setup(account.as_deref()).ok();
-                if let Some(setup) = &mut value {
-                    setup["modelConfigured"] = serde_json::json!(
-                        open.services
-                            .photo_encoder
-                            .as_ref()
-                            .is_some_and(|encoder| encoder.prepare().is_ok())
-                    );
-                }
-                self.send(Update::IndexEstimate {
-                    epoch,
-                    request,
-                    value,
-                });
-                Ok(())
-            }
-            Command::StartIndex { id, account } => {
-                let request = (|| {
-                    let owner = match queue.store().job(&id)? {
-                        Some(job) => job.account,
-                        None => open.library.index_account(account.as_deref())?,
-                    };
-                    Ok(Request {
-                        id,
-                        account: owner,
-                        payload: Payload::Index {
-                            account_id: account,
-                        },
-                        limit: 0,
+        let result =
+            match command {
+                Command::Start(request)
+                    if matches!(request.payload.kind(), Kind::Import | Kind::Remove) =>
+                {
+                    queue.start(&request).map(|job| {
+                        let _ = self.wake.try_send(());
+                        if job.payload.kind() == Kind::Import {
+                            self.publish_import_accounts(&open);
+                        }
+                        self.send(Update::Started(job));
                     })
-                })();
-                request
+                }
+                Command::EstimateIndex { request, account } => {
+                    let mut value = open.library.index_setup(account.as_deref()).ok();
+                    if let Some(setup) = &mut value {
+                        setup["modelConfigured"] = serde_json::json!(
+                            open.services
+                                .photo_encoder
+                                .as_ref()
+                                .is_some_and(|encoder| encoder.prepare().is_ok())
+                        );
+                    }
+                    self.send(Update::IndexEstimate {
+                        epoch,
+                        request,
+                        value,
+                    });
+                    Ok(())
+                }
+                Command::StartIndex { id, account } => {
+                    let request = (|| {
+                        let owner = match queue.store().job(&id)? {
+                            Some(job) => job.account,
+                            None => open.library.index_account(account.as_deref())?,
+                        };
+                        Ok(Request {
+                            id,
+                            account: owner,
+                            payload: Payload::Index {
+                                account_id: account,
+                            },
+                            limit: 0,
+                        })
+                    })();
+                    request
+                        .and_then(|request| queue.start(&request))
+                        .map(|job| {
+                            let _ = self.wake.try_send(());
+                            self.send(Update::Started(job));
+                        })
+                }
+                Command::EstimateAnalysis { request, account } => {
+                    self.send(Update::AnalysisEstimate {
+                        epoch,
+                        request,
+                        value: queue.store().analysis_estimate(account.as_deref()).ok(),
+                    });
+                    Ok(())
+                }
+                Command::StartAnalysis {
+                    id,
+                    account,
+                    all,
+                    limit,
+                } => queue
+                    .store()
+                    .analysis_request(account, all, id, limit)
                     .and_then(|request| queue.start(&request))
                     .map(|job| {
                         let _ = self.wake.try_send(());
                         self.send(Update::Started(job));
-                    })
-            }
-            Command::EstimateAnalysis { request, account } => {
-                self.send(Update::AnalysisEstimate {
-                    epoch,
-                    request,
-                    value: queue.store().analysis_estimate(account.as_deref()).ok(),
-                });
-                Ok(())
-            }
-            Command::StartAnalysis {
-                id,
-                account,
-                all,
-                limit,
-            } => queue
-                .store()
-                .analysis_request(account, all, id, limit)
-                .and_then(|request| queue.start(&request))
-                .map(|job| {
-                    let _ = self.wake.try_send(());
-                    self.send(Update::Started(job));
-                }),
-            Command::EstimateReview { request, scope } => {
-                self.send(Update::ReviewEstimate {
-                    epoch,
-                    request,
-                    value: queue.store().review_estimate(&scope).ok(),
-                });
-                Ok(())
-            }
-            Command::StartReview { id, scope, limit } => queue
-                .store()
-                .review_request(scope, id, limit)
-                .and_then(|request| queue.start(&request))
-                .map(|job| {
-                    let _ = self.wake.try_send(());
-                    self.send(Update::Started(job));
-                }),
-            Command::ReviewChanges {
-                request,
-                job,
-                kind,
-                before,
-                limit,
-            } => {
-                let page = open
-                    .library
-                    .review_changes(&job, kind.as_deref(), before, limit)
-                    .ok();
-                self.send(Update::ReviewChanges {
-                    epoch,
-                    request,
-                    before,
-                    page,
-                });
-                Ok(())
-            }
-            Command::ReviewChange(id) => {
-                let value = open.library.review_change(&id);
-                self.send(Update::ReviewChange {
-                    epoch,
-                    id,
-                    value: value.ok().map(serde_json::Value::from),
-                });
-                Ok(())
-            }
-            Command::UndoReviewChange { key, id } => {
-                let result = open.library.undo_review_change(&key, &id).ok();
-                self.send(Update::ReviewUndone { epoch, key, result });
-                Ok(())
-            }
-            Command::UndoReview { key, job, before } => {
-                let result = open.library.undo_review(&key, &job, before).ok();
-                self.send(Update::ReviewUndone { epoch, key, result });
-                Ok(())
-            }
-            Command::Act {
-                id,
-                generation,
-                act,
-            } => match act {
-                Act::Stop => queue.stop(&id, generation),
-                Act::Resume => queue.resume(&id, generation),
-                Act::ContinueWithoutCapturePlaces => {
-                    queue.continue_without_capture_places(&id, generation)
-                }
-                Act::Cancel => queue.cancel(&id, generation),
-                Act::Choose(selection) => queue.choose(&id, generation, selection),
-                Act::Limit(limit) => queue.limit(&id, generation, limit),
-            }
-            .map(|_| {
-                let _ = self.wake.try_send(());
-            })
-            .inspect_err(|reason| {
-                // The job changed first, so show what it is now.
-                if *reason == StoreError::Rejected {
-                    let _ = queue.publish();
-                }
-            }),
-            Command::View(id) => {
-                let job = queue.store().job(&id);
-                let view = match job {
-                    Ok(Some(job)) if job.payload.kind() == Kind::Update => {
-                        let resume =
-                            job.state == State::Stopped && open.library.place_resume_ready(&job);
-                        Ok(Some(View {
-                            job,
-                            position: None,
-                            phase: None,
-                            actions: Actions {
-                                resume,
-                                ..Actions::default()
-                            },
-                        }))
-                    }
-                    Ok(_) => queue.view(&id),
-                    Err(error) => Err(error),
-                };
-                view.map(|view| self.send(Update::View { epoch, id, view }))
-            }
-            Command::Statistics {
-                id,
-                request,
-                throttle,
-            } => {
-                let statistics = queue.store().job(&id).ok().flatten().and_then(|job| {
-                    let log = &mut self.request_log.borrow_mut();
-                    statistics::read(&open.services, &job, throttle, log)
-                });
-                self.send(Update::Statistics {
-                    epoch,
-                    id,
-                    request,
-                    statistics,
-                });
-                Ok(())
-            }
-            Command::ImportActivity { id, request } => {
-                let activity = open.library.import_activity(&id).ok();
-                self.send(Update::ImportActivity {
-                    epoch,
-                    id,
-                    request,
-                    root: open.library.root().to_owned(),
-                    activity,
-                });
-                Ok(())
-            }
-            Command::RefreshPlaceJobs => queue.publish(),
-            Command::History(kind, after) => {
-                let first = after.is_none();
-                let after = after.as_ref().map(|(time, id)| (*time, id.as_str()));
-                queue.history(kind, after, HISTORY_PAGE).map(|rows| {
-                    self.send(Update::History {
+                    }),
+                Command::EstimateReview { request, scope } => {
+                    self.send(Update::ReviewEstimate {
                         epoch,
-                        kind,
-                        rows,
-                        first,
-                    })
+                        request,
+                        value: queue.store().review_estimate(&scope).ok(),
+                    });
+                    Ok(())
+                }
+                Command::StartReview { id, scope, limit } => queue
+                    .store()
+                    .review_request(scope, id, limit)
+                    .and_then(|request| queue.start(&request))
+                    .map(|job| {
+                        let _ = self.wake.try_send(());
+                        self.send(Update::Started(job));
+                    }),
+                Command::ReviewChanges {
+                    request,
+                    job,
+                    kind,
+                    before,
+                    limit,
+                } => {
+                    let page = open
+                        .library
+                        .review_changes(&job, kind.as_deref(), before, limit)
+                        .ok();
+                    self.send(Update::ReviewChanges {
+                        epoch,
+                        request,
+                        before,
+                        page,
+                    });
+                    Ok(())
+                }
+                Command::ReviewChange(id) => {
+                    let value = open.library.review_change(&id);
+                    self.send(Update::ReviewChange {
+                        epoch,
+                        id,
+                        value: value.ok().map(serde_json::Value::from),
+                    });
+                    Ok(())
+                }
+                Command::UndoReviewChange { key, id } => {
+                    let result = open.library.undo_review_change(&key, &id).ok();
+                    self.send(Update::ReviewUndone { epoch, key, result });
+                    Ok(())
+                }
+                Command::UndoReview { key, job, before } => {
+                    let result = open.library.undo_review(&key, &job, before).ok();
+                    self.send(Update::ReviewUndone { epoch, key, result });
+                    Ok(())
+                }
+                Command::Act {
+                    id,
+                    generation,
+                    act,
+                } => match act {
+                    Act::Stop => queue.stop(&id, generation),
+                    Act::Resume => queue.resume(&id, generation),
+                    Act::ContinueWithoutCapturePlaces => {
+                        queue.continue_without_capture_places(&id, generation)
+                    }
+                    Act::Cancel => queue.cancel(&id, generation),
+                    Act::Choose(selection) => queue.choose(&id, generation, selection),
+                    Act::Limit(limit) => queue.limit(&id, generation, limit),
+                }
+                .map(|_| {
+                    let _ = self.wake.try_send(());
                 })
-            }
-            Command::DeleteImportHistory(id) => queue.store().hide_import(&id).map(|()| {
-                // Send deletion in the same order as runner notices.
-                let mut hidden = lock(&open.hidden_imports);
-                hidden.insert(id.clone());
-                self.send(Update::ImportHistoryDeleted { epoch, id });
-                drop(hidden);
-                self.publish_import_accounts(&open);
-            }),
-            Command::Issues {
-                id,
-                request,
-                failed,
-                after,
-            } => {
-                let first = after.is_none();
-                let rows = open
-                    .library
-                    .import_issues(&id, failed, after.as_ref(), ISSUE_PAGE);
-                let status = rows
-                    .as_ref()
-                    .map(|_| ())
-                    .map_err(|_| StoreError::Unavailable);
-                self.send(Update::Issues {
-                    epoch,
+                .inspect_err(|reason| {
+                    // The job changed first, so show what it is now.
+                    if *reason == StoreError::Rejected {
+                        let _ = queue.publish();
+                    }
+                }),
+                Command::View(id) => {
+                    let job = queue.store().job(&id);
+                    let view = match job {
+                        Ok(Some(job)) if job.payload.kind() == Kind::Update => {
+                            let resume = job.state == State::Stopped
+                                && open.library.place_resume_ready(&job);
+                            Ok(Some(View {
+                                job,
+                                position: None,
+                                phase: None,
+                                actions: Actions {
+                                    resume,
+                                    ..Actions::default()
+                                },
+                            }))
+                        }
+                        Ok(_) => queue.view(&id),
+                        Err(error) => Err(error),
+                    };
+                    view.map(|view| self.send(Update::View { epoch, id, view }))
+                }
+                Command::ImportItem { id, request, step } => {
+                    let item =
+                        open.library.import_item(&id, &step).ok().map(|item| {
+                            let attempts = item.origin.as_ref().map(|origin| &origin.attempts);
+                            let requests = open.services.ai.as_ref().zip(attempts).and_then(
+                                |(ai, attempts)| {
+                                    ai.exchanges
+                                        .text_requests(&open.library.library_id, attempts)
+                                        .ok()
+                                        .flatten()
+                                },
+                            );
+                            Box::new(ItemRead { item, requests })
+                        });
+                    self.send(Update::ImportItem {
+                        epoch,
+                        id,
+                        request,
+                        root: open.library.root().to_owned(),
+                        item,
+                    });
+                    Ok(())
+                }
+                Command::Statistics {
+                    id,
+                    request,
+                    throttle,
+                } => {
+                    let statistics = queue.store().job(&id).ok().flatten().and_then(|job| {
+                        let log = &mut self.request_log.borrow_mut();
+                        statistics::read(&open.services, &job, throttle, log)
+                    });
+                    self.send(Update::Statistics {
+                        epoch,
+                        id,
+                        request,
+                        statistics,
+                    });
+                    Ok(())
+                }
+                Command::ImportActivity { id, request } => {
+                    let activity = open.library.import_activity(&id).ok();
+                    self.send(Update::ImportActivity {
+                        epoch,
+                        id,
+                        request,
+                        root: open.library.root().to_owned(),
+                        activity,
+                    });
+                    Ok(())
+                }
+                Command::RefreshPlaceJobs => queue.publish(),
+                Command::History(kind, after) => {
+                    let first = after.is_none();
+                    let after = after.as_ref().map(|(time, id)| (*time, id.as_str()));
+                    queue.history(kind, after, HISTORY_PAGE).map(|rows| {
+                        self.send(Update::History {
+                            epoch,
+                            kind,
+                            rows,
+                            first,
+                        })
+                    })
+                }
+                Command::DeleteImportHistory(id) => queue.store().hide_import(&id).map(|()| {
+                    // Send deletion in the same order as runner notices.
+                    let mut hidden = lock(&open.hidden_imports);
+                    hidden.insert(id.clone());
+                    self.send(Update::ImportHistoryDeleted { epoch, id });
+                    drop(hidden);
+                    self.publish_import_accounts(&open);
+                }),
+                Command::Issues {
                     id,
                     request,
                     failed,
-                    rows: rows.ok(),
-                    first,
-                });
-                status
-            }
-            Command::ViewerIssues {
-                id,
-                request,
-                failed,
-                after,
-            } => open
-                .library
-                .viewer_issues(
-                    &id,
-                    failed,
-                    after
+                    after,
+                } => {
+                    let first = after.is_none();
+                    let rows = open
+                        .library
+                        .import_issues(&id, failed, after.as_ref(), ISSUE_PAGE);
+                    let status = rows
                         .as_ref()
-                        .map(|(position, key)| (*position, key.as_str())),
-                    ISSUE_PAGE,
-                )
-                .map(|rows| {
-                    self.send(Update::ViewerIssues {
+                        .map(|_| ())
+                        .map_err(|_| StoreError::Unavailable);
+                    self.send(Update::Issues {
                         epoch,
                         id,
                         request,
                         failed,
-                        after,
-                        root: open.library.browse_assets().to_owned(),
-                        rows,
-                    })
-                })
-                .map_err(StoreError::from),
-            Command::Duplicates { id, request, after } => open
-                .library
-                .duplicates(&id, after.as_ref(), DUPLICATE_PAGE)
-                .map(|page| {
-                    self.send(Update::Duplicates {
-                        epoch,
-                        id,
-                        request,
-                        after,
-                        root: open.library.browse_assets().to_owned(),
-                        page,
+                        rows: rows.ok(),
+                        first,
                     });
-                })
-                .map_err(StoreError::from),
-            Command::UpdateCopies {
-                id,
-                request,
-                likely,
-                after,
-            } => open
-                .library
-                .update_copies(&id, likely, after.as_ref(), DUPLICATE_PAGE)
-                .map(|page| {
-                    self.send(Update::ViewerCopies {
-                        epoch,
-                        id,
-                        request,
-                        likely,
-                        after,
-                        root: open.library.browse_assets().to_owned(),
-                        page,
+                    status
+                }
+                Command::ViewerIssues {
+                    id,
+                    request,
+                    failed,
+                    after,
+                } => open
+                    .library
+                    .viewer_issues(
+                        &id,
+                        failed,
+                        after
+                            .as_ref()
+                            .map(|(position, key)| (*position, key.as_str())),
+                        ISSUE_PAGE,
+                    )
+                    .map(|rows| {
+                        self.send(Update::ViewerIssues {
+                            epoch,
+                            id,
+                            request,
+                            failed,
+                            after,
+                            root: open.library.browse_assets().to_owned(),
+                            rows,
+                        })
                     })
-                })
-                .map_err(StoreError::from),
-            _ => Ok(()),
-        };
+                    .map_err(StoreError::from),
+                Command::Duplicates { id, request, after } => open
+                    .library
+                    .duplicates(&id, after.as_ref(), DUPLICATE_PAGE)
+                    .map(|page| {
+                        self.send(Update::Duplicates {
+                            epoch,
+                            id,
+                            request,
+                            after,
+                            root: open.library.browse_assets().to_owned(),
+                            page,
+                        });
+                    })
+                    .map_err(StoreError::from),
+                Command::UpdateCopies {
+                    id,
+                    request,
+                    likely,
+                    after,
+                } => open
+                    .library
+                    .update_copies(&id, likely, after.as_ref(), DUPLICATE_PAGE)
+                    .map(|page| {
+                        self.send(Update::ViewerCopies {
+                            epoch,
+                            id,
+                            request,
+                            likely,
+                            after,
+                            root: open.library.browse_assets().to_owned(),
+                            page,
+                        })
+                    })
+                    .map_err(StoreError::from),
+                _ => Ok(()),
+            };
         if let Err(reason) = result {
             self.send(Update::Refused(match reason {
                 StoreError::Rejected => "rejected",

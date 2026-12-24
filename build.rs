@@ -87,6 +87,7 @@ fn main() {
         "qml/AnalyzeSetup.qml",
         "qml/ImportProgress.qml",
         "qml/ImportStatistics.qml",
+        "qml/ImportActivityDetails.qml",
         "qml/ProgressCard.qml",
         "qml/ProgressReportCard.qml",
         "qml/ImportRecentActivity.qml",

@@ -100,6 +100,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-init`, `db-upgrade` | Connection, credentials, protocol, schema and initialization/upgrade recovery. |
 | `db-import` | Takeout formats, identity, batch and receipt recovery, suppression, duplicates and repair. |
 | `db-receipts`, `db-import-repair` | Focused import/update receipt replay, duplicates report and thumbnail repair with independent seeds. |
+| `db-import-items`, `import-items-scale` | Stepping through an import's described items, and the explicit 100,000-item measurement of that read. |
 | `db-jobs`, `db-history` | Queue ordering and recovery, task accounting, hidden history and recent-account behavior. |
 | `db-describe` | Recoverable photo and video title/description publication, original inputs, frame manifests and metering. |
 | `db-transfers`, `transfers-scale` | Match groups, decisions, undo and per-copy historical state, and the explicit 100,000-item synthetic match benchmark. |

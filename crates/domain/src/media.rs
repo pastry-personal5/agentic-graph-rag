@@ -68,6 +68,8 @@ pub struct PreparedPhoto {
     pub dimensions: [usize; 2],
     pub metadata: OriginalPhotoMetadata,
     pub format: PhotoFormat,
+    /// The bytes are the original file's, unchanged.
+    pub reused_original: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

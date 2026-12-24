@@ -289,7 +289,7 @@ Persist a lease with the task's expected input revisions. A worker can fetch evi
 
 P1-M42 uses a dedicated SQLite database for AI exchange history linked to these existing attempts and workflow outcomes. It retains request and response content for seven days for failure investigation and future RL or RLHF, including Ask retrieval, answer delivery and feedback context. [Storage architecture](archive/phase-1/milestone-42-ai-request-response-storage-architecture.md)
 
-The **Statistics** window reads figures from this log through a read-only connection, outside the lock that recording uses. The job worker keeps what it already read of one job and adds new records in steps of about 40 ms. `AGRImport.importing_ms` adds up the time spent on each committed batch. It is optional: an import that began before it existed shows “Not recorded”.
+The **Statistics** window reads figures from this log through a read-only connection, outside the lock that recording uses. The job worker keeps what it already read of one job and adds new records in steps of about 40 ms. `AGRImport.importing_ms` adds up the time spent on each committed batch. It is optional: an import that began before it existed shows “Not recorded”. **Activity Details** reads the logged requests that produced one saved text. A photo request also records the `conversion` time and whether the original file was sent unchanged (`reused_original`).
 
 ## Search, exploration and answers
 

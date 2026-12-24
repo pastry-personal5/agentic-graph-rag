@@ -26,6 +26,7 @@ ScrollView {
     signal moreDuplicatesRequested()
     signal latestActivityShown()
     signal statisticsRequested()
+    signal detailsRequested(string item)
 
     function focusControls(): void {
         if (!controls.focusFirst())
@@ -133,6 +134,11 @@ ScrollView {
                     objectName: "importStatisticsButton"
                     text: qsTr("Statistics")
                     onClicked: root.statisticsRequested()
+                }
+                ShellButton {
+                    objectName: "importActivityDetailsButton"
+                    text: qsTr("Activity Details")
+                    onClicked: root.detailsRequested(activity.saved?.id ?? "")
                 }
             }
 

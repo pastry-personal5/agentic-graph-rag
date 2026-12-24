@@ -759,6 +759,7 @@ fn a_rejected_or_uncertain_photo_has_one_submission() {
                 media_type: "image/png",
                 dimensions: [1, 1],
                 metadata: Box::default(),
+                conversion: None,
                 preparation_version: crate::photo_text::PREPARATION_VERSION,
                 provider_version: None,
             })))

@@ -162,6 +162,8 @@ This section covers current and planned components. Use these names and labels i
 | Import progress | Import progress | `importProgress` | `import_progress` | Status, checkpoint, call usage and controls for the selected import. |
 | Statistics button | Statistics | `importStatisticsButton` | `import_statistics_button` | Opens the Statistics window for the selected import. |
 | Statistics window | Statistics | `statisticsWindow` | `statistics_window` | Counts, speeds, request sizes and the active AI backend of the selected import. |
+| Activity Details button | Activity Details | `importActivityDetailsButton` | `import_activity_details_button` | Opens the Activity Details window for the item in Recent Activity. |
+| Activity Details window | Activity Details | `activityDetailsWindow` | `activity_details_window` | One item of the selected import with its photo, metadata, timing, inference details and text. |
 | Import duplicates | Duplicates | `importDuplicates` | `import_duplicates` | Items of a finished import that other accounts also hold. |
 | Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |
 | Slideshow interval field | Slideshow interval | `slideshowIntervalField` | `slideshow_interval_field` | Sets the minimum time per photo in seconds before starting the slideshow. |

@@ -290,6 +290,10 @@ Item {
             statistics.close();
             tryCompare(statistics, "visible", false);
             compare(layout.saved.statisticsGeometry.height, 600);
+            const details = shell.activityDetailsWindow;
+            details.textHeight = 260;
+            details.columnWidth = 410;
+            layout.saved.activityGeometry = Qt.rect(100000, 100, 10, 700);
             // Too small, and on a screen that is gone.
             layout.saved.statisticsGeometry = Qt.rect(100000, 100, 810, 10);
             layout.geometry.when = false;
@@ -313,6 +317,11 @@ Item {
             tryCompare(control("workspace"), "listWidth", 400);
             tryCompare(shell, "width", width);
             verify(shell.x < 100000, "an off-screen position is ignored");
+            compare(shell.activityDetailsWindow.textHeight, 260);
+            compare(shell.activityDetailsWindow.columnWidth, 410);
+            compare(shell.activityDetailsWindow.width, shell.activityDetailsWindow.minimumWidth);
+            compare(shell.activityDetailsWindow.height, 700);
+            verify(shell.activityDetailsWindow.x < 100000, "an off-screen position is ignored");
             compare(shell.statisticsWindow.visible, false);
             compare(shell.statisticsWindow.width, 810);
             compare(shell.statisticsWindow.height, shell.statisticsWindow.minimumHeight);

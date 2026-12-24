@@ -168,19 +168,20 @@ impl MediaDecoder for RecordedMedia {
         // Then reuse the unchanged original before encoding.
         let reused = allowed()
             .filter(|(_, render)| render.reuses_original)
-            .map(|(format, _)| (format, original.clone()));
-        let encoded =
-            allowed().filter_map(|(format, render)| Some((format, render.encoded?.to_vec())));
+            .map(|(format, _)| (format, original.clone(), true));
+        let encoded = allowed()
+            .filter_map(|(format, render)| Some((format, render.encoded?.to_vec(), false)));
         // A rejected original gets one fresh encoding, as in the adapter.
         reused
             .take(1)
             .chain(encoded.take(1))
-            .find_map(|(format, bytes)| {
+            .find_map(|(format, bytes, reused_original)| {
                 Some(PreparedPhoto {
                     bytes: accept(format, bytes)?,
                     dimensions: recording.dimensions,
                     metadata: recording.metadata.clone(),
                     format,
+                    reused_original,
                 })
             })
     }

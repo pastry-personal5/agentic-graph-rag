@@ -3,9 +3,9 @@
 
 use crate::{
     browse_images,
-    job_worker::{Act, Command, DUPLICATE_PAGE, HISTORY_PAGE, ISSUE_PAGE, Update},
+    job_worker::{Act, Command, DUPLICATE_PAGE, HISTORY_PAGE, ISSUE_PAGE, ItemRead, Update},
 };
-use agr_ai::preferences::RecentFolderChange;
+use agr_ai::{exchanges::figures::Conversion, preferences::RecentFolderChange};
 use agr_domain::{
     ai,
     browse::{Duplicates, Position, ThumbnailRef},
@@ -15,7 +15,7 @@ use agr_domain::{
         View,
     },
 };
-use agr_library::{self, IssueRow, ViewerIssue};
+use agr_library::{self, ImportItem, IssueRow, Step, ViewerIssue};
 use agr_workflows::statistics::Statistics;
 mod presentation;
 mod review;
@@ -48,6 +48,7 @@ mod ffi {
         #[qproperty(QString, history, READ = history, NOTIFY = history_changed)]
         #[qproperty(QString, opened, READ = opened, NOTIFY = opened_changed)]
         #[qproperty(QString, statistics, READ = statistics, NOTIFY = statistics_changed)]
+        #[qproperty(QString, importItem, READ = import_item, NOTIFY = import_item_changed)]
         #[qproperty(QString, updateHistory, READ = update_history, NOTIFY = update_history_changed)]
         #[qproperty(QString, slideshow, READ = slideshow, NOTIFY = slideshow_changed)]
         #[qproperty(QString, openedUpdate, READ = opened_update, NOTIFY = opened_update_changed)]
@@ -153,6 +154,7 @@ mod ffi {
         fn history(self: &JobController) -> QString;
         fn opened(self: &JobController) -> QString;
         fn statistics(self: &JobController) -> QString;
+        fn import_item(self: &JobController) -> QString;
         fn update_history(self: &JobController) -> QString;
         fn opened_update(self: &JobController) -> QString;
         fn slideshow(self: &JobController) -> QString;
@@ -233,6 +235,21 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "holdRecentActivity"]
         fn hold_recent_activity(self: Pin<&mut JobController>);
+        /// Show an item in Activity Details: `open` with the item's text ID,
+        /// `previous`, `next` or `latest`.
+        #[qinvokable]
+        #[cxx_name = "showImportItem"]
+        fn show_import_item(self: Pin<&mut JobController>, step: &QString, id: &QString);
+        /// Stay on the current item when newer ones arrive.
+        #[qinvokable]
+        #[cxx_name = "pauseImportItem"]
+        fn pause_import_item(self: Pin<&mut JobController>);
+        #[qinvokable]
+        #[cxx_name = "closeImportItem"]
+        fn close_import_item(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "importItemChanged"]
+        fn import_item_changed(self: Pin<&mut JobController>);
         /// Refresh the open import's figures.
         #[qinvokable]
         #[cxx_name = "loadStatistics"]
@@ -504,6 +521,7 @@ pub struct JobControllerRust {
     activity_request: u64,
     activity_pending: bool,
     activity_dirty: bool,
+    item: ItemView,
     statistics: Option<Statistics>,
     statistics_request: u64,
     statistics_pending: bool,
@@ -574,15 +592,141 @@ impl RecentImport {
     }
 
     fn json(&self) -> Value {
-        json!({
-            "photo": self.data.photo.as_ref().map(|row| json!({
-                "id": row.position.id, "kind": row.kind, "instant": row.position.instant_ms,
-                "localTime": row.local_time, "image": browse_images::source(self.images, row.thumbnail.as_ref()),
-            })),
-            "text": self.data.text.as_ref().map(|text| json!({
-                "id": text.id, "title": text.title, "description": text.description,
-            })),
-        })
+        activity_json(&self.data, self.images)
+    }
+}
+
+fn activity_json(data: &agr_library::ImportActivity, images: u64) -> Value {
+    json!({
+        "photo": data.photo.as_ref().map(|row| json!({
+            "id": row.position.id, "kind": row.kind, "instant": row.position.instant_ms,
+            "localTime": row.local_time, "image": browse_images::source(images, row.thumbnail.as_ref()),
+        })),
+        "text": data.text.as_ref().map(|text| json!({
+            "id": text.id, "title": text.title, "description": text.description,
+        })),
+    })
+}
+
+/// What Activity Details shows. It has its own place in the import, apart from
+/// Recent Activity.
+#[derive(Default)]
+struct ItemView {
+    open: bool,
+    /// Move on when a newer item arrives.
+    following: bool,
+    /// The first read decides whether to follow.
+    opening: bool,
+    /// The item that was asked for by name.
+    asked: Option<String>,
+    shown: Option<Box<ItemRead>>,
+    images: u64,
+    request: u64,
+    pending: bool,
+    dirty: bool,
+}
+
+impl Drop for ItemView {
+    fn drop(&mut self) {
+        if self.images != 0 {
+            browse_images::release(self.images);
+        }
+    }
+}
+
+impl ItemView {
+    /// The saved description that names the shown item.
+    fn text(&self) -> Option<&str> {
+        let text = self.shown.as_ref()?.item.activity.text.as_ref()?;
+        Some(&text.id)
+    }
+
+    /// Forget the shown item and any reply on its way.
+    fn clear(&mut self) {
+        self.shown = None;
+        self.drop_reply();
+        self.following = true;
+        self.opening = false;
+        self.asked = None;
+    }
+
+    fn drop_reply(&mut self) {
+        self.request += 1;
+        self.pending = false;
+        self.dirty = false;
+    }
+
+    /// What to read when the import has moved on.
+    fn refresh(&self) -> Option<Step> {
+        match (self.following, self.text()) {
+            (false, Some(id)) => {
+                let last = self.shown.as_ref().is_some_and(|read| !read.item.next);
+                last.then(|| Step::At(id.to_owned()))
+            }
+            _ => Some(Step::Latest),
+        }
+    }
+
+    fn show(&mut self, root: &Path, read: Box<ItemRead>) {
+        let text = |read: &ItemRead| {
+            let text = read.item.activity.text.as_ref();
+            text.map(|text| text.id.clone())
+        };
+        let gone = self.asked.take().is_some_and(|id| text(&read) != Some(id));
+        if gone || self.opening {
+            // The newest item takes the place of a removed one.
+            self.following = gone || !read.item.next;
+            self.opening = false;
+        }
+        if self.images == 0 {
+            self.images = browse_images::next_epoch();
+        }
+        let photo = read.item.activity.photo.as_ref();
+        browse_images::register(
+            self.images,
+            Some(root),
+            photo.and_then(|row| row.thumbnail.as_ref()).into_iter(),
+        );
+        if text(&read).is_none() {
+            self.following = true;
+        }
+        self.shown = Some(read);
+    }
+
+    fn json(&self) -> Value {
+        let Some(read) = &self.shown else {
+            return json!({"following": self.following, "previous": false, "next": false});
+        };
+        let ImportItem {
+            activity,
+            details,
+            origin,
+            previous,
+            next,
+        } = &read.item;
+        let mut value = activity_json(activity, self.images);
+        value["following"] = json!(self.following);
+        value["previous"] = json!(previous);
+        value["next"] = json!(next);
+        value["details"] = details.as_ref().map_or(Value::Null, |details| {
+            crate::browse_controller::details_json(details, &[], self.images)
+        });
+        value["origin"] = json!(origin.as_ref().map(|origin| json!({
+            "created": origin.created_ms, "model": origin.model,
+            "backend": ai::Kind::parse(&origin.backend).map_or(origin.backend.as_str(), |kind| kind.spec().label),
+        })));
+        value["requests"] = json!(read.requests.as_ref().map(|requests| json!({
+            "count": requests.count, "responseTime": requests.response_ms,
+            "conversion": requests.conversion.map(|conversion| match conversion {
+                Conversion::NotNeeded => json!({"needed": false}),
+                Conversion::Took(time) => json!({"needed": true, "time": time.as_secs_f64() * 1000.0}),
+            }),
+            "effort": requests.effort, "size": requests.dimensions,
+            "inputTokens": requests.input_tokens, "outputTokens": requests.output_tokens,
+            "promptBytes": requests.prompt_bytes, "imageBytes": requests.image_bytes,
+            "outputBytes": requests.output_bytes,
+        })));
+        value
     }
 }
 
@@ -628,6 +772,7 @@ impl JobControllerRust {
         self.activity_request += 1;
         self.activity_pending = false;
         self.activity_dirty = false;
+        self.item.clear();
         self.statistics = None;
         self.statistics_request += 1;
         self.statistics_pending = false;
@@ -768,6 +913,10 @@ impl ffi::JobController {
             "chooseError": self.replace_error.map(Interruption::code),
             "recent": self.import_activity.json(),
         }))
+    }
+
+    fn import_item(&self) -> QString {
+        text(&self.item.json())
     }
 
     fn statistics(&self) -> QString {
@@ -1033,6 +1182,76 @@ impl ffi::JobController {
         self.as_mut().rust_mut().import_activity.hold();
     }
 
+    fn show_import_item(mut self: Pin<&mut Self>, step: &QString, id: &QString) {
+        let current = self.item.text().map(str::to_owned);
+        let step = match (step.to_string().as_str(), current) {
+            ("open", _) if !id.is_empty() => Step::At(id.to_string()),
+            ("open" | "latest", _) => Step::Latest,
+            ("previous", Some(current)) => Step::Previous(current),
+            ("next", Some(current)) => Step::Next(current),
+            _ => return,
+        };
+        {
+            let item = &mut self.as_mut().rust_mut().item;
+            item.opening = matches!(step, Step::At(_));
+            item.following = step == Step::Latest;
+            item.open = true;
+        }
+        self.request_import_item(step);
+    }
+
+    fn pause_import_item(mut self: Pin<&mut Self>) {
+        if self.item.following && self.item.text().is_some() {
+            let item = &mut self.as_mut().rust_mut().item;
+            item.following = false;
+            item.drop_reply();
+            self.import_item_changed();
+        }
+    }
+
+    fn close_import_item(mut self: Pin<&mut Self>) {
+        let item = &mut self.as_mut().rust_mut().item;
+        item.clear();
+        item.open = false;
+        self.import_item_changed();
+    }
+
+    fn request_import_item(mut self: Pin<&mut Self>, step: Step) {
+        if !self
+            .open
+            .as_ref()
+            .is_some_and(|view| view.job.payload.kind() == Kind::Import)
+        {
+            return;
+        }
+        let request = self.item.request + 1;
+        let asked = match &step {
+            Step::At(id) => Some(id.clone()),
+            _ => None,
+        };
+        let sent = self.send(Command::ImportItem {
+            id: self.open_id.clone(),
+            request,
+            step,
+        });
+        let item = &mut self.as_mut().rust_mut().item;
+        item.request = request;
+        item.asked = asked;
+        item.pending = sent;
+        item.dirty = false;
+    }
+
+    fn refresh_import_item(mut self: Pin<&mut Self>) {
+        if !self.item.open {
+            return;
+        }
+        if self.item.pending {
+            self.as_mut().rust_mut().item.dirty = true;
+        } else if let Some(step) = self.item.refresh() {
+            self.request_import_item(step);
+        }
+    }
+
     fn load_statistics(mut self: Pin<&mut Self>) {
         if self.statistics_pending
             || !self
@@ -1062,7 +1281,16 @@ impl ffi::JobController {
             state.notices = Issues::default();
             state.clear_copies();
             let counted = state.statistics.is_some();
+            let paused = (!state.item.following)
+                .then(|| state.item.text().map(str::to_owned))
+                .flatten();
             state.clear_activity();
+            if state.item.open {
+                state.item.following = paused.is_none();
+                self.as_mut().import_item_changed();
+                self.as_mut()
+                    .request_import_item(paused.map_or(Step::Latest, Step::At));
+            }
             if counted {
                 self.as_mut().statistics_changed();
                 self.as_mut().load_statistics();
@@ -1400,6 +1628,7 @@ impl ffi::JobController {
         {
             return;
         }
+        self.as_mut().refresh_import_item();
         if self.activity_pending {
             self.as_mut().rust_mut().activity_dirty = true;
             return;
@@ -1681,6 +1910,26 @@ impl ffi::JobController {
                 self.as_mut().opened_changed();
                 if dirty {
                     self.load_import_activity();
+                }
+            }
+            Update::ImportItem {
+                epoch,
+                id,
+                request,
+                root,
+                item,
+            } if epoch == current && id == self.open_id && request == self.item.request => {
+                let dirty = self.item.dirty;
+                {
+                    let view = &mut self.as_mut().rust_mut().item;
+                    view.pending = false;
+                    if let Some(item) = item {
+                        view.show(&root, item);
+                    }
+                }
+                self.as_mut().import_item_changed();
+                if dirty {
+                    self.refresh_import_item();
                 }
             }
             Update::Statistics {
@@ -3003,6 +3252,49 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
 
 #[cfg(test)]
 #[test]
+fn activity_details_stays_on_a_paused_item() {
+    let read = |id: &str, next: bool| {
+        Box::new(ItemRead {
+            item: ImportItem {
+                activity: agr_library::ImportActivity {
+                    text: Some(agr_library::ImportText {
+                        id: id.into(),
+                        title: String::new(),
+                        description: String::new(),
+                    }),
+                    ..Default::default()
+                },
+                next,
+                ..Default::default()
+            },
+            requests: None,
+        })
+    };
+    let at = |id: &str| Some(Step::At(id.into()));
+    let root = Path::new("/library");
+    // Opened on the newest item, it follows. Opened on an older one, it stays.
+    for (next, refresh) in [(false, Some(Step::Latest)), (true, None)] {
+        let mut view = ItemView::default();
+        view.opening = true;
+        view.asked = Some("a".into());
+        view.show(root, read("a", next));
+        assert_eq!((view.following, view.refresh()), (!next, refresh));
+    }
+    let mut view = ItemView::default();
+    view.show(root, read("a", false));
+    assert_eq!(view.refresh(), at("a"), "only to enable Next");
+    view.asked = Some("a".into());
+    view.show(root, read("a", false));
+    assert!(!view.following, "a refresh keeps the pause");
+    view.asked = Some("a".into());
+    view.show(root, read("b", false));
+    assert!(view.following, "a removed item gives way to the newest");
+    let request = view.request;
+    view.clear();
+    assert!(view.request > request && view.shown.is_none() && view.following);
+}
+
+#[test]
 fn held_preview_stays_registered_until_the_card_moves_on() {
     use agr_domain::browse::Row;
 
@@ -3027,6 +3319,7 @@ fn held_preview_stays_registered_until_the_card_moves_on() {
             historical: false,
         }),
         text: None,
+        source_key: None,
     };
     let mut recent = RecentImport::default();
     let loads = |recent: &RecentImport| {
