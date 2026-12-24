@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-25 — Built P2-M21: web search in Analyze, its Settings page, sources in Browse and Traverse, and support in Ask, Review and Status, with schema 18. Live runs and a final review tightened the finding rules, so a page can't name a person and a doubtful name gains nothing. The owner exempted Ollama and asked for oMLX wherever an AI backend is needed. The pilot decision and two native checks are open. [Evidence](milestone-21-web-research-overview.md#evidence)
+
 - 2026-12-24 — The owner approved the remaining choices in the P2-M21 plan, including the project's public repository address as the contact that Wikipedia requires. Coding waits for the owner's go-ahead. [Planning calls](milestone-21-web-research-overview.md#approved-planning-calls)
 
 - 2026-12-24 — Added Wikipedia's free search to the P2-M21 plan at the owner's request, for when Tavily can't be used. A missing key or a used-up plan no longer stops an Analyze job. [Fallback](milestone-21-web-research-architecture.md#fallback-to-wikipedia)
