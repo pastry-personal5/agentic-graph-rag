@@ -43,6 +43,9 @@ const IMAGES: &str = "CASE m.kind WHEN 'photo'
             ordinal: f.ordinal, value: f.offset_value, timescale: f.offset_timescale}
     } END";
 const PAGE: usize = 16;
+/// How often an item is planned again because its findings or evidence moved
+/// while its analysis did not, as when another item's merge reaches it.
+const REFRESHES: u64 = 3;
 // shortcut: a request lists at most this many findings, and the rest stay
 // unchecked. Analyze saves at most 24 for each item; raise it if owners add more.
 const MAX_CLAIMS: usize = 64;
@@ -622,19 +625,36 @@ fn rebind(tx: &Transaction<'_>, job: &str, item: &str, state: &str) -> Result<bo
     Ok(!rows.is_empty())
 }
 
+/// Plan the item again under the same analysis, a few times at most.
+fn refresh(tx: &Transaction<'_>, job: &str, item: &str) -> Result<bool, Failure> {
+    let rows = tx.run(
+        "MATCH (w:AGRReviewWork {job_id: $job, item: $item, state: 'pending'})
+         WHERE coalesce(w.refreshed, 0) < $limit
+         SET w.refreshed = coalesce(w.refreshed, 0) + 1, w.state = 'frozen' RETURN w.item",
+        json!({"job": job, "item": item, "limit": REFRESHES}),
+    )?;
+    Ok(!rows.is_empty())
+}
+
 /// Settle or replan an item whose saved input moved under a check. Returns the
-/// cause when it changed for the second time.
+/// cause when it changed too often.
 pub(super) fn changed(
     tx: &Transaction<'_>,
     lease: &Lease,
 ) -> Result<Option<FailureCause>, Failure> {
     let (job, item) = (&lease.task.job_id, &lease.task.item);
-    if freshness(tx, job, item)? == Freshness::Gone {
+    let freshness = freshness(tx, job, item)?;
+    if freshness == Freshness::Gone {
         skip(tx, job, item)?;
         return Ok(None);
     }
     retire(tx, job, item, "done")?;
-    if rebind(tx, job, item, "frozen")? {
+    let again = if freshness == Freshness::Current {
+        refresh(tx, job, item)?
+    } else {
+        rebind(tx, job, item, "frozen")?
+    };
+    if again {
         return Ok(None);
     }
     fail(tx, job, item, FailureCause::InputChanged)
@@ -729,6 +749,11 @@ pub(super) fn transfer(tx: &Transaction<'_>, from: &str, keep: &str) -> Result<(
         "MATCH (x:AGRReviewChange {item: $from, kind: 'merged', undone: true}) SET x.item = $keep",
         json!({"from": from, "keep": keep}),
     )?;
+    tx.run(
+        "MATCH (x:AGRReviewChange) WHERE $from IN x.sources
+         SET x.sources = [id IN x.sources | CASE id WHEN $from THEN $keep ELSE id END]",
+        json!({"from": from, "keep": keep}),
+    )?;
     Ok(())
 }
 
@@ -753,6 +778,9 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
          WITH x WHERE size(x.claims) = 0 AND NOT (x.kind = 'merged' AND x.undone) DELETE x",
         "MATCH (x:AGRReviewChange {item: $media})
          WHERE size(x.claims) = 0 AND NOT (x.kind = 'merged' AND x.undone) DELETE x",
+        // The evidence quoted the removed item, and the reason may repeat it.
+        "MATCH (x:AGRReviewChange) WHERE $media IN x.sources
+         SET x.reason = '', x.sources = [id IN x.sources WHERE id <> $media] REMOVE x.quotes",
         // The reason described the removed item.
         "MATCH (x:AGRReviewChange {item: $media})
          OPTIONAL MATCH (c:AGRClaim {id: x.claims[0]})

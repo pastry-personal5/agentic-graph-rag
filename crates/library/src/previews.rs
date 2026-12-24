@@ -83,7 +83,7 @@ impl Writable {
         self.store()
             .select(
                 "MATCH (s:AGRSource {account_id: $account, fingerprint: $fingerprint})-[:AGR_SOURCE_OF]->(m:AGRMedia {kind: 'video'})
-                 WHERE m.id > $after AND m.described_input = m.photo_input
+                 WHERE m.id > $after AND m.described_input = m.photo_input AND s.digest = m.described_input
                  WITH m, min(s.locator) AS locator
                  MATCH (d:AGRGeneratedText {id: m.current_description_id})
                  WHERE EXISTS { MATCH (d)-[:AGR_OBSERVES]->(f:AGRVideoFrame {media_id: m.id}) WHERE f.preview IS NULL }

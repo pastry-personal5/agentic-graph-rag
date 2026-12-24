@@ -53,6 +53,7 @@ Recheck eligibility and the frozen revisions before preparing a request and befo
 | --- | --- |
 | Removed, historical or waiting for analysis | Skip. |
 | Newer completed analysis, filter or owner selection | Plan the item once more against it. If it changes again, fail with a Problem. |
+| Other findings or evidence under the same analysis, such as a merge from another item, an owner edit or a changed neighbor | Plan the item again, at most three times, then fail with a Problem. |
 | Newer completed analysis, P2-M25 scope | Skip. The scope names an exact analysis. |
 
 ## Checking an item
@@ -61,7 +62,7 @@ Recheck eligibility and the frozen revisions before preparing a request and befo
 
 **Requests.** A photo uses one request. A video uses a parent task with one child per saved frame, using the existing `frame_key`. Each request carries one image and all of the item's claims. Attempts, the call limit, Stop and Resume work as they do for Describe frames. Publish nothing until every frame has a valid reply. Add a `Call::Review` variant and treat an unknown outcome as spent, as the other image calls do.
 
-**Reply.** Require a short description of what the image shows, one answer per supplied claim, and optional additions and merges, each with a reason and evidence. Reject the reply when a claim is missing or repeated, a handle is unknown, or two operations contradict each other. Repair within the existing three attempts per task. After the last one, a verdict whose evidence still fails is left uncertain and the others count. Keep the prompt in `assets/prompts/review_claims.yaml`.
+**Reply.** Require a short description of what the image shows, one answer per supplied claim, and optional additions and merges, each with a reason and evidence. Reject the reply when a claim is missing or repeated, a handle is unknown, or two operations contradict each other. Repair within the existing three attempts per task. After the last one, a verdict whose evidence still fails is left uncertain, an invalid merge is left out, and the others count. Keep the prompt in `assets/prompts/review_claims.yaml`.
 
 ### Verdicts
 
@@ -125,7 +126,7 @@ Merge by replacing claims, without redirecting nodes. For each effective claim t
 
 ### Change records
 
-Store an `AGRReviewChange` for each fix: job, item, kind, a sequence number for the job, the pairs of prior and new claim IDs, the two entity keys and evidence of a merge, reason, affected item count and undo state. Other values and evidence stay on the claims. Index changes by job and sequence, and by item. Take the next schema version when starting, because P2-M20 to P2-M23 may add versions after 15. Existing records need no backfill.
+Store an `AGRReviewChange` for each fix: job, item, kind, a sequence number for the job, the pairs of prior and new claim IDs, the two entity keys and evidence of a merge, the items whose text the change cites, reason, affected item count and undo state. Other values and evidence stay on the claims. Index changes by job and sequence, and by item. Take the next schema version when starting, because P2-M20 to P2-M23 may add versions after 15. Existing records need no backfill.
 
 ## Later analyses
 
@@ -139,6 +140,8 @@ Extend `slots::reconcile` and the `AGR_UNRESOLVED_WITH` statement to review clai
 | Same value from a passage that does not overlap | A new occurrence, published normally. A later review can remove it. Owner rejections work this way today. |
 
 **New event locations.** Publication links a new `took_place_at` finding to the event value from the same reply, even when that event's slot is held by a fix. Point it at the fix's value when the event was corrected or merged, and store it as not effective when the event was removed. Apply this to review fixes only. Leave the behavior for owner corrections as it is.
+
+**Held locations.** Each analysis gives an event a new value. When a fix holds only the location, link it to the event of the same name in the new analysis. Do the same for a location that undoing a review restored.
 
 The hold ends when the item's description or media revision changes. A fix that cites a neighbor also ends when that neighbor's description changes, because `invalidate` retires every claim that is not the owner's. The item then waits for analysis. Evaluate the hold before reconciling so an expired fix cannot capture a finding.
 
@@ -159,7 +162,7 @@ Undo writes an owner claim through the code that applies [owner corrections](../
 
 ## Removal and canonical merge
 
-- **Removal.** Delete the item's work, observations, changes and review claims. In a merge that also affected other items, delete only this item's pairs. Keep the job's totals. Extend the event cascades in `invalidate` and `purge` from `ai` to include `review`.
+- **Removal.** Delete the item's work, observations, changes and review claims. In a merge that also affected other items, delete only this item's pairs. A change to another item that cites the removed one stays, without its quotes and reason. Exchange history drops every Review call that sent the removed item's text, and a waiting review continues without it. Keep the job's totals. Extend the event cascades in `invalidate` and `purge` from `ai` to include `review`.
 - **Canonical merge.** Transfer owner decisions, including undos, with the existing code. Move its unfinished review work to the kept record as the [owner decided for AI tasks](../product-behavior.md#owner-approved-constraints), drop work the kept record already has without a Problem, and fence old leases and frame tasks. Moved work rechecks eligibility, so it is skipped when the kept record is waiting for analysis. Keep undone merge records that protect other items. Drop the retired record's review fixes with its AI claims, because its analysis is not transferred either. The kept record keeps its own fixes and state. Job totals stay, and the dropped changes leave the list.
 
 ## Reader changes

@@ -255,7 +255,12 @@ impl RunProvider<'_> {
     fn context(&self, lease: &Lease, attempt: Option<&str>) -> Context {
         Context {
             library: self.library.into(),
-            run: lease.task.key(),
+            // Removing a nearby item closes every run that sent its text. The
+            // review goes on without it, so each attempt is its own run.
+            run: match attempt {
+                Some(attempt) if lease.task.category == Task::ReviewTriples => attempt.into(),
+                _ => lease.task.key(),
+            },
             attempt: attempt.map(str::to_owned),
             stage: lease.task.category.id().into(),
             job: Some(lease.task.job_id.clone()),
@@ -297,6 +302,13 @@ impl Provider for RunProvider<'_> {
                 "analyze_extract"
             }
             .into();
+        }
+        if let Call::Review { request, .. } = call {
+            context.media = request
+                .inputs
+                .iter()
+                .map(|input| input.media.clone())
+                .collect();
         }
         self.service.send(&context, call, self.cancel)
     }

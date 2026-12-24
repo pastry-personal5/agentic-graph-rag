@@ -245,8 +245,11 @@ fn restore(
              WITH x, i, current, m, coalesce(prior, current) AS source, prior
              OPTIONAL MATCH (source)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              OPTIONAL MATCH (source)-[:AGR_CLAIM_SUBJECT]->(s:AGRClaimValue)
+             // A later analysis may have moved the location to the event's new value.
+             OPTIONAL MATCH (current)-[:AGR_CLAIM_SUBJECT]->(moved:AGRClaimValue)
+             WHERE x.kind <> 'merged' AND toLower(moved.text) = toLower(s.text)
              RETURN i, {{media: m.id, prior: current.id, predicate: current.predicate, slot: current.slot,
-                 entity: v.key, kind: v.kind, value: coalesce(v.owner_name, v.text), subject: s.key,
+                 entity: v.key, kind: v.kind, value: coalesce(v.owner_name, v.text), subject: coalesce(moved.key, s.key),
                  provisional: coalesce(source.provisional, false),
                  rejected: x.kind = 'added' OR coalesce(prior.rejected, false),
                  restores: CASE WHEN x.kind <> 'added' THEN prior.id END,

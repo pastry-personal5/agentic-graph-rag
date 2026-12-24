@@ -192,8 +192,25 @@ struct Change {
     versions: Vec<Value>,
     merged: Value,
     /// The evidence of a merge. Other changes keep theirs on the claims.
-    quotes: Vec<String>,
+    evidence: Vec<Value>,
     affected: usize,
+}
+
+impl Change {
+    /// The items whose text its quotes and reason may repeat. The findings that
+    /// a merge moves keep their own evidence, which the merge does not use.
+    fn sources(&self) -> std::collections::BTreeSet<&str> {
+        let cites: Vec<_> = if self.merged.is_null() {
+            let evidence = self.versions.iter().map(|version| &version["evidence"]);
+            evidence.filter_map(Value::as_array).flatten().collect()
+        } else {
+            self.evidence.iter().collect()
+        };
+        cites
+            .into_iter()
+            .filter_map(|cite| cite["media"].as_str())
+            .collect()
+    }
 }
 
 struct Writer<'a> {
@@ -265,7 +282,7 @@ impl Writer<'_> {
             image: outcome.image,
             versions,
             merged: Value::Null,
-            quotes: vec![],
+            evidence: vec![],
             affected: 1,
         });
     }
@@ -413,7 +430,7 @@ fn write(
                 image: *image,
                 versions: vec![version],
                 merged: Value::Null,
-                quotes: vec![],
+                evidence: vec![],
                 affected: 1,
             }),
             Some(row) if owned(row) => {
@@ -435,10 +452,10 @@ fn write(
     }
     versions.extend(competing);
     save_versions(tx, &writer, &versions)?;
-    for ((from, into, reason, quotes), image) in combined.merges {
+    for ((from, into, reason, evidence), image) in combined.merges {
         let (a, b) = (&item.claims[from]["key"], &item.claims[into]["key"]);
         if let Some(mut change) = merge(tx, &mut writer, a, b, reason, image)? {
-            change.quotes = quotes;
+            change.evidence = evidence;
             writer.changes.push(change);
             let last = writer.changes.len() - 1;
             writer.name(last);
@@ -684,7 +701,7 @@ fn merge(
         image,
         versions,
         merged,
-        quotes: vec![],
+        evidence: vec![],
         affected: media.len(),
     }))
 }
@@ -709,7 +726,8 @@ fn finish(
                 "claims": change.versions.iter().map(|version| &version["id"]).collect::<Vec<_>>(),
                 "retired": change.merged[0], "survivor": change.merged[1],
                 "names": change.merged.as_array().map(|merged| &merged[2..]), "affected": change.affected,
-                "quotes": change.quotes, "offset": i})
+                "quotes": change.evidence.iter().map(|cite| &cite["quote"]).collect::<Vec<_>>(),
+                "sources": change.sources(), "offset": i})
         })
         .collect();
     let args = json!({"job": job, "item": id, "changes": changes, "count": changes.len(),
@@ -721,7 +739,7 @@ fn finish(
              sequence: coalesce(j.review_sequence, 0) + change.offset, created_ms: $now,
              reason: change.reason, observation: change.observation, priors: change.priors,
              claims: change.claims, retired: change.retired, survivor: change.survivor,
-             names: change.names, quotes: change.quotes,
+             names: change.names, quotes: change.quotes, sources: change.sources,
              affected: change.affected, undone: false})",
         args.clone(),
     )?;

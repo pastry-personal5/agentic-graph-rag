@@ -949,6 +949,21 @@ fn publish_findings(
          MERGE (derived)-[:AGR_UNRESOLVED_WITH]->(owner)",
         args.clone(),
     )?;
+    // Each analysis gives an event a new value. A held location follows its
+    // event there by name, unless a fix holds the event too. Owner corrections do
+    // not, except where the owner undid a review.
+    tx.run(
+        "MATCH (m:AGRMedia {id: $item})<-[:AGR_CLAIM_OF]-(held:AGRClaim {effective: true, predicate: 'took_place_at'})
+               -[link:AGR_CLAIM_SUBJECT]->(old:AGRClaimValue)
+         WHERE (held.origin = 'review' OR held.restores IS NOT NULL) AND NOT EXISTS {
+             MATCH (m)<-[:AGR_CLAIM_OF]-(:AGRClaim {effective: true, predicate: 'taken_during'})-[:AGR_CLAIM_VALUE]->(old) }
+         MATCH (m)<-[:AGR_CLAIM_OF]-(event:AGRClaim {effective: true, predicate: 'taken_during'})-[:AGR_CLAIM_VALUE]->(new:AGRClaimValue)
+         WHERE toLower(new.text) = toLower(old.text)
+         WITH held, link, new ORDER BY event.id
+         WITH held, link, head(collect(new)) AS new
+         DELETE link CREATE (held)-[:AGR_CLAIM_SUBJECT]->(new)",
+        args.clone(),
+    )?;
     tx.run(
         "MATCH (j:AGRJob {id: $job}), (w:AGRAnalysisWork {job_id: $job, item: $item}), (m:AGRMedia {id: $item})
          SET w.state = 'done', w.receipt = $receipt, m.analyzed_description_id = $description,

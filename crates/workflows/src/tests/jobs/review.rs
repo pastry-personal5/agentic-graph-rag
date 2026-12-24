@@ -115,8 +115,17 @@ fn reviewed(script: &Value, request: &agr_domain::review::Request) -> String {
         .into_iter()
         .flatten()
         .map(|pair| {
+            let mut evidence = vec![json!({"input": 0, "quote": observation})];
+            // A third entry quotes a nearby description too.
+            if let Some(quote) = pair[2].as_str() {
+                let nearby = |input: &agr_domain::evidence::Evidence| {
+                    input.field == "nearby_description" && input.text.contains(quote)
+                };
+                let at = request.inputs.iter().position(nearby).unwrap();
+                evidence.push(json!({"input": at + 1, "quote": quote}));
+            }
             json!({"from": handle(&pair[0]), "into": handle(&pair[1]), "reason": "One thing.",
-            "evidence": [{"input": 0, "quote": observation}]})
+                "evidence": evidence})
         })
         .collect();
     json!({"observation": observation,
@@ -270,6 +279,18 @@ impl World {
             .library
             .undo_review_change(key, change["id"].as_str().unwrap())
             .unwrap()
+    }
+
+    fn remove(&self, id: &str) {
+        let library = &self.services.library;
+        library
+            .remove(&Remove {
+                command_id: format!("remove-{id}"),
+                library_id: library.library_id.clone(),
+                media_id: id.into(),
+                revision: self.number("MATCH (l:AGRLibrary) RETURN l.revision"),
+            })
+            .unwrap();
     }
 
     fn number(&self, statement: &str) -> u64 {
@@ -611,6 +632,34 @@ fn disposable_neo4j_reviews_photos() {
     assert!(store.lease(&claim, 8).unwrap().is_empty());
     assert_eq!(
         fixture.query("MATCH (i:AGRIssue {media_id: 'p2'}) RETURN i.analysis_cause"),
+        [[json!("input_changed")]]
+    );
+    store.finish_analysis(&claim).unwrap();
+
+    // Findings or evidence that move under the same analysis have their own
+    // limit: three more checks, then a Problem.
+    world.title("p2", "A room");
+    let request = store
+        .review_request(selected(&["p2"]), "refreshed".into(), 9)
+        .unwrap();
+    queue.start(&request).unwrap();
+    let claim = store.claim().unwrap().unwrap().claim();
+    for round in 0..4 {
+        assert_eq!(
+            world.number("MATCH (i:AGRIssue {import_id: 'refreshed'}) RETURN count(i)"),
+            0
+        );
+        let lease = store.lease(&claim, 8).unwrap().remove(0);
+        let (attempt, answer) = answered(&store, &lease);
+        fixture.query(&format!(
+            "MATCH (g:AGRGeneratedText {{id: 'p2-title'}}) SET g.text = 'Room {round}'"
+        ));
+        let attempt = store.settle(&attempt.id, Some(&answer)).unwrap();
+        assert!(store.publish(&lease, &attempt.id).unwrap());
+    }
+    assert!(store.lease(&claim, 8).unwrap().is_empty());
+    assert_eq!(
+        fixture.query("MATCH (i:AGRIssue {import_id: 'refreshed'}) RETURN i.analysis_cause"),
         [[json!("input_changed")]]
     );
     store.finish_analysis(&claim).unwrap();
@@ -978,6 +1027,59 @@ fn disposable_neo4j_keeps_review_fixes_through_reanalysis() {
     world.analyze("released", false);
     assert_eq!(world.findings("r1"), ["canoe ai", "kayak ai"]);
 
+    // A held location follows its event to the value of each new analysis, and
+    // so does an undo.
+    world.photo(
+        "e1",
+        Some(9),
+        "Regatta at Harbor.",
+        vec![
+            claim("taken_during", "event", "Regatta", "Regatta at"),
+            claim("took_place_at", "place", "Harbor", "Regatta at Harbor"),
+        ],
+    );
+    world.title("e1", "Regatta at Marina");
+    world.analyze("event", false);
+    script(
+        "e1",
+        [json!({"observation": "Regatta at Marina.", "verdicts":
+            {"Harbor": titled(correct("Marina", "Regatta at Marina"), "Regatta at Marina")}})],
+    );
+    world.review("event-review", &["e1"]);
+    let attached = || {
+        world.number(
+            "MATCH (:AGRMedia {id: 'e1'})<-[:AGR_CLAIM_OF]-(:AGRClaim {effective: true, predicate: 'took_place_at'})
+                   -[:AGR_CLAIM_SUBJECT]->(v)<-[:AGR_CLAIM_VALUE]-(:AGRClaim {effective: true, predicate: 'taken_during'})
+             RETURN count(v)",
+        )
+    };
+    let corrected = ["Marina of Regatta? review", "Regatta? ai"];
+    assert_eq!(
+        (world.findings("e1"), attached()),
+        (corrected.map(String::from).to_vec(), 1)
+    );
+    world.analyze("event-again", true);
+    assert_eq!(
+        (world.findings("e1"), attached()),
+        (corrected.map(String::from).to_vec(), 1)
+    );
+    world.undo("event-undo", &world.change("event-review", "corrected"));
+    let restored = ["Harbor of Regatta? owner", "Regatta? ai"];
+    assert_eq!(
+        (world.findings("e1"), attached()),
+        (restored.map(String::from).to_vec(), 1)
+    );
+    world.analyze("event-owner", true);
+    assert_eq!(
+        (world.findings("e1"), attached()),
+        (restored.map(String::from).to_vec(), 1)
+    );
+
+    // The owner's own correction stays as it is.
+    fixture.query("MATCH (:AGRMedia {id: 'e1'})<-[:AGR_CLAIM_OF]-(c:AGRClaim {origin: 'owner'}) REMOVE c.restores");
+    world.analyze("event-kept", true);
+    assert_eq!(attached(), 0);
+
     // Removal takes the item's own part of a merge, and its observation.
     world.photo("r3", Some(3), "A hound.", vec![thing("hound", "A hound")]);
     world.photo(
@@ -1002,15 +1104,11 @@ fn disposable_neo4j_keeps_review_fixes_through_reanalysis() {
         (&json!(2), &json!("hound"), &json!("Beagle"))
     );
     assert_eq!(world.findings("r3"), ["beagle review"]);
-    let library = &world.services.library;
-    library
-        .remove(&Remove {
-            command_id: "remove-r4".into(),
-            library_id: library.library_id.clone(),
-            media_id: "r4".into(),
-            revision: world.number("MATCH (l:AGRLibrary) RETURN l.revision"),
-        })
-        .unwrap();
+    let quotes =
+        "MATCH (x:AGRReviewChange {job_id: 'dogs-review'}) RETURN size(coalesce(x.quotes, []))";
+    assert_eq!(world.number(quotes), 1);
+    world.remove("r4");
+    assert_eq!(world.number(quotes), 0);
     let left = world.change("dogs-review", "merged");
     assert_eq!(
         (&left["item"], &left["claims"], &left["reason"]),
@@ -1022,6 +1120,56 @@ fn disposable_neo4j_keeps_review_fixes_through_reanalysis() {
         world.number("MATCH (w:AGRReviewWork {item: 'r4'}) RETURN count(w)"),
         0
     );
+
+    // A merge that quoted a nearby photo loses that text with the photo, and a
+    // check that waits for its next attempt goes on without it.
+    world.photo(
+        "n1",
+        Some(7),
+        "A mutt. A mongrel.",
+        vec![thing("mutt", "A mutt"), thing("mongrel", "A mongrel")],
+    );
+    world.photo("n2", Some(7), "A secret desk.", vec![]);
+    world.analyze("near", false);
+    script(
+        "n1",
+        [json!({"merges": [["mutt", "mongrel", "secret desk"]]})],
+    );
+    world.review("near-review", &["n1"]);
+    let quoted = world.change("near-review", "merged");
+    assert!(
+        quoted["quotes"].to_string().contains("secret desk"),
+        "{quoted}"
+    );
+    let merged = world.findings("n1");
+    script("n1", [json!({"raw": "{}"}), json!({})]);
+    let (queue, stopped) = world.start("near-wait", selected(&["n1"]), 1);
+    assert_eq!(stopped.reason, Some(Reason::CallLimit));
+    let library = &world.services.library;
+    let kept = |job: &str| {
+        let exchanges = &world.services.ai.as_ref().unwrap().exchanges;
+        let rows = exchanges.inspect(&library.library_id, Some(job), None, true);
+        json!(rows.unwrap()).to_string().contains("secret desk")
+    };
+    assert!(kept("near-review") && kept("near-wait"));
+    world.remove("n2");
+    library.with_exchange_removals(|| ()).unwrap();
+    assert!(!kept("near-review") && !kept("near-wait"));
+    let left = world.change("near-review", "merged");
+    assert!(
+        !left["quotes"].to_string().contains("secret desk"),
+        "{left}"
+    );
+    assert_eq!(
+        (&left["reason"], &left["claims"]),
+        (&json!(""), &quoted["claims"])
+    );
+    assert_eq!(world.findings("n1"), merged);
+    queue.limit("near-wait", stopped.generation, 9).unwrap();
+    queue.resume("near-wait", stopped.generation).unwrap();
+    queue.run_next().unwrap();
+    assert_eq!(job(&queue, "near-wait").state, State::Done);
+    drop(queue);
 
     // A canonical merge moves unfinished work, frame previews and an undone
     // merge to the kept item. The other queued item is a duplicate.

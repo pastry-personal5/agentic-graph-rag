@@ -475,7 +475,10 @@ fn uses_local_ollama(backend: &Backend, task: Task) -> bool {
     backend.kind == Kind::Ollama
         && matches!(
             task,
-            Task::PhotoDescription | Task::VideoDescription | Task::BuildTriples
+            Task::PhotoDescription
+                | Task::VideoDescription
+                | Task::BuildTriples
+                | Task::ReviewTriples
         )
 }
 
@@ -490,11 +493,14 @@ pub fn task_options(
         let prediction_limit = match (task, backend.think) {
             (Task::BuildTriples, true) => 4096,
             (Task::BuildTriples, false) => 2048,
+            // A review answers every finding with a reason.
+            (Task::ReviewTriples, true) => 8192,
+            (Task::ReviewTriples, false) => 4096,
             (_, true) => 3072,
             (_, false) => 1024,
         };
         let mut options = OllamaLocalOptions::new(
-            if task == Task::BuildTriples {
+            if matches!(task, Task::BuildTriples | Task::ReviewTriples) {
                 16384
             } else {
                 4096
@@ -917,6 +923,22 @@ mod tests {
                 Support::Unknown(Unknown::LocalPhotoEndpoint)
             )]
         );
+    }
+
+    #[test]
+    fn ollama_reviews_have_room_for_every_finding() {
+        let mut row = Backend::new("local".into(), Kind::Ollama);
+        for (think, limit) in [(false, 4096), (true, 8192)] {
+            row.think = think;
+            let task = Task::ReviewTriples;
+            let shape = request_shape(&row, "model", task.shape(Kind::Ollama).unwrap(), None, task);
+            // The local route takes text output only.
+            assert!(!shape.json_schema);
+            let ProviderOptions::OllamaLocal(options) = shape.options else {
+                panic!("{:?}", shape.options)
+            };
+            assert_eq!((options.num_ctx, options.prediction_limit), (16384, limit));
+        }
     }
 
     #[test]

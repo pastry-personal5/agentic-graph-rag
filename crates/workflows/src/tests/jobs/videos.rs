@@ -320,6 +320,13 @@ fn disposable_neo4j_describes_takeout_videos() {
          SET o.image_digest = 'changed'",
     );
 
+    // Another rendition of the same video in this export is not the described one.
+    fixture.query(
+        "MATCH (s:AGRSource)-[:AGR_SOURCE_OF]->(m:AGRMedia) WHERE s.path ENDS WITH '/opening.mp4'
+         CREATE (:AGRSource {key: 'rendition', account_id: s.account_id, fingerprint: s.fingerprint,
+             locator: '', digest: 'other'})-[:AGR_SOURCE_OF]->(m)",
+    );
+
     // A reimport reuses every saved pair and restores the previews.
     let again = Request {
         id: "videos-again".into(),
@@ -345,6 +352,7 @@ fn disposable_neo4j_describes_takeout_videos() {
     assert_eq!(job(&queue, "videos-again").state, State::Done);
     assert_eq!(FRAMES.lock().unwrap().len(), 11);
     assert_eq!(previews("opening.mp4"), saved);
+    fixture.query("MATCH (s:AGRSource {key: 'rendition'}) DETACH DELETE s");
     assert!(library.thumbnail_intact(&lost));
     let short_previews = previews("short.mp4");
     assert!(short_previews[0].is_some() && short_previews[2].is_some());

@@ -241,7 +241,7 @@ Find `event=response_validated` for the verified-finding and mismatch counts. Ea
 
 ## AI exchange history
 
-Describe, Analyze, and Ask record the request and available response content from their AI calls in `~/Library/Application Support/Agentic Graph RAG/ai-exchanges.sqlite3`. Capture runs independently of TRACE logging and uses the actual rendered text and structured output available to the app. Image inputs are described by their format, dimensions, byte count and digest. Each exchange expires 168 hours after capture. The app removes expired private payloads on launch and periodically while running, and excludes them from its supported reader. Removal from the library also clears exchange runs dependent on the removed item.
+Describe, Analyze, Review, and Ask record the request and available response content from their AI calls in `~/Library/Application Support/Agentic Graph RAG/ai-exchanges.sqlite3`. Capture runs independently of TRACE logging and uses the actual rendered text and structured output available to the app. Image inputs are described by their format, dimensions, byte count and digest. Each exchange expires 168 hours after capture. The app removes expired private payloads on launch and periodically while running, and excludes them from its supported reader. Removal from the library also clears exchange runs dependent on the removed item.
 
 From the repository root, with the normal library configuration, run the following local commands. The reader uses the bound library and reconciles item-removal receipts before exposing content.
 

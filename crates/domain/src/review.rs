@@ -122,8 +122,8 @@ struct Merge {
     evidence: Vec<Value>,
 }
 
-/// Two findings of one thing: retired, kept, reason and quotes.
-pub type Merged = (usize, usize, String, Vec<String>);
+/// Two findings of one thing: retired, kept, reason and evidence.
+pub type Merged = (usize, usize, String, Vec<Value>);
 
 fn handle(position: usize) -> String {
     format!("c{}", position + 1)
@@ -283,6 +283,8 @@ fn check(reply: &str, request: &Request, last: bool) -> Result<Checked, Vec<Stri
         .take(MAX_ADDITIONS)
         .collect();
 
+    // Merges are optional too, so a wrong one costs no verdict at the end.
+    let required = problems.len();
     let mut merges: Vec<Merged> = Vec::new();
     for merge in &reply.merges {
         let label = format!("merge {} into {}", merge.from, merge.into);
@@ -313,14 +315,11 @@ fn check(reply: &str, request: &Request, last: bool) -> Result<Checked, Vec<Stri
             && sourced(a, &merge.evidence, &inputs)
         {
             // Optional like an addition, so one without evidence is left out.
-            let quotes = evidence.iter().filter_map(|cite| cite["quote"].as_str());
-            merges.push((
-                from,
-                into,
-                merge.reason.trim().to_owned(),
-                quotes.map(str::to_owned).collect(),
-            ));
+            merges.push((from, into, merge.reason.trim().to_owned(), evidence));
         }
+    }
+    if last {
+        problems.truncate(required);
     }
     if !problems.is_empty() {
         return Err(problems);
@@ -989,12 +988,21 @@ mod tests {
                 "{problem}: {problems:?}"
             );
         }
-        assert_eq!(
-            validate(&reply(all(), json!([]), merge("c2", "c1")), &request())
-                .unwrap()
-                .merges,
-            [(1, 0, "same".to_owned(), vec!["A red bicycle".to_owned()])]
-        );
+        let merges = validate(&reply(all(), json!([]), merge("c2", "c1")), &request())
+            .unwrap()
+            .merges;
+        let [(1, 0, reason, evidence)] = merges.as_slice() else {
+            panic!("{merges:?}")
+        };
+        assert_eq!(reason, "same");
+        assert_eq!(evidence[0]["quote"], "A red bicycle");
+        // The last attempt leaves out a wrong merge and keeps the verdicts.
+        for (from, into) in [("c1", "c1"), ("c1", "c9")] {
+            let wrong = reply(all(), json!([]), merge(from, into));
+            assert!(validate(&wrong, &request()).is_err());
+            let settled = settle(&wrong, &request()).unwrap();
+            assert_eq!((settled.verdicts.len(), settled.merges.len()), (3, 0));
+        }
     }
 
     #[test]
