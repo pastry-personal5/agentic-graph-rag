@@ -126,6 +126,9 @@ impl Client {
             (_, 200) if response.body.len() <= REPLY_BYTES => pages(source, &response.body),
             (_, -1) => return Err(Problem::Unsent),
             (_, 429) => return Err(Problem::Busy(response.retry)),
+            // The reply is too large, and would be again. The service is up, so
+            // this lookup has no answer and the job goes on.
+            (Source::Wikipedia, 413) => return Ok(vec![]),
             (Source::Wikipedia, 503) if response.retry.is_some() => {
                 return Err(Problem::Busy(response.retry));
             }
@@ -422,6 +425,15 @@ mod tests {
             let reply = answered(status, retry, "").search(source, &poster());
             assert_eq!(reply, Err(expected), "{source:?} {status}");
         }
+        // Asking again can't shorten the reply. Wikipedia is up, so the job goes on.
+        assert_eq!(
+            answered(413, None, "").search(Source::Tavily, &poster()),
+            Err(Problem::Unavailable)
+        );
+        assert_eq!(
+            answered(413, None, "").search(Source::Wikipedia, &poster()),
+            Ok(vec![])
+        );
         for source in [Source::Tavily, Source::Wikipedia] {
             // A redirect, a timeout, and a request that never left.
             assert_eq!(
@@ -537,7 +549,7 @@ mod tests {
         // The connection closes before a reply, so the request counts as sent.
         assert_eq!(exchange("", None).0.status, 0);
         let oversized = format!("HTTP/1.1 200 OK\r\n\r\n{}", "x".repeat(REPLY_BYTES + 1));
-        assert_eq!(exchange(oversized.leak(), None).0.status, 0);
+        assert_eq!(exchange(oversized.leak(), None).0.status, 413);
         // Nothing listens here, so nothing was sent.
         let closed = TcpListener::bind("127.0.0.1:0")
             .unwrap()

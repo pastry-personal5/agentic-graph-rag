@@ -252,6 +252,9 @@ Item {
             for (const part of ["webSourceQuote", "webSourceTitle", "webSourceExcerpt", "webSourceAddress"])
                 compare(findChild(link, part).textFormat, Text.PlainText)
             compare(findChild(link, "webSourceAddress").text, source.address)
+            const tip = findChild(link, "webSourceLink").tip
+            verify(tip.text.includes("<b>"), tip.text)
+            compare(tip.contentItem.textFormat, Text.PlainText)
             const excerpt = findChild(link, "webSourceExcerpt")
             compare(excerpt.visible, false)
             findChild(link, "webSourceContext").click()

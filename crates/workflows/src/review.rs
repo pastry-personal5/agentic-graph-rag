@@ -2,7 +2,7 @@
 
 use crate::{analyze, services::Services};
 use agr_domain::{
-    ai::{Unknown, WaitReason},
+    ai::{Grants, Unknown, WaitReason},
     import::Interruption,
     jobs::{
         Cancel, Job, Outcome, Phase, Report, StoreError,
@@ -33,7 +33,9 @@ pub fn run(services: &Services, job: &Job, cancel: &Cancel, report: Report<'_>) 
         &store,
         &claim,
         cancel,
-        |lease, profile, provider_version| {
+        |lease, mut profile, provider_version| {
+            // Review needs no files or commands, and the request can hold text from the web.
+            profile.grants = Grants::default();
             // Input that moved is settled by the store, so nothing is sent.
             let Some(check) = store.review_input(lease)? else {
                 return Ok(Preparation::Fail);

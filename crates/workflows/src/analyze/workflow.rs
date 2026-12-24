@@ -32,7 +32,7 @@ pub fn analyze(
         claim,
         cancel,
         |lease, profile, provider_version| {
-            let switched = service.preferences().web_search && web.client.is_some();
+            let switched = service.preferences().searches_web() && web.client.is_some();
             // A backend that can act on a page's text never gets one.
             let wanted = switched && profile.grants == Grants::default();
             let allowed = allowed.get_or_init(|| store.analysis_web(claim, wanted));

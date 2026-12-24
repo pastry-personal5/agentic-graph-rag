@@ -14,10 +14,22 @@ ToolButton {
     icon.height: 18
     icon.color: "transparent"
     Accessible.name: text
+    property alias tip: tip
+
     ToolTip {
+        id: tip
+
         visible: root.hovered && !root.down
         delay: 600
         text: root.text
+        // The text can hold a web page's title, so never read it as markup.
+        contentItem: Text {
+            text: tip.text
+            textFormat: Text.PlainText
+            font: tip.font
+            wrapMode: Text.Wrap
+            color: tip.palette.toolTipText
+        }
     }
 
     background: Rectangle {

@@ -325,6 +325,34 @@ fn disposable_neo4j_searches_while_analyzing() {
         (State::Done, 6, 0, 6)
     );
     assert_eq!(world.findings("two"), ["depicts Orsay"]);
+    drop(queue);
+
+    // A search that may have been charged isn't sent again for another item, even
+    // when Wikipedia finds nothing. A nearby photo's file name isn't sent either.
+    world.switch(true);
+    world
+        .fixture
+        .query("MATCH (l:AGRWebLookup) DETACH DELETE l");
+    world.fixture.query(
+        "MATCH (near:AGRMedia {id: 'plain'}), (both:AGRMedia {id: 'both'})
+         SET near.filename = 'DMG-01', near.capture_ms = 0, both.capture_ms = 0",
+    );
+    let services = world.services(Some("Synthetic"), |source, _| match source {
+        Source::Tavily => status(500, None, json!({})),
+        Source::Wikipedia => status(200, None, json!({"batchcomplete": ""})),
+    });
+    let queue = open(&services, true);
+    let unsure = world.start(&queue, "unsure", 30);
+    assert_eq!(outcome(&unsure), (State::Done, 10, 0, 6));
+    let mut sent = world.sent();
+    sent.sort();
+    let expected = [
+        "tavily Nothing",
+        "tavily Orsay",
+        "wikipedia Nothing",
+        "wikipedia Orsay",
+    ];
+    assert_eq!(sent, expected);
 }
 
 #[test]
@@ -676,11 +704,17 @@ fn disposable_neo4j_falls_back_to_wikipedia() {
 fn disposable_neo4j_never_searches_with_a_backend_that_acts() {
     let world = World::new(&[("one", ORSAY)]);
     let services = world.services(Some("Synthetic"), answer);
+    let queue = open(&services, true);
+    let stopped = world.start(&queue, "granted-later", 1);
+    assert_eq!(outcome(&stopped), (State::Stopped, 1, 0, 0));
     world.prefer(|preferences| {
         let grants = ai::Grants::default().with_read_files(true);
         preferences.set_grants("fixture-analysis", grants);
     });
-    let queue = open(&services, true);
+    // Settings now shows web search as off, so a job that began before stops too.
+    let done = resume(&queue, "granted-later", 9);
+    assert_eq!(outcome(&done), (State::Done, 1, 0, 1));
+    assert!(world.sent().is_empty());
     let done = world.start(&queue, "granted", 9);
     assert_eq!(outcome(&done), (State::Done, 1, 0, 1));
     assert!(world.sent().is_empty());

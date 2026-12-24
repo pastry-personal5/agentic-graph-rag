@@ -108,12 +108,9 @@ fn disposable_neo4j_saves_web_lookups() {
     );
     let saved = fixture.query(
         "MATCH (l:AGRWebLookup)-[r:AGR_WEB_RESULT]->(f)
-         RETURN l.service, l.query, l.found, f.service, f.retrieved_ms ORDER BY r.position LIMIT 1",
+         RETURN l.service, properties(l).query, l.found, f.service, f.retrieved_ms ORDER BY r.position LIMIT 1",
     );
-    assert_eq!(
-        json!(saved[0]),
-        json!(["tavily", "orsay location", true, "tavily", 0])
-    );
+    assert_eq!(json!(saved[0]), json!(["tavily", null, true, "tavily", 0]));
     // The same text asked with another question is another query.
     let maker = Search {
         question: Question::Maker,

@@ -84,6 +84,25 @@ pub(super) fn reuse(
     Ok(rows.first().map(|row| strings(&row[0])))
 }
 
+/// Record that Tavily may have been asked and charged for a search, so this job
+/// never sends it again, for any item.
+pub(super) fn doubt(tx: &Transaction<'_>, job: &str, search: &Search) -> Result<(), Failure> {
+    tx.run(
+        "MATCH (j:AGRJob {id: $job})
+         SET j.web_doubtful = [k IN coalesce(j.web_doubtful, []) WHERE k <> $key] + $key",
+        json!({"job": job, "key": key(Source::Tavily, search)}),
+    )
+    .map(drop)
+}
+
+pub(super) fn doubtful(tx: &Transaction<'_>, job: &str, search: &Search) -> Result<bool, Failure> {
+    let rows = tx.run(
+        "MATCH (j:AGRJob {id: $job}) RETURN $key IN coalesce(j.web_doubtful, [])",
+        json!({"job": job, "key": key(Source::Tavily, search)}),
+    )?;
+    Ok(rows.first().is_some_and(|row| row[0] == true))
+}
+
 /// Save an answer for `item`, in place of an expired one. Returns its findings.
 pub(super) fn save(
     tx: &Transaction<'_>,
@@ -116,7 +135,7 @@ pub(super) fn save(
     tx.run(
         "MATCH (m:AGRMedia {id: $item})
          MERGE (l:AGRWebLookup {key: $key})
-         SET l.service = $service, l.version = $version, l.query = $query, l.found = size($results) > 0,
+         SET l.service = $service, l.version = $version, l.found = size($results) > 0,
              l.retrieved_ms = $now, l.expires_ms = $now + $life
          MERGE (m)-[:AGR_LOOKED_UP]->(l)
          WITH l UNWIND range(0, size($results) - 1) AS i
@@ -124,7 +143,7 @@ pub(super) fn save(
          CREATE (l)-[:AGR_WEB_RESULT {position: i}]->(:AGRWebFinding {key: page.key, title: page.title,
              address: page.address, excerpt: page.excerpt, service: $service, retrieved_ms: $now})",
         json!({"item": item, "key": key, "service": source.id(), "version": REQUEST_VERSION,
-            "query": query(source, search), "results": results, "now": now,
+            "results": results, "now": now,
             "life": if pages.is_empty() { EMPTY_MS } else { FOUND_MS }}),
     )?;
     Ok(findings)

@@ -96,11 +96,12 @@ fn own(input: &Evidence, inputs: &[Evidence]) -> bool {
     input.media == inputs[0].media && matches!(input.field, "description" | "title" | "observation")
 }
 
+/// A short name on one line, without markup that a label could render.
 fn name(text: &str) -> bool {
     !text.is_empty()
         && text.trim() == text
         && text.len() <= 120
-        && !text.chars().any(char::is_control)
+        && !text.chars().any(|c| c.is_control() || c == '<')
 }
 
 /// "Game Boy" and "iPhone", but not "museum in Paris". Scripts without letter
@@ -120,32 +121,36 @@ fn fold(text: &str) -> String {
     text.replace(['\u{2018}', '\u{2019}'], "'").to_lowercase()
 }
 
-/// The shortest passage that mentions the subject and, apart from it, the value.
+/// The shortest passage in one sentence that mentions the subject and, apart from it, the value.
 fn passage(text: &str, subject: &str, value: &str) -> Result<(usize, usize), &'static str> {
     let subjects = mentions(text, subject);
     if subjects.is_empty() {
         return Err("web_subject");
     }
     let values = mentions(text, value);
-    subjects
+    let passages: Vec<_> = subjects
         .iter()
         .flat_map(|subject| values.iter().map(move |value| (subject, value)))
         .filter(|(subject, value)| subject.1 <= value.0 || value.1 <= subject.0)
         .map(|(subject, value)| (subject.0.min(value.0), subject.1.max(value.1)))
+        .collect();
+    if passages.is_empty() {
+        return Err("web_value");
+    }
+    passages
+        .into_iter()
+        .filter(|&(start, end)| one_sentence(&text[start..end]))
         .min_by_key(|(start, end)| end - start)
-        .ok_or("web_value")
-        .and_then(|(start, end)| {
-            one_sentence(&text[start..end])
-                .then_some((start, end))
-                .ok_or("web_sentence")
-        })
+        .ok_or("web_sentence")
 }
 
 /// Names in separate sentences are often about different things. A full stop
-/// after a short word, as in "St. Paul" or "U.S. state", ends nothing.
+/// after a short capitalized word, as in "St. Paul" or "U.S. state", ends nothing.
 fn one_sentence(text: &str) -> bool {
     !text.char_indices().any(|(at, mark)| {
-        let space = text[at + mark.len_utf8()..].starts_with(char::is_whitespace);
+        // Wikipedia puts "[3]" between a full stop and the next sentence.
+        let space =
+            text[at + mark.len_utf8()..].starts_with(|c: char| c.is_whitespace() || c == '[');
         match mark {
             '。' | '！' | '？' | '\n' => true,
             '!' | '?' => space,
@@ -154,7 +159,8 @@ fn one_sentence(text: &str) -> bool {
                     .split_whitespace()
                     .next_back()
                     .unwrap_or_default();
-                let short = word.len() <= 3 || word.contains('.');
+                let short =
+                    word.len() <= 3 && word.starts_with(char::is_uppercase) || word.contains('.');
                 !(short && word.chars().all(|c| c.is_ascii_alphabetic() || c == '.'))
             }
             _ => false,
@@ -286,7 +292,11 @@ fn link(
         let mut terms = asked.iter().filter(|(_, asked)| *asked == question);
         terms.any(|(term, _)| fold(term) == fold(about))
     };
-    let known = subject(about, findings);
+    let known = subject(about, findings).and_then(|known| {
+        // Only things have a maker.
+        let made = predicate != "made_by" || findings[known]["predicate"] == "depicts";
+        made.then_some(known).ok_or("web_unsupported_subject")
+    });
     let naming = predicate == "depicts";
     let (evidence, known) = match known {
         Err("web_person") => return Err("web_person"),
@@ -327,6 +337,20 @@ fn link(
     } else {
         evidence
     };
+    // Saved text can name a person whom no finding identifies. A model number has a
+    // digit, and isn't part of what the item says about people.
+    if naming
+        && (!about.contains(char::is_numeric)
+            || findings.iter().any(|finding| {
+                finding["kind"] == "people"
+                    && finding["evidence"].as_array().is_some_and(|cited| {
+                        let mut quotes = cited.iter().filter_map(|one| one["quote"].as_str());
+                        quotes.any(|quote| !mentions(quote, about).is_empty())
+                    })
+            }))
+    {
+        return Err("web_person");
+    }
     let (number, excerpt) = page(claim, pages)?;
     let (start, end) = passage(excerpt, about, value)?;
     let about = match known {
@@ -653,6 +677,11 @@ mod tests {
             ("Musée d'Orsay 미술관이 있다. Paris 근처이다.", false),
             ("Musée d'Orsay是美术馆。Paris很大。", false),
             ("The Musée d'Orsay\nParis", false),
+            ("The Musée d'Orsay is a hit. Paris has others.", false),
+            (
+                "The Musée d'Orsay opened in 1986.[3] Paris has others.",
+                false,
+            ),
             // A later mention can still support it.
             (
                 "The Musée d'Orsay is old. Paris loves the Musée d'Orsay.",
@@ -664,6 +693,52 @@ mod tests {
             let rejected: &[&str] = if accepted { &[] } else { &["web_sentence"] };
             assert_eq!(read_one(claim, excerpt).rejected, rejected, "{excerpt}");
         }
+    }
+
+    #[test]
+    fn the_web_never_names_an_unidentified_person() {
+        let text = "Alex Lee smiles. A player in a LEE 23 shirt holds a TPS-L2.";
+        let inputs = [field("own", "description", text)];
+        let people = |quote: &str| {
+            let claims = json!({"claims": [{"predicate": "depicts", "type": "people",
+                "value": "people", "evidence": [{"input": 0, "quote": quote}]}]});
+            validate(&claims.to_string(), &inputs).unwrap().findings
+        };
+        let asked = ["Alex Lee", "LEE 23", "TPS-L2"].map(|term| (term, Question::Identify));
+        for (subject, value, findings, accepted) in [
+            (
+                "Alex Lee",
+                "Alexander Lee",
+                people("Alex Lee smiles"),
+                false,
+            ),
+            ("Alex Lee", "Alexander Lee", vec![], false),
+            (
+                "LEE 23",
+                "Alexander Lee",
+                people("A player in a LEE 23 shirt"),
+                false,
+            ),
+            ("TPS-L2", "Walkman", people("A player"), true),
+        ] {
+            let reply = json!({"claims": [{"predicate": "depicts", "type": "thing",
+                "subject": subject, "value": value, "excerpt": 0}], "notes": []});
+            let page = page(&format!("{subject}, also known as {value}, is famous."));
+            let read = read(&reply.to_string(), &inputs, findings, &[page], &asked).unwrap();
+            let rejected: &[&str] = if accepted { &[] } else { &["web_person"] };
+            assert_eq!(read.rejected, rejected, "{subject}");
+        }
+    }
+
+    #[test]
+    fn a_capture_place_has_no_maker() {
+        let claim = json!({"predicate": "made_by", "type": "thing", "subject": "Harbor Cafe",
+            "value": "Blue Group", "excerpt": 0});
+        let reply = json!({"claims": [claim], "notes": []}).to_string();
+        let asked = [("Harbor Cafe", Question::Maker)];
+        let pages = [page("Harbor Cafe by Blue Group.")];
+        let result = read(&reply, &inputs(), supported(), &pages, &asked).unwrap();
+        assert_eq!(result.rejected, ["web_unsupported_subject"]);
     }
 
     #[test]
@@ -839,6 +914,7 @@ mod tests {
             ("value", json!(" Paris")),
             ("value", json!("")),
             ("value", json!("P\naris")),
+            ("value", json!("<img src=x>Paris")),
             ("subject", json!(null)),
             ("extra", json!(1)),
         ] {

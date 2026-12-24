@@ -115,6 +115,9 @@ extern "C" long https_send(const char* url, const char* headers, const char* pos
     *retry_seconds = response.retry_seconds;
     // A truncated or oversized success is unusable. An HTTP rejection or
     // throttle still carries a valid status and may include a retry delay.
+    if (result == CURLE_WRITE_ERROR && status == 200) {
+        return 413;
+    }
     if (result != CURLE_OK && status < 400) {
         return 0;
     }

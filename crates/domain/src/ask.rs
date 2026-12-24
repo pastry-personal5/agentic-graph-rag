@@ -2,6 +2,7 @@
 //! operations and local handles; it never constructs queries or citation URLs.
 
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const PAGE_SIZE: usize = 12;
 pub const MAX_FACTS: usize = 24;
@@ -412,33 +413,42 @@ pub fn is_link(predicate: &str) -> bool {
 pub fn why(plan: &Plan, facts: &[Fact]) -> String {
     let mut text = String::new();
     for filter in plan.claims.iter().filter(|f| is_link(&f.predicate)) {
-        let mut names: Vec<_> = facts
-            .iter()
-            .filter(|fact| {
-                fact.predicate == filter.predicate
-                    && fact.value.to_lowercase() == filter.value.to_lowercase()
+        let wanted = filter.value.to_lowercase();
+        // The place filter also finds "Paris, France" for "Paris".
+        let matches = |value: &str| {
+            let value = value.to_lowercase();
+            let rest = value.strip_prefix(&wanted);
+            rest.is_some_and(|rest| {
+                rest.is_empty() || filter.predicate == "located_in" && rest.starts_with(',')
             })
-            .filter_map(|fact| {
-                let member = facts.iter().find(|f| Some(&f.id) == fact.required.as_ref());
-                Some(member?.value.as_str())
-            })
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        if names.is_empty() {
+        };
+        let mut found = BTreeMap::<&str, BTreeSet<&str>>::new();
+        for fact in facts {
+            if fact.predicate == filter.predicate
+                && matches(&fact.value)
+                && let Some(member) = facts.iter().find(|f| Some(&f.id) == fact.required.as_ref())
+            {
+                found.entry(&fact.value).or_default().insert(&member.value);
+            }
+        }
+        if found.is_empty() {
             continue;
         }
-        let names = names[..names.len().min(3)].join(", ");
+        let found: Vec<_> = found
+            .iter()
+            .take(3)
+            .map(|(value, names)| {
+                let names: Vec<_> = names.iter().take(3).copied().collect();
+                format!("{value}: {}", names.join(", "))
+            })
+            .collect();
+        let found = found.join("; ");
         text += &if filter.predicate == "located_in" {
             format!(
-                " These items show something in {}: {names}. They may have been taken somewhere else.",
-                filter.value
+                " These items show something in {found}. They may have been taken somewhere else."
             )
         } else {
-            format!(
-                " These items show something made by {}: {names}.",
-                filter.value
-            )
+            format!(" These items show something made by {found}.")
         };
     }
     text
@@ -616,11 +626,21 @@ mod tests {
         };
         assert_eq!(
             reason(&plan("located_in", "place", "paris")),
-            " These items show something in paris: Musée d’Orsay. They may have been taken somewhere else."
+            " These items show something in Paris: Musée d’Orsay. They may have been taken somewhere else."
         );
         assert_eq!(
             reason(&plan("made_by", "thing", "Gae Aulenti")),
             " These items show something made by Gae Aulenti: Musée d’Orsay."
+        );
+        // The filter also finds a place saved with its country, and says so.
+        let places = [
+            link("located_in", "Paris, France"),
+            link("located_in", "Paris, Texas"),
+            shown.clone(),
+        ];
+        assert_eq!(
+            why(&plan("located_in", "place", "paris"), &places),
+            " These items show something in Paris, France: Musée d’Orsay; Paris, Texas: Musée d’Orsay. They may have been taken somewhere else."
         );
         assert_eq!(reason(&plan("located_in", "place", "Berlin")), "");
         assert_eq!(reason(&plan("depicts", "thing", "Musée d’Orsay")), "");

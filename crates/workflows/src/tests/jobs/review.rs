@@ -53,8 +53,13 @@ fn mock(call: &Call) -> Reply {
             (signature, json!({"claims": claims}).to_string())
         }
         Call::Review {
-            signature, request, ..
+            signature,
+            request,
+            profile,
+            ..
         } => {
+            // The request can hold text from the web.
+            assert_eq!(profile.grants, ai::Grants::default());
             let mut key = request.inputs[0].media.clone();
             if let Some(offset) = request.offset {
                 key = format!("{key}@{}", offset.value);
@@ -186,6 +191,11 @@ impl World {
                     (:AGRAccount {id: 'b', address: 'two@example.invalid', key: 'two@example.invalid'})",
         );
         let services = configured_analysis(&fixture, Some(mock));
+        let directory = fixture.root.join("app");
+        let (mut preferences, state) = agr_ai::preferences::load(&directory);
+        let grants = ai::Grants::default().with_run_commands(true);
+        preferences.set_grants("fixture-analysis", grants);
+        agr_ai::preferences::save(&directory, &preferences, state).unwrap();
         Self { fixture, services }
     }
 

@@ -18,7 +18,7 @@ Analyze gains two optional steps between reading a photo's text and publishing: 
 
 | Kind | Saved as | Evidence it needs |
 | --- | --- | --- |
-| Confirmed name | `depicts` / `thing`, for example "Game Boy" | A label such as "DMG-01" in the item's own text, and a web excerpt with both the label and the name. The lookup must have asked to `identify` that label. A description such as "museum in Paris" isn't a name. |
+| Confirmed name | `depicts` / `thing`, for example "Game Boy" | A label such as "DMG-01" in the item's own text, and a web excerpt with both the label and the name. The lookup must have asked to `identify` that label, and the label must contain a digit and not be part of the text behind a **people** finding, so that a page never names a person. A description such as "museum in Paris" isn't a name. |
 | Place link | `located_in` / `place` (new) | A subject from a supported thing or `taken_at` finding, and an excerpt with both the subject and the place. |
 | Maker link | `made_by` / `thing` (new) | A subject from a supported thing finding, and an excerpt with both the subject and the maker. A lookup must have asked to `identify` the subject or for its `maker`, or the web confirmed its name. |
 | Background note | A link from the subject's finding to the excerpt. Not a triple. | An excerpt that contains the subject. At most one note per subject. |
@@ -75,11 +75,12 @@ The job saves whether web search was on when it first runs, as it does for the A
 | Answers, with or without results | Save the answer. An empty one is valid and doesn't fall back. |
 | No key, or 401, 432 or 433 (key refused, plan or spending limit) | Use Wikipedia for the rest of the run. Resume tries Tavily again. |
 | 429 (busy) | Use Wikipedia until `Retry-After` has passed, or for 60 seconds without one. |
-| Server error, timeout or unreadable reply | Use Wikipedia for this lookup. |
+| Server error, timeout or unreadable reply | Use Wikipedia for this lookup. The search may have been charged, so the job never sends it to Tavily again, for any item. |
 
 - Don't retry on Tavily. The fallback is faster and costs no money.
 - Wikipedia requests only read, so they are safe to repeat. After a 429, a server error or a timeout, wait for `Retry-After`, or 5 seconds without one, and try again within three attempts. Don't wait longer than 60 seconds.
 - If Wikipedia doesn't answer either, park the item, finish the rest, and stop with one new wait reason, **Web search unavailable**. The owner can resume, or turn web search off to finish without it.
+- A Wikipedia reply over the size limit counts as an empty answer, because asking again returns the same reply and the service is up.
 - Progress says when a job is using Wikipedia, and why.
 - **Saved results.** Look for a saved Tavily result first, then one from Wikipedia that has results. Reuse an empty Wikipedia result only while Tavily can't be used.
 - AI backends still never switch on their own. This fallback applies only to web search.
@@ -95,7 +96,7 @@ The job saves whether web search was on when it first runs, as it does for the A
 - Identify the app to Wikipedia with its name, version and public repository address. Send no email address, cookie or account detail.
 - Treat excerpts as untrusted text. They reach the model only as numbered evidence, and every claim passes the same validation whatever they say.
 
-Don't record searches in the seven-day AI history. The reading request already contains the excerpts, and the saved lookup has the query. Keep queries and excerpts out of the app log.
+Don't record searches in the seven-day AI history. The reading request already contains the excerpts. Keep queries and excerpts out of the app log.
 
 ## Records
 
@@ -103,7 +104,7 @@ Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 
 | Record | Content |
 | --- | --- |
-| `AGRWebLookup` | Digest of service, request version and normalized query. The query, found or empty, time and expiry. Linked in order to its findings, and to each item that used it. |
+| `AGRWebLookup` | Digest of service, request version and normalized query. Found or empty, time and expiry. The query itself is not saved, because its context can come from a nearby photo that is removed later. Linked in order to its findings, and to each item that used it. |
 | `AGRWebFinding` | Immutable title, address, excerpt, service and time retrieved. |
 
 - A claim cites a finding through `AGR_CITES_WEB` with the exact span. Keep it apart from `AGR_CITES`, whose readers expect a photo or video at the other end. A note is an `AGR_WEB_NOTE` from the subject's claim, so it disappears with that claim.
@@ -122,7 +123,7 @@ Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 | Traverse | Add both types to `graph-labels.js` and its filters, and web excerpts to the **Evidence** tab. |
 | Ask | Add both types to the plan and answer prompts. "Photos of things in Paris" follows subject and place link, and also finds a place saved as "Paris, France". Word the answer as what is shown and where that thing is, never as where the photo was taken. Ask doesn't use notes. |
 | Status | Count current `ai` and `review` triples that have an `AGR_CITES_WEB` link, once per item and triple. Remove the "planned for M21" texts. |
-| Review | Supply the cited excerpts, and judge web findings against them instead of the image. Keep the citations when a finding stays. The prompt changes, so measure the [labeled set](milestone-24-review-execution-plan.md#stage-1-evidence) again. |
+| Review | Supply the cited excerpts, and judge web findings against them instead of the image. Keep the citations when a finding stays. Send Review calls without permission to read files or run commands, because they can hold web text. The prompt changes, so measure the [labeled set](milestone-24-review-execution-plan.md#stage-1-evidence) again. |
 | Themes and Search | No change. Confirmed names appear in Themes as things. Search matches place and maker values like any other finding. |
 
 ## Settings and Analyze

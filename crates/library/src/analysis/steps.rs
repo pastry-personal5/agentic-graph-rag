@@ -81,6 +81,8 @@ fn step(
     }
     if asked && state["moved"] != true {
         // Its outcome is unknown, so it may have been charged.
+        let search = next(&state).ok_or(Failure::Protocol)?;
+        web::doubt(tx, &lease.task.job_id, &search)?;
         state["moved"] = json!(true);
         advance(tx, lease, &state)?;
         return Ok(Some(Step::Moved));
@@ -96,7 +98,9 @@ fn step(
         }
         return Ok(Some(Step::Moved));
     };
-    let moved = state["moved"] == true || state["moved"] == lease.generation;
+    let moved = state["moved"] == true
+        || state["moved"] == lease.generation
+        || web::doubtful(tx, &lease.task.job_id, &search)?;
     let tavily = away.is_none() && !moved;
     if let Some(found) = web::reuse(tx, &lease.task.item, &search, tavily, jobs::now_ms())? {
         answered(&mut state, found);
@@ -198,9 +202,9 @@ pub(super) fn begin(
         return Ok(false);
     }
     let rows = tx.run(
-        "MATCH (m:AGRMedia {id: $item})
-         RETURN [m.filename] + COLLECT { MATCH (a:AGRAccount) RETURN a.address }",
-        params(lease),
+        "RETURN COLLECT { MATCH (m:AGRMedia) WHERE m.id IN $media AND m.filename IS NOT NULL RETURN m.filename }
+             + COLLECT { MATCH (a:AGRAccount) RETURN a.address }",
+        json!({"media": input.fields.iter().map(|field| &field.media).collect::<Vec<_>>()}),
     )?;
     let names = rows.first().and_then(|row| row[0].as_array());
     let private: Vec<_> = names
@@ -252,6 +256,8 @@ pub(super) fn refused(
     mut state: Value,
 ) -> Result<(), Failure> {
     state["moved"] = if last_was_sent(tx, lease)? {
+        let search = next(&state).ok_or(Failure::Protocol)?;
+        web::doubt(tx, &lease.task.job_id, &search)?;
         json!(true)
     } else {
         json!(lease.generation)
