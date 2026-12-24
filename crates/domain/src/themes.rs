@@ -133,14 +133,16 @@ impl List {
         self.themes.iter().find(|theme| theme.key == key)
     }
 
-    /// The first `take` themes whose name contains `filter`, and whether more
-    /// follow.
+    /// The first `take` themes whose name contains `filter`, or its words in
+    /// any form, and whether more follow.
     pub fn page(&self, filter: &str, take: usize) -> (Vec<&Theme>, bool) {
         let filter = filter.trim().to_lowercase();
-        let mut matches = self
-            .themes
-            .iter()
-            .filter(|theme| theme.name.to_lowercase().contains(&filter));
+        // Spaces keep “men” from matching inside “documents”.
+        let words = format!(" {} ", fold(&filter));
+        let mut matches = self.themes.iter().filter(|theme| {
+            theme.name.to_lowercase().contains(&filter)
+                || format!(" {} ", theme.key).contains(&words)
+        });
         let page = matches.by_ref().take(take).collect();
         (page, matches.next().is_some())
     }
@@ -225,5 +227,23 @@ mod tests {
         assert_eq!((all.len(), more), (101, false));
         assert_eq!(all[100].name, "Pond 100");
         assert!(list.page("once", LIST_PAGE).0.is_empty());
+    }
+
+    #[test]
+    fn the_filter_finds_a_name_by_part_or_by_any_word_form() {
+        let spellings = ["Garden", "document", "Tea-Ceremony"].map(|text| spelling(text, 2));
+        let list = list(group(spellings.into()).0);
+        for (filter, found) in [
+            ("gard", &["Garden"][..]),
+            ("Gardens", &["Garden"]),
+            ("tea ceremonies", &["Tea-Ceremony"]),
+            // "men" is a form of "man", and only part of "documents".
+            ("man", &[]),
+            ("?", &[]),
+        ] {
+            let page = list.page(filter, LIST_PAGE).0;
+            let names: Vec<_> = page.iter().map(|theme| &*theme.name).collect();
+            assert_eq!(names, found, "{filter}");
+        }
     }
 }

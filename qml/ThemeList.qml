@@ -44,6 +44,9 @@ FocusScope {
         list.returnToBounds()
     }
 
+    /// The chosen row, or -1 while the filter or a later page hides it.
+    readonly property int chosenIndex: JSON.parse(rowData).findIndex(row => row.key === themes.key)
+
     /// Change rows in place, so that a refresh keeps the scroll position.
     function updateModel(): void {
         const rows = JSON.parse(rowData)
@@ -92,7 +95,7 @@ FocusScope {
             model: GoogleAccounts.displayRows(root.accounts)
             textRole: "address"
             valueRole: "id"
-            currentIndex: Math.max(0, indexOfValue(root.view.account ?? ""))
+            currentIndex: Math.max(0, root.accounts.findIndex(row => row.id === (root.view.account ?? "")))
             enabled: root.ready && root.accounts.length > 1
             Accessible.name: qsTr("Account")
             onActivated: root.controller.setAccount(currentValue)
@@ -111,7 +114,7 @@ FocusScope {
             ]
             textRole: "label"
             valueRole: "id"
-            currentIndex: Math.max(0, indexOfValue(root.themes.kind ?? ""))
+            currentIndex: Math.max(0, model.findIndex(row => row.id === (root.themes.kind ?? "")))
             enabled: root.ready
             Accessible.name: qsTr("Kind")
             onActivated: root.controller.setThemeKind(currentValue)
@@ -230,11 +233,7 @@ FocusScope {
             Keys.onPressed: event => {
                 if (event.key !== Qt.Key_Down && event.key !== Qt.Key_Up)
                     return
-                let at = -1
-                for (let index = 0; index < themeModel.count; index++) {
-                    if (themeModel.get(index).key === root.themes.key)
-                        at = index
-                }
+                const at = root.chosenIndex
                 root.choose(at < 0 ? 0 : at + (event.key === Qt.Key_Down ? 1 : -1))
                 event.accepted = true
             }
@@ -246,7 +245,7 @@ FocusScope {
                 required property string name
                 required property int items
                 readonly property bool selected: root.themes.key === key
-                readonly property bool focused: list.activeFocus && (selected || !root.themes.key && index === 0)
+                readonly property bool focused: list.activeFocus && index === Math.max(0, root.chosenIndex)
                 width: ListView.view.width
                 height: 28
                 objectName: "theme:" + key

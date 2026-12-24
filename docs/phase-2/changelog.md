@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — Reviewed the built P2-M20. Removing the open item now shows the next item's details at once, **Filter themes** accepts singular and plural forms, the theme list keeps a visible focus while the filter hides the chosen theme, and the account and kind menus show the right choice when the owner returns to a view. The account menus in Search and Google Photos order had the same fault. [Evidence](milestone-20-theme-browser-overview.md#evidence)
+
 - 2026-12-24 — Built **Browse by theme** for P2-M20. The owner chose on-demand reads, with a warm p95 of at most 4 seconds for the list and 1.25 seconds to open a theme at 100,000 items, so the schema stays at 17. The native walkthrough found that a list could lose its scroll position on return, which also affected Search, and **Edit → Select All** now reaches **Similar photos** as well. [Owner decisions](milestone-20-theme-browser-overview.md#owner-decisions)
 
 - 2026-12-24 — Started P2-M20 at the owner's direction while P2-M6 is still active. Built the word pairs, the theme reads and their database suites, and measured the reads on 100,000 items. [Measurements](milestone-20-theme-browser-architecture.md#measurements)

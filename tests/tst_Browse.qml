@@ -797,6 +797,37 @@ Item {
             tryCompare(window.find("themeList"), "activeFocus", true)
         }
 
+        function test_themeControlsShowTheirValues() {
+            const window = themeShell()
+            const known = [{key: "garden", name: "Garden", items: 42}, {key: "sea", name: "Sea", items: 2}]
+            window.themes.setThemes({kind: "activity", rows: known}, {}, {account: "b"})
+            window.click(window.find("browseByCaptureTime"))
+            tryCompare(window.shell, "themesActive", false)
+            window.click(window.find("browseByTheme"))
+            tryCompare(window.shell, "themesActive", true)
+            compare(window.find("themeKind").currentText, "Activities")
+            compare(window.find("themeAccount").currentText, "b@example.invalid")
+
+            // A new account that sorts first moves the chosen one down.
+            const accounts = ["0", "a", "b"].map(id => ({id, address: id + "@example.invalid"}))
+            window.themes.setThemes({rows: known}, {}, {account: "b", accounts})
+            compare(window.find("themeAccount").currentText, "b@example.invalid")
+        }
+
+        function test_themeListShowsFocusWhenTheFilterHidesTheChoice() {
+            const window = themeShell()
+            const known = [{key: "garden", name: "Garden", items: 42}, {key: "sea", name: "Sea", items: 2}]
+            window.themes.setThemes({key: "lake", name: "Lake", items: 3, filter: "a", rows: known}, {})
+            const list = window.find("themeList")
+            tryVerify(() => list.itemAtIndex(1) !== null)
+            list.forceActiveFocus()
+            tryCompare(list, "activeFocus", true)
+            verify(list.itemAtIndex(0).focused)
+            verify(!list.itemAtIndex(1).focused)
+            keyClick(Qt.Key_Down)
+            compare(window.themes.invocation, "theme garden")
+        }
+
         function test_themeCommandsLeaveTheView() {
             const window = themeShell()
             window.themes.rows = window.themes.items(0, 2)

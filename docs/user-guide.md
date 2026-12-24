@@ -139,7 +139,7 @@ Select **Browse by Google Photos order**, the list icon, and choose an account t
 
 Open **Browse** and select **Browse by theme**, the tag icon. **Themes** lists the themes, activities and things that at least two of your photos or videos share, most items first. Singular and plural forms count as one theme. Translations and synonyms stay separate. Select a theme to list its items, newest first.
 
-- Choose an account, or show only themes, activities or things. **Filter themes** finds a theme by name.
+- Choose an account, or show only themes, activities or things. **Filter themes** finds a theme by part of its name, or by a whole word in singular or plural form.
 - Themes come from **Analyze**. When items are waiting for it, the panel shows how many, and **Analyze…** opens the setup for them.
 - **Search for this theme** looks for the same word in saved titles, descriptions and findings.
 - To move an item out of a theme or into another one, use **Correct details…** on the item.

@@ -1103,6 +1103,19 @@ fn verify_themes(
         assert_eq!(controller.removal_notice, "stale");
         assert_eq!(controller.rows.len(), 3);
         assert_eq!(panel(&controller)["updating"], true);
+        let epoch = QString::from(controller.session.to_string().as_str());
+        controller.request_removal(&QString::from("b"), &QString::from("2"), &epoch);
+    });
+
+    // Removing the open item opens the next one before any refresh.
+    let erased = RemovalData::Erased { id: "b".into() };
+    deliver(receive(), 3, Data::Removal(Ok(erased)));
+    let request = receive();
+    assert!(matches!(&request.action, Action::Details(id) if id == "a"));
+    deliver(request, 3, detail(row("a", 1)));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.rows.len(), 2);
+        assert_eq!(controller.details.as_ref().unwrap().row.position.id, "a");
         elapse(controller);
     });
 

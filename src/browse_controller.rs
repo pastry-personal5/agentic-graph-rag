@@ -1815,6 +1815,13 @@ impl ffi::BrowseController {
             state.bump_images();
         }
         self.as_mut().removal_committed(selected);
+        // Themes keep their rows until a paced refresh, so open the next item now.
+        if selected
+            && self.themes().is_some()
+            && let Some(media) = self.current_media.clone()
+        {
+            self.as_mut().enqueue(Action::Details(media));
+        }
         self.reload();
     }
 

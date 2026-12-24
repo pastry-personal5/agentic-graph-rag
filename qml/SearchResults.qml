@@ -108,7 +108,7 @@ ColumnLayout {
         model: GoogleAccounts.displayRows(root.accounts)
         textRole: "address"
         valueRole: "id"
-        currentIndex: Math.max(0, indexOfValue(root.view.account ?? ""))
+        currentIndex: Math.max(0, root.accounts.findIndex(row => row.id === (root.view.account ?? "")))
         enabled: root.accounts.length > 1
         Accessible.name: qsTr("Account")
         onActivated: root.controller.setAccount(currentValue)
