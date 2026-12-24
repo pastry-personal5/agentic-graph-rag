@@ -245,6 +245,7 @@ impl Command<'_> {
         transaction: &Transaction<'_>,
         result: Receipt,
         photos: &[&str],
+        took_ms: u64,
     ) -> Result<(), Failure> {
         let Counts {
             created,
@@ -266,6 +267,7 @@ impl Command<'_> {
                         "cursor": result.cursor, "created": created, "reused": reused,
                         "skipped": skipped, "issues": issues, "suppressed": suppressed,
                         "failed": result.failed, "photo_sources": photos,
+                        "took_ms": took_ms, "committed_ms": jobs::now_ms(),
                     },
                 }),
             )
@@ -557,6 +559,7 @@ impl Writable {
                 _ => None,
             })
             .collect();
+        let took_ms = batch.started.elapsed().as_millis() as u64;
         transaction.run(
             "MATCH (i:AGRImport {id: $id}) SET i.cursor = $cursor, i.created = $created, i.reused = $reused,
                 i.skipped = $skipped, i.issues = $issues, i.suppressed = $suppressed, i.failed = $failed,
@@ -567,13 +570,13 @@ impl Writable {
                 "reused": totals.reused, "skipped": totals.skipped, "issues": totals.issues,
                 "suppressed": totals.suppressed, "failed": result.failed, "latest": photos.first(),
                 // An import that began before this was recorded stays without a total.
-                "elapsed": batch.started.elapsed().as_millis() as u64,
+                "elapsed": took_ms,
             }),
         )?;
         if changed || coverage_changed {
             writes::advance_visible(&transaction)?;
         }
-        command.write(&transaction, result, &photos)?;
+        command.write(&transaction, result, &photos, took_ms)?;
         command.commit(self, transaction, result)
     }
 
@@ -614,7 +617,7 @@ impl Writable {
         if !account.is_empty() {
             writes::advance_visible(&transaction)?;
         }
-        command.write(&transaction, session.progress, &[])?;
+        command.write(&transaction, session.progress, &[], 0)?;
         command.commit(self, transaction, session.progress)
     }
 
@@ -711,6 +714,29 @@ impl Writable {
         rows.first().map_or(Ok((None, 0)), |row| {
             Ok((row[0].as_u64(), row[1].as_u64().ok_or(Failure::Protocol)?))
         })
+    }
+
+    /// The entries imported by the batches committed after each given time and
+    /// the time those batches took, then the same for the newest batch. Batches
+    /// from before this was recorded are left out.
+    pub fn recent_imports(&self, job: &str, since: [u64; 3]) -> Result<[(u64, u64); 4], Failure> {
+        let rows = self.store().select(
+            "MATCH (i:AGRImport {request_id: $job})
+             MATCH (r:AGRReceipt) WHERE r.key STARTS WITH i.id + ':' AND r.cursor > r.from AND r.took_ms IS NOT NULL
+             WITH r ORDER BY r.cursor
+             WITH collect({at: r.committed_ms, entries: r.cursor - r.from, ms: r.took_ms}) AS batches
+             UNWIND [since IN $since | [b IN batches WHERE b.at > since]] + [batches[-1..]] AS counted
+             RETURN reduce(n = 0, b IN counted | n + b.entries), reduce(ms = 0, b IN counted | ms + b.ms)",
+            json!({"job": job, "since": since}),
+        )?;
+        let mut totals = [(0, 0); 4];
+        for (total, row) in totals.iter_mut().zip(&rows) {
+            *total = (
+                row[0].as_u64().ok_or(Failure::Protocol)?,
+                row[1].as_u64().ok_or(Failure::Protocol)?,
+            );
+        }
+        Ok(totals)
     }
 
     /// Page a job's issues in work order, either the files that could not be

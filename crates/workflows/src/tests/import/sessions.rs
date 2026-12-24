@@ -132,6 +132,13 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
     assert!(spent > Some(0));
     assert_eq!(attempt.run_batch(library, 0, "first", 2), Ok(first));
     assert_eq!(importing(library), spent, "a replayed batch counts once");
+    let recent = |since| library.recent_imports("session", since).unwrap();
+    let timed = (2, spent.unwrap());
+    // The newest batch counts even when it is older than every period.
+    assert_eq!(
+        recent([0, 0, i64::MAX as u64]),
+        [timed, timed, (0, 0), timed]
+    );
     for (cursor, entries) in [(0, 3), (2, 2)] {
         assert_eq!(
             interrupted(attempt.run_batch(library, cursor, "first", entries)),
@@ -177,6 +184,17 @@ pub(super) fn sessions(library: &Writable, root: &Path) {
     );
     current.run_batch(library, 2, "second", 2).unwrap();
     assert_eq!(importing(library), None);
+    let both = recent([0; 3]);
+    assert_eq!(
+        (both[0].0, both[3].0),
+        (4, 2),
+        "each batch keeps its own time"
+    );
+    assert_eq!(both[0].1, spent.unwrap() + both[3].1);
+    library.fixture_rows(
+        "MATCH (r:AGRReceipt) WHERE r.key ENDS WITH ':second' REMOVE r.committed_ms, r.took_ms RETURN r.key",
+    );
+    assert_eq!(recent([0; 3]), [timed; 4], "earlier batches have no time");
     assert_eq!(
         interrupted(behind.run_batch(library, 2, "rival", 2)),
         Interruption::StaleCursor

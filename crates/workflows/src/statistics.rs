@@ -6,13 +6,32 @@ use agr_domain::{
     ai::Throttle,
     jobs::{Job, State},
 };
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// The recent periods, in milliseconds.
+const PERIODS: [u64; 3] = [60_000, 5 * 60_000, 15 * 60_000];
 
 /// `None` in any value means that it was not recorded.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Statistics {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Speed {
     pub entries_per_second: Option<f64>,
     pub items_per_second: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pace {
+    pub entry_ms: Option<f64>,
+    pub item_ms: Option<f64>,
+    pub output_tokens_per_second: Option<f64>,
+    pub response_ms: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Statistics {
+    /// The whole import, then its last 1, 5 and 15 minutes.
+    pub speeds: [Speed; 4],
+    /// The average of the whole import, then the newest batch and response.
+    pub paces: [Pace; 2],
     /// Only while the import runs.
     pub remaining_ms: Option<u64>,
     pub requests: Figures,
@@ -28,6 +47,11 @@ pub fn read(
     let library = &services.library;
     let (importing_ms, waiting) = library.import_effort(&job.id).ok()?;
     let running = job.state == State::Running;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64);
+    let since = recent_since(job.settled_ms, now);
+    let [one, five, fifteen, newest] = library.recent_imports(&job.id, since).ok()?;
     let requests = match &services.ai {
         Some(ai) => {
             if log
@@ -37,7 +61,7 @@ pub fn read(
                 *log = Some(RequestLog::new(&library.library_id, &job.id));
             }
             log.as_mut()?
-                .read(&ai.exchanges, running.then_some(job.generation))
+                .read(&ai.exchanges, running.then_some(job.generation), since)
                 .ok()?
         }
         None => Figures {
@@ -46,11 +70,34 @@ pub fn read(
         },
     };
     let progress = job.progress.unwrap_or_default();
-    let per_second =
-        |count: u64, ms: u64| (count > 0 && ms > 0).then(|| count as f64 * 1000.0 / ms as f64);
+    let imported = (progress.cursor, importing_ms.unwrap_or(0));
+    let described = (requests.items, requests.busy_ms);
+    let speed = |entries, items| Speed {
+        entries_per_second: per_second(entries),
+        items_per_second: per_second(items),
+    };
+    let latest = requests.latest.as_ref();
     Some(Statistics {
-        entries_per_second: importing_ms.and_then(|ms| per_second(progress.cursor, ms)),
-        items_per_second: per_second(requests.items, requests.busy_ms),
+        speeds: [
+            speed(imported, described),
+            speed(one, requests.recent[0]),
+            speed(five, requests.recent[1]),
+            speed(fifteen, requests.recent[2]),
+        ],
+        paces: [
+            Pace {
+                entry_ms: ms_each(imported),
+                item_ms: ms_each(described),
+                output_tokens_per_second: requests.output_tokens_per_second,
+                response_ms: requests.response_ms,
+            },
+            Pace {
+                entry_ms: ms_each(newest),
+                item_ms: latest.map(|latest| latest.item_ms as f64),
+                output_tokens_per_second: latest.and_then(|latest| latest.output_tokens_per_second),
+                response_ms: latest.map(|latest| latest.response_ms),
+            },
+        ],
         remaining_ms: running
             .then(|| {
                 remaining(
@@ -68,6 +115,20 @@ pub fn read(
             .flatten(),
         requests,
     })
+}
+
+/// Where the recent periods start. They end now, or when the import ended.
+fn recent_since(settled_ms: Option<u64>, now: u64) -> [u64; 3] {
+    PERIODS.map(|period| settled_ms.unwrap_or(now).saturating_sub(period))
+}
+
+/// The time each of `count` took, when there is any to average.
+fn ms_each((count, ms): (u64, u64)) -> Option<f64> {
+    (count > 0 && ms > 0).then(|| ms as f64 / count as f64)
+}
+
+fn per_second(counted: (u64, u64)) -> Option<f64> {
+    ms_each(counted).map(|ms| 1000.0 / ms)
 }
 
 struct Work {
@@ -107,6 +168,20 @@ fn remaining(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_speeds_end_now_or_when_the_import_ended() {
+        let now = 10_000_000;
+        assert_eq!(recent_since(None, now), [9_940_000, 9_700_000, 9_100_000]);
+        assert_eq!(recent_since(Some(400_000), now), [340_000, 100_000, 0]);
+    }
+
+    #[test]
+    fn a_speed_and_a_pace_need_a_count_and_a_time() {
+        assert_eq!(per_second((50, 4000)), Some(12.5));
+        assert_eq!(ms_each((50, 4000)), Some(80.0));
+        assert_eq!((per_second((0, 4000)), ms_each((50, 0))), (None, None));
+    }
 
     #[test]
     fn the_time_remaining_covers_waiting_text_and_pauses() {

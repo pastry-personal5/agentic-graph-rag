@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-24 — The owner split **Average speed** in the P2-M6 Statistics window into rows for the session and the last 1, 5 and 15 minutes, and added **Pace** rows for the session average and the latest work. Import batches now save when they were committed and how long they took. [Overview](milestone-06-import-activity-statistics-overview.md#statistics)
+
 - 2026-12-24 — Implemented P2-M6 with two departures from its plan. The app remembers which file held each TGZ or ZIP part it has read, instead of saving archive names with the import, so earlier imports benefit too. Decoding a photo for Activity Details is a function of the media adapter, not a new `MediaDecoder` method. The milestone stays active until the open checks pass and the owner approves. [Evidence](milestone-06-import-activity-statistics-overview.md#evidence)
 
 - 2026-12-24 — Built P2-M24 with schema 17: saved frame previews, the Review job, its changes and undo, and the **Review** view. A live review of a photo and a video exposed two faults that the labeled set had missed, so frames now know which findings are theirs, and a place or event changes only on a saved text. The set grew to 45 scenes with no wrong removal or correction in 97 true findings. A review of the branch then fixed eight more defects, including ways that a refused value could return. The Themes, web evidence and shortcut registry checks stay open, so the milestone is not Done. [Evidence](milestone-24-review-execution-plan.md#stage-9-evidence)

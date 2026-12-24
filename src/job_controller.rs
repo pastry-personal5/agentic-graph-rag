@@ -1017,11 +1017,14 @@ impl ffi::JobController {
         let requests = &statistics.requests;
         text(&json!({
             "id": self.open_id, "ready": requests.complete,
-            "entriesPerSecond": statistics.entries_per_second,
-            "itemsPerSecond": statistics.items_per_second,
+            "speeds": statistics.speeds.map(|speed| json!({
+                "entriesPerSecond": speed.entries_per_second, "itemsPerSecond": speed.items_per_second,
+            })),
+            "paces": statistics.paces.map(|pace| json!({
+                "entryTime": pace.entry_ms, "itemTime": pace.item_ms,
+                "outputTokensPerSecond": pace.output_tokens_per_second, "responseTime": pace.response_ms,
+            })),
             "remaining": statistics.remaining_ms,
-            "outputTokensPerSecond": requests.output_tokens_per_second,
-            "responseTime": requests.response_ms,
             "inputTokens": requests.input_tokens, "outputTokens": requests.output_tokens,
             "promptBytes": requests.prompt_bytes, "imageBytes": requests.image_bytes,
             "outputBytes": requests.output_bytes,
@@ -3215,7 +3218,10 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     assert!(again > last);
     deliver(figures(again));
     with_controller(&mut |mut controller| {
-        assert_eq!(parse(controller.statistics())["ready"], true);
+        let shown = parse(controller.statistics());
+        assert_eq!(shown["ready"], true);
+        assert_eq!(shown["speeds"].as_array().unwrap().len(), 4);
+        assert_eq!(shown["paces"].as_array().unwrap().len(), 2);
         assert!(!controller.statistics_pending);
         let changes = Arc::new(AtomicU64::new(0));
         let counted = changes.clone();

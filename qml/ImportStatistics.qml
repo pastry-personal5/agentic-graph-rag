@@ -35,6 +35,11 @@ ScaffoldWindow {
         return format.arg(Number(value).toLocaleString(Qt.locale(), "f", decimals))
     }
 
+    /// The same for a time in milliseconds.
+    function seconds(value: var, format: string, decimals: int): string {
+        return recorded(value == null ? null : value / 1000, format, decimals)
+    }
+
     function count(value: var): string {
         // The compiled form of "%L1" does not group the digits of a `var`.
         return Number(value ?? 0).toLocaleString(Qt.locale(), "f", 0)
@@ -213,29 +218,68 @@ ScaffoldWindow {
                     }
                 }
 
-                Section {
-                    name: "speedStatistics"
-                    title: qsTr("Average speed")
-                    helpText: qsTr("Titles and descriptions counts finished items over the time at least one AI request was running. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
+                Repeater {
+                    model: [qsTr("Average speed (Session)"), qsTr("Average speed (1-minute)"),
+                        qsTr("Average speed (5-minute)"), qsTr("Average speed (15-minute)")]
 
-                    Cell {
-                        objectName: "statisticsImportSpeed"
-                        label: qsTr("Import")
-                        value: root.recorded(root.figures.entriesPerSecond, qsTr("%1 entries/s"), 1)
+                    Section {
+                        id: speedSection
+                        required property int index
+                        required property string modelData
+                        readonly property var speed: root.figures.speeds?.[index]
+
+                        name: "speedStatistics" + index
+                        title: modelData
+                        helpText: index > 0 ? "" : qsTr("Session covers the whole import. The other rows cover its last 1, 5 and 15 minutes, up to now or to when it ended. Import counts entries over the time spent importing them. Titles and descriptions counts finished items over the time at least one AI request was running. AI figures cover the last seven days.")
+
+                        Cell {
+                            objectName: "statisticsImportSpeed" + speedSection.index
+                            label: qsTr("Import")
+                            value: root.recorded(speedSection.speed?.entriesPerSecond, qsTr("%1 entries/s"), 1)
+                        }
+                        Cell {
+                            objectName: "statisticsTextSpeed" + speedSection.index
+                            label: qsTr("Titles and descriptions")
+                            value: root.recorded(speedSection.speed?.itemsPerSecond, qsTr("%1 items/s"), 2)
+                        }
                     }
-                    Cell {
-                        objectName: "statisticsTextSpeed"
-                        label: qsTr("Titles and descriptions")
-                        value: root.recorded(root.figures.itemsPerSecond, qsTr("%1 items/s"), 2)
-                    }
-                    Cell {
-                        label: qsTr("Output tokens per second")
-                        value: root.recorded(root.figures.outputTokensPerSecond, "%1", 1)
-                    }
-                    Cell {
-                        objectName: "statisticsResponseTime"
-                        label: qsTr("Response time")
-                        value: root.recorded(root.figures.responseTime == null ? null : root.figures.responseTime / 1000, qsTr("%1 s"), 1)
+                }
+
+                Repeater {
+                    model: [qsTr("Pace (Session average)"), qsTr("Pace (Latest)")]
+
+                    Section {
+                        id: paceSection
+                        required property int index
+                        required property string modelData
+                        readonly property var pace: root.figures.paces?.[index]
+
+                        name: "paceStatistics" + index
+                        title: modelData
+                        helpText: index === 0
+                            ? qsTr("The average time for one entry and for one photo or video. Requests that run at the same time make the time per item shorter than the response time. Output tokens per second covers the whole response, including the time the model spends reading the prompt and photo. AI figures cover the last seven days.")
+                            : qsTr("Import shows the newest batch of entries. Titles and descriptions shows the photo or video of the newest AI response, with all of its requests. Output tokens per second and Response time show that response alone.")
+
+                        Cell {
+                            objectName: "statisticsEntryTime" + paceSection.index
+                            label: qsTr("Import")
+                            value: root.seconds(paceSection.pace?.entryTime, qsTr("%1 s per entry"), 3)
+                        }
+                        Cell {
+                            objectName: "statisticsItemTime" + paceSection.index
+                            label: qsTr("Titles and descriptions")
+                            value: root.seconds(paceSection.pace?.itemTime, qsTr("%1 s per item"), 2)
+                        }
+                        Cell {
+                            objectName: "statisticsOutputSpeed" + paceSection.index
+                            label: qsTr("Output tokens per second")
+                            value: root.recorded(paceSection.pace?.outputTokensPerSecond, "%1", 1)
+                        }
+                        Cell {
+                            objectName: "statisticsResponseTime" + paceSection.index
+                            label: qsTr("Response time")
+                            value: root.seconds(paceSection.pace?.responseTime, qsTr("%1 s"), 1)
+                        }
                     }
                 }
 

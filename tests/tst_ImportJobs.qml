@@ -249,7 +249,8 @@ Item {
 
         function test_statisticsWindow() {
             const statistics = shell.statisticsWindow;
-            const cell = name => findChild(statistics, name).value;
+            // Repeated rows are found only from the content item.
+            const cell = name => findChild(statistics.contentItem, name).value;
             compare(statistics.visible, false);
             statistics.open();
             tryCompare(statistics, "visible", true);
@@ -267,15 +268,30 @@ Item {
             compare(cell("statisticsProblems"), "3");
             compare(cell("statisticsElapsed"), "1 h 2 min");
             compare(cell("statisticsModel"), "Reading…");
+            compare(cell("statisticsImportSpeed1"), "Reading…");
             compare(cell("statisticsStatus"), "Idle");
 
-            const figures = {id: "one", ready: true, entriesPerSecond: 12.34, itemsPerSecond: 0.5, remaining: 125000,
-                responseTime: 2500, inputTokens: null, imageBytes: 500000, working: true,
+            const figures = {id: "one", ready: true, remaining: 125000,
+                speeds: [[12.34, 0.5], [20, 0.25], [15, null], [13, 0.4]].map(speed => ({entriesPerSecond: speed[0], itemsPerSecond: speed[1]})),
+                paces: [{entryTime: 81, itemTime: 2000, outputTokensPerSecond: 40, responseTime: 2500},
+                    {entryTime: 50, itemTime: 4250, outputTokensPerSecond: null, responseTime: 1500}],
+                inputTokens: null, imageBytes: 500000, working: true,
                 backend: {name: "oMLX", model: "model-%1", effort: "xhigh"}};
             jobs.statistics = JSON.stringify(figures);
             compare(cell("statisticsRemaining"), "About 2 min 5 s");
-            compare(cell("statisticsImportSpeed"), Number(12.34).toLocaleString(Qt.locale(), "f", 1) + " entries/s");
-            compare(cell("statisticsResponseTime"), Number(2.5).toLocaleString(Qt.locale(), "f", 1) + " s");
+            const number = (value, decimals) => Number(value).toLocaleString(Qt.locale(), "f", decimals);
+            const title = name => findChild(statistics.contentItem, name).parent.title;
+            compare([0, 1, 2, 3].map(row => title("speedStatistics" + row)), ["Average speed (Session)",
+                "Average speed (1-minute)", "Average speed (5-minute)", "Average speed (15-minute)"]);
+            compare([0, 1, 2, 3].map(row => cell("statisticsImportSpeed" + row)),
+                [12.34, 20, 15, 13].map(speed => number(speed, 1) + " entries/s"));
+            compare([0, 1, 2, 3].map(row => cell("statisticsTextSpeed" + row)),
+                [number(0.5, 2) + " items/s", number(0.25, 2) + " items/s", "Not recorded", number(0.4, 2) + " items/s"]);
+            compare([0, 1].map(row => title("paceStatistics" + row)), ["Pace (Session average)", "Pace (Latest)"]);
+            compare([0, 1].map(row => cell("statisticsEntryTime" + row)), [0.081, 0.05].map(time => number(time, 3) + " s per entry"));
+            compare([0, 1].map(row => cell("statisticsItemTime" + row)), [2, 4.25].map(time => number(time, 2) + " s per item"));
+            compare([0, 1].map(row => cell("statisticsOutputSpeed" + row)), [number(40, 1), "Not recorded"]);
+            compare([0, 1].map(row => cell("statisticsResponseTime" + row)), [number(2.5, 1) + " s", number(1.5, 1) + " s"]);
             compare(cell("statisticsInputTokens"), "Not recorded");
             compare(cell("statisticsImageBytes"), Number(500000).toLocaleString(Qt.locale(), "f", 0) + " bytes");
             compare(cell("statisticsModel"), "model-%1");

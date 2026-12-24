@@ -21,6 +21,15 @@ pub struct Backend {
     pub effort: Option<String>,
 }
 
+/// The newest completed response.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Latest {
+    /// The time that all requests for its photo or video were running.
+    pub item_ms: u64,
+    pub response_ms: f64,
+    pub output_tokens_per_second: Option<f64>,
+}
+
 /// Averages over the requests still in the log. `None` means not recorded.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Figures {
@@ -28,6 +37,9 @@ pub struct Figures {
     pub items: u64,
     /// The time at least one request was running.
     pub busy_ms: u64,
+    /// `items` and `busy_ms` of the requests that ended after each given time.
+    pub recent: [(u64, u64); 3],
+    pub latest: Option<Latest>,
     pub response_ms: Option<f64>,
     pub output_tokens_per_second: Option<f64>,
     pub input_tokens: Option<f64>,
@@ -190,8 +202,14 @@ impl RequestLog {
 
     /// Read what was logged since the last call. `generation` is the job's
     /// current run, or `None` when it is not running. A long log takes several
-    /// calls, and has no figures until one is `complete`.
-    pub fn read(&mut self, store: &Store, generation: Option<u64>) -> rusqlite::Result<Figures> {
+    /// calls, and has no figures until one is `complete`. `since` holds the
+    /// starts of the recent periods, in milliseconds.
+    pub fn read(
+        &mut self,
+        store: &Store,
+        generation: Option<u64>,
+        since: [u64; 3],
+    ) -> rusqlite::Result<Figures> {
         let Some(db) = store.open_to_read()? else {
             return Ok(Figures {
                 complete: true,
@@ -224,7 +242,7 @@ impl RequestLog {
         if !complete {
             return Ok(Figures::default());
         }
-        let mut figures = self.figures();
+        let mut figures = self.figures(since);
         figures.complete = true;
         figures.working = running.is_some();
         figures.backend = running.or_else(|| {
@@ -347,18 +365,40 @@ impl RequestLog {
         Ok(newest.map(|(_, backend)| backend))
     }
 
-    fn figures(&self) -> Figures {
-        let mut spans: Vec<_> = self
-            .finished
-            .iter()
-            .map(|request| (request.started, request.ended))
-            .collect();
+    /// The distinct items with a completed response among the requests that
+    /// `counted` selects, and the time at least one of those was running.
+    fn effort(&self, counted: impl Fn(&Finished) -> bool) -> (u64, u64) {
+        let (mut spans, mut items) = (vec![], HashSet::new());
+        for request in self.finished.iter().filter(|request| counted(request)) {
+            spans.push((request.started, request.ended));
+            if request.answer.is_some() {
+                items.insert(request.item.as_str());
+            }
+        }
         spans.sort_unstable();
         let (mut busy, mut until) = (0, i64::MIN);
         for (started, ended) in spans {
             busy += (ended - started.max(until)).max(0);
             until = until.max(ended);
         }
+        (items.len() as u64, busy as u64)
+    }
+
+    fn figures(&self, since: [u64; 3]) -> Figures {
+        let (items, busy_ms) = self.effort(|_| true);
+        let latest = self
+            .finished
+            .iter()
+            .filter_map(|request| Some((request, request.answer.as_ref()?)))
+            .max_by_key(|(request, _)| request.ended)
+            .map(|(latest, answer)| Latest {
+                item_ms: self.effort(|request| request.item == latest.item).1,
+                response_ms: answer.ms,
+                output_tokens_per_second: answer
+                    .output_tokens
+                    .filter(|_| answer.ms > 0.0)
+                    .map(|tokens| tokens as f64 / answer.ms * 1000.0),
+            });
         let answers: Vec<_> = self
             .finished
             .iter()
@@ -373,14 +413,10 @@ impl RequestLog {
             .filter_map(|answer| Some((answer.output_tokens? as f64, answer.ms)))
             .fold((0.0, 0.0), |sum, next| (sum.0 + next.0, sum.1 + next.1));
         Figures {
-            items: self
-                .finished
-                .iter()
-                .filter(|request| request.answer.is_some())
-                .map(|request| request.item.as_str())
-                .collect::<HashSet<_>>()
-                .len() as u64,
-            busy_ms: busy as u64,
+            items,
+            busy_ms,
+            recent: since.map(|since| self.effort(|request| request.ended > since as i64)),
+            latest,
             response_ms: average(&|answer| Some(answer.ms)),
             output_tokens_per_second: (ms > 0.0).then(|| tokens / ms * 1000.0),
             input_tokens: average(&|answer| Some(answer.input_tokens? as f64)),
@@ -434,6 +470,9 @@ mod tests {
     use agr_platform::testing::TempDirectory;
     use std::sync::atomic::{AtomicI64, Ordering};
 
+    /// In the test clock: 3 s, 1 s and 0 s after its start.
+    const SINCE: [u64; 3] = [1_003_000, 1_001_000, 1_000_000];
+
     fn sent(model: &str, generation: u64) -> Value {
         let profile = Profile {
             task: Task::PhotoDescription,
@@ -484,7 +523,7 @@ mod tests {
         store.clock = clock;
         at(0);
         let mut log = RequestLog::new("library", "job");
-        let empty = log.read(&store, Some(2)).unwrap();
+        let empty = log.read(&store, Some(2), SINCE).unwrap();
         assert_eq!(
             empty,
             Figures {
@@ -510,8 +549,9 @@ mod tests {
         let b = begin("b", "b#1", "newer", 2);
         at(2000);
         end(&a, "response", reply(2000, Some((400, 100))));
-        let running = log.read(&store, Some(2)).unwrap();
+        let running = log.read(&store, Some(2), SINCE).unwrap();
         assert!(running.working, "one of two requests is still running");
+        assert_eq!(running.latest.unwrap().output_tokens_per_second, Some(50.0));
         assert_eq!(running.backend.unwrap().model, "newer");
         at(4000);
         end(&b, "response", reply(3000, None));
@@ -521,8 +561,22 @@ mod tests {
         at(11_000);
         end(&failed, "rejection", json!({"error": "Rejected"}));
 
-        let figures = log.read(&store, Some(2)).unwrap();
+        let figures = log.read(&store, Some(2), SINCE).unwrap();
         assert_eq!((figures.items, figures.busy_ms), (2, 5000));
+        assert_eq!(
+            figures.recent,
+            // Only b completed after 3 s. A failed request adds time, not an item.
+            [(1, 4000), (2, 5000), (2, 5000)]
+        );
+        // The rejection is newer, but it completed nothing.
+        assert_eq!(
+            figures.latest,
+            Some(Latest {
+                item_ms: 3000,
+                response_ms: 3000.0,
+                output_tokens_per_second: None,
+            })
+        );
         assert!(!figures.working && figures.complete);
         assert_eq!(figures.response_ms, Some(2500.0));
         assert_eq!(figures.output_tokens_per_second, Some(50.0));
@@ -541,27 +595,38 @@ mod tests {
         );
         let fresh = |job: &str| {
             RequestLog::new("library", job)
-                .read(&store, Some(2))
+                .read(&store, Some(2), SINCE)
                 .unwrap()
         };
         assert_eq!(fresh("job"), figures, "reading in steps changes nothing");
         assert_eq!(fresh("other").items, 0);
+        // The latest item's time covers every frame of a video, without the gaps.
+        for (attempt, started, ms) in [("v#1", 12_000, 1000), ("v#2", 14_000, 500)] {
+            at(started);
+            let mut frame = context("v", attempt, 2);
+            frame.job = Some("video".into());
+            let frame = store.begin(&frame, &sent("model", 2)).unwrap();
+            at(started + ms as i64);
+            end(&frame, "response", reply(ms, None));
+        }
+        let video = fresh("video").latest.unwrap();
+        assert_eq!((video.item_ms, video.response_ms), (1500, 500.0));
 
         // Settlement without a final record ends a request too.
         begin("c", "c#1", "model", 2);
-        assert!(log.read(&store, Some(2)).unwrap().working);
-        assert!(!log.read(&store, None).unwrap().working);
+        assert!(log.read(&store, Some(2), SINCE).unwrap().working);
+        assert!(!log.read(&store, None, SINCE).unwrap().working);
         Sink::settled(&store, "library", "c#1", "released", None);
-        assert!(!log.read(&store, Some(2)).unwrap().working);
+        assert!(!log.read(&store, Some(2), SINCE).unwrap().working);
 
         store.remove_media("library", "b", 1).unwrap();
-        assert_eq!(log.read(&store, None).unwrap().items, 1);
+        assert_eq!(log.read(&store, None, SINCE).unwrap().items, 1);
         at(RETENTION_MS);
         // Request a#1 has expired, and the rejection has no figures.
-        let expired = log.read(&store, None).unwrap();
+        let expired = log.read(&store, None, SINCE).unwrap();
         assert_eq!((expired.items, expired.response_ms), (0, None));
         at(RETENTION_MS + 20_000);
-        assert_eq!(log.read(&store, None).unwrap(), empty);
+        assert_eq!(log.read(&store, None, SINCE).unwrap(), empty);
     }
 
     #[test]
@@ -660,7 +725,7 @@ mod tests {
         let began = Instant::now();
         let figures = loop {
             let step = Instant::now();
-            let figures = log.read(&store, Some(1)).unwrap();
+            let figures = log.read(&store, Some(1), [0; 3]).unwrap();
             longest = longest.max(step.elapsed());
             steps += 1;
             if figures.complete {
@@ -669,10 +734,10 @@ mod tests {
         };
         let first = began.elapsed();
         let averages = Instant::now();
-        log.figures();
+        log.figures([0; 3]);
         let averages = averages.elapsed();
         let again = Instant::now();
-        assert_eq!(log.read(&store, Some(1)).unwrap(), figures);
+        assert_eq!(log.read(&store, Some(1), [0; 3]).unwrap(), figures);
         println!(
             "first {first:?} in {steps} steps, longest {longest:?}, refresh {:?}, averages {averages:?}",
             again.elapsed()
