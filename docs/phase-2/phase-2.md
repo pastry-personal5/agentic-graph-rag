@@ -71,7 +71,7 @@ Implemented full-width Google account entry, collapsible recent accounts and per
 
 Status: Active
 
-Upgrade alt-ai to 6.1.0, add task-level Off reasoning effort, support independent photo and video Describe assignments, and limit newly prepared photos and sampled video frames to a 2,180-pixel long edge while preserving aspect ratio. The features are built. Two small fixes, some tests, new live runs and a native Settings check remain. [Remaining work](milestone-05-media-describe-overview.md#remaining-work)
+Upgrade alt-ai to 6.1.0, add task-level Off reasoning effort, support independent photo and video Describe assignments, and limit newly prepared photos and sampled video frames to a 2,180-pixel long edge while preserving aspect ratio. The work is built and checked, except for the live Codex run, which is blocked until the Codex usage limit resets on 2026-12-27. [Remaining work](milestone-05-media-describe-overview.md#remaining-work)
 
 [Overview](milestone-05-media-describe-overview.md) · [Architecture](milestone-05-media-describe-architecture.md)
 

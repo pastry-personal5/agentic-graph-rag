@@ -2,7 +2,7 @@
 
 Status: Active
 
-Let the owner configure the AI backend, model, and supported reasoning effort independently for photo and video title and description generation. Limit the longest dimension of every newly prepared Describe image to 2,180 pixels, preserving its aspect ratio. The features are built, and two small fixes, some tests, new live runs and a native Settings check [remain](#remaining-work).
+Let the owner configure the AI backend, model, and supported reasoning effort independently for photo and video title and description generation. Limit the longest dimension of every newly prepared Describe image to 2,180 pixels, preserving its aspect ratio. The work is built and checked, except for the live Codex run, which [is blocked](#remaining-work) until the Codex usage limit resets.
 
 [Architecture](milestone-05-media-describe-architecture.md) · [Phase 2](phase-2.md#p2-m5--photo-and-video-describe-pipelines)
 
@@ -31,7 +31,7 @@ Let the owner configure the AI backend, model, and supported reasoning effort in
 
 ## Completion checklist
 
-Built, with [current evidence](#evidence):
+Done, with [evidence](#evidence):
 
 - [x] All three alt-ai declarations and `Cargo.lock` use the 6.1.0 release revision. New replies and captures record the connector version that produced them, and saved text keeps it.
 - [x] Off comes first among the choices of a model that supports it. An explicit choice overrides **Allow thinking** in both directions, and **Use backend default** restores inheritance. An upgraded schema 6 database keeps its efforts as inherited.
@@ -40,45 +40,47 @@ Built, with [current evidence](#evidence):
 - [x] Photos and frames have a long edge of at most 2,180 pixels and keep their displayed shape. The oMLX photo budget stays at 32 MiB.
 - [x] A video manifest from the previous recipe resumes with the same frame digests, sends each outstanding frame once, and records the connector version of each reply.
 - [x] Each frame request is metered. Stop, resume, cancel, removal and a replaced rendition neither duplicate nor lose a publication.
+- [x] On an Ollama backend, Review offers exactly the efforts that its support check accepts.
+- [x] An Analyze reply saved without a connector version is recorded as unknown, not as 5.4.0.
+- [x] Tests cover frozen profiles, the preferences upgrade, a photo reply saved by the previous version, square, mirrored and very narrow photos, and the Import call estimate.
+- [x] `live-omlx` and `live-ask` pass on the final code.
+- [x] In the native Settings window, the photo and video cards accept different backends, models and efforts. Off can be selected and reset, and the choices survive a restart.
 
 Still open:
 
-- [ ] On an Ollama backend, Review offers exactly the efforts that its support check accepts.
-- [ ] An Analyze reply saved without a connector version is recorded as unknown, not as 5.4.0.
-- [ ] The [missing tests](milestone-05-media-describe-architecture.md#3-add-the-missing-tests) pass.
-- [ ] `live-omlx`, `live-ask` and `live-codex` pass on the final code.
-- [ ] In the native Settings window, the photo and video cards accept different backends, models and efforts. Off can be selected and reset, and the choices survive a restart.
+- [ ] `live-codex` passes on the final code.
 - [ ] The [required validation](../contribution-guide.md#required-validation) passes, affected docs are current, and the results are recorded here.
 
 ## Remaining work
 
 | Step | Work | Needs |
 | --- | --- | --- |
-| [1. Review efforts on Ollama](milestone-05-media-describe-architecture.md#1-match-review-efforts-on-ollama) | Small fix and a test | — |
-| [2. Unknown connector version](milestone-05-media-describe-architecture.md#2-record-an-unknown-connector-version) | Small fix and a test | Disposable Neo4j |
-| [3. Missing tests](milestone-05-media-describe-architecture.md#3-add-the-missing-tests) | Tests only | Disposable Neo4j |
-| [4. Live runs](milestone-05-media-describe-architecture.md#4-repeat-the-live-runs) | Three existing suites | A running oMLX server and a signed-in Codex profile. `live-codex` makes at least three metered calls. |
-| [5. Native Settings check](milestone-05-media-describe-architecture.md#5-check-settings-natively) | One script | An unlocked macOS session and two backends that list models |
-| [6. Close](milestone-05-media-describe-architecture.md#6-validate-and-close) | Validation, evidence and archiving | Steps 1 to 5 |
+| [1. Live Codex run](milestone-05-media-describe-architecture.md#1-repeat-the-live-codex-run) | One existing suite | Codex usage. The weekly limit resets on 2026-12-27 at 12:18 KST. The suite makes at least three metered calls. |
+| [2. Close](milestone-05-media-describe-architecture.md#2-close) | Evidence and archiving | Step 1 |
 
 ## Evidence
 
-**Deterministic, 2026-12-24.** Run `run-gl82r6m5` passed on `460fa3e`, with unrelated uncommitted P2-M6 statistics changes in the working tree. It made no live provider calls.
+**Deterministic, 2026-12-24.** Both runs passed on the code of `dcb5d88`, before it was rebased onto `f4eaf68`, which changes only P2-M6 statistics. After the rebase, run `run-87h5uksy` passed `core` (245 tests) and `rust-desktop` (70).
 
-| Suite | Passed | Failed | Skipped |
-| --- | --- | --- | --- |
-| `ai-policy` | 14 | 0 | 0 |
-| `ai-adapter` | 35 | 0 | 1 |
-| `preferences` | 9 | 0 | 0 |
-| `rust-desktop`, which includes `media` | 69 | 0 | 13 |
-| `qml-settings` | 15 | 0 | 0 |
-| `qml-import` | 53 | 0 | 1 |
-| `db-describe` | 9 | 0 | 0 |
-| `db-update` | 1 | 0 | 0 |
-| `db-restart` | 1 | 0 | 0 |
-| `db-analysis` | 5 | 0 | 0 |
-| `db-ask` | 2 | 0 | 0 |
+| Run | Scope | Passed | Failed | Skipped |
+| --- | --- | --- | --- | --- |
+| `run-ikub40um` | `make check` | 581 | 0 | 98 |
+| `run-3ijya_8v` | `db-describe` | 9 | 0 | 0 |
+| `run-3ijya_8v` | `db-update` | 1 | 0 | 0 |
+| `run-3ijya_8v` | `db-restart` | 1 | 0 | 0 |
+| `run-3ijya_8v` | `db-analysis` | 5 | 0 | 0 |
+| `run-3ijya_8v` | `db-ask` | 2 | 0 | 0 |
 
-**Live, 2026-12-22.** Run `run-d371dpl9` passed `live-omlx` (4 tests), `live-ask` (1) and `live-codex` (1). The Codex test stops after one call, resumes, and uses three calls for three frames. The run predates `b8d8d00` (effort support and photo shape) and `5d558d9` (observation limit and prompt version 2), so step 4 repeats it.
+Before the two fixes, run `run-tc5edwsy` failed only in their new tests: Review listed efforts that its support check rejected, and a claim without a connector version recorded 5.4.0.
 
-**Native, 2026-12-24.** `native-settings` passed, but it only opens Settings and checks that the category is remembered. It doesn't cover the effort controls.
+**Live, 2026-12-24.** Run `run-s8_qk3nw` on the code of `a175e97`, also before the rebase, passed `live-omlx` (5 tests) and `live-ask` (1). Only a test file changed after that commit.
+
+`live-codex` is **blocked**. It failed in that run and in the diagnostic run `run-djioxekx`. Codex answered the first call with `RateLimited`, and the account reported that its weekly limit was used up. The suite last passed on 2026-12-22 in `run-d371dpl9`, before `b8d8d00` (effort support and photo shape) and `5d558d9` (observation limit and prompt version 2).
+
+**Native, 2026-12-24.** Checked in the real Settings window with a disposable library, and every screenshot was reviewed:
+
+- The photo card took oMLX with Qwen4 and the video card took Ollama with Qwen 3.6. Both showed **Supported**.
+- With one oMLX model on both cards, photo was set to **Off** and video to **High**. Both choices remained after a relaunch.
+- **Use backend default (Off)** on the video card removed its saved choice and showed the effective value.
+
+The dropdown can't be operated in the background, so the owner allowed the real mouse for it.
