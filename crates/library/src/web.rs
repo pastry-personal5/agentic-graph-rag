@@ -1,0 +1,198 @@
+//! Saved web lookups, the findings that claims cite, and claims that depend on
+//! a subject.
+
+use crate::{Failure, neo4j::Transaction};
+use agr_domain::{
+    import::Digest,
+    web::{Page, Search, Source},
+};
+use serde_json::{Value, json};
+
+/// Raise it when the request to a service changes, so answers are fetched again.
+const REQUEST_VERSION: u64 = 1;
+const DAY_MS: u64 = 86_400_000;
+const FOUND_MS: u64 = 180 * DAY_MS;
+const EMPTY_MS: u64 = 30 * DAY_MS;
+
+fn query(source: Source, search: &Search) -> String {
+    let query = search.query(source).to_lowercase();
+    query.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn key(source: Source, search: &Search) -> String {
+    let input = json!([source.id(), REQUEST_VERSION, query(source, search)]);
+    Digest::of(input.to_string().as_bytes()).to_string()
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    let values = value.as_array().into_iter().flatten();
+    values.filter_map(Value::as_str).map(Into::into).collect()
+}
+
+/// The findings of a saved answer, which `item` now uses. Tavily goes first. An
+/// empty Wikipedia answer counts only while `tavily` can't be asked.
+pub(super) fn reuse(
+    tx: &Transaction<'_>,
+    item: &str,
+    search: &Search,
+    tavily: bool,
+    now: u64,
+) -> Result<Option<Vec<String>>, Failure> {
+    let rows = tx.run(
+        "UNWIND [[0, $tavily], [1, $wikipedia]] AS choice
+         MATCH (l:AGRWebLookup {key: choice[1]})
+         WHERE l.expires_ms > $now AND (choice[0] = 0 OR l.found OR NOT $usable)
+         WITH l ORDER BY choice[0] LIMIT 1
+         MATCH (m:AGRMedia {id: $item})
+         MERGE (m)-[:AGR_LOOKED_UP]->(l)
+         RETURN COLLECT { MATCH (l)-[r:AGR_WEB_RESULT]->(f:AGRWebFinding) RETURN f.key ORDER BY r.position }",
+        json!({"tavily": key(Source::Tavily, search), "wikipedia": key(Source::Wikipedia, search),
+            "now": now, "usable": tavily, "item": item}),
+    )?;
+    Ok(rows.first().map(|row| strings(&row[0])))
+}
+
+/// Save an answer for `item`, in place of an expired one. Returns its findings.
+pub(super) fn save(
+    tx: &Transaction<'_>,
+    item: &str,
+    source: Source,
+    search: &Search,
+    pages: &[Page],
+    now: u64,
+) -> Result<Vec<String>, Failure> {
+    let key = key(source, search);
+    let old = tx.run(
+        "MATCH (:AGRWebLookup {key: $key})-[r:AGR_WEB_RESULT]->(f:AGRWebFinding)
+         DELETE r RETURN collect(f.key)",
+        json!({"key": key}),
+    )?;
+    drop_unused(
+        tx,
+        &old.first().map(|row| strings(&row[0])).unwrap_or_default(),
+    )?;
+    let findings: Vec<_> = (0..pages.len())
+        .map(|i| Digest::of(json!([key, now, i]).to_string().as_bytes()).to_string())
+        .collect();
+    let results: Vec<_> = pages
+        .iter()
+        .zip(&findings)
+        .map(|(page, key)| {
+            json!({"key": key, "title": page.title, "address": page.address, "excerpt": page.excerpt})
+        })
+        .collect();
+    tx.run(
+        "MATCH (m:AGRMedia {id: $item})
+         MERGE (l:AGRWebLookup {key: $key})
+         SET l.service = $service, l.version = $version, l.query = $query, l.found = size($results) > 0,
+             l.retrieved_ms = $now, l.expires_ms = $now + $life
+         MERGE (m)-[:AGR_LOOKED_UP]->(l)
+         WITH l UNWIND range(0, size($results) - 1) AS i
+         WITH l, i, $results[i] AS page
+         CREATE (l)-[:AGR_WEB_RESULT {position: i}]->(:AGRWebFinding {key: page.key, title: page.title,
+             address: page.address, excerpt: page.excerpt, service: $service, retrieved_ms: $now})",
+        json!({"item": item, "key": key, "service": source.id(), "version": REQUEST_VERSION,
+            "query": query(source, search), "results": results, "now": now,
+            "life": if pages.is_empty() { EMPTY_MS } else { FOUND_MS }}),
+    )?;
+    Ok(findings)
+}
+
+/// Saved findings in the order of `keys`, without any that are gone.
+pub(super) fn pages(tx: &Transaction<'_>, keys: &[String]) -> Result<Vec<(String, Page)>, Failure> {
+    let rows = tx.run(
+        "UNWIND range(0, size($keys) - 1) AS i MATCH (f:AGRWebFinding {key: $keys[i]})
+         RETURN f.key, f.title, f.address, f.excerpt ORDER BY i",
+        json!({"keys": keys}),
+    )?;
+    rows.iter()
+        .map(|row| {
+            let text = |i: usize| row[i].as_str().map(str::to_owned).ok_or(Failure::Protocol);
+            let page = Page {
+                title: text(1)?,
+                address: text(2)?,
+                excerpt: text(3)?,
+            };
+            Ok((text(0)?, page))
+        })
+        .collect()
+}
+
+/// Delete up to `batch` expired lookups. Returns how many.
+pub(super) fn sweep(tx: &Transaction<'_>, now: u64, batch: u64) -> Result<u64, Failure> {
+    delete_lookups(
+        tx,
+        "MATCH (l:AGRWebLookup) WHERE l.expires_ms <= $now WITH l LIMIT $batch",
+        json!({"now": now, "batch": batch}),
+    )
+}
+
+/// Drop what only this item looked up. Its claims may still cite a finding.
+pub(super) fn forget(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
+    delete_lookups(
+        tx,
+        "MATCH (:AGRMedia {id: $media})-[used:AGR_LOOKED_UP]->(l:AGRWebLookup) DELETE used
+         WITH DISTINCT l WHERE NOT EXISTS { MATCH (:AGRMedia)-[:AGR_LOOKED_UP]->(l) }",
+        json!({"media": media}),
+    )
+    .map(drop)
+}
+
+/// Hand the saved lookups of a merged item to the one that stays.
+pub(super) fn transfer(tx: &Transaction<'_>, from: &str, keep: &str) -> Result<(), Failure> {
+    tx.run(
+        "MATCH (:AGRMedia {id: $from})-[:AGR_LOOKED_UP]->(l:AGRWebLookup), (keep:AGRMedia {id: $keep})
+         MERGE (keep)-[:AGR_LOOKED_UP]->(l)",
+        json!({"from": from, "keep": keep}),
+    )
+    .map(drop)
+}
+
+fn delete_lookups(tx: &Transaction<'_>, matched: &str, args: Value) -> Result<u64, Failure> {
+    let rows = tx.run(
+        &format!(
+            "{matched}
+             OPTIONAL MATCH (l)-[:AGR_WEB_RESULT]->(f:AGRWebFinding)
+             WITH l, collect(f.key) AS findings
+             DETACH DELETE l RETURN findings"
+        ),
+        args,
+    )?;
+    let findings: Vec<_> = rows.iter().flat_map(|row| strings(&row[0])).collect();
+    drop_unused(tx, &findings)?;
+    Ok(rows.len() as u64)
+}
+
+fn drop_unused(tx: &Transaction<'_>, findings: &[String]) -> Result<(), Failure> {
+    if findings.is_empty() {
+        return Ok(());
+    }
+    tx.run(
+        "UNWIND $keys AS key MATCH (f:AGRWebFinding {key: key})
+         WHERE NOT EXISTS { MATCH ()-[:AGR_WEB_RESULT|AGR_CITES_WEB|AGR_WEB_NOTE]->(f) } DELETE f",
+        json!({"keys": findings}),
+    )
+    .map(drop)
+}
+
+/// Retire the place and maker links of subjects that these items no longer show.
+/// The owner's own links stay.
+pub(super) fn retire_links(tx: &Transaction<'_>, media: &[&str]) -> Result<(), Failure> {
+    tx.run(
+        "UNWIND $media AS id
+         MATCH (m:AGRMedia {id: id})<-[:AGR_CLAIM_OF]-(link:AGRClaim {effective: true})
+               -[:AGR_CLAIM_SUBJECT]->(subject:AGRClaimValue)
+         WHERE link.predicate IN ['located_in', 'made_by'] AND link.origin <> 'owner'
+           AND NOT coalesce(link.rejected, false) AND NOT EXISTS {
+             MATCH (m)<-[:AGR_CLAIM_OF]-(shown:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(subject)
+             WHERE shown.predicate IN ['depicts', 'taken_at'] AND NOT coalesce(shown.rejected, false)
+         }
+         SET link.effective = false",
+        json!({"media": media}),
+    )
+    .map(drop)
+}
+
+#[cfg(test)]
+#[path = "web_tests.rs"]
+mod tests;

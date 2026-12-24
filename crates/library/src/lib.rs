@@ -30,6 +30,7 @@ pub mod themes;
 pub mod transfers;
 mod updates;
 mod viewer_browse;
+mod web;
 mod writable;
 mod writes;
 

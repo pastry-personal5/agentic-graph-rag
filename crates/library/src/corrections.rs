@@ -122,6 +122,7 @@ impl Writable {
             args["edit"] = json!(format!("{key}:{index}"));
             apply(&tx, change, args)?;
         }
+        crate::web::retire_links(&tx, &[&command.media])?;
         writes::advance_visible(&tx)?;
         let rows = tx.run(
             "MATCH (m:AGRMedia {id:$media}), (l:AGRLibrary {key:'library'})

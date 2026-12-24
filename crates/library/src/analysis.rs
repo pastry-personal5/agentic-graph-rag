@@ -1,6 +1,6 @@
 //! Frozen Analyze jobs, evidence reads, and atomic claim publication.
 
-use super::{Failure, Jobs, jobs, neo4j::Transaction, writes};
+use super::{Failure, Jobs, jobs, neo4j::Transaction, web, writes};
 use agr_domain::evidence::{self as analysis, Evidence};
 use agr_domain::{
     ai::Task,
@@ -155,6 +155,7 @@ impl Jobs {
     }
 
     pub fn finish_analysis(&self, claim: &Claim) -> Result<(), StoreError> {
+        while self.write(|tx| Ok(web::sweep(tx, jobs::now_ms(), 500)?))? == 500 {}
         let store = self.0.store();
         let tx = store.lock(&self.0.library_id)?;
         let before = jobs::load(&tx, &claim.job_id)?.ok_or(StoreError::Rejected)?;
@@ -989,7 +990,7 @@ fn record_receipt(tx: &Transaction<'_>, args: &Value) -> Result<(), Failure> {
 
 /// Invalidate claims backed by a photo whose description changed.
 pub(super) fn invalidate(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
-    tx.run(
+    let rows = tx.run(
         "MATCH (source:AGRMedia {id: $media})<-[:AGR_CITES]-(c:AGRClaim {effective: true})
                -[:AGR_CLAIM_OF]->(m:AGRMedia)
          WHERE c.origin <> 'owner'
@@ -997,10 +998,12 @@ pub(super) fn invalidate(tx: &Transaction<'_>, media: &str) -> Result<(), Failur
                <-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim {effective: true})
          WHERE related.origin <> 'owner'
          SET c.effective = false, related.effective = false
-         REMOVE m.analyzed_description_id",
+         REMOVE m.analyzed_description_id
+         RETURN DISTINCT m.id",
         json!({"media": media}),
     )?;
-    Ok(())
+    let items: Vec<_> = rows.iter().filter_map(|row| row[0].as_str()).collect();
+    web::retire_links(tx, &items)
 }
 
 /// Transfer matching frozen work to the canonical photo while fencing its old lease.
@@ -1018,6 +1021,7 @@ pub(super) fn transfer(tx: &Transaction<'_>, from: &str, keep: &str) -> Result<(
              t.state = 'ready', t.attempts = old.attempts, t.analysis_revision = w.description"),
         json!({"from": from, "keep": keep}),
     )?;
+    web::transfer(tx, from, keep)?;
     super::review::transfer(tx, from, keep)
 }
 
@@ -1025,6 +1029,7 @@ pub(super) fn transfer(tx: &Transaction<'_>, from: &str, keep: &str) -> Result<(
 pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
     invalidate(tx, media)?;
     super::review::purge(tx, media)?;
+    web::forget(tx, media)?;
     let args = json!({"media": media});
     tx.run(
         "MATCH (a:AGRAttempt) WHERE $media IN a.analysis_inputs
@@ -1050,18 +1055,26 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
     tx.run(
         "MATCH (source:AGRMedia {id: $media})
          MATCH (c:AGRClaim)-[:AGR_CITES|AGR_CLAIM_OF]->(source)
-         OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {kind: 'event'})
-               <-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim)
-             WHERE related.origin <> 'owner'
+         OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(subject:AGRClaimValue)<-[:AGR_CLAIM_SUBJECT]-(related:AGRClaim)
+             WHERE related.origin <> 'owner' AND (subject.kind = 'event' OR
+                 // Items share things, so only this item's links go, and only
+                 // with the last claim here that shows the subject.
+                 related.media_id = c.media_id AND NOT EXISTS {
+                     MATCH (subject)<-[:AGR_CLAIM_VALUE]-(shown:AGRClaim {media_id: c.media_id})
+                     WHERE shown.predicate IN ['depicts', 'taken_at']
+                       AND NOT EXISTS { MATCH (shown)-[:AGR_CITES|AGR_CLAIM_OF]->(source) }
+                 })
          UNWIND [c, related] AS removed
          WITH DISTINCT removed WHERE removed IS NOT NULL
-         OPTIONAL MATCH (removed)-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]->(value:AGRClaimValue)
+         OPTIONAL MATCH (removed)-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT|AGR_CITES_WEB|AGR_WEB_NOTE]->(value)
          WITH removed, collect(DISTINCT value) AS claim_values
          DETACH DELETE removed
          WITH collect(claim_values) AS value_groups
          UNWIND value_groups AS value_group UNWIND value_group AS value
          WITH DISTINCT value
-         WHERE NOT EXISTS { MATCH (:AGRClaim)-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT]->(value) }
+         WHERE NOT EXISTS {
+             MATCH ()-[:AGR_CLAIM_VALUE|AGR_CLAIM_SUBJECT|AGR_CITES_WEB|AGR_WEB_NOTE|AGR_WEB_RESULT]->(value)
+         }
          DELETE value",
         args,
     )?;

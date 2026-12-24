@@ -254,5 +254,6 @@ pub(crate) fn transfer(
     ] {
         tx.run(statement, args.clone())?;
     }
+    crate::web::retire_links(tx, &[keep])?;
     Ok(None)
 }
