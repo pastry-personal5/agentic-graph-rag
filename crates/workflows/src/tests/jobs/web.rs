@@ -190,11 +190,14 @@ impl World {
              OPTIONAL MATCH (c)-[w:AGR_CITES_WEB]->(f:AGRWebFinding)
              RETURN coalesce(s.text + ' ', '') + c.predicate + ' ' + v.text
                  + coalesce(' [' + f.service + ': ' + w.quote + ']', '') AS line,
-                 w IS NULL OR substring(f.excerpt, w.start, w.end - w.start) = w.quote ORDER BY line"
+                 f.excerpt, w.start, w.end, w.quote ORDER BY line"
         ));
         rows.iter()
             .map(|row| {
-                assert_eq!(row[1], true, "{row:?}");
+                if let Some(excerpt) = row[1].as_str() {
+                    let [start, end] = [2, 3].map(|i| row[i].as_u64().unwrap() as usize);
+                    assert_eq!(excerpt.get(start..end), row[4].as_str(), "{row:?}");
+                }
                 row[0].as_str().unwrap().to_owned()
             })
             .collect()
@@ -681,4 +684,178 @@ fn disposable_neo4j_never_searches_with_a_backend_that_acts() {
     let done = world.start(&queue, "granted", 9);
     assert_eq!(outcome(&done), (State::Done, 1, 0, 1));
     assert!(world.sent().is_empty());
+}
+
+/// Public and invented subjects only. The last four must gain nothing, because a
+/// search can't tell which one is meant or finds none.
+const RESEARCHED: [(&str, &str); 8] = [
+    ("fortress", "수원 화성 성벽 앞에 깃발이 걸려 있다."),
+    (
+        "handheld",
+        "A grey handheld game console lies on a desk. The label on it reads DMG-01.",
+    ),
+    (
+        "poster",
+        "A Musée d’Orsay poster hangs on a wall above a red kayak.",
+    ),
+    (
+        "bottle",
+        "A glass bottle with the label 五粮液 stands on a table.",
+    ),
+    ("unclear-sign", "A small sign on a door reads Orsay."),
+    ("unclear-station", "An old sign reads Springfield station."),
+    (
+        "invented-label",
+        "A small metal box. The label on it reads Renvix-701Q.",
+    ),
+    (
+        "invented-museum",
+        "A paper ticket from the Quartz Ferry Museum of Renvix.",
+    ),
+];
+
+/// Uses Tavily when `TAVILY_API_KEY` is set, and otherwise only Wikipedia. The
+/// findings are printed for the private suite log.
+#[test]
+#[ignore = "requires disposable Neo4j, oMLX and HTTPS access to a search service"]
+fn disposable_neo4j_researches_with_omlx() {
+    let world = World::new(&RESEARCHED);
+    let fixture = &world.fixture;
+    let frames = [
+        "A Musée d’Orsay postcard lies on a table.",
+        "A red kayak floats on a lake.",
+    ];
+    fixture.query(&format!(
+        "CREATE (:AGRMedia {{id: 'video', digest: 'video', photo_input: 'video', kind: 'video', filename: 'v.mp4',
+                 described_input: 'video', current_title_id: 'video-title', current_description_id: 'video-text'}})<-[:AGR_TEXT_OF]-(d:AGRGeneratedText {{id: 'video-text',
+                 kind: 'video_description', text: '{}', source_digest: 'video', frames: 2}})
+         CREATE (d)-[:AGR_OBSERVES {{field: 'observation_0', start: 0, end: {end}, image_digest: 'x'}}]->
+                    (:AGRVideoFrame {{key: 'video|0', media_id: 'video', rendition: 'video', ordinal: 0, offset_value: 0, offset_timescale: 1}}),
+                (d)-[:AGR_OBSERVES {{field: 'observation_1', start: {end} + 1, end: {}, image_digest: 'x'}}]->
+                    (:AGRVideoFrame {{key: 'video|1', media_id: 'video', rendition: 'video', ordinal: 1, offset_value: 4, offset_timescale: 1}})
+         WITH count(*) AS made MATCH (video:AGRMedia {{id: 'video'}})
+         CREATE (:AGRGeneratedText {{id: 'video-title', kind: 'video_title', text: 'Two moments', source_digest: 'video'}})-[:AGR_TEXT_OF]->(video)
+         CREATE (a:AGRAccount {{id: 'a', address: 'one@example.invalid', key: 'one@example.invalid'}})
+         WITH a MATCH (m:AGRMedia)
+         CREATE (:AGRCopy {{key: m.id + ':a', media_id: m.id, account_id: 'a'}})-[:AGR_COPY_OF]->(m)",
+        frames.join("\\n"),
+        frames.join("\n").len(),
+        end = frames[0].len(),
+    ));
+
+    let mut backend = ai::Backend::new("fixture-omlx".into(), ai::Kind::Omlx);
+    backend.alias = "fixture-omlx".into();
+    backend.endpoint = std::env::var("AGR_FIXTURE_OMLX_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:8196".into());
+    let model = std::env::var("AGR_FIXTURE_OMLX_MODEL")
+        .unwrap_or_else(|_| "Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl".into());
+    let mut preferences = ai::Preferences::default();
+    preferences.put_backend(backend);
+    for task in [Task::BuildTriples, Task::Answer] {
+        preferences.assign(task, "fixture-omlx");
+        preferences.set_model(task, &model, None);
+        if let Ok(effort) = std::env::var("AGR_FIXTURE_OMLX_EFFORT") {
+            preferences.set_effort(task, ai::Effort::parse(&effort).unwrap());
+        }
+    }
+    let directory = fixture.root.join("app");
+    let config = directory.join("global_config.yaml");
+    let ready = agr_ai::preferences::FileState::Ready;
+    agr_ai::preferences::save(&directory, &preferences, ready).unwrap();
+    let service = agr_ai::Service::new(directory, config.clone(), Default::default()).unwrap();
+    let mut services = crate::tests::services(fixture.open("app").unwrap(), Some(service.clone()));
+    services.web = Some(Arc::new(Client::new(config)));
+    let queue = open(&services, true);
+
+    let items: Vec<_> = RESEARCHED
+        .iter()
+        .map(|(item, _)| *item)
+        .chain(["video"])
+        .collect();
+    let mut asked = false;
+    for (run, on) in [("off", false), ("on", true), ("reused", true)] {
+        world.switch(on);
+        let done = world.start(&queue, run, 60);
+        println!(
+            "RESEARCH {run}: {:?} searches={} {:?}",
+            done.state, done.calls.used, done.analysis
+        );
+        for item in &items {
+            println!("RESEARCH {run} {item}: {:?}", world.findings(item));
+        }
+        let lookups = fixture.query(
+            "MATCH (l:AGRWebLookup) RETURN l.key,
+                 COLLECT { MATCH (l)-[:AGR_WEB_RESULT]->(f) RETURN f.title + ' <' + f.address + '>' }",
+        );
+        println!("RESEARCH {run} lookups: {lookups:?}");
+        assert_eq!(done.state, State::Done);
+        assert_eq!(done.analysis.unwrap().succeeded, items.len() as u64);
+        // The model may look up something else when it runs again.
+        assert!(run == "reused" || (done.calls.used > 0) == on);
+        let web = |item: &&str| world.findings(item).iter().any(|line| line.contains(" ["));
+        assert_eq!(items.iter().any(web), on);
+        let wrong: Vec<_> = items[4..8].iter().filter(|item| web(item)).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+
+        // Which items the model links varies from run to run. Ask once it links any.
+        let linked: Vec<_> = ["poster", "video"]
+            .into_iter()
+            .filter(|item| {
+                let found = world.findings(item);
+                found.iter().any(|line| line.contains("located_in Paris"))
+            })
+            .collect();
+        if linked.is_empty() || asked {
+            continue;
+        }
+        asked = true;
+        // They show something in Paris. Nothing says that they were taken there.
+        let db = fixture
+            .connection("app")
+            .open_for_browse(&services.library.library_id, 1)
+            .unwrap();
+        let photo: &[&str] = &["poster"];
+        for (id, text, shown) in [
+            ("live-taken", "Photos taken in Paris", &[][..]),
+            ("live-which", "Which photos were taken in Paris?", &[]),
+            ("live-things", "Photos of things in Paris", photo),
+            (
+                "live-show",
+                "Which photos show something that is in Paris?",
+                photo,
+            ),
+            (
+                "live-all",
+                "Photos and videos of things in Paris",
+                &["poster", "video"],
+            ),
+        ] {
+            let question = crate::ask::Question {
+                id: id.into(),
+                text: text.into(),
+                scope: agr_domain::ask::Scope {
+                    account: None,
+                    anchor: None,
+                    zone: "UTC".into(),
+                    reference_date: "2026-12-24".into(),
+                    historical: false,
+                },
+                context: None,
+            };
+            let answer =
+                crate::ask::run(&db, &service, &question, &Default::default(), |_| {}).unwrap();
+            let rows: Vec<_> = answer.evidence.rows.iter().map(|row| &row.id).collect();
+            println!(
+                "RESEARCH ask {id}: {} {rows:?} {:?}",
+                answer.status, answer.reasoning
+            );
+            for item in ["poster", "video"] {
+                let listed = answer.evidence.rows.iter().any(|row| row.id == item);
+                let expected = shown.contains(&item) && linked.contains(&item);
+                assert_eq!(listed, expected, "{text} {item}");
+            }
+            assert_eq!(answer.status, "complete", "{text}");
+        }
+    }
+    assert!(asked);
 }

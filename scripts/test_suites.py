@@ -129,6 +129,8 @@ database("live-codex", "disposable_neo4j_describes_takeout_videos_with_codex", "
 database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")
 database("live-omlx", "disposable_neo4j_checks_omlx_webp_input disposable_neo4j_describes_original_takeout_with_omlx disposable_neo4j_describes_takeout_videos_with_omlx disposable_neo4j_captures_analyze_omlx disposable_neo4j_reviews_with_omlx", "", "live-db")
 SUITES["live-ollama"] = Suite("live-db", ("disposable_neo4j_checks_ollama_photo_input", "disposable_neo4j_describes_original_takeout_with_ollama", "disposable_neo4j_analyzes_with_ollama"), (), "fresh disposable Neo4j, live backend (optional in Phases 1 and 2)")
+# Uses Tavily only when TAVILY_API_KEY is set. The results are private and stay in the suite log.
+database("live-web", "disposable_neo4j_researches_with_omlx", "", "live-db")
 database("scale", "disposable_neo4j_measures_update_steps", "", "expensive-db")
 SUITES["live-geoapify"] = Suite("live", ("geoapify_qualifies_one_public_coordinate",), (), "Geoapify credential and HTTPS")
 # Each sends the 11 public pilot searches. Their results are private and stay in the suite log.
@@ -382,7 +384,7 @@ class Run:
                     else:
                         package, test = self.rust_name(selector)
                         command = self.cargo_command(suite.level, test, True, package)
-                        if name in ("live-ask", "live-ollama", "live-omlx", "live-codex", "live-wikipedia", "live-tavily"):
+                        if name in ("live-ask", "live-ollama", "live-omlx", "live-codex", "live-web", "live-wikipedia", "live-tavily"):
                             command.append("--show-output")
                         commands.append(command)
                         if suite.level == "live":
