@@ -195,8 +195,12 @@ fn remaining(
         .pause(Duration::from_secs_f64(response / 1000.0))
         .as_secs_f64()
         * 1000.0;
-    let per_item = requests.busy_ms as f64 / requests.items as f64;
-    Some((import + items * per_item * (response + pause) / response) as u64)
+    // Parallel requests can run during each other's pauses, so scale the time
+    // with sleep from the logged pauses to the current setting.
+    let slept = requests.sleep_only_ms.map_or(0, |slept| slept[0]);
+    let per_item = (requests.busy_ms + slept) as f64 / requests.items as f64;
+    let scale = (response + pause) / (response + requests.sleep_per_request_ms);
+    Some((import + items * per_item * scale) as u64)
 }
 
 #[cfg(test)]
@@ -270,6 +274,26 @@ mod tests {
         // The last batch still waits for text.
         assert_eq!(estimate(work(100, 0, 20), Throttle::Off), Some(40_000));
         assert_eq!(estimate(work(100, 0, 0), Throttle::Off), Some(0));
+        // Two parallel requests that take turns: one sleeps for 4 s while the
+        // other runs for 4 s, so an item takes 4 s and no time is only slept.
+        let turns = Figures {
+            items: 10,
+            busy_ms: 40_000,
+            sleep_only_ms: Some([0; 4]),
+            sleep_per_request_ms: 4000.0,
+            response_ms: Some(4000.0),
+            ..Figures::default()
+        };
+        // The same requests and sleep, one at a time.
+        let single = Figures {
+            sleep_only_ms: Some([40_000; 4]),
+            ..turns.clone()
+        };
+        let texts = |figures, throttle| remaining(work(100, 0, 20), Some(1000), figures, throttle);
+        assert_eq!(texts(&turns, Throttle::Seconds(4)), Some(80_000));
+        assert_eq!(texts(&turns, Throttle::Off), Some(40_000));
+        assert_eq!(texts(&single, Throttle::Seconds(4)), Some(160_000));
+        assert_eq!(texts(&single, Throttle::Off), Some(80_000));
         // Nothing to base an estimate on.
         assert_eq!(estimate(work(0, 100, 0), Throttle::Off), None);
         let none = Figures::default();

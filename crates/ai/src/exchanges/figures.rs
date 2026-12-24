@@ -47,6 +47,8 @@ pub struct Figures {
     /// The time slept for each finished photo or video. Pauses at the same
     /// time all count.
     pub sleep_per_item_ms: Option<f64>,
+    /// The time slept for each request, where one without a logged pause has 0.
+    pub sleep_per_request_ms: f64,
     pub latest: Option<Latest>,
     pub response_ms: Option<f64>,
     pub output_tokens_per_second: Option<f64>,
@@ -394,12 +396,23 @@ impl RequestLog {
         Ok(newest.map(|(_, backend)| backend))
     }
 
+    /// Where the time of a period that starts at `since` begins: the last end of
+    /// a request before it. Parallel requests that ended later can have started
+    /// long before, while requests outside the period were running.
+    fn begins(&self, since: i64) -> i64 {
+        let ends = self.finished.iter().map(|request| request.ended);
+        ends.filter(|ended| *ended <= since)
+            .max()
+            .unwrap_or(i64::MIN)
+    }
+
     /// The distinct items with a completed response among the requests that
-    /// `counted` selects, and the time at least one of those was running.
-    fn effort(&self, counted: impl Fn(&Finished) -> bool) -> (u64, u64) {
+    /// `counted` selects, and the time after `from` that at least one of those
+    /// was running.
+    fn effort(&self, from: i64, counted: impl Fn(&Finished) -> bool) -> (u64, u64) {
         let (mut spans, mut items) = (vec![], HashSet::new());
         for request in self.finished.iter().filter(|request| counted(request)) {
-            spans.push((request.started, request.ended));
+            spans.push((request.started.max(from), request.ended));
             if request.answer.is_some() {
                 items.insert(request.item.as_str());
             }
@@ -410,21 +423,24 @@ impl RequestLog {
     /// The time of the pauses that ended after `since`, without the parts in
     /// which another request was running. `busy_ms` is the time of all requests.
     fn sleep_only(&self, busy_ms: u64, since: i64) -> u64 {
+        let from = self.begins(since);
         let requests = self.finished.iter().map(|r| (r.started, r.ended));
         let sleeps = self.sleeps.iter().filter(|sleep| sleep.ended > since);
-        let sleeps = sleeps.map(|sleep| (sleep.started, sleep.ended));
+        let sleeps = sleeps.map(|sleep| (sleep.started.max(from), sleep.ended));
         covered(requests.chain(sleeps).collect()) - busy_ms
     }
 
     fn figures(&self, since: [u64; 3]) -> Figures {
-        let (items, busy_ms) = self.effort(|_| true);
+        let (items, busy_ms) = self.effort(i64::MIN, |_| true);
         let latest = self
             .finished
             .iter()
             .filter_map(|request| Some((request, request.answer.as_ref()?)))
             .max_by_key(|(request, _)| request.ended)
             .map(|(latest, answer)| Latest {
-                item_ms: self.effort(|request| request.item == latest.item).1,
+                item_ms: self
+                    .effort(i64::MIN, |request| request.item == latest.item)
+                    .1,
                 response_ms: answer.ms,
                 output_tokens_per_second: answer
                     .output_tokens
@@ -456,8 +472,12 @@ impl RequestLog {
                     since.map(|since| self.sleep_only(busy_ms, since as i64));
                 [self.sleep_only(busy_ms, i64::MIN), one, five, fifteen]
             }),
+            sleep_per_request_ms: sleep_ms as f64 / self.finished.len().max(1) as f64,
             sleep_per_item_ms: (slept && items > 0).then(|| sleep_ms as f64 / items as f64),
-            recent: since.map(|since| self.effort(|request| request.ended > since as i64)),
+            recent: since.map(|since| {
+                let since = since as i64;
+                self.effort(self.begins(since), |request| request.ended > since)
+            }),
             latest,
             response_ms: average(&|answer| Some(answer.ms)),
             output_tokens_per_second: (ms > 0.0).then(|| tokens / ms * 1000.0),
@@ -618,8 +638,9 @@ mod tests {
         assert_eq!((figures.items, figures.busy_ms), (2, 5000));
         assert_eq!(
             figures.recent,
-            // Only b completed after 3 s. A failed request adds time, not an item.
-            [(1, 4000), (2, 5000), (2, 5000)]
+            // Only b completed after 3 s, and its time counts from a's end at
+            // 2 s. A failed request adds time, not an item.
+            [(1, 3000), (2, 5000), (2, 5000)]
         );
         // The rejection is newer, but it completed nothing.
         assert_eq!(
@@ -753,6 +774,39 @@ mod tests {
         assert_eq!(read().sleep_only_ms, Some([0; 4]), "only c is left");
         at(RETENTION_MS + 5000);
         assert_eq!(read().sleep_only_ms, None);
+    }
+
+    #[test]
+    fn recent_figures_keep_the_rate_of_parallel_requests() {
+        // Each worker sends a 40 s request, then sleeps for 20 s.
+        for workers in 1..=4 {
+            let mut log = RequestLog::new("library", "job");
+            for index in 0..100 {
+                let started = index * 60_000 / workers;
+                let ended = started + 40_000;
+                log.finished.push(Finished {
+                    item: index.to_string(),
+                    started,
+                    ended,
+                    expires: i64::MAX,
+                    answer: answer(&sent("model", 1), &reply(40_000, None).to_string()),
+                });
+                log.sleeps.push(Sleep {
+                    started: ended,
+                    ended: ended + 20_000,
+                    expires: i64::MAX,
+                });
+            }
+            // The period starts as the 80th request ends, so 20 more follow it.
+            let since = (79 * 60_000 / workers + 40_000) as u64;
+            let figures = log.figures([since; 3]);
+            let (items, busy_ms) = figures.recent[0];
+            let slept = figures.sleep_only_ms.unwrap()[1];
+            // The last pause ends 20 s after the last request.
+            let expected = 20 * 60_000 / workers as u64 + 20_000;
+            assert_eq!((items, busy_ms + slept), (20, expected), "{workers}");
+            assert_eq!(figures.sleep_per_request_ms, 20_000.0);
+        }
     }
 
     #[test]
