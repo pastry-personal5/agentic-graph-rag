@@ -34,7 +34,7 @@ QtObject {
             {value: "omlx", label: "oMLX Chat Completions - Local", homeHint: null, grants: "none",
                 defaultHost: "127.0.0.1", defaultPort: "8196"}
         ]
-        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", lookUpCapturePlaces: true,
+        return {file: "", callLimit: "10000", callLimitError: "", throttle: "0", throttleError: "", parallelRequests: 1, parallelRequestsFailed: false, lookUpCapturePlaces: true,
             types: types, backends: [], tasks: tasks}
     }
 
@@ -226,6 +226,16 @@ QtObject {
         update(next => {
             next.callLimit = text
             next.callLimitError = /^[0-9]+$/.test(text) && Number(text) >= 1 && Number(text) <= 10000000 ? "" : "call_limit"
+        })
+    }
+
+    property bool failParallelRequests: false
+    function setParallelRequests(count: int): void {
+        call("setParallelRequests", [count])
+        update(next => {
+            next.parallelRequestsFailed = failParallelRequests
+            if (!failParallelRequests)
+                next.parallelRequests = count
         })
     }
 

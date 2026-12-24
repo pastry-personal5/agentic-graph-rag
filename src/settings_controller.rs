@@ -8,9 +8,9 @@ use agr_ai::{
     preferences::{self, FileState},
 };
 use agr_domain::ai::{
-    Backend, Effort, Kind, ListError, ModelDescriptor, Preferences, Support, Task, Throttle,
-    WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed, ollama_endpoint,
-    omlx_endpoint,
+    Backend, Effort, Kind, ListError, MAX_PARALLEL_REQUESTS, ModelDescriptor, Preferences, Support,
+    Task, Throttle, WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed,
+    ollama_endpoint, omlx_endpoint,
 };
 use agr_platform::app_log::AppLog;
 use alt_ai::Client;
@@ -154,6 +154,9 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "setThrottle"]
         fn set_throttle(self: Pin<&mut SettingsController>, text: &QString);
+        #[qinvokable]
+        #[cxx_name = "setParallelRequests"]
+        fn set_parallel_requests(self: Pin<&mut SettingsController>, count: u32);
 
         #[qsignal]
         #[cxx_name = "viewChanged"]
@@ -275,6 +278,7 @@ pub struct SettingsControllerRust {
     added: Vec<String>,
     call_limit_draft: Option<(String, &'static str)>,
     throttle_draft: Option<(String, &'static str)>,
+    parallel_failed: bool,
     /// `None` while listing. Keyed by backend ID and revision.
     models: HashMap<(String, u64), Option<Listing>>,
     /// `None` while checking.
@@ -359,6 +363,7 @@ impl ffi::SettingsController {
         state.added.clear();
         state.call_limit_draft = None;
         state.throttle_draft = None;
+        state.parallel_failed = false;
         self.view_changed();
     }
 
@@ -701,6 +706,17 @@ impl ffi::SettingsController {
         self.view_changed();
     }
 
+    fn set_parallel_requests(mut self: Pin<&mut Self>, count: u32) {
+        if !(1..=MAX_PARALLEL_REQUESTS).contains(&count) {
+            return;
+        }
+        let mut state = self.as_mut().rust_mut();
+        let previous = state.preferences.clone();
+        state.preferences.parallel_requests = count;
+        state.parallel_failed = !state.save(previous);
+        self.view_changed();
+    }
+
     fn set_look_up_capture_places(mut self: Pin<&mut Self>, enabled: bool) -> bool {
         let mut state = self.as_mut().rust_mut();
         let previous = state.preferences.clone();
@@ -943,6 +959,8 @@ impl SettingsControllerRust {
             "callLimitError": limit_error,
             "throttle": throttle_text,
             "throttleError": throttle_error,
+            "parallelRequests": self.preferences.parallel_requests,
+            "parallelRequestsFailed": self.parallel_failed,
             "backends": rows,
             "catalog": self.preferences.backends.iter().map(|backend| self.catalog_view(backend)).collect::<Vec<_>>(),
             "tasks": tasks,

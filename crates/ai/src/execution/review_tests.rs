@@ -3,7 +3,7 @@
 use super::*;
 use agr_domain::{
     evidence::Evidence,
-    jobs::tasks::{ATTEMPTS, WORKERS},
+    jobs::tasks::ATTEMPTS,
     media::Offset,
     review::{Claim, Request as Item, Verdict},
 };
@@ -155,11 +155,11 @@ fn omlx_measures_review_image_checks() {
         }
         checked.map(|(checked, reply)| (checked, reply, attempts, started.elapsed().as_secs()))
     };
-    // The same concurrency as the app.
+    // Two at once, as in the recorded M24 results.
     let list = cases.as_array().unwrap();
     let next = AtomicUsize::new(0);
     let results: Vec<_> = thread::scope(|scope| {
-        let workers: Vec<_> = (0..WORKERS)
+        let workers: Vec<_> = (0..2)
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();

@@ -321,6 +321,7 @@ fn run_with(
         profile: resolve,
         default_limit: 5,
         throttle: Throttle::Off,
+        workers: 2,
         cancel: &cancel,
     }
     .run(&store.claim())
@@ -357,6 +358,7 @@ fn remote_calls_and_searches_consume_units_and_local_calls_do_not() {
         profile: &|_| Ok(profile(Kind::Ollama)),
         default_limit: 5,
         throttle: Throttle::Off,
+        workers: 2,
         cancel: &cancel,
     };
     let sent = dispatcher.attempt(&lease, &Call::Search("kayak".into()));
@@ -378,6 +380,7 @@ fn a_sent_call_pauses_for_the_throttle_and_a_stop_ends_the_pause() {
         profile: &|_| Ok(profile(Kind::Codex)),
         default_limit: 5,
         throttle: Throttle::Seconds(2),
+        workers: 2,
         cancel: &cancel,
     };
     let call = Call::Model(profile(Kind::Codex));
@@ -429,6 +432,7 @@ fn reports_a_saved_result_while_another_request_is_pending() {
                 profile: &resolve,
                 default_limit: 3,
                 throttle: Throttle::Off,
+                workers: 2,
                 cancel: &cancel,
             };
             dispatcher.run_reporting_each(
@@ -745,6 +749,7 @@ fn a_rejected_or_uncertain_photo_has_one_submission() {
             profile: &|_| Ok(profile(Kind::Codex)),
             default_limit: 5,
             throttle: Throttle::Off,
+            workers: 2,
             cancel: &cancel,
         }
         .run_prepared(&store.claim(), |_, profile| {
@@ -762,5 +767,76 @@ fn a_rejected_or_uncertain_photo_has_one_submission() {
         assert_eq!(script.sent.lock().unwrap().len(), 1);
         assert_eq!(store.states(), [TaskState::Failed]);
         assert_eq!((store.calls().used, store.calls().reserved), (used, 0));
+    }
+}
+
+/// Holds each request until `together` of them are in flight.
+struct Crowd<'a> {
+    together: usize,
+    stop: Option<&'a Cancel>,
+    /// Requests in flight, the most seen at once, and all sent.
+    counts: Mutex<(usize, usize, usize)>,
+    changed: std::sync::Condvar,
+}
+
+impl Provider for Crowd<'_> {
+    fn send(&self, _: &Attempt, _: &Call) -> Reply {
+        let mut counts = self.counts.lock().unwrap();
+        counts.0 += 1;
+        counts.1 = counts.1.max(counts.0);
+        counts.2 += 1;
+        self.changed.notify_all();
+        let mut counts = self
+            .changed
+            .wait_timeout_while(counts, Duration::from_secs(3), |counts| {
+                counts.1 < self.together
+            })
+            .unwrap()
+            .0;
+        if let Some(cancel) = self.stop {
+            cancel.set();
+        }
+        counts.0 -= 1;
+        Reply::Answer("title".into())
+    }
+}
+
+#[test]
+fn sends_as_many_requests_at_once_as_the_setting_allows() {
+    let items: Vec<String> = (0..12).map(|index| format!("item-{index:02}")).collect();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let run = |workers: usize, limit: u32, stop: bool| {
+        let store = Memory::new(limit, &items);
+        let cancel = Cancel::default();
+        let crowd = Crowd {
+            together: workers,
+            stop: stop.then_some(&cancel),
+            counts: Mutex::default(),
+            changed: std::sync::Condvar::new(),
+        };
+        let end = Dispatcher {
+            store: &store,
+            provider: &crowd,
+            clock: &Steps::default(),
+            profile: &|_| Ok(profile(Kind::Codex)),
+            default_limit: 5,
+            throttle: Throttle::Off,
+            workers,
+            cancel: &cancel,
+        }
+        .run(&store.claim());
+        let (_, most, sent) = *crowd.counts.lock().unwrap();
+        (end, most, sent, store.calls().used)
+    };
+    for workers in 1..=4 {
+        assert_eq!(run(workers, 100, false), (None, workers, 12, 12));
+        // The limit holds when several workers reserve at once.
+        let (end, most, sent, used) = run(workers, 5, false);
+        assert_eq!((end, sent, used), (Some(Outcome::CallLimit), 5, 5));
+        assert_eq!(most, workers);
+        // A stop lets the requests in flight settle and sends no more.
+        let (end, _, sent, used) = run(workers, 100, true);
+        assert_eq!(end, Some(Outcome::Interrupted(Interruption::NotRunning)));
+        assert_eq!((sent, used), (workers, workers as u64));
     }
 }

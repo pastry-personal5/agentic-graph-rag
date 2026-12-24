@@ -92,6 +92,7 @@ pub(crate) fn dispatch(
         profile: &resolver,
         default_limit: preferences.call_limit,
         throttle: preferences.throttle,
+        workers: preferences.parallel_requests as usize,
         cancel,
     }
     .run_reporting(

@@ -582,6 +582,7 @@ mod tests {
         let mut preferences = Preferences {
             call_limit: 42,
             throttle: Throttle::Auto,
+            parallel_requests: 4,
             ..Preferences::default()
         };
         preferences.put_backend(codex("a", "main"));
@@ -598,6 +599,7 @@ mod tests {
         let value = json!({
             "call_limit": 42,
             "throttle": "auto",
+            "parallel_requests": 4,
             "backends": [
                 {"id": "a", "alias": "main", "type": Kind::Codex.code(), "revision": 1,
                  "profile_home": "/Users/owner/.codex", "endpoint": "", "think": false,
@@ -618,9 +620,11 @@ mod tests {
             edit(&mut value);
             Preferences::from_value(&value)
         };
-        let rejected: [&dyn Fn(&mut Value); 9] = [
+        let rejected: [&dyn Fn(&mut Value); 11] = [
             &|v| v["call_limit"] = json!(0),
             &|v| v["throttle"] = json!("3601"),
+            &|v| v["parallel_requests"] = json!(0),
+            &|v| v["parallel_requests"] = json!(5),
             &|v| _ = v.as_object_mut().unwrap().remove("throttle"),
             &|v| v["backends"][1]["alias"] = json!("MAIN"),
             &|v| v["backends"][1]["read_files"] = json!(true),

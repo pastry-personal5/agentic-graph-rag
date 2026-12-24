@@ -424,6 +424,24 @@ Item {
             compare(count("callLimitError"), 0)
         }
 
+        function test_setsTheParallelRequests() {
+            settings.selectedCategory = "backendSettings"
+            const box = named("parallelRequestsBox")
+            compare(box.currentText, "1")
+            compare(box.count, 4)
+            box.currentIndex = 3
+            box.activated(3)
+            compare(lastCall().name, "setParallelRequests")
+            compare(lastCall().args, [4])
+            tryCompare(box, "currentText", "4")
+            compare(count("parallelRequestsError"), 0)
+            stub.failParallelRequests = true
+            box.currentIndex = 1
+            box.activated(1)
+            tryCompare(box, "currentText", "4")
+            compare(count("parallelRequestsError"), 1)
+        }
+
         function test_setsTheThrottle() {
             settings.selectedCategory = "backendSettings"
             const box = named("throttleModeBox")

@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, time::Duration};
 pub const DEFAULT_CALL_LIMIT: u32 = 10_000;
 pub const MAX_CALL_LIMIT: u32 = 10_000_000;
 pub const MAX_THROTTLE_SECONDS: u32 = 3600;
+/// The connector sends at most this many requests at once per backend.
+pub const MAX_PARALLEL_REQUESTS: u32 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallLimitError {
     Number,
@@ -82,6 +84,8 @@ pub struct Preferences {
     pub assignments: BTreeMap<Task, Assignment>,
     pub call_limit: u32,
     pub throttle: Throttle,
+    /// AI requests a job sends at once.
+    pub parallel_requests: u32,
     pub look_up_capture_places: bool,
 }
 
@@ -92,6 +96,7 @@ impl Default for Preferences {
             assignments: BTreeMap::new(),
             call_limit: DEFAULT_CALL_LIMIT,
             throttle: Throttle::Off,
+            parallel_requests: 1,
             look_up_capture_places: true,
         }
     }
@@ -242,6 +247,12 @@ impl Preferences {
         let mut preferences = Preferences {
             call_limit,
             throttle: Throttle::parse(value.get("throttle")?.as_str()?)?,
+            parallel_requests: match value.get("parallel_requests") {
+                Some(value) => u32::try_from(value.as_u64()?)
+                    .ok()
+                    .filter(|count| (1..=MAX_PARALLEL_REQUESTS).contains(count))?,
+                None => 1,
+            },
             look_up_capture_places: match value.get("look_up_capture_places") {
                 Some(value) => value.as_bool()?,
                 None => true,

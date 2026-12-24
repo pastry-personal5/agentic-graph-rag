@@ -15,8 +15,6 @@ use std::{
 
 /// Attempts per task, charged or not, before the item fails.
 pub const ATTEMPTS: u32 = 3;
-/// Requests in flight at once.
-pub const WORKERS: usize = 2;
 
 /// Why a task cannot run now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,6 +358,8 @@ pub struct Dispatcher<'a, S> {
     pub cancel: &'a Cancel,
     /// The Settings pause after each sent call.
     pub throttle: Throttle,
+    /// The Settings number of requests in flight at once.
+    pub workers: usize,
 }
 
 impl<S: TaskStore> Dispatcher<'_, S> {
@@ -577,7 +577,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             if self.cancel.is_set() {
                 return Some(Outcome::Interrupted(Interruption::NotRunning));
             }
-            let leases = match self.store.lease(claim, WORKERS * 4) {
+            let leases = match self.store.lease(claim, self.workers * 4) {
                 Ok(leases) if leases.is_empty() => break,
                 Ok(leases) => Mutex::new(VecDeque::from(leases)),
                 Err(error) => return ended(error),
@@ -585,7 +585,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
             let failure = Mutex::new(None);
             thread::scope(|scope| {
                 let (completed, settlements) = std::sync::mpsc::channel();
-                for _ in 0..WORKERS {
+                for _ in 0..self.workers {
                     let completed = completed.clone();
                     let leases = &leases;
                     let prepare = &prepare;
@@ -594,7 +594,7 @@ impl<S: TaskStore> Dispatcher<'_, S> {
                     scope.spawn(move || {
                         loop {
                             // Release the queue before the call, so the other
-                            // worker can send at the same time.
+                            // workers can send at the same time.
                             let next = leases.lock().unwrap().pop_front();
                             let Some(lease) = next else { break };
                             match self.task(&lease, prepare) {

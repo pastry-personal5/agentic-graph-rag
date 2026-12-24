@@ -50,7 +50,7 @@ All oMLX rows share one key. The app reads `OMLX_API_KEY` or the private global 
 
 Move focus to the new row's **Type** selector after adding it. When the folder picker closes, return focus to **Choose Folder…**. Let the profile path column take the remaining width and keep the full path accessible in the text field. [P1-M12 plan](archive/phase-1/milestone-12-settings-and-ai-backends-overview.md)
 
-The **Throttling** card sets the sleep interval after each Describe or Analyze call. It accepts **Auto** (half the call duration) or whole seconds from 0 to 3,600. The default 0 disables the pause. A change applies to a subsequent run. [AI processing](product-behavior.md#ai-processing)
+The **Throttling** card sets the sleep interval after each Describe or Analyze call. It accepts **Auto** (half the call duration) or whole seconds from 0 to 3,600. The default 0 disables the pause. A change applies to a subsequent run. Below it, **Parallel requests** offers 1 to 4 calls at once, with 1 as the default, and says when a change applies. [AI processing](product-behavior.md#ai-processing)
 
 ## AI Task layout
 

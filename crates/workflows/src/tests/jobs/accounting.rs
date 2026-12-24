@@ -69,6 +69,7 @@ fn ai_tasks(fixture: &FixtureLibrary, library: &Arc<Writable>) {
         profile: &codex,
         default_limit: 5,
         throttle: agr_domain::ai::Throttle::Off,
+        workers: 2,
         cancel: &cancel,
     };
 
