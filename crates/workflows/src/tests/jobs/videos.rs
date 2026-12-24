@@ -790,10 +790,27 @@ fn disposable_neo4j_describes_takeout_videos_with_codex() {
     queue.start(&request).unwrap();
     queue.run_next().unwrap();
     let stopped = job(&queue, "live-codex-video");
+    // The library is removed afterward, so a failure must show the provider's answer.
+    let answers = || {
+        let exchanges = &services.ai.as_ref().unwrap().exchanges;
+        let records = exchanges
+            .inspect(
+                &services.library.library_id,
+                Some("live-codex-video"),
+                None,
+                true,
+            )
+            .unwrap();
+        let answers = records.iter().filter(|row| row["kind"] == "response");
+        answers
+            .map(|row| row["payload"].to_string())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
         (stopped.state, stopped.calls.used),
         (State::Stopped, 1),
-        "{stopped:?}"
+        "{stopped:?} {:?}",
+        answers()
     );
     let jobs = Jobs(services.library.clone());
     jobs.apply("live-codex-video", stopped.generation, &Event::Limit(6))
@@ -805,7 +822,8 @@ fn disposable_neo4j_describes_takeout_videos_with_codex() {
     assert_eq!(
         (done.state, done.calls.failed, done.calls.used),
         (State::Done, 0, 3),
-        "{done:?}"
+        "{done:?} {:?}",
+        answers()
     );
     let rows = fixture.query("MATCH (m:AGRMedia {kind:'video'}) MATCH (d:AGRGeneratedText {id:m.current_description_id}) RETURN d.backend, d.model, d.connector_version, COUNT { (d)-[:AGR_OBSERVES]->() }");
     assert_eq!(
