@@ -208,6 +208,7 @@ ScaffoldWindow {
         || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
         || ((workspace.contentItem as SearchContent)?.confirmationOpen ?? false)
         || ((workspace.contentItem as TransferConfirmation)?.confirmationOpen ?? false)
+        || ((workspace.contentItem as GraphWorkspace)?.confirmationOpen ?? false)
         || pickerOpen
     readonly property bool settingsWindowActive: settings.visible && settings.active
     readonly property bool mainWindowActive: active && !settingsWindowActive

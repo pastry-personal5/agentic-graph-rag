@@ -62,8 +62,9 @@ Item {
 
     QtObject {
         id: graphController
-        readonly property string view: "{}"
+        property string view: "{}"
         function enter(revision: string): void {}
+        function savePresentation(snapshot: string): void {}
     }
 
     TestCase {
@@ -106,6 +107,42 @@ Item {
             mousePress(item, start.x, start.y);
             mouseMove(item, start.x + dx, start.y + dy);
             mouseRelease(item, start.x + dx, start.y + dy);
+        }
+
+        function test_graphWebsiteDialogBlocksShortcuts() {
+            settingsStub.reset();
+            settingsStub.setShortcuts("open_browse", '["Ctrl+B"]');
+            const photo = {key: "media:harbor", kind: "photo", media: "harbor", account: "a", title: "Harbor", x: 0, y: 0};
+            const place = {key: "entity:place", kind: "place", title: "Quayside", x: 185, y: 0};
+            const edge = {key: "claim:place", kind: "located_in", from: photo.key, to: place.key};
+            const source = {service: "wikipedia", title: "Quayside", address: "https://en.wikipedia.org/wiki/Quayside",
+                quote: "The Quayside is in Newcastle", excerpt: "The Quayside is in Newcastle, England.", date: 0, note: false};
+            graphController.view = JSON.stringify({root: photo.key, nodes: [photo, place], edges: [edge], selected: photo.key,
+                groups: [{key: "outgoing", rows: [edge], more: false}], selectedEdge: edge.key, states: {}, presentationEpoch: 1,
+                relationshipNodes: {"media:harbor": photo, "entity:place": place},
+                evidence: {citations: {rows: [], web: [source], header: {relation: edge, from: photo, to: place,
+                    claim: {id: "place", origin: "ai", provisional: true}, media: []}}}});
+            shell.run("open_graph", null);
+            const workspace = control("workspace");
+            tryCompare(workspace, "destination", "open_graph");
+            mouseClick(control("graphEvidenceTab"));
+            const evidence = control("graphEvidence");
+            tryCompare(evidence, "visible", true);
+            findChild(evidence, "webSourceLink").click();
+            const dialog = findChild(evidence, "openWebsiteConfirmation");
+            verify(!!dialog, "Object exists");
+            tryCompare(dialog, "opened", true);
+
+            verify(!shell.handleKey("Ctrl+B", true, false), "The dialog blocks actions");
+            compare(workspace.destination, "open_graph");
+            compare(shell.settingsAvailable, false);
+
+            findChild(dialog.footer, "cancelOpenWebsite").click();
+            tryCompare(shell, "consentOpen", false);
+            verify(shell.handleKey("Ctrl+B", true, false));
+            tryCompare(workspace, "destination", "open_browse");
+            graphController.view = "{}";
+            settingsStub.reset();
         }
 
         function test_shortcutsRunTheirAction() {

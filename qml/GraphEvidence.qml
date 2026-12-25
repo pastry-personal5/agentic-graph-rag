@@ -15,6 +15,7 @@ ColumnLayout {
     property bool correctionsAvailable: false
     property bool reviewAvailable: false
     signal changeRequested(string change)
+    readonly property bool confirmationOpen: website.target !== null
     readonly property var evidence: view.evidence?.citations
     readonly property var header: evidence?.header
     readonly property var relation: header?.relation

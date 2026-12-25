@@ -21,6 +21,7 @@ ColumnLayout {
     property bool correctionsAvailable: false
     property bool reviewAvailable: false
     signal changeRequested(string change)
+    readonly property bool confirmationOpen: inspector.confirmationOpen
     signal goToBrowse
     signal goToAnalyze
     signal goToIndex

@@ -25,6 +25,7 @@ FocusScope {
     property string revealedRelationship: ""
     property alias relationshipScroll: relationships.contentY
     property alias evidenceScroll: evidence.contentY
+    readonly property bool confirmationOpen: evidenceBody.confirmationOpen
     readonly property var node: (view.nodes ?? []).find(item => item.key === view.selected)
     readonly property string branchState: view.states?.[view.selected] ?? ""
     readonly property bool selectedEdgeOnCanvas: (view.edges ?? []).some(edge => edge.key === view.selectedEdge)
