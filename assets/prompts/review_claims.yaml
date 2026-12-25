@@ -1,6 +1,6 @@
 # Image check of saved findings for Review (crates/domain/src/review.rs).
 # Raise version when the rendered prompt changes: it is stored with each change.
-version: 7
+version: 8
 variables: [width, height, claims, inputs, pairs, max_evidence]
 template: >-
   Check saved findings about one photo or video against the attached image.
@@ -13,6 +13,8 @@ template: >-
   what is visible in this image only. Describe the main objects with their color and
   position, then people by clothing and action, then the setting. Do not repeat the
   saved texts and do not mention what is absent, except where a verdict below needs it.
+  Put the readable text that one person wears or carries in one sentence about that
+  person. Describe text on anything else in a separate sentence.
 
   Then answer every finding exactly once in verdicts, using its claim handle:
   keep: the image or a saved text other than the finding's own description supports it,
@@ -20,8 +22,10 @@ template: >-
   correct: the image clearly shows a different value for the same thing. Give the new value.
   remove: the image clearly contradicts it and no replacement value fits.
   uncertain: the image gives a specific reason for doubt but does not settle it.
-  confirm_identity: only for a provisional named person, when this image shows both
-  the name or identifier and the separate distinguishing detail.
+  confirm_identity: only for a provisional named person, when one and the same person in
+  this image wears or carries both the name or identifier and the separate identity_context.
+  A name on an object near them, or on someone else, does not say who they are, even when
+  they show the identity_context. Answer uncertain then.
 
   Judge dates, places and events against the saved texts, because an image rarely
   settles them. Use correct or remove for a place or event only when a saved text
@@ -43,7 +47,8 @@ template: >-
   evidence: up to {max_evidence} citations, each an input number and a quote copied
   word for word that occurs once in that input. Input 0 is your own observation.
   The quote for correct must contain the new value. The quote for remove must state
-  what the image shows instead, unless the finding has a web list.
+  what the image shows instead, unless the finding has a web list. The quote for
+  confirm_identity must be the one sentence that says that this person wears or carries both.
 
   In additions, list at most three main subjects or activities that no finding covers
   and that someone would search for. Use the plain noun or activity alone, such as
@@ -70,7 +75,8 @@ sections:
       was written about another moment. For a video, keep means that this frame itself
       shows the finding, or that a date, place or event finding rests on a saved text.
       Answer not_shown when this frame does not show a finding about another moment,
-      because that is not a contradiction. Never use correct or remove for it. A finding
+      because that is not a contradiction. Never use correct or remove for it. That a
+      finding belongs to another moment is no reason to keep it either. A finding
       about this frame is contradicted when it names something that would be large and
       unmistakable here and the image shows something else instead. Use correct or
       remove for that, and not_shown when the thing could be small, hidden or unclear.

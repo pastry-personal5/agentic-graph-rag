@@ -37,7 +37,8 @@ fn item(case: &Value, dimensions: [usize; 2]) -> Item {
                 value: text(&claim["value"]),
                 subject: claim["subject"].as_str().map(str::to_owned),
                 provisional: matches!(claim["type"].as_str(), Some("place" | "event"))
-                    || claim["excerpt"].is_string(),
+                    || claim["excerpt"].is_string()
+                    || claim["identity_context"].is_string(),
                 evidence: vec![text(&claim["evidence"])],
                 saved_only: claim["excerpt"].is_string(),
                 web: claim["excerpt"]
@@ -49,7 +50,7 @@ fn item(case: &Value, dimensions: [usize; 2]) -> Item {
                     })
                     .into_iter()
                     .collect(),
-                identity_context: None,
+                identity_context: claim["identity_context"].as_str().map(str::to_owned),
                 // The image is the first of two frames.
                 frames: if case["offset"].is_null() {
                     vec![]

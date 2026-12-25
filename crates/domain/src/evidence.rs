@@ -547,10 +547,11 @@ pub(crate) fn finding(
     )))
 }
 
+pub(crate) const SENTENCE_END: [char; 6] = ['.', '!', '?', ';', '\n', '\r'];
+
 // Frame Describe produces English prose. Check the surrounding sentence so
 // trimming a negation from the quote cannot turn it into positive evidence.
 fn denies_people(text: &str, start: usize, end: usize) -> bool {
-    const SENTENCE_END: [char; 6] = ['.', '!', '?', ';', '\n', '\r'];
     let before = text[..start]
         .rsplit(SENTENCE_END)
         .next()

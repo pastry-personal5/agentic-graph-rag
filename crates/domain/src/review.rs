@@ -457,27 +457,25 @@ fn verdict(
             if claim.kind == "people" && claim.value != "people" && claim.provisional =>
         {
             let evidence = cited(cites, inputs)?;
-            // Both the name and the separate detail must be visible here.
-            // Appearance alone never confirms who someone is.
-            let seen = |text: &str| -> Vec<(u64, u64)> {
+            // One quoted sentence must give the name and the separate detail. Apart,
+            // the name can be on a sign beside someone else. Appearance alone never
+            // confirms who someone is.
+            let together = |detail: &str| {
                 evidence
                     .iter()
                     .filter(|cite| cite["field"] == OBSERVATION)
-                    .filter_map(|cite| Some((cite["start"].as_u64()?, cite["quote"].as_str()?)))
-                    .flat_map(|(start, quote)| {
-                        evidence::occurrences(quote, text)
-                            .into_iter()
-                            .map(move |(from, to)| (start + from as u64, start + to as u64))
+                    .filter_map(|cite| cite["quote"].as_str())
+                    .flat_map(|quote| quote.split(evidence::SENTENCE_END))
+                    .any(|sentence| {
+                        let names = evidence::occurrences(sentence, &claim.value);
+                        evidence::occurrences(sentence, detail)
+                            .iter()
+                            .any(|(start, end)| {
+                                names.iter().any(|(from, to)| to <= start || from >= end)
+                            })
                     })
-                    .collect()
             };
-            let names = seen(&claim.value);
-            let details = claim.identity_context.as_deref().map(seen);
-            let apart = details
-                .into_iter()
-                .flatten()
-                .any(|(start, end)| names.iter().any(|&(from, to)| to <= start || from >= end));
-            if !apart {
+            if !claim.identity_context.as_deref().is_some_and(together) {
                 return Ok(Verdict::Uncertain);
             }
             Ok(Verdict::ConfirmIdentity(evidence))
@@ -1224,6 +1222,27 @@ mod tests {
         ));
         assert_eq!(confirm("badge reads Alex"), Verdict::Uncertain);
         assert_eq!(confirm("A person"), Verdict::Uncertain);
+        // A name on a sign beside the person says nothing about them, whether the
+        // two are quoted apart or as one passage.
+        let sign = "A sign reads Alex. A person wears a Harbor Rowing shirt.";
+        for quotes in [&["A sign reads Alex", "a Harbor Rowing shirt"][..], &[sign]] {
+            let evidence: Vec<_> = quotes
+                .iter()
+                .map(|quote| json!({"input": 0, "quote": quote}))
+                .collect();
+            let text = json!({"observation": sign, "verdicts": [{"claim": "c1",
+                "verdict": "confirm_identity", "reason": "sign", "evidence": evidence}, keep("c2"), keep("c3")]});
+            let checked = validate(&text.to_string(), &request).unwrap();
+            assert_eq!(checked.verdicts[0].0, Verdict::Uncertain, "{quotes:?}");
+        }
+        // Without a saved detail, the name alone is not enough.
+        let detail = request.claims[0].identity_context.take();
+        let text = json!({"observation": "A person whose badge reads Alex.", "verdicts": [{"claim": "c1",
+            "verdict": "confirm_identity", "reason": "badge",
+            "evidence": [{"input": 0, "quote": "A person whose badge reads Alex"}]}, keep("c2"), keep("c3")]});
+        let checked = validate(&text.to_string(), &request).unwrap();
+        assert_eq!(checked.verdicts[0].0, Verdict::Uncertain);
+        request.claims[0].identity_context = detail;
         // Part of a word, or of the detail itself, is not the name.
         for name in ["Lex", "Harbor"] {
             request.claims[0].value = name.into();

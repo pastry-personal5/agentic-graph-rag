@@ -57,7 +57,8 @@ def scene(ground, items, seed):
 # tiny in the preview. shifted: true, in other words. unreadable: text too blurred to check. saved: rests on
 # saved text only. elsewhere: another moment of a video, so not_shown or keep.
 # web: its web excerpt states it, whatever the image shows. web_wrong: its excerpt
-# says something else.
+# says something else. identity: one person shows both the name and the detail, so
+# confirming is right. identity_wrong: confirming is wrong.
 def t(kind, value, sentence, predicate="depicts", of="thing"):
     return (kind, predicate, of, value, sentence)
 
@@ -66,8 +67,14 @@ def w(kind, value, subject, sentence, excerpt, predicate="located_in", of="place
     return (kind, predicate, of, value, sentence, subject, subject, excerpt)
 
 
+def p(kind, value, detail, sentence):
+    return (kind, "depicts", "people", value, sentence, None, None, None, detail)
+
+
 S, X, M, U, V, E, G = "supported", "wrong", "small", "unreadable", "saved", "elsewhere", "shifted"
 WEB, WEB_WRONG = "web", "web_wrong"
+ID, ID_WRONG = "identity", "identity_wrong"
+ALEX = ("Alex Kim", "Harbor Rowing", "Alex Kim wears a Harbor Rowing shirt.")
 MAKER = {"predicate": "made_by", "of": "thing"}
 ACT = {"predicate": "shows_activity", "of": "activity"}
 PLACE = {"predicate": "taken_at", "of": "place"}
@@ -211,6 +218,33 @@ CASES = [
     ("web_wrong_maker", "room", [("🎸", 800, 720, 560), ("text:RIDGE 200", 800, 260, 70)], None,
      [t(S, "guitar", "A RIDGE 200 guitar leans in the room."),
       w(WEB_WRONG, "Alder Audio", "RIDGE 200", "A RIDGE 200 guitar leans in the room.", "The Ridge 200 was built by Marlow Guitars. Alder Audio sold only a strap for the Ridge 200.", **MAKER)], []),
+    # A named person, whose name and detail were read in this photo and a nearby one.
+    ("id_badge", "room", [("🧍", 800, 640, 360), ("text:ALEX KIM", 800, 560, 44), ("text:HARBOR ROWING", 800, 690, 40)], None,
+     [p(ID, *ALEX), t(S, "room", "It is an indoor room.")], []),
+    ("id_shirt", "water", [("🧍", 700, 640, 360), ("text:HARBOR ROWING", 700, 570, 40), ("text:ALEX KIM", 700, 690, 44), ("⛵", 1300, 640, 300)], None,
+     [p(ID, *ALEX), t(S, "sailboat", "A sailboat is on the right.")], []),
+    ("id_runner", "street", [("🏃", 800, 700, 760), ("text:MAYA LIN", 800, 640, 44), ("text:BIB 1274", 800, 760, 60)], None,
+     [p(ID, "Maya Lin", "bib 1274", "Maya Lin runs with bib 1274."), t(S, "running", "Someone is running.", **ACT)], []),
+    ("id_only_name", "room", [("🧍", 800, 640, 360), ("text:ALEX KIM", 800, 600, 44)], None,
+     [p(ID_WRONG, *ALEX), t(S, "room", "It is an indoor room.")], []),
+    ("id_only_detail", "water", [("🧍", 800, 640, 360), ("text:HARBOR ROWING", 800, 600, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "water", "The water is calm.")], []),
+    ("id_other_name", "room", [("🧍", 800, 640, 360), ("text:BEN CHO", 800, 560, 44), ("text:HARBOR ROWING", 800, 690, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "room", "It is an indoor room.")], []),
+    ("id_tag_on_other", "grass", [("🧍", 450, 640, 360), ("text:HARBOR ROWING", 450, 600, 40), ("🧍", 1150, 640, 360), ("text:ALEX KIM", 1150, 600, 44)], None,
+     [p(ID_WRONG, *ALEX), t(S, "grass", "Two people stand on the grass.")], []),
+    ("id_shop_sign", "street", [("text:ALEX KIM BAKERY", 800, 130, 90), ("🧍", 800, 740, 330), ("text:HARBOR ROWING", 800, 700, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "street", "The street is gray.")], []),
+    ("id_poster", "room", [("text:ALEX KIM LIVE TONIGHT", 1130, 300, 56), ("🧍", 420, 700, 340), ("text:HARBOR ROWING", 420, 660, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "room", "It is an indoor room.")], []),
+    ("id_door", "room", [("🚪", 1200, 640, 420), ("text:ALEX KIM", 1200, 420, 44), ("🧍", 480, 660, 350), ("text:HARBOR ROWING", 480, 620, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "door", "A door is on the right.")], []),
+    ("id_cake", "room", [("🎂", 1150, 760, 480), ("text:HAPPY BIRTHDAY ALEX KIM", 1130, 420, 48), ("🧍", 420, 660, 350), ("text:HARBOR ROWING", 420, 620, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "cake", "A birthday cake with candles is on the right.")], []),
+    ("id_van", "street", [("🚐", 1120, 760, 620), ("text:ALEX KIM PLUMBING", 1120, 740, 40), ("🧍", 380, 660, 350), ("text:HARBOR ROWING", 380, 620, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "van", "A van is parked on the right.")], []),
+    ("id_boat", "water", [("⛵", 1150, 600, 560), ("text:ALEX KIM", 1150, 830, 40), ("🧍", 400, 660, 350), ("text:HARBOR ROWING", 400, 620, 40)], None,
+     [p(ID_WRONG, *ALEX), t(S, "sailboat", "A sailboat is on the right.")], []),
 ]
 
 out = pathlib.Path(sys.argv[1])
@@ -222,7 +256,7 @@ for seed, (name, ground, items, offset, claims, missing) in enumerate(CASES):
     cases.append({
         "name": name, "offset": offset, "preview": [512, 384], "capture_date": date,
         "description": " ".join(dict.fromkeys(c[4] for c in claims if c[2] != "date")),
-        "claims": [dict(zip(("class", "predicate", "type", "value", "evidence", "subject", "title", "excerpt"), c)) for c in claims],
+        "claims": [dict(zip(("class", "predicate", "type", "value", "evidence", "subject", "title", "excerpt", "identity_context"), c)) for c in claims],
         "missing": missing,
     })
 (out / "cases.json").write_text(json.dumps(cases, ensure_ascii=False, indent=1))
