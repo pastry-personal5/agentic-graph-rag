@@ -14,6 +14,7 @@ pub mod prompts;
 pub mod removal;
 pub mod review;
 pub mod search;
+pub mod shortcuts;
 pub mod similarity;
 pub mod themes;
 pub mod transfers;
