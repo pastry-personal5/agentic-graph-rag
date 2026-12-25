@@ -464,7 +464,7 @@ fn write(
             save_versions(tx, &writer, &writer.changes[last].versions)?;
         }
     }
-    web::retire_links(tx, &[&lease.task.item])?;
+    web::retire_links(tx, &[&lease.task.item], Some(&lease.task.job_id))?;
     finish(tx, &writer, kept, item.claims.len())
 }
 

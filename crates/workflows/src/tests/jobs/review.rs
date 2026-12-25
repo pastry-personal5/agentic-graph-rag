@@ -1703,6 +1703,19 @@ fn disposable_neo4j_reviews_web_findings() {
             .findings("w1")
             .contains(&"Paris of Orsay? owner".into())
     );
+    // Undoing the removal of a thing brings back its links too.
+    let console = removed.iter().find(|change| change["from"] == "DMG-01");
+    world.undo("undo-console", console.unwrap());
+    assert_eq!(
+        world.findings("w1"),
+        [
+            "DMG-01 owner",
+            "Laloux of Orsay? ai",
+            "Nintendo of DMG-01? ai",
+            "Orsay? review",
+            "Paris of Orsay? owner",
+        ]
+    );
 
     // A merge moves the links of the finding it retires, with their pages.
     world.photo(

@@ -227,8 +227,13 @@ fn drop_unused(tx: &Transaction<'_>, findings: &[String]) -> Result<(), Failure>
 }
 
 /// Retire the place and maker links of subjects that these items no longer show.
-/// The owner's own links stay.
-pub(super) fn retire_links(tx: &Transaction<'_>, media: &[&str]) -> Result<(), Failure> {
+/// The owner's own links stay. A review is named, so that undoing it can bring
+/// its links back.
+pub(super) fn retire_links(
+    tx: &Transaction<'_>,
+    media: &[&str],
+    review: Option<&str>,
+) -> Result<(), Failure> {
     tx.run(
         "UNWIND $media AS id
          MATCH (m:AGRMedia {id: id})<-[:AGR_CLAIM_OF]-(link:AGRClaim {effective: true})
@@ -238,8 +243,27 @@ pub(super) fn retire_links(tx: &Transaction<'_>, media: &[&str]) -> Result<(), F
              MATCH (m)<-[:AGR_CLAIM_OF]-(shown:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(subject)
              WHERE shown.predicate IN ['depicts', 'taken_at'] AND NOT coalesce(shown.rejected, false)
          }
-         SET link.effective = false",
-        json!({"media": media}),
+         SET link.effective = false, link.retired_by = $review",
+        json!({"media": media, "review": review}),
+    )
+    .map(drop)
+}
+
+/// Bring back the links that a review retired, for subjects that an undo of
+/// `change` shows again and evidence that still holds.
+pub(super) fn restore_links(tx: &Transaction<'_>, change: &str) -> Result<(), Failure> {
+    tx.run(
+        "MATCH (x:AGRReviewChange {id: $change})
+         MATCH (:AGRMedia {id: x.item})<-[:AGR_CLAIM_OF]-(link:AGRClaim {effective: false, retired_by: x.job_id})
+               -[:AGR_CLAIM_SUBJECT]->(:AGRClaimValue)<-[:AGR_CLAIM_VALUE]-(shown:AGRClaim {effective: true, media_id: x.item})
+         WHERE shown.predicate IN ['depicts', 'taken_at'] AND NOT coalesce(shown.rejected, false)
+           AND NOT EXISTS {
+             MATCH (link)-[cite:AGR_CITES]->(source:AGRMedia)
+             WHERE cite.field = 'nearby_description'
+               AND cite.version <> coalesce(source.current_description_id, '')
+         }
+         SET link.effective = true REMOVE link.retired_by",
+        json!({"change": change}),
     )
     .map(drop)
 }

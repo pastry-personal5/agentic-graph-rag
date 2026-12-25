@@ -1,7 +1,9 @@
 //! What a review changed, and taking it back. An undo is an owner decision, so
 //! later analyses and reviews respect it like any other correction.
 
-use crate::{Failure, Fault, Writable, corrections, interrupt, jobs, neo4j::Transaction, writes};
+use crate::{
+    Failure, Fault, Writable, corrections, interrupt, jobs, neo4j::Transaction, web, writes,
+};
 use agr_domain::{import::Digest, jobs::State};
 use serde_json::{Value, json};
 
@@ -279,6 +281,7 @@ fn restore(
     if restored == 0 {
         return Ok(());
     }
+    web::restore_links(tx, change)?;
     undone.changes += 1;
     undone.restored += restored;
     tx.run(

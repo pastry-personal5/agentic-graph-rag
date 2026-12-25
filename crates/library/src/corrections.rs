@@ -124,7 +124,7 @@ impl Writable {
             args["edit"] = json!(format!("{key}:{index}"));
             apply(&tx, change, args)?;
         }
-        crate::web::retire_links(&tx, &[&command.media])?;
+        crate::web::retire_links(&tx, &[&command.media], None)?;
         writes::advance_visible(&tx)?;
         let rows = tx.run(
             "MATCH (m:AGRMedia {id:$media}), (l:AGRLibrary {key:'library'})
@@ -321,6 +321,21 @@ fn edit_claim(tx: &Transaction<'_>, change: &Change, mut args: Value) -> Result<
                 return Err(Problem::Stale);
             }
             args["action"] = json!("separate");
+            create_claim(tx, args.clone())?;
+            // The same thing under its own value keeps its place and maker.
+            args["entity"] = json!(entity);
+            tx.run(
+                "MATCH (m:AGRMedia {id:$media})<-[:AGR_CLAIM_OF]-(link:AGRClaim {effective:true})
+                       -[old:AGR_CLAIM_SUBJECT]->(from:AGRClaimValue {key:$entity})
+                 WHERE link.predicate IN ['located_in', 'made_by'] AND NOT EXISTS {
+                     MATCH (m)<-[:AGR_CLAIM_OF]-(shown:AGRClaim {effective:true})-[:AGR_CLAIM_VALUE]->(from)
+                     WHERE shown.predicate IN ['depicts', 'taken_at'] AND NOT coalesce(shown.rejected, false)
+                 }
+                 MATCH (own:AGRClaimValue {key:$edit})
+                 DELETE old CREATE (link)-[:AGR_CLAIM_SUBJECT]->(own)",
+                args,
+            )?;
+            return Ok(());
         }
         Change::Rename {
             entity,

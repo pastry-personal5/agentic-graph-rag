@@ -111,7 +111,7 @@ Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 - An expired lookup is searched again on the next analysis. Findings that a claim still cites keep their original date.
 - **Cleanup.** When an Analyze job finishes, delete expired lookups and findings that nothing cites, in bounded batches. Removing an item deletes its link to each lookup, then any lookup and finding that no other item or claim uses.
 - No size limit is planned. At 100,000 items with 10% searched, about 10,000 to 20,000 lookups hold roughly 50 to 100 MB.
-- `invalidate` and `purge` in `analysis.rs` retire claims that depend on an event. Extend both to claims whose subject is a thing or a place, so a removed or corrected subject takes its place and maker links with it.
+- `invalidate` and `purge` in `analysis.rs` retire claims that depend on an event. Extend both to claims whose subject is a thing or a place, so a removed or corrected subject takes its place and maker links with it. Undoing a review that did this brings the links back with the subject. A subject that a review or the owner keeps under the same name, or marks as a separate occurrence, keeps its links. A label and the name that the web confirmed for it are corrected separately, but a removed or corrected label gains no name.
 - A canonical merge restarts an unfinished item from step 1. Its searches are already saved, so they cost nothing again.
 
 ## Readers

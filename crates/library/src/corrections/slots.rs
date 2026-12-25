@@ -17,8 +17,9 @@ pub(crate) fn reconcile(
                  AND c.description = m.current_description_id)
              OPTIONAL MATCH (c)-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              OPTIONAL MATCH (c)-[:AGR_CLAIM_SUBJECT]->(s:AGRClaimValue)
-             RETURN {{slot:c.slot, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name,v.text),
+             RETURN {{slot:c.slot, predicate:c.predicate, kind:v.kind, value:coalesce(v.owner_name,v.text), text:v.text,
                      subject:s.key, key:v.key, review:c.origin = 'review', rejected:coalesce(c.rejected,false),
+                     web:EXISTS {{ (c)-[:AGR_SUPERSEDES*1..]->(:AGRClaim)-[:AGR_CITES_WEB]->() }},
                      anchors:COLLECT {{
                          MATCH (c)-[:AGR_SUPERSEDES*1..]->(prior:AGRClaim {{origin:'ai'}})
                                -[cite:AGR_CITES]->(m)
@@ -32,6 +33,7 @@ pub(crate) fn reconcile(
     }
     let controls: Vec<_> = rows.iter().map(|row| &row[0]).collect();
     let removed = follow_events(&controls, media, findings);
+    follow_subjects(&controls, media, findings);
     let mut matches: Vec<_> = findings
         .iter()
         .map(|finding| classify(&controls, media, finding))
@@ -124,6 +126,57 @@ fn follow_events(
     removed
 }
 
+/// Point new place and maker links at the claim that the item keeps showing for
+/// their subject. One that a decision changed or removed takes its links with it.
+fn follow_subjects(controls: &[&Value], media: &Value, findings: &mut [Value]) {
+    let held: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding["predicate"] == "depicts" || finding["predicate"] == "taken_at")
+        .filter_map(|finding| {
+            let Match {
+                matched,
+                unresolved,
+                ..
+            } = classify(controls, media, finding);
+            let control = controls.iter().find(|control| {
+                (matched.as_ref() == Some(&control["slot"])
+                    || unresolved.contains(&control["slot"]))
+                    && control["rejected"] != true
+                    && (same_text(&control["value"], &finding["value"])
+                        || same_text(&control["text"], &finding["value"]))
+            })?;
+            Some((finding["value_key"].clone(), control["key"].clone()))
+        })
+        .collect();
+    for finding in findings
+        .iter_mut()
+        .filter(|finding| finding["predicate"] == "located_in" || finding["predicate"] == "made_by")
+    {
+        if let Some((_, key)) = held.iter().find(|(key, _)| *key == finding["subject_key"]) {
+            finding["subject_key"] = key.clone();
+        }
+    }
+}
+
+fn same_text(left: &Value, right: &Value) -> bool {
+    left.as_str().map(str::to_lowercase) == right.as_str().map(str::to_lowercase)
+}
+
+/// A name confirmed on the web cites the label that it names, so the two share
+/// a citation without being one occurrence.
+fn label_and_name(control: &Value, finding: &Value) -> bool {
+    finding["predicate"] == "depicts"
+        && match (control["web"] == true, !finding["web"].is_null()) {
+            (true, false) => !same_text(&control["value"], &finding["value"]),
+            // A label that a decision changed or removed gains no name.
+            (false, true) => {
+                control["rejected"] != true
+                    && same_text(&control["value"], &finding["evidence"][0]["quote"])
+            }
+            _ => false,
+        }
+}
+
 /// Two citations can distinguish occurrences once the corrected one is found
 /// in the same saved version.
 fn separate_evidence(media: &Value, candidate: &Value, matched: &Value) -> bool {
@@ -189,6 +242,7 @@ fn classify(controls: &[&Value], media: &Value, finding: &Value) -> Match {
         control["predicate"] == finding["predicate"]
             && control["kind"] == finding["kind"]
             && (control["subject"].is_null() == finding["subject"].is_null())
+            && !label_and_name(control, finding)
     }) {
         let citations: Vec<_> = control["anchors"]
             .as_array()
@@ -208,11 +262,10 @@ fn classify(controls: &[&Value], media: &Value, finding: &Value) -> Match {
                         }
                 })
             });
-        let normalized = |value: &Value| value.as_str().map(str::to_lowercase);
         if same_occurrence
             || same_subject
                 && citations.is_empty()
-                && normalized(&control["value"]) == normalized(&finding["value"])
+                && same_text(&control["value"], &finding["value"])
         {
             matched.push(control["slot"].clone());
         } else if citations.iter().any(|old| {

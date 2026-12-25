@@ -1,7 +1,11 @@
 //! Analyze with scripted web searches and model replies.
 
 use super::{analysis::configured_analysis, *};
-use agr_domain::{evidence::Pass, web::Source};
+use agr_domain::{
+    corrections::{Change, Command},
+    evidence::Pass,
+    web::Source,
+};
 use agr_places::web::{Client, Request as WebRequest, Response};
 use serde_json::Value;
 
@@ -230,6 +234,41 @@ fn resume(queue: &Queue, id: &str, limit: u32) -> Job {
     job(queue, id)
 }
 
+/// Let a review keep the thing that an item shows.
+fn keep(world: &World, item: &str) {
+    world.fixture.query(&format!(
+        "MATCH (m:AGRMedia {{id: '{item}'}})<-[:AGR_CLAIM_OF]-(old:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v)
+         SET old.effective = false
+         CREATE (c:AGRClaim {{id: 'review-' + m.id, media_id: m.id, slot: old.slot, predicate: 'depicts', origin: 'review',
+                    effective: true, provisional: true, source_revision: old.source_revision, description: old.description}}),
+                (c)-[:AGR_CLAIM_OF]->(m), (c)-[:AGR_CLAIM_VALUE]->(v), (c)-[:AGR_SUPERSEDES]->(old)"
+    ));
+}
+
+/// Correct what an item shows, or remove it.
+fn correct(services: &Services, world: &World, item: &str, shown: &str, value: Option<&str>) {
+    let rows = world.fixture.query(&format!(
+        "MATCH (c:AGRClaim {{media_id: '{item}', effective: true}})-[:AGR_CLAIM_VALUE]->({{text: '{shown}'}}) RETURN c.id"
+    ));
+    let claim = rows[0][0].as_str().unwrap().to_owned();
+    services
+        .library
+        .correct(&Command {
+            key: item.into(),
+            library: services.library.library_id.clone(),
+            media: item.into(),
+            revision: 0,
+            changes: vec![match value {
+                Some(value) => Change::Replace {
+                    claim,
+                    value: value.into(),
+                },
+                None => Change::Reject { claim },
+            }],
+        })
+        .unwrap();
+}
+
 /// State, used and reserved units, and finished items.
 fn outcome(job: &Job) -> (State, u64, u64, u64) {
     let done = job.analysis.unwrap();
@@ -378,6 +417,72 @@ fn disposable_neo4j_searches_for_neighbors_once() {
     assert_eq!(world.sent(), ["tavily Orsay", "tavily DMG-01"]);
     assert_eq!(world.findings("one"), ORSAY_FOUND);
     assert_eq!(world.findings("two").len(), 3);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_links_things_that_a_decision_holds() {
+    let world = World::new(&[("added", ORSAY), ("fixed", ORSAY), ("reviewed", ORSAY)]);
+    let services = world.services(Some("Synthetic"), answer);
+    let queue = open(&services, true);
+    // Without web search, each photo's finding has its own value.
+    world.switch(false);
+    world.start(&queue, "off", 20);
+    keep(&world, "reviewed");
+    correct(&services, &world, "added", "Orsay", Some("Orsay"));
+    correct(&services, &world, "fixed", "Orsay", Some("Louvre"));
+
+    // The place belongs to the thing that is shown, unless that is another one.
+    world.switch(true);
+    world.start(&queue, "on", 20);
+    assert_eq!(world.findings("added"), ORSAY_FOUND);
+    assert_eq!(world.findings("reviewed"), ORSAY_FOUND);
+    assert_eq!(world.findings("fixed"), ["depicts Louvre"]);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_keeps_a_label_apart_from_its_name() {
+    const LABEL: &str = "A DMG-01 handheld";
+    const NAMED: [&str; 3] = [
+        "Game Boy made_by Nintendo [tavily: Game Boy by Nintendo]",
+        "depicts DMG-01",
+        "depicts Game Boy [tavily: DMG-01 is the Game Boy]",
+    ];
+    let world = World::new(&[
+        ("fixed", LABEL),
+        ("removed", LABEL),
+        ("reviewed", LABEL),
+        ("unnamed", LABEL),
+    ]);
+    let services = world.services(Some("Synthetic"), answer);
+    let queue = open(&services, true);
+    world.switch(false);
+    world.start(&queue, "off", 20);
+    keep(&world, "reviewed");
+    correct(&services, &world, "fixed", "DMG-01", Some("DMG-07"));
+    correct(&services, &world, "removed", "DMG-01", None);
+
+    // A label that a review keeps can gain its name. One that the owner
+    // corrected or removed can't.
+    world.switch(true);
+    world.start(&queue, "on", 20);
+    assert_eq!(world.findings("unnamed"), NAMED);
+    assert_eq!(world.findings("reviewed"), NAMED);
+    assert_eq!(world.findings("fixed"), ["depicts DMG-07"]);
+    assert_eq!(world.findings("removed"), ["depicts DMG-01"]);
+
+    // Removing a wrong name leaves the label.
+    correct(&services, &world, "unnamed", "Game Boy", None);
+    let shown = || {
+        world.fixture.query(
+            "MATCH (c:AGRClaim {media_id: 'unnamed', effective: true})-[:AGR_CLAIM_VALUE]->(v)
+             WHERE NOT coalesce(c.rejected, false) RETURN v.text",
+        )
+    };
+    assert_eq!(shown(), [[json!("DMG-01")]]);
+    world.start(&queue, "again", 20);
+    assert_eq!(shown(), [[json!("DMG-01")]]);
 }
 
 #[test]

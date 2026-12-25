@@ -201,13 +201,23 @@ fn disposable_neo4j_web_links_follow_their_subject() {
         0,
     );
     assert_eq!(effective(&fixture, "m-place"), Some(true));
+    // So does a separate occurrence, which is the same thing under its own value.
+    correct(
+        Change::Separate {
+            claim: "m-thing".into(),
+            entity: "orsay".into(),
+        },
+        "separate",
+        1,
+    );
+    assert_eq!(effective(&fixture, "m-place"), Some(true));
     correct(
         Change::Replace {
-            claim: "m-thing".into(),
+            claim: "correction:separate:0".into(),
             value: "Louvre".into(),
         },
         "replace",
-        1,
+        2,
     );
     assert_eq!(effective(&fixture, "m-place"), Some(false));
     assert_eq!(effective(&fixture, "n-place"), Some(true));

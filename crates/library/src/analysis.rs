@@ -1049,7 +1049,7 @@ fn publish_findings(
         args.clone(),
     )?;
     let item = args["item"].as_str().unwrap_or_default().to_owned();
-    web::retire_links(tx, &[&item])?;
+    web::retire_links(tx, &[&item], None)?;
     tx.run(
         "MATCH (j:AGRJob {id: $job}), (w:AGRAnalysisWork {job_id: $job, item: $item}), (m:AGRMedia {id: $item})
          SET w.state = 'done', w.receipt = $receipt, m.analyzed_description_id = $description,
@@ -1091,7 +1091,7 @@ pub(super) fn invalidate(tx: &Transaction<'_>, media: &str) -> Result<(), Failur
         json!({"media": media}),
     )?;
     let items: Vec<_> = rows.iter().filter_map(|row| row[0].as_str()).collect();
-    web::retire_links(tx, &items)
+    web::retire_links(tx, &items, None)
 }
 
 /// Transfer matching frozen work to the canonical photo while fencing its old lease.
