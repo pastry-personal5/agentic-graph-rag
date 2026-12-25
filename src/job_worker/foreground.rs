@@ -35,12 +35,16 @@ impl Service {
         if self.settle_update_stop(&open.library).is_err() {
             return;
         }
-        if let Ok(Some(job)) = open.queue.store().job(id) {
-            self.send(Update::Notice {
-                epoch,
-                notice: Notice::Changed(Box::new(job)),
-                hidden_from_history: false,
-            });
+        let mut next = Some(id.to_owned());
+        while let Some(id) = next.take() {
+            if let Ok(Some(job)) = open.queue.store().job(&id) {
+                next = job.follow_up();
+                self.send(Update::Notice {
+                    epoch,
+                    notice: Notice::Changed(Box::new(job)),
+                    hidden_from_history: false,
+                });
+            }
         }
     }
 

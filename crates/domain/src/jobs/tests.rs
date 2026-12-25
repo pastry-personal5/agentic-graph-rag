@@ -79,6 +79,16 @@ impl JobStore for &Memory {
             .find(|job| job.id == id)
             .ok_or(StoreError::Rejected)?;
         job.apply(generation, event, ends, now)?;
+        // A real store adds the follow-up in the commit that marks a run done.
+        let limit = job.payload.follow_up();
+        if let (Event::Finish, Some(limit)) = (event, limit) {
+            job.follow_up_items = Some(1);
+            let mut request = request(&follow_up_id(&job.id));
+            request.limit = limit;
+            let job = job.clone();
+            jobs.push(Job::new(request, ends, now));
+            return Ok(job);
+        }
         let job = job.clone();
         drop(jobs);
         if *event == Event::Resume && self.slow.load(Ordering::Relaxed) {
@@ -216,6 +226,37 @@ fn open<'a>(store: &'a Memory, script: &'a Script<'a>, app_closed: bool) -> Queu
 fn state(store: &Memory, id: &str) -> (State, Option<Reason>) {
     let job = (&store).job(id).unwrap().unwrap();
     (job.state, job.reason)
+}
+
+#[test]
+fn a_finished_run_also_announces_its_follow_up() {
+    let store = Memory::default();
+    let script = Script::new(&store, []);
+    let (notices, changed) = mpsc::channel();
+    let queue = JobQueue::open(
+        &store,
+        &script,
+        true,
+        Box::new(move |notice| {
+            if let Notice::Changed(job) = notice {
+                notices.send((job.id, job.state)).unwrap();
+            }
+        }),
+    )
+    .unwrap();
+    let mut first = request("first");
+    first.payload = first.payload.with_follow_up(Some(7));
+    queue.start(&first).unwrap();
+    assert!(queue.run_next().unwrap());
+    assert_eq!(
+        changed.try_iter().collect::<Vec<_>>(),
+        [
+            ("first".to_owned(), State::Queued),
+            ("first".to_owned(), State::Running),
+            ("first".to_owned(), State::Done),
+            ("first-follow-up".to_owned(), State::Queued),
+        ]
+    );
 }
 
 #[test]
@@ -517,6 +558,7 @@ fn a_source_problem_blocks_resume_until_the_source_opens() {
         selection: request.payload.export().unwrap().clone(),
         reimport: true,
         look_up_capture_places: false,
+        follow_up: None,
     };
     queue.start(&request).unwrap();
     queue.run_next().unwrap();
@@ -537,6 +579,7 @@ fn a_source_problem_blocks_resume_until_the_source_opens() {
             selection: other.clone(),
             reimport: true,
             look_up_capture_places: false,
+            follow_up: None,
         }
     );
     script.ready.store(true, Ordering::Relaxed);
@@ -647,6 +690,7 @@ fn import_and_update_share_queue_but_keep_separate_history_and_problems() {
         payload: Payload::Update {
             account_id: "account".into(),
             start_item: "item".into(),
+            follow_up: None,
         },
         limit: crate::ai::DEFAULT_CALL_LIMIT,
     };
@@ -687,6 +731,7 @@ fn update_run_reasons_round_trip_and_settle_by_kind_of_failure() {
             payload: Payload::Update {
                 account_id: "account".into(),
                 start_item: "item".into(),
+                follow_up: None,
             },
             ..request("update")
         };

@@ -271,7 +271,13 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
         self.current().run = None;
         let settled = result?;
         if let Some(job) = settled {
+            let added = job.follow_up();
             (self.notify)(Notice::Changed(Box::new(job)));
+            if let Some(added) = added
+                && let Some(job) = self.store.job(&added)?
+            {
+                (self.notify)(Notice::Changed(Box::new(job)));
+            }
         }
         self.publish()?;
         Ok(true)

@@ -72,6 +72,7 @@ pub(super) fn recovers_when_desktop_worker_closes(
         payload: Payload::Update {
             account_id: "a".into(),
             start_item: "saved-on-second-account-page".into(),
+            follow_up: Some(7),
         },
         limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
     };
@@ -107,6 +108,7 @@ pub(super) fn recovers_when_desktop_worker_closes(
             payload: Payload::Update {
                 account_id: "worker-incomplete".into(),
                 start_item: "never-read".into(),
+                follow_up: None,
             },
             limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         },
@@ -248,9 +250,7 @@ pub(super) fn recovers_when_desktop_worker_closes(
         route: 1,
     };
     waiting.finish(Ok(Reply::Item(source.clone())));
-    for expected in [
-        "verify", "read", "download", "verify", "verify", "end", "verify",
-    ] {
+    for expected in ["verify", "read", "download", "verify", "verify", "end"] {
         let call = viewer.recv_timeout(timeout).unwrap();
         let (actual, response) = match &call.operation {
             Operation::Verify(item) if item == &source => ("verify", Reply::Item(source.clone())),
@@ -268,6 +268,20 @@ pub(super) fn recovers_when_desktop_worker_closes(
         assert_eq!(actual, expected);
         call.finish(Ok(response));
     }
+    // This worker has no AI, so save the description of this run here. Nothing
+    // else wakes the queue after the update adds its Analyze job.
+    fixture.query(&format!(
+        "MATCH (:AGRCopy {{account_id: 'a'}})-[:AGR_COPY_OF]->(m:AGRMedia {{kind: 'photo'}})
+         WHERE NOT coalesce(m.historical, false) WITH m ORDER BY m.id LIMIT 1
+         SET m.current_description_id = '{0}|item|photo_description'
+         CREATE (:AGRTask {{key: '{0}|item|photo_description', job_id: '{0}', item: m.id,
+             category: 'photo_description', state: 'done', attempts: 1}}),
+             (:AGRGeneratedText {{id: '{0}|item|photo_description', text: 'A lake.'}})-[:AGR_TEXT_OF]->(m)",
+        request.id
+    ));
+    let last = viewer.recv_timeout(timeout).unwrap();
+    assert!(matches!(&last.operation, Operation::Verify(item) if item == &source));
+    last.finish(Ok(Reply::Item(source.clone())));
     let done = std::cell::Cell::new(false);
     let idle = std::cell::Cell::new(false);
     let import_problem_retained = std::cell::Cell::new(false);
@@ -297,6 +311,12 @@ pub(super) fn recovers_when_desktop_worker_closes(
             .iter()
             .all(|job| job.id != request.id)
     );
+    let added = agr_domain::jobs::follow_up_id(&request.id);
+    let deadline = Instant::now() + timeout;
+    while jobs.job(&added).unwrap().unwrap().state == State::Queued {
+        assert!(Instant::now() < deadline, "the added job never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(
         fixture.query("MATCH (:AGRJob {id: 'worker-update'}) RETURN count(*)"),
         [[json!(0)]]

@@ -496,6 +496,8 @@ impl Service {
                     }
                     self.publish_update(epoch, &id);
                     self.with_queue(Command::RefreshPlaceJobs);
+                    // The update may have added an Analyze job.
+                    let _ = self.wake.try_send(());
                 }
                 Command::UpdateChanged { epoch, id } => self.publish_update(epoch, &id),
                 Command::Upgrade(backup) => self.upgrade(&backup),
