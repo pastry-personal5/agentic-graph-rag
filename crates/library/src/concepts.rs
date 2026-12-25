@@ -1,5 +1,7 @@
 //! The saved concept of each label.
 
+pub(super) mod job;
+
 use crate::{
     Failure, Fault, Writable, browse::Browse, corrections::Problem, interrupt, neo4j::Transaction,
     writes,
@@ -9,30 +11,32 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, time::Instant};
 
 impl Browse {
-    /// The concept of each placed label. A label whose concept left the list
-    /// counts as unplaced.
+    /// The concept of each placed label.
     #[cfg_attr(not(test), expect(dead_code, reason = "the theme list reads it next"))]
     pub(super) fn placements(
         &self,
         deadline: Instant,
     ) -> Result<HashMap<String, Placement>, Failure> {
-        let rows = self.query_until(
-            "MATCH (p:AGRConceptLabel) RETURN [p.label, p.concept, p.origin = 'owner'] AS result",
-            json!({}),
-            deadline,
-        )?;
-        let mut placements = HashMap::with_capacity(rows.len());
-        for row in rows.iter().map(|row| &row[0]) {
-            let label = row[0].as_str().ok_or(Failure::Protocol)?;
-            let concept = match row[1].as_str().map(placeable) {
-                Some(None) => continue,
-                concept => concept.flatten(),
-            };
-            let owner = row[2].as_bool().ok_or(Failure::Protocol)?;
-            placements.insert(label.to_owned(), Placement { concept, owner });
-        }
-        Ok(placements)
+        read_placements(&self.query_until(PLACEMENTS, json!({}), deadline)?)
     }
+}
+
+const PLACEMENTS: &str =
+    "MATCH (p:AGRConceptLabel) RETURN [p.label, p.concept, p.origin = 'owner'] AS result";
+
+/// Rows of `PLACEMENTS`. A label whose concept left the list is unplaced.
+fn read_placements(rows: &[Vec<Value>]) -> Result<HashMap<String, Placement>, Failure> {
+    let mut placements = HashMap::with_capacity(rows.len());
+    for row in rows.iter().map(|row| &row[0]) {
+        let label = row[0].as_str().ok_or(Failure::Protocol)?;
+        let concept = match row[1].as_str().map(placeable) {
+            Some(None) => continue,
+            concept => concept.flatten(),
+        };
+        let owner = row[2].as_bool().ok_or(Failure::Protocol)?;
+        placements.insert(label.to_owned(), Placement { concept, owner });
+    }
+    Ok(placements)
 }
 
 /// The ID of a listed concept that can hold labels.
@@ -130,15 +134,19 @@ pub(super) fn labels(tx: &Transaction<'_>, media: &str) -> Result<Vec<Value>, Fa
 
 /// Delete the placements and queued work of labels that no finding has now.
 pub(super) fn forget(tx: &Transaction<'_>, labels: &[Value]) -> Result<(), Failure> {
-    for node in [
-        "(n:AGRConceptLabel {label: label})",
-        "(n:AGRConceptWork {label: label}) WHERE n.job_id IS NOT NULL",
+    for (node, settle) in [
+        ("(n:AGRConceptLabel {label: label})", ""),
+        (
+            "(n:AGRConceptWork {label: label}) WHERE n.job_id IS NOT NULL",
+            "OPTIONAL MATCH (j:AGRJob {id: n.job_id})
+             SET j.analysis_skipped = coalesce(j.analysis_skipped, 0) + 1",
+        ),
     ] {
         tx.run(
             &format!(
                 "UNWIND $labels AS label
                  WITH label WHERE NOT EXISTS {{ MATCH (:AGRClaimValue {{label: label}}) }}
-                 MATCH {node} DELETE n"
+                 MATCH {node} {settle} DELETE n"
             ),
             json!({"labels": labels}),
         )?;

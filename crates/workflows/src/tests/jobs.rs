@@ -169,6 +169,7 @@ impl agr_domain::update::ViewerSource for PhotoViewer {
 
 mod accounting;
 mod analysis;
+mod concepts;
 mod describe;
 mod history;
 mod places;

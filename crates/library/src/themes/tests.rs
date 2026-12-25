@@ -406,16 +406,15 @@ fn disposable_neo4j_measures_themes() {
     // One worker serves both, so a page can wait for a whole theme read.
     timed("Browse page alone", 5, || db.page(None, None).unwrap());
 
-    let request = Request::default();
     timed("list statement alone", 5, || {
         let deadline = Instant::now() + DEADLINE;
-        db.query_until(&list_statement(None), params(&request), deadline)
+        db.query_until(&list_statement(None), params(None, Kind::All), deadline)
             .unwrap()
             .len()
     });
     let listed = db.query_until(
         &list_statement(None),
-        params(&request),
+        params(None, Kind::All),
         Instant::now() + DEADLINE,
     );
     let listed = listed.unwrap();
@@ -425,7 +424,7 @@ fn disposable_neo4j_measures_themes() {
         listed.len(),
         bytes(&listed)
     );
-    let mut args = params(&request);
+    let mut args = params(None, Kind::All);
     args["labels"] = json!(all.themes[0].labels);
     let found = db.query_until(
         &items_statement(None),
@@ -433,6 +432,11 @@ fn disposable_neo4j_measures_themes() {
         Instant::now() + DEADLINE,
     );
     eprintln!("items response: {} bytes", bytes(&found.unwrap()));
-    plan(&fixture, "list", &list_statement(None), params(&request));
+    plan(
+        &fixture,
+        "list",
+        &list_statement(None),
+        params(None, Kind::All),
+    );
     plan(&fixture, "items", &items_statement(None), args);
 }

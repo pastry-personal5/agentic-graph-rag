@@ -3,6 +3,7 @@
 
 pub mod analyze;
 pub mod ask;
+pub mod concepts;
 pub mod describe;
 pub mod import;
 mod index;

@@ -9,7 +9,7 @@ use agr_domain::{
         self, Backend, Effort, Grants, Kind, Preferences, Profile, ProfileSnapshots, Shape, Task,
         Unknown,
     },
-    evidence,
+    concepts, evidence,
     exchanges::{Context, Sink},
     import::Digest,
     jobs::{
@@ -164,6 +164,16 @@ impl ProfileSnapshots for Service {
         self.qualified(Task::ReviewTriples)
             .map(|profile| profile.kind.spec().metered)
     }
+
+    fn concepts_snapshot(&self) -> Option<String> {
+        self.qualified(Task::PlaceConcepts)
+            .map(|profile| encode(&profile))
+    }
+
+    fn concepts_metered(&self) -> Option<bool> {
+        self.qualified(Task::PlaceConcepts)
+            .map(|profile| profile.kind.spec().metered)
+    }
 }
 
 /// Normalize an encoded photo to a container the connector accepts.
@@ -255,10 +265,17 @@ impl RunProvider<'_> {
     fn context(&self, lease: &Lease, attempt: Option<&str>) -> Context {
         Context {
             library: self.library.into(),
-            // Removing a nearby item closes every run that sent its text. The
-            // review goes on without it, so each attempt is its own run.
+            // Removing an item closes every run that sent its text. A review or
+            // batch goes on without it, so each attempt is its own run.
             run: match attempt {
-                Some(attempt) if lease.task.category == Task::ReviewTriples => attempt.into(),
+                Some(attempt)
+                    if matches!(
+                        lease.task.category,
+                        Task::ReviewTriples | Task::PlaceConcepts
+                    ) =>
+                {
+                    attempt.into()
+                }
                 _ => lease.task.key(),
             },
             attempt: attempt.map(str::to_owned),
@@ -301,6 +318,9 @@ impl Provider for RunProvider<'_> {
                 .iter()
                 .map(|input| input.media.clone())
                 .collect();
+        }
+        if let Call::Concepts { media, .. } = call {
+            context.media = media.clone();
         }
         self.service.send(&context, call, self.cancel)
     }
@@ -386,6 +406,55 @@ impl Service {
                     "backend": profile.kind.code(), "model": answer.effective_model.as_ref().unwrap_or(&profile.model),
                     "provider_version": provider_version, "connector_version": crate::CONNECTOR_VERSION}).to_string())
             });
+        }
+        if let Call::Concepts {
+            profile,
+            prompt,
+            numbers,
+            media,
+            ..
+        } = call
+        {
+            let Some(Shape::Text { schema }) = profile.task.shape(profile.kind) else {
+                return (Reply::UnsentPermanent, None);
+            };
+            let mut request = Request::text(prompt);
+            request.options = ai_backends::task_options(
+                &backend(profile),
+                &profile.model,
+                effective_effort(profile),
+                profile.task,
+            );
+            if schema {
+                request.output = OutputMode::JsonSchema(concepts::schema());
+            }
+            // The library checks the reply, so it can ask for a repair.
+            return self.request(
+                host,
+                profile,
+                request,
+                cancel,
+                300,
+                (context, call),
+                |answer| {
+                    let reply = if schema {
+                        answer
+                            .structured
+                            .map(|value| value.to_string())
+                            .unwrap_or_default()
+                    } else {
+                        answer.text
+                    };
+                    let reply = if reply.len() <= evidence::MAX_REPLY_BYTES {
+                        &reply
+                    } else {
+                        ""
+                    };
+                    Reply::Answer(
+                        json!({"reply": reply, "numbers": numbers, "media": media}).to_string(),
+                    )
+                },
+            );
         }
         if let Call::Frame {
             profile,

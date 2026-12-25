@@ -6,6 +6,7 @@ pub const ENABLED_TASKS: &[Task] = &[
     Task::VideoDescription,
     Task::BuildTriples,
     Task::ReviewTriples,
+    Task::PlaceConcepts,
     Task::Answer,
 ];
 
@@ -104,6 +105,8 @@ pub enum Task {
     VideoDescription,
     BuildTriples,
     ReviewTriples,
+    /// Places the labels of findings in the fixed concept list.
+    PlaceConcepts,
     Answer,
 }
 
@@ -122,11 +125,12 @@ pub enum Shape {
 }
 
 impl Task {
-    pub const ALL: [Task; 5] = [
+    pub const ALL: [Task; 6] = [
         Task::PhotoDescription,
         Task::VideoDescription,
         Task::BuildTriples,
         Task::ReviewTriples,
+        Task::PlaceConcepts,
         Task::Answer,
     ];
 
@@ -138,6 +142,7 @@ impl Task {
             Task::VideoDescription => "video_description",
             Task::BuildTriples => "build_triples",
             Task::ReviewTriples => "review_triples",
+            Task::PlaceConcepts => "place_concepts",
             Task::Answer => "answer",
         }
     }
@@ -177,7 +182,7 @@ impl Task {
                 // oMLX image requests use locally validated text.
                 schema: schema && kind != Kind::Omlx,
             }),
-            Task::BuildTriples => Some(Shape::Text { schema }),
+            Task::BuildTriples | Task::PlaceConcepts => Some(Shape::Text { schema }),
             Task::Answer => Some(Shape::Text { schema: false }),
         }
     }

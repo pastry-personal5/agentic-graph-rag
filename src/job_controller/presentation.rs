@@ -47,7 +47,8 @@ pub(super) fn view_row(view: &View) -> Value {
         | Payload::Analyze { .. }
         | Payload::Index { .. }
         | Payload::Remove { .. }
-        | Payload::Review { .. } => None,
+        | Payload::Review { .. }
+        | Payload::Concepts { .. } => None,
     };
     json!({
         "id": job.id, "generation": job.generation, "account": job.account.address,

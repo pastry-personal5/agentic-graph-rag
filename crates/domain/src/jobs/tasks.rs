@@ -274,6 +274,17 @@ pub enum Call {
         signature: String,
         provider_version: Option<String>,
     },
+    /// One batch of labels to place in concepts.
+    Concepts {
+        profile: Profile,
+        prompt: String,
+        /// The label numbers that the reply must place.
+        numbers: Vec<usize>,
+        /// Every item whose label or text the prompt holds.
+        media: Vec<String>,
+        repair: bool,
+        provider_version: Option<String>,
+    },
     /// Always metered, even when the service is free.
     Search {
         source: Source,
@@ -289,6 +300,7 @@ impl Call {
             | Self::Photo { profile, .. }
             | Self::Frame { profile, .. }
             | Self::Review { profile, .. }
+            | Self::Concepts { profile, .. }
             | Self::Analysis { profile, .. } => profile.kind.spec().metered,
             Self::Search { .. } => true,
         }

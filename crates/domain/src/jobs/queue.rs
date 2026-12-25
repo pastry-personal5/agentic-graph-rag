@@ -243,7 +243,11 @@ impl<S: JobStore, R: JobRunner> JobQueue<S, R> {
                 drop(current);
                 if matches!(
                     phase,
-                    Phase::Describing | Phase::Analyzing | Phase::Indexing | Phase::Removing
+                    Phase::Describing
+                        | Phase::Analyzing
+                        | Phase::Indexing
+                        | Phase::Removing
+                        | Phase::Organizing
                 ) && let Ok(Some(saved)) = self.store.job(&job.id)
                 {
                     let counts = (saved.calls, saved.analysis);

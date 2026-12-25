@@ -484,8 +484,8 @@ pub fn task_options(
     if uses_local_ollama(backend, task) {
         // Ollama counts thinking tokens against the prediction limit.
         let prediction_limit = match (task, backend.think) {
-            (Task::BuildTriples, true) => 4096,
-            (Task::BuildTriples, false) => 2048,
+            (Task::BuildTriples | Task::PlaceConcepts, true) => 4096,
+            (Task::BuildTriples | Task::PlaceConcepts, false) => 2048,
             // A review answers every finding with a reason.
             (Task::ReviewTriples, true) => 8192,
             (Task::ReviewTriples, false) => 4096,
@@ -493,7 +493,10 @@ pub fn task_options(
             (_, false) => 1024,
         };
         let mut options = OllamaLocalOptions::new(
-            if matches!(task, Task::BuildTriples | Task::ReviewTriples) {
+            if matches!(
+                task,
+                Task::BuildTriples | Task::ReviewTriples | Task::PlaceConcepts
+            ) {
                 16384
             } else {
                 4096

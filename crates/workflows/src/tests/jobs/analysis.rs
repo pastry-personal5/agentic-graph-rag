@@ -48,6 +48,7 @@ pub(super) fn configured_analysis(
         Task::BuildTriples,
         Task::PhotoDescription,
         Task::ReviewTriples,
+        Task::PlaceConcepts,
     ] {
         preferences.assign(task, &backend.id);
         preferences.set_model(

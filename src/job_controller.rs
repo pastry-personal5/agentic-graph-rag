@@ -1961,7 +1961,7 @@ impl ffi::JobController {
                     }
                 }
                 // Removal jobs have no history list of their own.
-                if kind == Kind::Remove {
+                if matches!(kind, Kind::Remove | Kind::Concepts) {
                     return;
                 }
                 if kind == Kind::Review {
@@ -1982,7 +1982,7 @@ impl ffi::JobController {
                             state.more_index_history = rows.len() == HISTORY_PAGE;
                             &mut state.index_history
                         }
-                        Kind::Analyze | Kind::Remove | Kind::Review => {
+                        Kind::Analyze | Kind::Remove | Kind::Review | Kind::Concepts => {
                             state.more_analysis_history = rows.len() == HISTORY_PAGE;
                             &mut state.analysis_history
                         }
@@ -2002,7 +2002,9 @@ impl ffi::JobController {
                     Kind::Import => self.history_changed(),
                     Kind::Update => self.update_history_changed(),
                     Kind::Index => self.index_history_changed(),
-                    Kind::Analyze | Kind::Remove | Kind::Review => self.analysis_history_changed(),
+                    Kind::Analyze | Kind::Remove | Kind::Review | Kind::Concepts => {
+                        self.analysis_history_changed()
+                    }
                 }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
@@ -2507,14 +2509,16 @@ impl ffi::JobController {
                         self.as_mut().opened_update_changed();
                     }
                 }
-                if !hidden_from_history && kind != Kind::Remove {
+                if !hidden_from_history && !matches!(kind, Kind::Remove | Kind::Concepts) {
                     let mut state = self.as_mut().rust_mut();
                     let rows = match kind {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
                         Kind::Index => &mut state.index_history,
                         Kind::Review => &mut state.review.history,
-                        Kind::Analyze | Kind::Remove => &mut state.analysis_history,
+                        Kind::Analyze | Kind::Remove | Kind::Concepts => {
+                            &mut state.analysis_history
+                        }
                     };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
@@ -2533,7 +2537,9 @@ impl ffi::JobController {
                             self.as_mut().review_history_changed();
                             self.as_mut().review_job_changed(&job);
                         }
-                        Kind::Analyze | Kind::Remove => self.as_mut().analysis_history_changed(),
+                        Kind::Analyze | Kind::Remove | Kind::Concepts => {
+                            self.as_mut().analysis_history_changed()
+                        }
                     }
                 }
                 if kind == Kind::Analyze && job.state == State::Done {

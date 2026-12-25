@@ -34,6 +34,7 @@ mod web;
 mod writable;
 mod writes;
 
+pub use concepts::job::Batch as ConceptBatch;
 pub use describe::{PlannedFrame, VideoWork};
 pub use imports::item::{ImportItem, Step, TextOrigin};
 pub use imports::{

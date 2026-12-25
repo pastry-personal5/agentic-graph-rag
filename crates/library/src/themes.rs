@@ -5,7 +5,9 @@ use crate::{
     analysis::{DESCRIBED, SCOPE, WAITING},
     browse::{Browse, visible},
 };
-use agr_domain::themes::{Continuation, Items, List, Page, Request, Spelling, Theme, group, rank};
+use agr_domain::themes::{
+    Continuation, Items, Kind, List, Page, Request, Spelling, Theme, group, rank,
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -17,13 +19,18 @@ use std::{
 /// for a list of 100,000 items and 1.25 seconds for the items of a theme.
 const DEADLINE: Duration = Duration::from_secs(10);
 /// A list returns every label and a theme every item ID, in one response.
-const RESPONSE_LIMIT: usize = 64 * 1024 * 1024;
+pub(super) const RESPONSE_LIMIT: usize = 64 * 1024 * 1024;
 /// Rows projected in one statement, whose response has the usual limit.
 const ROWS: usize = 480;
 
+/// Whether the finding `c` with the value `v` of the item `m` can name a theme.
+pub(super) const FINDING: &str =
+    "NOT coalesce(c.rejected, false) AND $findings[c.predicate] = v.kind
+    AND m.kind IN ['photo', 'video']";
+
 /// The findings `$findings` of items that the view shows, as `m`,
 /// `spelling` and `label`.
-fn members(account: Option<&str>) -> String {
+pub(super) fn members(account: Option<&str>) -> String {
     // An item stays current while any copy is, so one account tests its copy.
     let shown = if account.is_some() {
         format!(
@@ -35,8 +42,7 @@ fn members(account: Option<&str>) -> String {
     };
     format!(
         "MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-         WHERE NOT coalesce(c.rejected, false) AND $findings[c.predicate] = v.kind
-           AND m.kind IN ['photo', 'video'] AND {shown}
+         WHERE {FINDING} AND {shown}
          WITH m, coalesce(v.owner_name, v.text) AS spelling, v.label AS label"
     )
 }
@@ -68,9 +74,9 @@ fn items_statement(account: Option<&str>) -> String {
     )
 }
 
-fn params(request: &Request) -> Value {
-    let findings: HashMap<_, _> = request.kind.findings().iter().copied().collect();
-    json!({"account": request.account, "findings": findings})
+pub(super) fn params(account: Option<&str>, kind: Kind) -> Value {
+    let findings: HashMap<_, _> = kind.findings().iter().copied().collect();
+    json!({"account": account, "findings": findings})
 }
 
 impl Browse {
@@ -86,7 +92,11 @@ impl Browse {
             .take_if(|id| !accounts.iter().any(|account| account.id == *id));
         let account = request.account.as_deref();
 
-        let found = self.query_until(&list_statement(account), params(&request), deadline)?;
+        let found = self.query_until(
+            &list_statement(account),
+            params(account, request.kind),
+            deadline,
+        )?;
         let spellings = found
             .iter()
             .map(|row| {
@@ -152,7 +162,7 @@ impl Browse {
         if !self.is_current(list)? {
             return Ok(None);
         }
-        let mut params = params(&list.request);
+        let mut params = params(list.request.account.as_deref(), list.request.kind);
         params["labels"] = json!(theme.labels);
         let found = self.query_until(
             &items_statement(list.request.account.as_deref()),
@@ -222,7 +232,7 @@ impl Browse {
             .enumerate()
             .flat_map(|(at, theme)| theme.labels.iter().map(move |label| (label.as_str(), at)))
             .collect();
-        let mut params = params(request);
+        let mut params = params(request.account.as_deref(), request.kind);
         params["keys"] = json!(keys);
         let found = self.query_until(
             &count_statement(request.account.as_deref()),

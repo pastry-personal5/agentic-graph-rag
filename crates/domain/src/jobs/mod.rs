@@ -206,6 +206,7 @@ pub enum Kind {
     Index,
     Remove,
     Review,
+    Concepts,
 }
 
 impl Kind {
@@ -217,6 +218,7 @@ impl Kind {
             Self::Index => "index",
             Self::Remove => "remove",
             Self::Review => "review",
+            Self::Concepts => "concepts",
         }
     }
 }
@@ -252,6 +254,14 @@ pub enum Payload {
         scope: ReviewScope,
         /// What setup showed the owner.
         estimated_items: u64,
+        estimated_calls: u64,
+    },
+    /// Place labels in concepts.
+    Concepts {
+        /// Also labels that an earlier job placed.
+        all: bool,
+        /// What setup showed the owner.
+        estimated_labels: u64,
         estimated_calls: u64,
     },
 }
@@ -311,6 +321,7 @@ impl Payload {
             Self::Index { .. } => Kind::Index,
             Self::Remove { .. } => Kind::Remove,
             Self::Review { .. } => Kind::Review,
+            Self::Concepts { .. } => Kind::Concepts,
         }
     }
 
@@ -321,7 +332,8 @@ impl Payload {
             | Self::Analyze { .. }
             | Self::Index { .. }
             | Self::Remove { .. }
-            | Self::Review { .. } => None,
+            | Self::Review { .. }
+            | Self::Concepts { .. } => None,
         }
     }
 }
@@ -620,6 +632,7 @@ pub enum Phase {
     Indexing,
     Removing,
     Reviewing,
+    Organizing,
 }
 
 impl Phase {
@@ -634,6 +647,7 @@ impl Phase {
             Self::Indexing => "indexing",
             Self::Removing => "removing",
             Self::Reviewing => "reviewing",
+            Self::Organizing => "organizing",
         }
     }
 }

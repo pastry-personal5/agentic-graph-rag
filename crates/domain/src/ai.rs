@@ -27,6 +27,10 @@ pub trait ProfileSnapshots: Send + Sync {
     fn review_snapshot(&self) -> Option<String>;
     /// Whether the qualified Review backend is metered.
     fn review_metered(&self) -> Option<bool>;
+    /// The encoded profile that places labels in concepts, if one is qualified.
+    fn concepts_snapshot(&self) -> Option<String>;
+    /// Whether the qualified backend for concepts is metered.
+    fn concepts_metered(&self) -> Option<bool>;
 }
 
 #[cfg(test)]
@@ -370,7 +374,7 @@ mod tests {
 
     #[test]
     fn declares_one_shape_per_task_and_type() {
-        assert_eq!(Task::ALL.len(), 5);
+        assert_eq!(Task::ALL.len(), 6);
         for kind in Kind::ALL {
             assert_eq!(
                 Task::VideoDescription.shape(kind),

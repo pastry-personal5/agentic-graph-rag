@@ -85,6 +85,11 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 estimated_items: row[41].as_u64()?,
                 estimated_calls: row.get(52)?.as_u64()?,
             },
+            "concepts" => Payload::Concepts {
+                all: row[36].as_bool()?,
+                estimated_labels: row[41].as_u64()?,
+                estimated_calls: row.get(52)?.as_u64()?,
+            },
             "remove" => Payload::Remove {
                 summary: text(42)?,
                 media_ids: vec![],
@@ -151,6 +156,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                     ..
                 } | Payload::Index { account_id: None }
                     | Payload::Remove { .. }
+                    | Payload::Concepts { .. }
                     | Payload::Review {
                         scope: ReviewScope::Selected(_)
                             | ReviewScope::Filter {
@@ -259,6 +265,18 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
         )?;
     }
     super::review::create(transaction, job)?;
+    if let Payload::Concepts {
+        all,
+        estimated_labels,
+        estimated_calls,
+    } = &job.payload
+    {
+        transaction.run(
+            "MATCH (j:AGRJob {id: $id})
+             SET j.analysis_all = $all, j.analysis_estimate = $labels, j.review_calls = $calls",
+            json!({"id": job.id, "all": all, "labels": estimated_labels, "calls": estimated_calls}),
+        )?;
+    }
     if let Payload::Index { account_id } = &job.payload {
         transaction.run(
             "MATCH (j:AGRJob {id:$id}) SET j.index_account = $account",
@@ -338,6 +356,7 @@ pub(super) fn properties(job: &Job) -> Value {
         Payload::Analyze { .. }
         | Payload::Index { .. }
         | Payload::Remove { .. }
+        | Payload::Concepts { .. }
         | Payload::Review { .. } => (None, None, None, None),
     };
     json!({
@@ -600,6 +619,9 @@ impl JobStore for Jobs {
         let review = (request.payload.kind() == Kind::Review)
             .then(|| photos.and_then(|service| service.review_snapshot()))
             .flatten();
+        let concepts = (request.payload.kind() == Kind::Concepts)
+            .then(|| photos.and_then(|service| service.concepts_snapshot()))
+            .flatten();
         let store = self.0.store();
         let transaction = store.lock(&self.0.library_id)?;
         if let Some(job) = load(&transaction, &request.id)? {
@@ -662,6 +684,12 @@ impl JobStore for Jobs {
                 json!({"id": job.id, "profile": profile}),
             )?;
         }
+        if let Some(profile) = concepts {
+            transaction.run(
+                "MATCH (j:AGRJob {id: $id}) SET j.concepts_profile = $profile",
+                json!({"id": job.id, "profile": profile}),
+            )?;
+        }
         Ok(self.commit(transaction, None, job)?)
     }
 
@@ -695,6 +723,9 @@ impl JobStore for Jobs {
                     "MATCH (r:AGRCorrectionMerge {job:$id}) DELETE r",
                     json!({"id":id}),
                 )?;
+            }
+            if job.payload.kind() == Kind::Concepts {
+                super::concepts::job::cancel(&transaction, id)?;
             }
             if job.payload.kind() == Kind::Index {
                 transaction.run(
@@ -764,6 +795,7 @@ impl JobStore for Jobs {
         super::analysis::freeze(&transaction, &mut job)?;
         super::review::freeze(&transaction, &mut job)?;
         super::similarity::freeze(&transaction, &mut job)?;
+        super::concepts::job::freeze(&store, &transaction, &mut job)?;
         save(&transaction, &job)?;
         let job = self.commit(transaction, Some(&before), job)?;
         Ok((job.state == State::Running).then_some(job))
