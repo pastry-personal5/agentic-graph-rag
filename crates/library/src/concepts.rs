@@ -3,12 +3,23 @@
 pub(super) mod job;
 
 use crate::{
-    Failure, Fault, Writable, browse::Browse, corrections::Problem, interrupt, neo4j::Transaction,
+    Failure, Fault, Writable,
+    browse::Browse,
+    corrections::Problem,
+    interrupt,
+    neo4j::Transaction,
+    themes::{DEADLINE, RESPONSE_LIMIT},
     writes,
 };
-use agr_domain::concepts::{self, Placement};
+use agr_domain::{
+    concepts::{self, Placement},
+    search::live::fold,
+};
 use serde_json::{Value, json};
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
 impl Browse {
     /// The concept of each placed label.
@@ -46,8 +57,9 @@ fn placeable(id: &str) -> Option<&'static str> {
 }
 
 impl Writable {
-    /// Save the owner's concept for these labels, or that none fits. Labels
-    /// that no finding has are skipped.
+    /// Save the owner's concept for these labels and the placed labels that are
+    /// other forms of them, or that none fits. Labels that no finding has are
+    /// skipped.
     pub fn place_label(
         &self,
         labels: &[String],
@@ -60,9 +72,20 @@ impl Writable {
         if concept.is_some_and(|id| placeable(id).is_none()) {
             return Err(Problem::Invalid("concept"));
         }
-        let args = json!({"labels": labels, "concept": concept});
         let store = self.store();
         let tx = store.lock(&self.library_id)?;
+        // A list of one account or kind shows only some forms. Those without a
+        // placement take this one in the next job.
+        let keys: HashSet<_> = labels.iter().map(|label| fold(label)).collect();
+        let mut labels = labels.to_vec();
+        let placed_labels = "MATCH (p:AGRConceptLabel) RETURN p.label";
+        for row in store.select_up_to(RESPONSE_LIMIT, placed_labels, json!({}), DEADLINE)? {
+            let label = row[0].as_str().ok_or(Failure::Protocol)?;
+            if keys.contains(&fold(label)) {
+                labels.push(label.to_owned());
+            }
+        }
+        let args = json!({"labels": labels, "concept": concept});
         // A repeated command finds its own result.
         if placed(&tx, &args)? {
             return Ok(());

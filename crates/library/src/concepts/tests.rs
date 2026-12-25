@@ -138,7 +138,8 @@ fn disposable_neo4j_saves_owner_placements() {
     assert_eq!(nothing, Err(Problem::Invalid("labels")));
     assert_eq!(placed(&db), both(Some("tree")));
 
-    library.place_label(&labels, None, start + 1).unwrap();
+    // One form of the word takes the other along.
+    library.place_label(&labels[..1], None, start + 1).unwrap();
     assert_eq!(placed(&db), both(None));
     assert_eq!(db.revision().unwrap(), start + 2);
 }
