@@ -2,52 +2,103 @@
 
 Status: Planned
 
-Persist follow-up intent with the parent and enroll a single ordinary child from committed results in the parent's final transaction. Reuse the queue, accounting and exact-item task contracts for Analyze and Review.
+Save the option with the first run, and create an ordinary Analyze or Review job in the transaction that marks that run **Done**. The library already records which run produced each result, so no new record of results is needed.
 
 [Overview](milestone-25-automatic-follow-up-jobs-overview.md) · [Execution plan](milestone-25-automatic-follow-up-jobs-execution-plan.md)
 
-## Contracts and ownership
+## Starting point
 
-| Owner | Proposed change |
+Checked against the code on 2026-12-26.
+
+| Fact | Consequence |
 | --- | --- |
-| `agr-domain` | Extend Import, Update and Analyze payloads with a typed optional follow-up and limit. Add an exact-result scope for Analyze and Review and parent provenance for child jobs. Validate allowed parent/child pairs and limits at request acceptance. |
-| `agr-library` | Extend `jobs.rs`, `imports.rs`, `updates.rs`, `analysis.rs` and task persistence with result provenance and transactional enrollment. |
-| `agr-workflows` | Reuse existing runners and exact-scope work planning. Wake queue scheduling after enrollment and recover pending notifications from durable state. |
-| `agr-desktop` | Extend Import, Update and Analyze setup, controller requests, progress and history. Reuse call-limit editors and job routing. |
+| A current description's ID is the key of the task that wrote it, `job\|item\|category`, for [photos and videos](../../crates/library/src/describe.rs). | The items an import or update described can be read from saved data. |
+| [Analyze publication](../../crates/library/src/analysis.rs) marks the work row `done` and sets `analysis_task` on the item to `job\|item\|build_triples`. | So can the items an analysis finished. |
+| Import and Update library reach **Done** through [`jobs::finish`](../../crates/library/src/jobs.rs). Analyze uses `finish_analysis`, which Review and Organize labels also call. | Two places call the new code, and it acts only when the run has a follow-up. |
+| All three completions already recover from a lost commit reply by reading the saved state. | A follow-up in the same transaction needs no recovery code of its own. |
+| `Jobs::add` takes the AI profile snapshot before its transaction. `jobs::finish` receives no AI service. | The callers must pass the child's snapshot. |
+| The queue claims its next job from the library after each run. An update runs outside the queue, and `UpdateEnded` refreshes the job list without waking the queue. | Import and Analyze need no wake-up. **Without a wake-up, a follow-up from Update library would sit in the queue** until something else woke it. |
+| `ReviewScope::Selected` saves rows with an exact analysis. Analyze has no exact scope. | Review reuses its scope. Analyze needs one extra condition. |
+| Update library has no start retry: a repeated request ID is refused. Resume uses the saved session and ignores the values in the bar. | The option is read from the saved session on resume. |
+| A finished import or update already shows **Go to Analyze** for its waiting items. | Hide it while a follow-up covers them, or the owner may start the same work twice. |
 
-Freeze the checkbox and limit with the parent request, including the existing unconfirmed-start retry behavior. A disabled option serializes as absent. Old jobs and update sessions without follow-up fields have no follow-up. Resolve the child's task assignment using the normal job profile policy and existing backend permissions. Parent and child counters remain independent. A missing child assignment uses the ordinary wait and resume UI.
+## Saved data
 
-## Committed result membership
+Add these optional properties to `AGRJob` and `AGRUpdateSession`. A missing value means no follow-up, so earlier jobs keep their behavior.
 
-Use durable task receipts or equivalent per-result provenance from the parent, with canonical media ID and exact committed description or analysis revision. Capture membership as part of successful publication, including results from earlier checkpoints of a resumed run.
-
-| Parent | Child | Membership |
+| Property | On | Meaning |
 | --- | --- | --- |
-| Import | Analyze | Items whose description pair was successfully published by this import. |
-| Foreground Update | Analyze | Items whose description pair was successfully published during this update session. |
-| Analyze | Review | Items whose analysis was successfully published by this analysis job. |
+| `follow_up_limit` | First run | The option is on, with this call limit. |
+| `follow_up_items` | First run | Items eligible when it reached **Done**. Zero means no job was added. Missing until then. |
+| `follow_up_of`, `follow_up_of_kind` | Follow-up | ID and kind of the first run. |
 
-A newly imported item without a description, unchanged observations without a new Describe result, failed tasks and prior unrelated results do not qualify. An already known item newly described by this parent can qualify. An item committed before Stop and subsequently resumed belongs to the same parent. A Done run with some item-level failures can still enroll its successful results.
+The follow-up's ID is the first run's ID plus `-follow-up`. The existing unique constraint on job IDs then rules out a second one, and each run can find the other without a lookup index. History deletion only hides a job, so these values survive it.
 
-Handle canonical merges using the existing task movement and M20 decision rules. Deduplicate canonical results with consistent revision lineage. At enrollment select only still-current eligible results. At the child's first run and each task start, recheck the recorded result revision and eligibility against the current library. Skip removed, superseded or already completed items with an appropriate result reason. Never substitute an unrelated current version or fall back to account-wide waiting items.
+No constraint, index or label is added. Keep `SCHEMA_VERSION` at 19.
 
-## Transactional enrollment
+## Types
 
-Extend the successful completion paths in `agr-library`. Import and foreground Update already use the shared `jobs::finish` operation in their final transaction, and Analyze has `finish_analysis`. Keep enrollment in the final durable transition for each feature.
+- Add `follow_up: Option<u32>`, the limit, to `Payload::Import`, `Payload::Update` and `Payload::Analyze`. The payload decides the kind of follow-up, so an invalid pair cannot be expressed. Validate the limit with `ai::call_limit`, as for **Call limit**.
+- Write it in `jobs::properties`, which all three starts share, and read it in `jobs::job`.
+- Add the eligible count and the origin to `Job` for the views.
+- Include the option in the import start binding only when it is on. A pending retry from an earlier version then keeps its binding. An Analyze retry already returns the saved payload.
 
-1. Verify the parent generation, successful completion preconditions and saved follow-up intent under the writer lock.
-2. Resolve the parent's current eligible committed results. When there are none, persist a skipped enrollment outcome.
-3. Allocate the child using the existing request identity and queue-order mechanism, with a unique enrollment key derived from the parent ID. Persist the exact scope or a durable reference to its result members without serializing an unbounded ID list into a UI request. Store the parent ID and kind, limit, initial counters and absent follow-up intent.
-4. Commit child creation, scope membership, enrollment outcome and parent Done together. If commit fails, both remain retryable. If the reply is lost, re-read the saved outcome and recover the same child identity.
+## Which items qualify
 
-Store an immutable terminal enrollment outcome even if visible history is later removed. Replaying completion cannot create a second job. A stale callback after Stop or Cancel fails the existing generation check. Maintain insertion at the back of the queue relative to other accepted work. Queue notifications are delivery hints and may be repeated. After commit, reload job state via the existing queue/controller path so a foreground Update can launch its enrolled Analyze job when the writer becomes available. On application restart queued children become stopped with the ordinary restart policy. Resume puts a stopped child at the front of the queue.
+| First run | Follow-up | Items |
+| --- | --- | --- |
+| Import, Update library | Analyze | The run's `done` description tasks whose key is still the item's `current_description_id`, and which wait for analysis. |
+| Analyze | Review | The run's `done` work rows whose task is still the item's `analysis_task`, and which are not reviewed. |
 
-## User interface
+Also apply the existing `SCOPE` and `DESCRIBED` rules, and `ANALYZED` for Review. Items without a new description, failed items and results of other runs don't match. Results saved before a Stop do, because a resumed run keeps its ID.
 
-Use the existing [follow-up GUI specification](../ux-gui.md#importing-and-updating-the-library). Place the optional checkbox below Call limit and reveal the follow-up limit and estimate only while enabled. Explain that a separate job receives the results of this run. Where parent output count is unknown, display an unknown estimate. Where known, calculate from estimated eligible items and minimum metered cost of the assigned child task, using the existing call-limit help and bounds.
+The existing `waiting_analysis` count is close but not exact: it also counts an item that a later run described again. Reach the item through its text, as that count does, because `current_description_id` has no index and a merge can move the text to another item. Put the exact condition in one constant and use it for the enrollment count and the Analyze work list. Leave the displayed count as it is.
 
-Show planned follow-up, enrollment outcome and linked job after completion, including the reason for an empty enrollment. Show origin in the child's setup summary and progress, and use the existing View progress command. Automatically created children retain normal controls but omit another follow-up option. Keep the displayed parent provenance when import history is hidden.
+## Adding the follow-up
 
-## Migration and recovery
+Add one function, `follow_up::enroll`, in a new `crates/library/src/follow_up.rs`. `jobs::finish` and `finish_analysis` call it after `Event::Finish` is accepted and before the commit, so the generation check has already rejected a stale run.
 
-Append a compatible graph-schema migration after schema 19, which [P2-M7](milestone-07-shared-concepts-architecture.md#saved-data) takes. Existing records retain the previous behavior because absent options are disabled. Add uniqueness and lookup definitions for enrollment and per-parent result membership as required by the chosen representation. Keep result membership bounded in queries and pages. Extend removal to clear private item-scoped provenance and retain only the non-private enrollment outcome needed for replay. Include a backup/restore case in the P2-M27 handoff with an enrolled but unrun child and a partially settled child.
+1. Return when the run has no `follow_up`.
+2. Count the qualifying items and save `follow_up_items`. Return when it is zero.
+3. Build a `Request` with the derived ID, the saved limit and no follow-up, then create the job with `Job::new`, `queued` and `create`, as `Jobs::add` does. It joins the end of the queue.
+4. Save the origin and the AI profile snapshot. Extract the profile step from `Jobs::add` so both use it. Without an assigned backend there is no snapshot, and the job waits as any job does.
+
+**Analyze.** Use `Payload::Analyze` with the first run's account, `all: false` and the count as the estimate. When the job first runs, `analysis::freeze` adds the condition above if `follow_up_of` is set. Nothing is stored for each item before then, so removal and merge need no new code. The existing `current` check covers changes after that.
+
+**Review.** Use `ReviewScope::Selected` with no items in the payload, and write the `chosen` rows with one server-side statement, each with its `analysis` and `exact: true`. This keeps a list of up to 100,000 IDs out of the request. Set `analysis_all` to false on the job so an item reviewed in the meantime is skipped, not paid for twice. Freezing, merge, removal and exact-analysis skips are P2-M24's code. Set `estimated_calls` from the existing count of saved images.
+
+## Queue and notices
+
+- After a run settles as **Done** with a follow-up, send `Notice::Changed` for the new job, so its history list shows it while it waits behind other jobs. Do this in `JobQueue::run_next` and in `publish_update`.
+- Wake the queue when `UpdateEnded` arrives.
+- App close, Stop, Resume, Cancel and limit changes need no change.
+
+## Desktop
+
+Follow the [job controls specification](../ux-gui.md#job-controls) and the [UX terms](../ux-terms.md).
+
+- Put the checkbox and limit in one new component, `FollowUpOption.qml`, built on `CallLimitField`, and use it in `ImportSetup`, `SlideshowBar` and `AnalyzeSetup`. `CallLimitField` needs a settable title and object name.
+- Lock both values while a start is unconfirmed. Start stays disabled while the follow-up limit is invalid.
+- **Estimate.** Use `ai::estimate` with the follow-up's task. For Import and Update library the item count is unknown, so the result is unknown or, for an unmetered backend, no metered calls. For Analyze use its item count: a review needs at least one call per item.
+- **Web search.** Show the line from Analyze setup under **Analyze new items when done**. The follow-up obeys the same switch.
+- **Update library.** Say that analysis starts when the slideshow reaches the end, and that stopping it starts nothing. Most sessions are stopped by hand, so the owner must see this before starting. The bar is one row and already full: give the option a second row and check it at the minimum window width. Hide it on resume, where the saved choice applies.
+- **First run's progress.** Show the planned follow-up and its limit. After **Done**, show the number of items and **View progress** for the new job, or that there was nothing to analyze or review. Hide **Go to Analyze** in `JobCalls` and `SlideshowBar` when a follow-up was added.
+- **Follow-up's progress and title.** Name the run it came from, with **View progress**. A follow-up review would otherwise read “Selected items”.
+
+## Affected modules
+
+| Module | Change |
+| --- | --- |
+| `crates/domain/src/jobs/mod.rs`, `queue.rs` | Payload field, origin, eligible count and the extra notice. |
+| New `crates/library/src/follow_up.rs`; `jobs.rs`, `imports.rs`, `updates.rs`, `analysis.rs` | Enrollment, saved properties, profile step and the Analyze work list. |
+| `src/job_worker.rs`, `job_worker/foreground.rs`, `job_controller.rs`, `job_controller/presentation.rs`, `viewer_controller.rs`, `settings_controller.rs` | Start requests, estimates, wake-up and job rows. |
+| New `qml/FollowUpOption.qml`; `CallLimitField`, `ImportSetup`, `SlideshowBar`, `GooglePhotosBrowser`, `AnalyzeSetup`, `JobCalls`, `JobText` and the progress views | Setup, links and wording. |
+| `scripts/test_suites.py` | `db-follow-up`. |
+
+No new crate, dependency, migration or AI task is needed.
+
+## Related milestones
+
+- **P2-M21** sets the web search switch that a follow-up analysis obeys.
+- **P2-M24** supplies the review scope.
+- **P2-M27** restores a library with a follow-up that has not run and one that is partly done, and measures enrollment at 100,000 items. Creating the review rows holds the write lock once, as freezing a job's work list does today.

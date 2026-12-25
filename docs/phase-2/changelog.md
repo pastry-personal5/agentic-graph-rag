@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-26 — Revised the P2-M25 plan against the code. Saved results already name the run that made them, so the milestone needs no result records, no receipt for the follow-up and no schema change. The review also found that nothing wakes the queue after an update, so its follow-up would not have started by itself. [Architecture](milestone-25-automatic-follow-up-jobs-architecture.md#starting-point)
+
 - 2026-12-26 — Finished the native checks of P2-M24 and measured person identity. Review had confirmed a person from a name on a nearby shop sign or poster. It now needs one sentence that gives the same person both the name and the detail. In three runs of the labeled set, now 66 scenes, no wrong person was confirmed and no true finding was removed or corrected. That holds at High effort only. The owner's review of their own photos remains. [Evidence](milestone-24-review-execution-plan.md#stage-11-evidence)
 
 - 2026-12-25 — Checked the P2-M24 plans against the code and planned the rest with the owner. Review stays open until the owner has used it on their own library. Before that come five native checks and a first measurement of person identity with a real model. The reader check is closed, because all 15 database suites passed with P2-M7 included. Corrected `software-architecture.md`, which said that a changed item is checked again once instead of up to three times, and the Phase 1 handoff table, where later edits had marked P1-M21 and P1-M24 Done. [Remaining work](milestone-24-review-execution-plan.md#remaining-work)
