@@ -25,6 +25,14 @@ QtObject {
         webServices = {key: webServices.key, tavily: webServices.key ? "testing" : "no_key", wikipedia: "testing"}
     }
 
+    property var cache: ({state: "ready", saved: {location: "/data/databases/neo4j", searches: 0, held: 0, bytes: 0}})
+    function webCache(): string { return JSON.stringify(cache) }
+    function readWebCache(): void { call("readWebCache", []) }
+    function clearWebCache(): void {
+        call("clearWebCache", [])
+        cache = {state: "clearing", saved: cache.saved, cleared: 0}
+    }
+
     function geoapifyUsage(): string { return JSON.stringify(usage) }
     function setLookUpCapturePlaces(enabled: bool): bool {
         calls = [...calls, {name: "setLookUpCapturePlaces", args: [enabled]}]
@@ -69,6 +77,7 @@ QtObject {
         usage = null
         failWebSearch = false
         webServices = {key: true, tavily: "", wikipedia: ""}
+        cache = {state: "ready", saved: {location: "/data/databases/neo4j", searches: 0, held: 0, bytes: 0}}
         publish()
     }
 

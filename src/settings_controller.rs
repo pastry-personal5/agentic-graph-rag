@@ -13,6 +13,7 @@ use agr_domain::ai::{
     ollama_endpoint, omlx_endpoint,
 };
 use agr_domain::web::Source;
+use agr_library::Connection;
 use agr_places::web;
 use agr_platform::app_log::AppLog;
 use alt_ai::Client;
@@ -26,7 +27,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{
-        Arc, Weak,
+        Arc, Mutex, PoisonError, Weak,
         mpsc::{self, Sender},
     },
 };
@@ -74,6 +75,19 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "testWebSearch"]
         fn test_web_search(self: Pin<&mut SettingsController>);
+
+        /// The saved web searches as they were last read, and what is under way.
+        #[qinvokable]
+        #[cxx_name = "webCache"]
+        fn web_cache(self: &SettingsController) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "readWebCache"]
+        fn read_web_cache(self: Pin<&mut SettingsController>);
+
+        #[qinvokable]
+        #[cxx_name = "clearWebCache"]
+        fn clear_web_cache(self: Pin<&mut SettingsController>);
 
         /// Loads preferences and checks every backend again.
         #[qinvokable]
@@ -190,6 +204,7 @@ struct SettingsPaths {
     directory: PathBuf,
     config: PathBuf,
     log: Weak<AppLog>,
+    connection: Arc<Mutex<Connection>>,
 }
 
 thread_local! {
@@ -199,13 +214,20 @@ thread_local! {
 }
 
 /// Sets the private directory that holds `preferences.sqlite3`, and the
-/// config file that may hold the oMLX and Tavily keys.
-pub fn connect(directory: PathBuf, config: PathBuf, log: Weak<AppLog>) {
+/// config file that may hold the oMLX and Tavily keys. `connection` reaches the
+/// library, which holds the saved web searches.
+pub fn connect(
+    directory: PathBuf,
+    config: PathBuf,
+    log: Weak<AppLog>,
+    connection: Arc<Mutex<Connection>>,
+) {
     PATHS.with(|slot| {
         slot.replace(Some(SettingsPaths {
             directory,
             config,
             log,
+            connection,
         }))
     });
 }
@@ -301,6 +323,39 @@ struct WebTest {
 
 const TESTING: &str = "testing";
 
+/// The saved web searches as the library last reported them.
+#[derive(Default)]
+struct WebCache {
+    state: &'static str,
+    saved: Value,
+    /// Searches that the current clear has deleted so far.
+    cleared: u64,
+}
+
+impl WebCache {
+    /// Returns whether the work may start. One read or clear runs at a time.
+    fn begin(&mut self, clear: bool) -> bool {
+        if matches!(self.state, "reading" | "clearing") {
+            return false;
+        }
+        self.state = if clear { "clearing" } else { "reading" };
+        self.cleared = 0;
+        true
+    }
+
+    fn finish(&mut self, clear: bool, saved: Option<Value>) {
+        self.state = match (&saved, clear) {
+            (Some(_), _) => "ready",
+            (None, true) => "clear_failed",
+            (None, false) => "read_failed",
+        };
+        // After a failed clear, the last numbers still allow another try.
+        if saved.is_some() || !clear {
+            self.saved = saved.unwrap_or_default();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct SettingsControllerRust {
     directory: Option<PathBuf>,
@@ -324,6 +379,7 @@ pub struct SettingsControllerRust {
     web_test: Option<WebTest>,
     /// The number of the current test, so an earlier one can't report late.
     web_tests: u64,
+    web_cache: WebCache,
 }
 
 pub(crate) fn geoapify_usage() -> QString {
@@ -792,6 +848,59 @@ impl ffi::SettingsController {
                 });
             });
         }
+    }
+
+    fn web_cache(&self) -> QString {
+        let WebCache {
+            state,
+            saved,
+            cleared,
+        } = &self.rust().web_cache;
+        QString::from(
+            json!({"state": state, "saved": saved, "cleared": cleared})
+                .to_string()
+                .as_str(),
+        )
+    }
+
+    fn read_web_cache(self: Pin<&mut Self>) {
+        self.use_web_cache(false);
+    }
+
+    fn clear_web_cache(self: Pin<&mut Self>) {
+        self.use_web_cache(true);
+    }
+
+    fn use_web_cache(mut self: Pin<&mut Self>, clear: bool) {
+        let paths = PATHS.with(|slot| slot.borrow().clone());
+        let qt = self.qt_thread();
+        let Some(SettingsPaths { connection, .. }) = paths else {
+            return;
+        };
+        if !self.as_mut().rust_mut().web_cache.begin(clear) {
+            return;
+        }
+        std::thread::spawn(move || {
+            let library = connection
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .open_writable();
+            let saved = library.and_then(|library| {
+                if clear {
+                    library.clear_web_cache(|cleared| {
+                        let _ = qt.queue(move |mut controller| {
+                            controller.as_mut().rust_mut().web_cache.cleared = cleared;
+                        });
+                    })
+                } else {
+                    library.web_cache()
+                }
+            });
+            let _ = qt.queue(move |mut controller| {
+                let mut state = controller.as_mut().rust_mut();
+                state.web_cache.finish(clear, saved.ok());
+            });
+        });
     }
 
     fn set_show_original_photos(mut self: Pin<&mut Self>, enabled: bool) -> bool {
@@ -1414,6 +1523,24 @@ mod tests {
         assert_eq!(profile.model, preset);
         assert_eq!(profile.effort, Some(Effort::ExtraHigh));
         assert_eq!(state.task_view(task)["effort"], "xhigh");
+    }
+
+    #[test]
+    fn one_read_or_clear_of_the_web_cache_runs_at_a_time() {
+        let mut cache = WebCache::default();
+        assert!(cache.begin(false));
+        assert!(!cache.begin(true));
+        cache.finish(false, Some(json!({"searches": 2})));
+        assert_eq!(cache.state, "ready");
+        assert!(cache.begin(true));
+        cache.finish(true, None);
+        assert_eq!(
+            (cache.state, &cache.saved["searches"]),
+            ("clear_failed", &json!(2))
+        );
+        assert!(cache.begin(false));
+        cache.finish(false, None);
+        assert_eq!((cache.state, &cache.saved), ("read_failed", &Value::Null));
     }
 
     #[test]

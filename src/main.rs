@@ -202,18 +202,18 @@ fn start_workers(
 )> {
     // The library works without the browser, which reports its own failure.
     let ai_log = log.as_ref().map(Arc::downgrade).unwrap_or_default();
-    settings_controller::connect(directory.clone(), config.clone(), ai_log.clone());
     let home = webengine::BrowserHome::open(&directory).ok();
     let viewer = agr_domain::update::ViewerPort::default();
     viewer_controller::connect(home.as_ref(), log.clone(), viewer.clone());
-    let ai = agr_ai::Service::new(directory.clone(), config.clone(), ai_log)?;
+    let ai = agr_ai::Service::new(directory.clone(), config.clone(), ai_log.clone())?;
     let places = Arc::new(agr_places::Service::new(directory.clone(), config.clone()));
-    let mut connection = agr_library::Connection::new(directory.clone(), config)
+    let mut connection = agr_library::Connection::new(directory.clone(), config.clone())
         .with_exchanges(ai.exchanges.clone());
     if let Some(libraries) = libraries {
         connection = connection.with_libraries(libraries);
     }
     let connection = Arc::new(std::sync::Mutex::new(connection));
+    settings_controller::connect(directory.clone(), config, ai_log, connection.clone());
     let jobs = job_worker::JobWorker::start_with_services(
         connection.clone(),
         log.clone(),

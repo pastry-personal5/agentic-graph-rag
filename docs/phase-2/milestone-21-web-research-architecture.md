@@ -105,7 +105,7 @@ Schema 18 adds two kinds of node, with unique keys and an index on expiry.
 | Record | Content |
 | --- | --- |
 | `AGRWebLookup` | Digest of service, request version and normalized query. Found or empty, time and expiry. The query itself is not saved, because its context can come from a nearby photo that is removed later. Linked in order to its findings, and to each item that used it. |
-| `AGRWebFinding` | Immutable title, address, excerpt, service and time retrieved. |
+| `AGRWebFinding` | Immutable title, address, excerpt, their size in bytes, service and time retrieved. |
 
 - A claim cites a finding through `AGR_CITES_WEB` with the exact span. Keep it apart from `AGR_CITES`, whose readers expect a photo or video at the other end. A note is an `AGR_WEB_NOTE` from the subject's claim, so it disappears with that claim.
 - An expired lookup is searched again on the next analysis. Findings that a claim still cites keep their original date.
@@ -141,6 +141,8 @@ services.
 
 - Off by default. Without a Tavily key, say that searches use Wikipedia and where to put a key. While the Analyze backend may read files or run commands, disable the switch and say why.
 - **Test** sends one fixed public search to each service, outside any job, and shows both results. Say that it uses one Tavily search. Drop a result that arrives after the key or the switch changed.
+- The **Cache** card, which the owner requested on 2026-12-25, shows the size of the saved text, the number of saved searches and the folder of the library's Neo4j database. The full path wraps and can be selected. Say that the folder holds the whole library, because deleting it would delete more than the cache.
+- **Clear cache…** asks for confirmation, with **Keep cache** as the safe default. It deletes every saved lookup in batches, except those with findings that an unfinished item still has to read. Findings that a claim cites stay. A dialog shows the progress and closes when the work ends.
 - Analyze setup shows whether web search is on, and "up to 2 lookups and 1 more AI call per item" beside the minimum estimate. Progress uses the existing counts and reasons.
 - Store the switch with the other SQLite preferences.
 

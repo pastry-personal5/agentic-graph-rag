@@ -267,6 +267,10 @@ def settings(app):
     app.click(MAIN, "settingsButton", lambda: app.find_window("Settings"))
     app.click("Settings", "taskSettings", lambda: app.selected("Settings", "taskSettings"))
     screenshot(app, "Settings", "native-settings")
+    # The cache is read from the open library.
+    app.click("Settings", "webSettings", lambda: "webCacheLocation" in app.controls("Settings"))
+    screenshot(app, "Settings", "native-settings-web")
+    app.click("Settings", "taskSettings", lambda: app.selected("Settings", "taskSettings"))
     close()
     app.click(MAIN, "settingsButton", lambda: app.find_window("Settings"))
     app.wait("Settings to reopen on the same category", lambda: app.selected("Settings", "taskSettings"), 5)

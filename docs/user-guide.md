@@ -164,6 +164,8 @@ Analyze can look up things and places that it reads about in a photo or video. I
 
 The searches are short texts from saved descriptions, which can include people's names. Tavily may use them to improve its services. Each search counts toward the job's call limit, with at most two lookups for each item. Results are saved and reused.
 
+**Settings → Web search → Cache** shows how much is saved and where. The folder it shows is the whole library database, so don't delete it. To clear only the saved searches, select **Clear cache…** and confirm. Findings already saved with photos and videos stay. Searches that an unfinished Analyze job still needs also stay.
+
 Items that are already analyzed gain web findings only when you analyze them again with **All items**. In **Browse** and **Traverse**, a finding from the web shows the passage, the page's title and address, and the date. The link opens the page in your browser after you confirm.
 
 ## Correct photo and video details

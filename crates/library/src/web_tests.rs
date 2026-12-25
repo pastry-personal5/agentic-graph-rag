@@ -171,6 +171,68 @@ fn disposable_neo4j_saves_web_lookups() {
 
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance"]
+fn disposable_neo4j_clears_the_web_cache() {
+    let fixture = FixtureLibrary::new();
+    seed(&fixture);
+    let library = Arc::new(fixture.open("app").unwrap());
+    let jobs = Jobs(library.clone());
+    let save = |term: &str, pages: &[Page]| {
+        jobs.write(|tx| {
+            Ok(super::save(
+                tx,
+                "m",
+                Source::Tavily,
+                &search(term),
+                pages,
+                0,
+            )?)
+        })
+        .unwrap()
+    };
+    let counted = |cache: &Value| [&cache["searches"], &cache["held"]].map(|n| n.as_u64().unwrap());
+    assert_eq!(library.web_cache().unwrap()["bytes"], 0);
+
+    let cited = save("Orsay", &[page("Orsay"), page("Seine")]);
+    link(&fixture, "m", &cited[0]);
+    let needed = save("수원 화성", &[page("수원 화성")]);
+    save("Nothing here", &[]);
+    let state = json!({"step": "search", "findings": needed}).to_string();
+    fixture.query(&format!(
+        "CREATE (:AGRTask {{key: 'unfinished', analysis_feedback: '{state}'}})"
+    ));
+    let cache = library.web_cache().unwrap();
+    assert_eq!(counted(&cache), [3, 1]);
+    // Text is measured in bytes, not characters. Each lookup also has its key.
+    let text = |name| {
+        let page: Page = page(name);
+        page.title.len() + page.address.len() + page.excerpt.len()
+    };
+    let expected = text("Orsay") + text("Seine") + text("수원 화성") + 3 * 64;
+    assert_eq!(cache["bytes"], expected);
+    let location = cache["location"].as_str().unwrap();
+    assert!(
+        std::path::Path::new(location).is_absolute() && location.ends_with("databases/neo4j"),
+        "{location}"
+    );
+
+    // What a claim cites and what an unfinished item needs both stay.
+    let cleared = std::cell::Cell::new(0);
+    let after = library.clear_web_cache(|count| cleared.set(count)).unwrap();
+    assert_eq!((counted(&after), cleared.get()), ([1, 1], 2));
+    let left = fixture.query("MATCH (f:AGRWebFinding) RETURN f.key");
+    let left: Vec<_> = left.iter().filter_map(|row| row[0].as_str()).collect();
+    assert_eq!(left.len(), 2);
+    assert!(left.contains(&cited[0].as_str()) && left.contains(&needed[0].as_str()));
+    assert_eq!(effective(&fixture, "m-place"), Some(true));
+
+    fixture.query("MATCH (t:AGRTask {key: 'unfinished'}) DELETE t");
+    let empty = library.clear_web_cache(|_| ()).unwrap();
+    assert_eq!((counted(&empty), &empty["bytes"]), ([0, 0], &json!(0)));
+    assert_eq!(counts(&fixture), (0, 1));
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance"]
 fn disposable_neo4j_web_links_follow_their_subject() {
     let fixture = FixtureLibrary::new();
     seed(&fixture);

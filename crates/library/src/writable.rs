@@ -204,6 +204,14 @@ fn verify_backup(path: &Path) -> Result<(Digest, u64), Failure> {
 }
 
 impl Writable {
+    /// The folder where Neo4j keeps this library's database.
+    pub(super) fn database_folder(&self) -> PathBuf {
+        self.target
+            .data
+            .join("databases")
+            .join(&self.target.database)
+    }
+
     pub(super) fn store(&self) -> Store<'_> {
         Store::new(&self.target, &self.transport, &self.password)
     }

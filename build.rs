@@ -52,6 +52,7 @@ fn main() {
         "qml/SettingsPermissions.qml",
         "qml/SettingsThrottling.qml",
         "qml/SettingsWeb.qml",
+        "qml/SettingsWebCache.qml",
         "qml/Workspace.qml",
         "qml/WorkspaceViewBar.qml",
         "qml/StatusDashboard.qml",

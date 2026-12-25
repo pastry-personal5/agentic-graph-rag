@@ -185,6 +185,7 @@ ScaffoldWindow {
                     controller: root.controller
                     view: root.view
                     mutedText: root.mutedText
+                    separatorColor: root.separatorColor
                 }
 
                 Label {

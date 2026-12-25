@@ -149,7 +149,7 @@ After changing QML layouts, bindings, or UI state, run the automated tests, then
 | --- | --- |
 | `native-setup` | First launch initializes an empty library through the setup prompt. |
 | `native-navigation` | Each sidebar destination opens its page, with a screenshot of each. |
-| `native-settings` | Settings opens as its own window and keeps its category when reopened. |
+| `native-settings` | Settings opens as its own window, reads the web search cache from the library, and keeps its category when reopened. |
 | `native-restart` | Quitting and relaunching opens the library without setup and restores the window frame and sidebar. |
 
 The suites run only when named. They need an unlocked macOS session and Peekaboo's Screen Recording and Accessibility permissions, so `make check`, `test-full` and `test-changed` leave them out. Screenshots, `native-session.log` and the report are saved in the run's `target/test-runs/run-*` directory. Look at the screenshots, because the suites check controls and not appearance.

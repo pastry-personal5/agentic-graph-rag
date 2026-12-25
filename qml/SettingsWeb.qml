@@ -10,6 +10,7 @@ ColumnLayout {
     required property var controller
     required property var view
     required property color mutedText
+    required property color separatorColor
     property var services: null
     readonly property bool hasKey: services?.key ?? false
     readonly property string blocked: view.webSearchBlocked ?? ""
@@ -144,5 +145,12 @@ ColumnLayout {
             color: root.mutedText
             wrapMode: Text.WordWrap
         }
+    }
+
+    SettingsWebCache {
+        Layout.topMargin: 12
+        controller: root.controller
+        mutedText: root.mutedText
+        separatorColor: root.separatorColor
     }
 }

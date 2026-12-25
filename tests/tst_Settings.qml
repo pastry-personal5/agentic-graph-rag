@@ -178,6 +178,59 @@ Item {
             verify(button.enabled)
         }
 
+        function test_showsAndClearsTheWebCache() {
+            const folder = "/Volumes/" + "a-long-folder-name/".repeat(20) + "databases/neo4j"
+            stub.cache = {state: "ready", saved: {location: folder, searches: 1234, held: 0, bytes: 2500000}}
+            settings.selectedCategory = "webSettings"
+            verify(stub.calls.some(entry => entry.name === "readWebCache"))
+            const button = named("clearWebCache")
+            const location = named("webCacheLocation")
+            compare(named("webCacheSize").text, "2.5 MB")
+            compare(named("webCacheSearches").text, Number(1234).toLocaleString(Qt.locale(), "f", 0))
+            // The whole path shows on several lines, inside the page.
+            compare(location.text, folder)
+            tryVerify(() => location.lineCount > 1)
+            verify(location.contentWidth <= location.width)
+            const page = named("settingsScroll")
+            verify(location.mapToItem(page, location.width, 0).x <= page.width)
+
+            const scroll = page.contentItem
+            scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height)
+            mouseClick(button)
+            tryVerify(() => shown("keepWebCache")?.activeFocus ?? false)
+            mouseClick(shown("keepWebCache"))
+            tryVerify(() => shown("keepWebCache") === null)
+            verify(!stub.calls.some(entry => entry.name === "clearWebCache"))
+
+            mouseClick(button)
+            tryVerify(() => shown("confirmClearWebCache") !== null)
+            mouseClick(shown("confirmClearWebCache"))
+            compare(lastCall().name, "clearWebCache")
+            verify(!button.enabled)
+            // The progress stays until the work ends.
+            tryVerify(() => shown("webCacheProgress") !== null)
+            verify(shown("webCacheProgress").indeterminate)
+            keyClick(Qt.Key_Escape)
+            stub.cache = {state: "clearing", saved: stub.cache.saved, cleared: 500}
+            tryVerify(() => !shown("webCacheProgress").indeterminate)
+            compare(shown("webCacheProgress").value, 500)
+            compare(shown("webCacheProgress").to, 1234)
+            stub.cache = {state: "clear_failed", saved: stub.cache.saved}
+            tryVerify(() => count("webCacheError") === 1)
+            tryVerify(() => shown("webCacheProgress") === null)
+            verify(button.enabled)
+
+            // What an unfinished job needs can't be cleared.
+            stub.cache = {state: "ready", saved: {location: folder, searches: 2, held: 2, bytes: 900}}
+            tryVerify(() => count("webCacheHeld") === 1)
+            verify(!button.enabled)
+            compare(count("webCacheError"), 0)
+            stub.cache = {state: "read_failed", saved: null}
+            tryVerify(() => count("webCacheError") === 1)
+            compare(count("webCacheSize"), 0)
+            verify(!button.enabled)
+        }
+
         function test_addsAndEditsBackendRows() {
             settings.selectedCategory = "backendSettings"
             mouseClick(named("addBackendButton"))
