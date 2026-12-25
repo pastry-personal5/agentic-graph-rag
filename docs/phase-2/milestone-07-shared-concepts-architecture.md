@@ -170,6 +170,24 @@ Measure first, in a trial that adds the saved label, placements for most labels,
 | It comes near the 10 seconds at which a theme read is stopped | Stop and ask the owner. |
 | Opening a theme or concept, Search or Traverse misses its limit | Stop and ask the owner. |
 
+### Trial measurements
+
+Measured on 2026-12-25 on the disposable server (512 MB heap) with 100,000 items, 1,050,000 findings, 360,023 distinct spellings and 288,018 placements. These are warm times of single statements, without the work in the app.
+
+| Statement | Time | Server memory |
+| --- | --- | --- |
+| List, reading `label` | 2.3 s | 111 MB |
+| All placements | 0.4 s | under 1 MB |
+| Count themes with several spellings and concepts, with each label's keys as a parameter | 2.6 s | 0.5 MB |
+| The same count, joining each label's placement in the database | 3.2 s | not measured |
+| Items of one label with 50,000 items | 0.2 s | not measured |
+| Items of a group that holds 123,000 labels | 1.3 s | not measured |
+
+- The statements of the theme list take about 5.3 seconds together. That is over 4 seconds and well under 10, so the longer wait applies. Set the limit from the finished list in `themes-scale`.
+- Computing the label in the list statement took 2.2 seconds, so the saved label doesn't speed up the list. It makes opening a theme fast, and Search and Traverse need it.
+- Counting each item in its own subquery removes repeats without holding them. Grouping the list in the order of the `label` index ran out of the 358 MB that a transaction may use.
+- The group is an extreme case, with two in five of all labels. Check the finished statement against 1.25 seconds.
+
 ## Alternatives not taken
 
 | Alternative | Why not |

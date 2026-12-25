@@ -308,6 +308,10 @@ fn plan(fixture: &FixtureLibrary, name: &str, statement: &str, mut params: Value
 fn disposable_neo4j_measures_themes() {
     const ITEMS: usize = 100_000;
     const BATCH: usize = 500;
+    const CONCEPTS: &str = "tree flower bird fish insect reptile dog cat fruit vegetable drink dessert meal \
+        car boat aircraft bicycle train house room bridge road water mountain beach weather sky footwear hat \
+        jewelry furniture tableware container appliance electronics tool toy book sport game music dance travel \
+        celebration ceremony art";
     let fixture = FixtureLibrary::new();
     fixture.initialize();
     fixture.query(
@@ -315,9 +319,15 @@ fn disposable_neo4j_measures_themes() {
          CREATE (:AGRAccount {id: toString(i), key: toString(i), address: toString(i) + '@example.invalid'})
          RETURN count(*)",
     );
+    fixture.query("CREATE INDEX agr_claim_value_label FOR (n:AGRClaimValue) ON (n.label)");
+    fixture.query(
+        "CREATE CONSTRAINT agr_concept_label FOR (n:AGRConceptLabel) REQUIRE n.label IS UNIQUE",
+    );
     // Ten findings for each item: one of two very common labels and one of 20
     // common ones on shared nodes, five from a long middle in both word forms
-    // on their own nodes, and three labels that occur once.
+    // on their own nodes, and three labels that occur once. Half of the items
+    // also show unnamed people. Four in five labels have a concept, and
+    // “garden” gives half of the items one.
     for first in (0..ITEMS).step_by(BATCH) {
         fixture.query(&format!(
             "UNWIND range({first}, {}) AS i
@@ -339,8 +349,23 @@ fn disposable_neo4j_measures_themes() {
                  effective: true, predicate: ['has_theme', 'shows_activity', 'depicts', 'depicts'][n % 4]}})
                  -[:AGR_CLAIM_OF]->(m)
              MERGE (v:AGRClaimValue {{key: CASE WHEN n < 2 THEN text ELSE c.id END}})
-             ON CREATE SET v.text = text, v.kind = ['theme', 'activity', 'thing', 'thing'][n % 4]
+             ON CREATE SET v.text = text, v.kind = ['theme', 'activity', 'thing', 'thing'][n % 4],
+                 v.label = normalize(toLower(text))
              CREATE (c)-[:AGR_CLAIM_VALUE]->(v)
+             WITH v.label AS label, n, CASE WHEN n = 0 THEN i % 2 * 45 WHEN n = 1 THEN i % 20
+                 WHEN n < 6 THEN (i * 7919 + n * 104729) % 5000 WHEN n = 6 THEN i % 50000 ELSE i + n END AS k
+             WHERE n = 0 OR k % 5 > 0
+             MERGE (p:AGRConceptLabel {{label: label}})
+             ON CREATE SET p.origin = 'ai', p.concept = split('{CONCEPTS}', ' ')[k % 46]
+             RETURN count(*)",
+            first + BATCH - 1
+        ));
+        fixture.query(&format!(
+            "UNWIND range({first}, {}) AS i WITH i WHERE i % 4 < 2
+             MATCH (m:AGRMedia {{id: 'synthetic-media-identifier-' + right('000000000' + toString(i), 9)}})
+             CREATE (c:AGRClaim {{id: m.id + ':people', media_id: m.id, slot: 'people', origin: 'ai',
+                 effective: true, predicate: 'depicts'}})-[:AGR_CLAIM_OF]->(m)
+             CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key: c.id, text: 'people', kind: 'people', label: 'people'}})
              RETURN count(*)",
             first + BATCH - 1
         ));
