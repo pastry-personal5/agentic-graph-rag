@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-26 — Built P2-M25: an import or update can add an analysis of its new items, and an analysis can add a review. The final review found that every finishing run contacted the next task's AI backend, even with the option off, and that Status left out an added review. Both are fixed. The milestone stays open until the native checks run on an unlocked Mac. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)
+
 - 2026-12-26 — Revised the P2-M25 plan against the code. Saved results already name the run that made them, so the milestone needs no result records, no receipt for the follow-up and no schema change. The review also found that nothing wakes the queue after an update, so its follow-up would not have started by itself. [Architecture](milestone-25-automatic-follow-up-jobs-architecture.md#starting-point)
 
 - 2026-12-26 — Finished the native checks of P2-M24 and measured person identity. Review had confirmed a person from a name on a nearby shop sign or poster. It now needs one sentence that gives the same person both the name and the detail. In three runs of the labeled set, now 66 scenes, no wrong person was confirmed and no true finding was removed or corrected. That holds at High effort only. The owner's review of their own photos remains. [Evidence](milestone-24-review-execution-plan.md#stage-11-evidence)

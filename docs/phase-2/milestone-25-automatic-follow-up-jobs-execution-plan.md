@@ -1,6 +1,6 @@
 # P2-M25 — Automatic Follow-up Jobs Execution Plan
 
-Status: Planned
+Status: Active
 
 Build enrollment and its fault tests first, then the wake-up, then the setup options. Nothing is offered to the owner until the first two stages pass.
 
@@ -10,14 +10,14 @@ Build enrollment and its fault tests first, then the wake-up, then the setup opt
 
 Each stage leaves the app working and can be committed alone.
 
-- [ ] **1. Option and saved data.** Add the payload field, the properties, the origin and the start binding. Update every place that builds these payloads, including tests.
+- [x] **1. Option and saved data.** Add the payload field, the properties, the origin and the start binding. Update every place that builds these payloads, including tests.
   - Domain and library tests: a job without the properties loads with no follow-up, a limit outside the allowed range is refused, an import retry with a different option is refused, and a binding without the option is unchanged.
-- [ ] **2. Enrollment.** Add `follow_up.rs`, the exact item condition, the Analyze work list and the review rows. Add `db-follow-up` with one scenario per first run.
+- [x] **2. Enrollment.** Add `follow_up.rs`, the exact item condition, the Analyze work list and the review rows. Add `db-follow-up` with one scenario per first run.
   - Items: a described item, one with a failed description, an unchanged one, one shared by two accounts, one described again by a later run, and an earlier result of another run.
   - Outcomes: one follow-up behind existing queued jobs, none for zero items, none after Stop, Cancel or Failed, and one after Stop, Resume and **Done**.
   - Faults, for each first run: `BeforeCommit` leaves neither **Done** nor a follow-up, and a retry adds one. `CommitReplyLost` leaves one. A completion from an old generation adds none.
-  - Between enrollment and the first run: remove an item, merge one, describe one again, analyze one by hand and review one by hand. Each is left out, and the job still reaches **Done** when none remain.
-- [ ] **3. Queue.** Add the notice and the wake-up after an update.
+  - Between enrollment and the first run: remove an item, describe one again, analyze one by hand and review one by hand. Each is left out. Merge one: an analysis follows its text to the kept item, and a review skips it. The job still reaches **Done** when none remain.
+- [x] **3. Queue.** Add the notice and the wake-up after an update.
   - A follow-up from Update library runs with no other command sent. This test must fail without the wake-up.
   - The first run and the follow-up count calls separately. A follow-up stopped at its limit resumes after the limit is raised.
   - A follow-up adds no job when it finishes. After a restart it is **Stopped**. Without an assigned backend it waits with the usual reason.

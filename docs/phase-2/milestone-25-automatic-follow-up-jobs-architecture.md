@@ -1,6 +1,6 @@
 # P2-M25 — Automatic Follow-up Jobs Architecture
 
-Status: Planned
+Status: Active
 
 Save the option with the first run, and create an ordinary Analyze or Review job in the transaction that marks that run **Done**. The library already records which run produced each result, so no new record of results is needed.
 

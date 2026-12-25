@@ -1,6 +1,6 @@
 # P2-M25 — Automatic Follow-up Jobs
 
-Status: Planned
+Status: Active
 
 Offer a separate Analyze job after Import or Update library, and a Review job after Analyze. The owner turns it on during setup. A run that reaches **Done** adds at most one follow-up job, for its own results only.
 
@@ -27,13 +27,23 @@ Out of scope: remembering the checkbox between runs, changing the option after a
 
 ## Completion checklist
 
-- [ ] The three setups offer the option, the separate limit, and an estimate or the reason there is none. Import and Update library also show whether the follow-up searches the web.
-- [ ] A run that reaches **Done** adds one follow-up with exactly its current, eligible results. A run with none adds no job and says so.
-- [ ] Stopped, failed and canceled runs add nothing. A stopped run that is resumed and reaches **Done** adds one.
-- [ ] A failed commit leaves neither **Done** nor a follow-up. A lost reply or repeated completion leaves exactly one.
-- [ ] A follow-up from Update library starts without another owner action when nothing else is queued or running.
-- [ ] The follow-up uses its own limit and never starts another one.
-- [ ] Items that were removed, described again, or already analyzed or reviewed before the follow-up reaches them are left out. After a merge, an analysis covers the kept item only if it took over the new description, and a review skips the merged item. No other item is added.
-- [ ] After a restart, a queued follow-up is **Stopped** and waits for **Resume**, like any job.
-- [ ] Both progress views name the other run and open it, including after the import is deleted from Import History.
+- [x] The three setups offer the option, the separate limit, and an estimate or the reason there is none. Import and Update library also show whether the follow-up searches the web.
+- [x] A run that reaches **Done** adds one follow-up with exactly its current, eligible results. A run with none adds no job and says so.
+- [x] Stopped, failed and canceled runs add nothing. A stopped run that is resumed and reaches **Done** adds one.
+- [x] A failed commit leaves neither **Done** nor a follow-up. A lost reply or repeated completion leaves exactly one.
+- [x] A follow-up from Update library starts without another owner action when nothing else is queued or running.
+- [x] The follow-up uses its own limit and never starts another one.
+- [x] Items that were removed, described again, or already analyzed or reviewed before the follow-up reaches them are left out. After a merge, an analysis covers the kept item only if it took over the new description, and a review skips the merged item. No other item is added.
+- [x] After a restart, a queued follow-up is **Stopped** and waits for **Resume**, like any job.
+- [x] Both progress views name the other run and open it, including after the import is deleted from Import History.
 - [ ] Automated, disposable database and short native checks are recorded here.
+
+## Evidence
+
+Checked on 2026-12-26 with synthetic data.
+
+- **Automated:** `make check` passed, with 801 tests and no failures. The build and QML lint were clean.
+- **Disposable database:** `db-follow-up`, `db-jobs`, `db-receipts`, `db-describe`, `db-analysis`, `db-review`, `db-update`, `db-restart`, `db-removal`, `db-history` and `db-concepts` passed, 47 tests in all. `db-concepts` was added because its jobs finish through the same code as Analyze.
+- **Layout:** the option was viewed offscreen, turned on, in the browser bar at 1000 and 700 pixels wide and in Analyze setup, along with the link to an added job.
+- **Native: not done.** The `native` suite failed all four cases because the Mac's screen was locked and no window appeared. It must run again on an unlocked Mac, along with a look at the three setups and both progress views.
+- **Not measured:** the time to add a follow-up at 100,000 items. [P2-M27](phase-2.md#p2-m27--scale-and-recovery) covers it.

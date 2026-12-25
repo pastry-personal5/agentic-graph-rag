@@ -165,7 +165,7 @@ Connect photos and videos through shared concepts, such as one “tree” that l
 
 ### P2-M25 — Automatic Follow-up Jobs
 
-Status: Planned
+Status: Active
 
 Enroll opt-in Analyze and Review jobs from the exact results of a completed job or update. Give each follow-up an independent budget and make enrollment safe to replay.
 
