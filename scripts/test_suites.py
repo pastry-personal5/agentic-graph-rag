@@ -76,7 +76,7 @@ SUITES = {
     "ask": Suite("core", ("ask::", "execution::ask_tests::"), ("crates/domain/src/ask.rs", "crates/workflows/src/ask.rs", "crates/library/src/ask.rs", "crates/ai/src/execution.rs"), "Rust only"),
     "qml-transfers": Suite("qml", ("tst_TransferConfirmation.qml",), ("qml/Transfer", "qml/HistoricalBadge", "tests/tst_TransferConfirmation.qml"), "Qt Quick"),
     "qml-search": Suite("qml", ("tst_LibrarySearch.qml",), ("qml/Search", "qml/BulkRemovalSheet", "tests/tst_LibrarySearch.qml"), "Qt Quick"),
-    "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/ThemeList", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
+    "qml-browse": Suite("qml", ("tst_Browse.qml",), ("qml/Browse", "qml/CaptureDateTree", "qml/ThemeList", "qml/ConceptSheet", "qml/RemovedItems", "qml/RemoveItemSheet", "tests/tst_Browse.qml"), "Qt Quick"),
     "qml-import": Suite("qml", ("tst_ImportJobs.qml",), ("qml/Import", "qml/Job", "qml/GoogleAccountField", "qml/CapturePlaceSheet", "tests/tst_ImportJobs.qml"), "Qt Quick"),
     "qml-status": Suite("qml", ("tst_Status.qml",), ("qml/Status", "tests/tst_Status.qml"), "Qt Quick"),
     "qml-index": Suite("qml", ("tst_IndexSetup.qml",), ("qml/Index", "tests/tst_IndexSetup.qml"), "Qt Quick"),

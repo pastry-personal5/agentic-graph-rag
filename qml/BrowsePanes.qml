@@ -22,6 +22,7 @@ QtObject {
     }
     property bool canRemove: false
     signal analyzeRequested(string account)
+    signal themeLayoutRequested(bool flat)
     signal searchRequested(string text, string account)
     property bool removedRefreshPending: false
     readonly property bool removalBusy: view.removal?.busy ?? false
@@ -102,6 +103,7 @@ QtObject {
             upgradeRequired: panes.upgradeRequired
             analyzeAvailable: panes.reviewAvailable
             onAnalyzeRequested: account => panes.analyzeRequested(account)
+            onLayoutRequested: flat => panes.themeLayoutRequested(flat)
             Component.onCompleted: Qt.callLater(restoreScroll, panes.themeScroll)
             Component.onDestruction: panes.themeScroll = scrollPosition()
         }

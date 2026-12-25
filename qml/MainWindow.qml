@@ -42,6 +42,8 @@ ScaffoldWindow {
     readonly property bool findAvailable: mainCommandsAvailable && libraryState === "ready"
         && searchController !== null && !importUpgrade
     property var themeController: null
+    property bool themesFlat: false
+    onThemesFlatChanged: themeController?.setThemesFlat(themesFlat)
     readonly property var themeView: themeController ? JSON.parse(themeController.view) : ({})
     readonly property bool themesActive: browseActive && browsePanes.showingThemes && themeController !== null
     readonly property string themeStatus: themeView.search?.status ?? ""
@@ -206,6 +208,7 @@ ScaffoldWindow {
         || ((workspace.listItem as ImportHistory)?.confirmationOpen ?? false)
         || ((workspace.contentItem as BrowseDetails)?.confirmationOpen ?? false)
         || ((workspace.listItem as BrowseTimeline)?.confirmationOpen ?? false)
+        || ((workspace.listItem as SearchResults)?.confirmationOpen ?? false)
         || ((workspace.contentItem as SearchContent)?.confirmationOpen ?? false)
         || ((workspace.contentItem as TransferConfirmation)?.confirmationOpen ?? false)
         || ((workspace.contentItem as GraphWorkspace)?.confirmationOpen ?? false)
@@ -1222,6 +1225,7 @@ ScaffoldWindow {
         view: root.browseView
         themeController: root.themeController
         themeView: root.themeView
+        onThemeLayoutRequested: flat => root.themesFlat = flat
         canRemove: root.jobsAvailable && !root.importUpgrade
         onAnalyzeRequested: account => root.analyzeWaiting(account)
         onSearchRequested: (text, account) => root.searchForTheme(text, account)

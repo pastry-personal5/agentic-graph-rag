@@ -15,6 +15,7 @@ FocusScope {
     property bool upgradeRequired: false
     property bool analyzeAvailable: false
     signal analyzeRequested(string account)
+    signal layoutRequested(bool flat)
     readonly property var themes: view.search?.themes ?? ({})
     readonly property string status: upgradeRequired ? "upgrade" : themes.status ?? "unavailable"
     readonly property bool ready: status !== "upgrade" && status !== "unavailable"
@@ -67,6 +68,21 @@ FocusScope {
         list.positionViewAtIndex(index, ListView.Contain)
     }
 
+    /// Open or close the chosen concept, or step to its contents or to what
+    /// holds it.
+    function disclose(open: bool): void {
+        const rows = JSON.parse(rowData)
+        const row = rows[chosenIndex]
+        if (!row)
+            return
+        if (row.disclosure === (open ? "closed" : "open"))
+            controller.toggleConcept(row.key)
+        else if (open && row.disclosure === "open")
+            choose(chosenIndex + 1)
+        else if (!open && row.depth > 0)
+            choose(rows.slice(0, chosenIndex).map(above => above.depth).lastIndexOf(row.depth - 1))
+    }
+
     ListModel { id: themeModel }
 
     onRowDataChanged: updateModel()
@@ -79,12 +95,43 @@ FocusScope {
         anchors.fill: parent
         spacing: 8
 
-        Label {
-            Layout.topMargin: 20
+        RowLayout {
+            Layout.topMargin: 14
             Layout.leftMargin: 10
-            text: qsTr("Themes")
-            font.weight: Font.DemiBold
-            Accessible.role: Accessible.Heading
+            Layout.rightMargin: 10
+            spacing: 1
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Themes")
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
+
+            ButtonGroup { id: layouts }
+
+            ShellButton {
+                objectName: "themeTree"
+                compact: true
+                text: qsTr("Tree")
+                checkable: true
+                ButtonGroup.group: layouts
+                checked: !root.themes.flat
+                highlighted: checked
+                Accessible.description: qsTr("Shows themes inside their concepts")
+                onClicked: root.layoutRequested(false)
+            }
+            ShellButton {
+                objectName: "themeFlat"
+                compact: true
+                text: qsTr("Flat")
+                checkable: true
+                ButtonGroup.group: layouts
+                checked: root.themes.flat === true
+                highlighted: checked
+                Accessible.description: qsTr("Shows themes and concepts in one list")
+                onClicked: root.layoutRequested(true)
+            }
         }
 
         ComboBox {
@@ -226,11 +273,16 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
             activeFocusOnTab: count > 0
-            Accessible.role: Accessible.List
+            Accessible.role: Accessible.Tree
             Accessible.name: qsTr("Themes")
             ScrollBar.vertical: ScrollBar {}
 
             Keys.onPressed: event => {
+                if (event.key === Qt.Key_Right || event.key === Qt.Key_Left) {
+                    root.disclose(event.key === Qt.Key_Right)
+                    event.accepted = true
+                    return
+                }
                 if (event.key !== Qt.Key_Down && event.key !== Qt.Key_Up)
                     return
                 const at = root.chosenIndex
@@ -244,13 +296,16 @@ FocusScope {
                 required property string key
                 required property string name
                 required property int items
+                required property int depth
+                required property string disclosure
                 readonly property bool selected: root.themes.key === key
                 readonly property bool focused: list.activeFocus && index === Math.max(0, root.chosenIndex)
                 width: ListView.view.width
                 height: 28
                 objectName: "theme:" + key
-                Accessible.role: Accessible.ListItem
+                Accessible.role: Accessible.TreeItem
                 Accessible.name: qsTr("%1, %L2 items").arg(name).arg(items)
+                Accessible.description: disclosure === "open" ? qsTr("Expanded") : disclosure === "closed" ? qsTr("Collapsed") : ""
                 Accessible.selectable: true
                 Accessible.selected: selected
                 Accessible.onPressAction: root.choose(index)
@@ -281,9 +336,29 @@ FocusScope {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 12
+                    anchors.leftMargin: 8 + theme.depth * 14
                     anchors.rightMargin: 12
-                    spacing: 6
+                    spacing: 4
+
+                    Label {
+                        objectName: "disclosure"
+                        Layout.preferredWidth: 14
+                        Layout.fillHeight: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        visible: !root.themes.flat
+                        text: theme.disclosure === "open" ? "▾" : theme.disclosure === "closed" ? "▸" : ""
+                        color: palette.placeholderText
+                        Accessible.ignored: true
+
+                        MouseArea {
+                            // Takes the press, so the row does not also select.
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            enabled: theme.disclosure !== ""
+                            onClicked: root.controller.toggleConcept(theme.key)
+                        }
+                    }
 
                     Label {
                         id: label

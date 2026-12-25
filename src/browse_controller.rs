@@ -156,6 +156,21 @@ pub mod ffi {
         #[qinvokable]
         #[cxx_name = "filterThemes"]
         fn filter_themes(self: Pin<&mut BrowseController>, name: &QString);
+        /// Show the themes in one list, or concepts with their contents inside.
+        #[qinvokable]
+        #[cxx_name = "setThemesFlat"]
+        fn set_themes_flat(self: Pin<&mut BrowseController>, flat: bool);
+        /// Open or close a concept in the tree.
+        #[qinvokable]
+        #[cxx_name = "toggleConcept"]
+        fn toggle_concept(self: Pin<&mut BrowseController>, key: &QString);
+        /// Every concept, for the owner to choose one.
+        #[qinvokable]
+        fn concepts(self: &BrowseController) -> QString;
+        /// Move the chosen theme to a concept, or to none when it is empty.
+        #[qinvokable]
+        #[cxx_name = "placeTheme"]
+        fn place_theme(self: Pin<&mut BrowseController>, concept: &QString);
         #[qinvokable]
         #[cxx_name = "moreThemes"]
         fn more_themes(self: Pin<&mut BrowseController>);
@@ -1462,7 +1477,9 @@ impl ffi::BrowseController {
                             | Failure::ServerVersion
                             | Failure::RequiredIndex
                     );
-                if lane == Lane::Correction {
+                if matches!(action, Action::PlaceLabels { .. }) {
+                    self.as_mut().accept_placement(false);
+                } else if lane == Lane::Correction {
                     self.as_mut()
                         .accept_correction(json!({"status":"unavailable"}));
                 } else if lane == Lane::Removal {
@@ -1514,6 +1531,7 @@ impl ffi::BrowseController {
                 }
                 self.as_mut().accept_correction(result);
             }
+            Data::Placed(saved) => self.as_mut().accept_placement(saved),
             Data::Transfer(data) => self.as_mut().accept_transfers(action, data),
             Data::Searched(page) => {
                 window_changed = self.as_mut().accept_search(page, action);

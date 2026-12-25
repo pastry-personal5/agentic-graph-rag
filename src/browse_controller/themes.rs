@@ -4,7 +4,10 @@
 //! of a visible view starts one, so a hidden view reads nothing.
 
 use super::{Action, BrowseControllerRust, Lane, Position, QString, Selection, SelectionBase, ffi};
-use agr_domain::themes::{Continuation, Kind, LIST_PAGE, Layout, List, Page};
+use agr_domain::{
+    concepts,
+    themes::{Continuation, Kind, LIST_PAGE, Layout, List, Page, Theme},
+};
 use agr_library::browse::PAGE_SIZE;
 use cxx_qt::CxxQtType;
 use serde_json::{Value, json};
@@ -24,7 +27,12 @@ pub(super) struct Themes {
     list: Option<Arc<List>>,
     /// How many themes the owner loaded.
     shown: usize,
-    chosen: Option<Chosen>,
+    chosen: Option<Theme>,
+    layout: Layout,
+    /// The keys of the open concepts.
+    open: HashSet<String>,
+    /// How the owner's last change of concept went.
+    placing: &'static str,
     /// The name of a chosen theme that no longer has items to show.
     gone: Option<String>,
     next: Option<Continuation>,
@@ -36,12 +44,6 @@ pub(super) struct Themes {
     pub(super) last_read: Option<Instant>,
 }
 
-struct Chosen {
-    key: String,
-    name: String,
-    items: u64,
-}
-
 impl Default for Themes {
     fn default() -> Self {
         Self {
@@ -50,6 +52,9 @@ impl Default for Themes {
             list: None,
             shown: LIST_PAGE,
             chosen: None,
+            layout: Layout::default(),
+            open: HashSet::new(),
+            placing: "",
             gone: None,
             next: None,
             loading: false,
@@ -151,7 +156,7 @@ impl BrowseControllerRust {
         let search = self.search.as_ref()?;
         let mode = search.themes.as_ref()?;
         let (matches, more) = mode.list.as_ref().map_or((vec![], false), |list| {
-            list.page(&mode.filter, Layout::Flat, &HashSet::new(), mode.shown)
+            list.page(&mode.filter, mode.layout, &mode.open, mode.shown)
         });
         let list = mode.list.as_ref();
         let status = if self.library.is_empty() {
@@ -204,8 +209,15 @@ impl BrowseControllerRust {
                 "name": mode.chosen.as_ref().map(|theme| &theme.name).or(mode.gone.as_ref()),
                 "items": mode.chosen.as_ref().map_or(0, |theme| theme.items),
                 "rows": matches.iter().map(|row| json!({
-                    "key": row.theme.key, "name": row.theme.name, "items": row.theme.items,
+                    "key": row.theme.key, "name": row.theme.name, "items": row.theme.items, "depth": row.depth,
+                    "disclosure": row.open.map_or("", |open| if open { "open" } else { "closed" }),
                 })).collect::<Vec<_>>(),
+                "flat": mode.layout == Layout::Flat,
+                "concept": mode.chosen.as_ref().is_some_and(|theme| theme.concept),
+                // Null until the theme is placed, and empty when no concept fits.
+                "placement": mode.chosen.as_ref().and_then(|theme| theme.placement)
+                    .map(|placement| placement.concept.unwrap_or_default()),
+                "placing": mode.placing,
                 "more": more,
                 "waiting": list.map_or(0, |list| list.waiting),
                 "updating": behind && mode.failed.is_none(),
@@ -255,6 +267,64 @@ impl ffi::BrowseController {
         self.view_changed();
     }
 
+    pub(super) fn set_themes_flat(mut self: Pin<&mut Self>, flat: bool) {
+        if let Some(mode) = self.as_mut().rust_mut().themes_mut() {
+            mode.layout = if flat { Layout::Flat } else { Layout::Tree };
+            mode.shown = LIST_PAGE;
+        }
+        self.view_changed();
+    }
+
+    pub(super) fn toggle_concept(mut self: Pin<&mut Self>, key: &QString) {
+        let key = key.to_string();
+        if let Some(mode) = self.as_mut().rust_mut().themes_mut()
+            && !mode.open.remove(&key)
+        {
+            mode.open.insert(key);
+        }
+        self.view_changed();
+    }
+
+    pub(super) fn concepts(&self) -> QString {
+        let rows = concepts::all().iter().map(|concept| {
+            json!({"id": concept.id, "name": concept.name, "group": concept.group,
+                "depth": concepts::path(concept.id).len() - 1})
+        });
+        QString::from(&Value::from_iter(rows).to_string())
+    }
+
+    pub(super) fn place_theme(mut self: Pin<&mut Self>, concept: &QString) {
+        let concept = Some(concept.to_string()).filter(|id| !id.is_empty());
+        let labels = {
+            let mut state = self.as_mut().rust_mut();
+            let Some(mode) = state.themes_mut() else {
+                return;
+            };
+            let chosen = mode.chosen.as_ref().filter(|theme| !theme.concept);
+            let Some(labels) = chosen.map(|theme| theme.labels.clone()) else {
+                return;
+            };
+            if mode.placing == "saving" {
+                return;
+            }
+            mode.placing = "saving";
+            labels
+        };
+        self.as_mut().view_changed();
+        self.enqueue(Action::PlaceLabels { labels, concept });
+    }
+
+    pub(super) fn accept_placement(mut self: Pin<&mut Self>, saved: bool) {
+        if let Some(mode) = self.as_mut().rust_mut().themes_mut() {
+            mode.placing = if saved { "saved" } else { "failed" };
+        }
+        if saved {
+            self.as_mut().rust_mut().hurry_themes();
+            self.as_mut().refresh_themes();
+        }
+        self.view_changed();
+    }
+
     pub(super) fn more_themes(mut self: Pin<&mut Self>) {
         if let Some(mode) = self.as_mut().rust_mut().themes_mut() {
             mode.shown += LIST_PAGE;
@@ -279,11 +349,8 @@ impl ffi::BrowseController {
             let Some(theme) = list.theme(&key) else {
                 return;
             };
-            mode.chosen = Some(Chosen {
-                key,
-                name: theme.name.clone(),
-                items: theme.items,
-            });
+            mode.chosen = Some(theme.clone());
+            mode.placing = "";
             mode.gone = None;
             mode.raced = false;
             let behind = list.revision < known;
@@ -389,14 +456,10 @@ impl ffi::BrowseController {
             let Some(list) = list else {
                 return false;
             };
-            let found = mode
-                .chosen
-                .as_ref()
-                .and_then(|chosen| list.theme(&chosen.key));
+            let found = mode.chosen.as_ref().and_then(|chosen| list.again(chosen));
             let gone = match (&mut mode.chosen, found) {
                 (Some(chosen), Some(theme)) => {
-                    chosen.name.clone_from(&theme.name);
-                    chosen.items = theme.items;
+                    chosen.clone_from(theme);
                     false
                 }
                 (Some(chosen), None) => {

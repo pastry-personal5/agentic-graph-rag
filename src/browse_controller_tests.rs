@@ -880,6 +880,137 @@ pub(crate) fn verify_queued_delivery(app: &QCoreApplication) {
     browse_worker::fixture_sender(None);
 }
 
+/// A theme list at a revision, with these names and counts.
+type ListOf<'a> = dyn Fn(u64, &[(&str, u64)]) -> Arc<themes::List> + 'a;
+
+/// Concepts in the list, from the read in `request`. Returns the next read.
+fn verify_concepts(
+    with_controller: &mut dyn FnMut(Use),
+    receive: &dyn Fn() -> Request,
+    deliver: &dyn Fn(Request, u64, Data),
+    list: &ListOf,
+    request: Request,
+) -> Request {
+    let nested = |revision, oak: bool| {
+        let named = [("Plants", 9), ("Trees", 5), ("oak", 4), ("sky", 3)];
+        let mut nested = Arc::into_inner(list(revision, &named)).unwrap();
+        for theme in &mut nested.themes {
+            let (key, parent) = match &*theme.name {
+                "Plants" => ("concept:plant", None),
+                "Trees" => ("concept:tree", Some("concept:plant")),
+                "oak" => ("oak", Some("concept:tree")),
+                _ => continue,
+            };
+            theme.key = key.into();
+            theme.parent = parent.map(str::to_owned);
+            theme.concept = key != "oak";
+        }
+        if !oak {
+            nested
+                .themes
+                .retain(|theme| ["Plants", "sky"].contains(&&*theme.name));
+        }
+        Data::Themes(Some(Arc::new(nested)))
+    };
+    let panel =
+        |controller: &ffi::BrowseController| controller.search_view().unwrap()["themes"].take();
+    let rows = |controller: &ffi::BrowseController| {
+        let rows = panel(controller)["rows"].take();
+        let rows = rows.as_array().unwrap().iter().map(|row| {
+            let text = |key: &str| row[key].as_str().unwrap().to_owned();
+            format!("{}{}{}", row["depth"], text("name"), text("disclosure"))
+        });
+        rows.collect::<Vec<_>>().join(" ")
+    };
+    let empty = || {
+        Data::ThemeItems(Some(themes::Page {
+            rows: vec![],
+            next: None,
+            total: 0,
+        }))
+    };
+    deliver(request, 4, nested(4, true));
+    with_controller(&mut |mut controller| {
+        assert_eq!(rows(&controller), "0Plantsclosed 0sky");
+        controller
+            .as_mut()
+            .toggle_concept(&QString::from("concept:plant"));
+        controller
+            .as_mut()
+            .toggle_concept(&QString::from("concept:tree"));
+        assert_eq!(rows(&controller), "0Plantsopen 1Treesopen 2oak 0sky");
+        assert!(
+            panel(&controller)["key"].is_null(),
+            "opening selects nothing"
+        );
+        controller.as_mut().set_themes_flat(true);
+        assert_eq!(rows(&controller), "0Plants 0Trees 0oak 0sky");
+        assert_eq!(panel(&controller)["flat"], true);
+        controller.as_mut().set_themes_flat(false);
+        controller
+            .as_mut()
+            .choose_theme(&QString::from("concept:tree"));
+        assert_eq!(panel(&controller)["concept"], true);
+        controller.as_mut().place_theme(&QString::from("bird"));
+        assert_eq!(
+            panel(&controller)["placing"],
+            "",
+            "a concept has no concept to change"
+        );
+        controller.choose_theme(&QString::from("oak"));
+    });
+    deliver(receive(), 4, empty());
+    deliver(receive(), 4, empty());
+
+    // A change that fails keeps the theme, and can be tried again.
+    with_controller(&mut |controller| controller.place_theme(&QString::from("flower")));
+    let request = receive();
+    assert!(
+        matches!(&request.action, Action::PlaceLabels { labels, concept }
+        if labels == &["oak"] && concept.as_deref() == Some("flower"))
+    );
+    deliver(request, 4, Data::Placed(false));
+    with_controller(&mut |mut controller| {
+        assert_eq!(panel(&controller)["placing"], "failed");
+        assert_eq!(panel(&controller)["key"], "oak");
+        controller.as_mut().place_theme(&QString::from(""));
+        assert_eq!(panel(&controller)["placing"], "saving");
+    });
+    let request = receive();
+    assert!(matches!(
+        &request.action,
+        Action::PlaceLabels { concept: None, .. }
+    ));
+    deliver(request, 5, Data::Placed(true));
+    // The list is read at once, and open concepts and the choice stay.
+    deliver(receive(), 5, nested(5, true));
+    deliver(receive(), 5, empty());
+    with_controller(&mut |mut controller| {
+        assert_eq!(panel(&controller)["placing"], "saved");
+        assert_eq!(panel(&controller)["key"], "oak");
+        assert_eq!(rows(&controller), "0Plantsopen 1Treesopen 2oak 0sky");
+        controller
+            .as_mut()
+            .choose_theme(&QString::from("concept:tree"));
+    });
+    deliver(receive(), 5, empty());
+
+    // A chosen concept can disappear.
+    with_controller(&mut |mut controller| {
+        controller.as_mut().rust_mut().hurry_themes();
+        controller.poll();
+    });
+    deliver(receive(), 6, Data::Polled(None));
+    deliver(receive(), 6, nested(6, false));
+    with_controller(&mut |controller| {
+        assert_eq!(controller.search_view().unwrap()["status"], "gone");
+        assert_eq!(panel(&controller)["name"], "Trees");
+        assert_eq!(rows(&controller), "0Plants 0sky");
+        controller.set_theme_kind(&QString::from("thing"));
+    });
+    receive()
+}
+
 type Use<'a> = &'a mut dyn FnMut(Pin<&mut ffi::BrowseController>);
 
 fn verify_themes(
@@ -918,6 +1049,7 @@ fn verify_themes(
                     items: *items,
                     labels: vec![name.to_lowercase()],
                     parent: None,
+                    placement: None,
                     concept: false,
                 })
                 .collect(),
@@ -1139,6 +1271,7 @@ fn verify_themes(
         request.action,
         Action::Themes(themes::Kind::Activities)
     ));
+    let request = verify_concepts(with_controller, receive, &deliver, &list, request);
     with_controller(&mut |controller| {
         assert_eq!(panel(&controller)["status"], "loading");
         controller.bind_themes(&QString::from(""));

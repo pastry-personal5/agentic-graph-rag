@@ -30,6 +30,7 @@ QtObject {
         property int bottomTab
         property string listWidths
         property bool navigationCollapsed
+        property bool themesFlat
         property bool graphForceLayout
         property string graphFilters: "{}"
         property real graphInspectorWidth: 400
@@ -101,6 +102,7 @@ QtObject {
         shell.bottomTab = saved.bottomTab >= 0 && saved.bottomTab < 3 ? saved.bottomTab : 0
         shell.bottomExpanded = saved.bottomExpanded
         shell.navigationCollapsed = saved.navigationCollapsed
+        shell.themesFlat = saved.themesFlat
         shell.graphForceLayout = saved.graphForceLayout
         shell.graphInspectorWidth = Math.max(340, Math.min(480, saved.graphInspectorWidth))
         try {
@@ -117,6 +119,7 @@ QtObject {
         }
         saved.activityTextHeight = Qt.binding(() => details.textHeight)
         saved.activityColumnWidth = Qt.binding(() => details.columnWidth)
+        saved.themesFlat = Qt.binding(() => shell.themesFlat)
         saved.graphForceLayout = Qt.binding(() => shell.graphForceLayout)
         saved.graphFilters = Qt.binding(() => shell.graphFilters)
         saved.graphInspectorWidth = Qt.binding(() => shell.graphInspectorWidth)

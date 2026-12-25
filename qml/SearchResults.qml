@@ -14,6 +14,7 @@ ColumnLayout {
     readonly property var similarity: search.similar ?? null
     readonly property var theme: search.themes ?? null
     signal searchRequested(string text, string account)
+    readonly property bool confirmationOpen: conceptSheet.active
     /// The row at the top, plus its hidden pixels / 10,000. ListView estimates
     /// its coordinates, so they don't survive a reload.
     function scrollPosition(): real {
@@ -79,24 +80,47 @@ ColumnLayout {
         Accessible.role: Accessible.Heading
     }
 
-    RowLayout {
+    Label {
+        objectName: "themeItemCount"
         Layout.fillWidth: true
         Layout.leftMargin: 14
         Layout.rightMargin: 14
         visible: Boolean(root.theme?.key)
+        text: qsTr("%L1 items").arg(root.theme?.items ?? 0)
+        color: palette.placeholderText
+    }
 
-        Label {
-            objectName: "themeItemCount"
-            Layout.fillWidth: true
-            text: qsTr("%L1 items").arg(root.theme?.items ?? 0)
-            color: palette.placeholderText
-        }
+    Flow {
+        Layout.fillWidth: true
+        Layout.leftMargin: 14
+        Layout.rightMargin: 14
+        visible: Boolean(root.theme?.key) && !root.theme?.concept
+        spacing: 6
+
         ShellButton {
             objectName: "searchForTheme"
             actionId: "search_for_theme"
             compact: true
             text: qsTr("Search for this theme")
             onClicked: root.searchRequested(root.theme.name, root.view.account ?? "")
+        }
+        ShellButton {
+            objectName: "changeConcept"
+            compact: true
+            text: qsTr("Change concept…")
+            onClicked: conceptSheet.active = true
+        }
+    }
+
+    Loader {
+        id: conceptSheet
+        active: false
+        visible: active
+        onLoaded: (item as ConceptSheet).ask()
+        sourceComponent: ConceptSheet {
+            controller: root.controller
+            theme: root.theme
+            onClosed: conceptSheet.active = false
         }
     }
 

@@ -851,6 +851,113 @@ Item {
             tryCompare(window.find("themeList"), "activeFocus", true)
         }
 
+        readonly property var conceptRows: [
+            {key: "concept:plant", name: "Plants", items: 9, disclosure: "open"},
+            {key: "concept:tree", name: "Trees", items: 5, depth: 1, disclosure: "closed"},
+            {key: "fern", name: "fern", items: 2, depth: 1},
+            {key: "sky", name: "sky", items: 2}]
+
+        function test_conceptsOpenAndCloseWithoutSelecting() {
+            const window = themeShell()
+            const themes = window.themes
+            themes.setThemes({rows: conceptRows}, {})
+            const list = window.find("themeList")
+            tryCompare(list, "count", 4)
+            tryVerify(() => list.itemAtIndex(3) !== null)
+            verify(waitForPolish(window.shell))
+            const mark = index => findChild(list.itemAtIndex(index), "disclosure")
+            compare([0, 1, 2, 3].map(index => mark(index).text), ["▾", "▸", "", ""])
+            verify(mark(1).mapToItem(list, 0, 0).x > mark(0).mapToItem(list, 0, 0).x, "contents are indented")
+            window.click(mark(1))
+            compare(themes.invocation, "toggle concept:tree")
+            window.click(list.itemAtIndex(1))
+            compare(themes.invocation, "theme concept:tree")
+
+            // Right opens or steps in, and Left closes or steps out.
+            const press = (chosen, key) => {
+                themes.setThemes({rows: conceptRows, key: chosen, name: chosen, items: 5}, {status: "ready"})
+                themes.invocation = ""
+                list.forceActiveFocus()
+                keyClick(key)
+                return themes.invocation
+            }
+            compare(press("concept:tree", Qt.Key_Right), "toggle concept:tree")
+            compare(press("concept:plant", Qt.Key_Right), "theme concept:tree")
+            compare(press("concept:plant", Qt.Key_Left), "toggle concept:plant")
+            compare(press("fern", Qt.Key_Left), "theme concept:plant")
+            compare(press("sky", Qt.Key_Left), "")
+
+            window.click(window.find("themeFlat"))
+            compare(themes.invocation, "flat true")
+            verify(window.shell.themesFlat)
+            themes.setThemes({flat: true, rows: [{key: "sky", name: "sky", items: 2}]}, {})
+            verify(window.find("themeFlat").checked && !window.find("themeTree").checked)
+            window.click(window.find("themeTree"))
+            compare(themes.invocation, "flat false")
+        }
+
+        function test_changingAConceptSavesItOrNone() {
+            const window = themeShell()
+            const themes = window.themes
+            const show = changes => themes.setThemes(Object.assign({rows: conceptRows, key: "fern", name: "fern", items: 2,
+                concept: false, placement: "plant", placing: ""}, changes), {status: "ready"})
+            show({key: "concept:tree", name: "Trees", concept: true})
+            const change = window.find("changeConcept")
+            verify(!change.visible && !window.find("searchForTheme").visible)
+            show({})
+            tryCompare(change, "visible", true)
+            window.click(change)
+            // The topmost item holds both the content and the popup overlay.
+            let top = window.shell.contentItem
+            while (top.parent)
+                top = top.parent
+            const part = name => findChild(top, name)
+            verify(window.shell.consentOpen, "the sheet opened")
+            tryVerify(() => part("conceptList")?.activeFocus === true)
+            verify(!window.shell.mainCommandsAvailable)
+            compare(part("conceptList").count, 5)
+            const list = part("conceptList")
+            const names = ["", "plant", "tree", "nature", "water"]
+            const row = id => list.itemAtIndex(names.indexOf(id))
+            tryVerify(() => row("water") !== null)
+            verify(waitForPolish(window.shell))
+            verify(row("plant").selected)
+            verify(!part("saveConcept").enabled, "nothing has changed")
+
+            // Arrows skip a group, which can't hold a theme.
+            keyClick(Qt.Key_Down)
+            verify(row("tree").selected)
+            keyClick(Qt.Key_Down)
+            verify(row("water").selected)
+            mouseClick(row("nature"))
+            verify(row("water").selected)
+            mouseClick(part("saveConcept"))
+            compare(themes.invocation, "place water")
+            show({placing: "saving"})
+            verify(!part("saveConcept").enabled)
+            show({placing: "failed"})
+            verify(part("conceptError").visible)
+            mouseClick(row(""))
+            keyClick(Qt.Key_Return)
+            compare(themes.invocation, "place ")
+            show({placing: "saving"})
+            show({placing: "saved", placement: ""})
+            tryCompare(window.shell, "mainCommandsAvailable", true)
+
+            // An earlier error is not shown again.
+            show({placing: "failed", placement: null})
+            window.click(change)
+            tryVerify(() => part("conceptList")?.activeFocus === true)
+            verify(!part("conceptError").visible && !part("saveConcept").enabled)
+            show({key: "", name: "", placement: null})
+            tryCompare(window.shell, "mainCommandsAvailable", true)
+            show({})
+            window.click(change)
+            tryVerify(() => part("conceptList")?.activeFocus === true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(window.shell, "mainCommandsAvailable", true)
+        }
+
         function test_themeControlsShowTheirValues() {
             const window = themeShell()
             const known = [{key: "garden", name: "Garden", items: 42}, {key: "sea", name: "Sea", items: 2}]
@@ -1034,10 +1141,19 @@ Item {
             }
             function setThemes(themes, search, changes) {
                 state = Object.assign({}, state, changes, {search: Object.assign({status: "idle"}, search, {
-                    themes: Object.assign({status: "ready", kind: "", filter: "", rows: [], waiting: 0}, themes)
+                    themes: Object.assign({status: "ready", kind: "", filter: "", waiting: 0}, themes, {
+                        rows: (themes.rows ?? []).map(row => Object.assign({depth: 0, disclosure: ""}, row))})
                 })})
             }
             function chooseTheme(key) { invocation = "theme " + key }
+            function toggleConcept(key) { invocation = "toggle " + key }
+            function setThemesFlat(flat) { invocation = "flat " + flat }
+            function placeTheme(concept) { invocation = "place " + concept }
+            function concepts() {
+                return JSON.stringify([{id: "plant", name: "Plants", group: false, depth: 0},
+                    {id: "tree", name: "Trees", group: false, depth: 1}, {id: "nature", name: "Nature", group: true, depth: 0},
+                    {id: "water", name: "Water", group: false, depth: 1}])
+            }
             function searchFor(text, account) { invocation = "search " + text + " " + account }
             function setOrder(order) { invocation = "order " + order }
             function reveal(id, account) { invocation = "reveal " + id }

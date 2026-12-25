@@ -28,6 +28,7 @@ MainWindow {
         search.bindSearch(browseLibrary)
         similarity.bindSearch(browseLibrary)
         themes.bindThemes(browseLibrary)
+        themes.setThemesFlat(themesFlat)
         similarityActive = false
         transferJob = ""
         graph.bind(browseLibrary)

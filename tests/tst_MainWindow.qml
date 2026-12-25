@@ -587,6 +587,7 @@ Item {
             mouseClick(control("show_problems"));
             tryCompare(shell, "bottomExpanded", true);
             shell.bottomHeight = 300;
+            shell.themesFlat = true;
             shell.graphForceLayout = true;
             shell.graphInspectorWidth = 480;
             shell.graphFilters = JSON.stringify({predicates: ["depicts"], categories: ["place"], next: true});
@@ -624,6 +625,7 @@ Item {
             compare(shell.bottomTab, 2);
             compare(shell.bottomHeight, 300);
             compare(shell.navigationCollapsed, true);
+            compare(shell.themesFlat, true);
             compare(shell.graphForceLayout, true);
             compare(shell.graphInspectorWidth, 480);
             compare(JSON.parse(shell.graphFilters), {predicates: ["depicts"], categories: ["place"], next: true});

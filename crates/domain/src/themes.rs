@@ -61,6 +61,8 @@ pub struct Theme {
     pub labels: Vec<String>,
     /// The key of the closest concept above it in the list.
     pub parent: Option<String>,
+    /// Where its labels are placed, if they are.
+    pub placement: Option<Placement>,
     /// Whether this is a concept, whose labels are those of everything below.
     pub concept: bool,
 }
@@ -113,6 +115,7 @@ pub fn group(spellings: Vec<Spelling>) -> (Vec<Theme>, Vec<Theme>) {
             items,
             labels: labels.into_iter().map(|(label, _)| label).collect(),
             parent: None,
+            placement: None,
             concept: false,
         };
         if single { &mut exact } else { &mut inexact }.push(theme);
@@ -123,23 +126,15 @@ pub fn group(spellings: Vec<Spelling>) -> (Vec<Theme>, Vec<Theme>) {
 /// Put placed themes under their concepts, which are returned without counts.
 /// A theme named by a word of its concept becomes part of the concept.
 pub fn nest(themes: &mut Vec<Theme>, placements: &HashMap<String, Placement>) -> Vec<Theme> {
-    let placed: Vec<_> = themes
-        .iter()
-        .map(|theme| {
-            let found = || {
-                theme
-                    .labels
-                    .iter()
-                    .filter_map(|label| placements.get(label))
-            };
-            let placement = found()
-                .find(|placement| placement.owner)
-                .or(found().next())?;
-            placement.concept
-        })
-        .collect();
+    for theme in themes.iter_mut() {
+        let labels = theme.labels.iter();
+        let found = labels.filter_map(|label| placements.get(label));
+        let owner = found.clone().find(|placement| placement.owner);
+        theme.placement = owner.or(found.clone().next()).copied();
+    }
+    let concept = |theme: &Theme| theme.placement.and_then(|placement| placement.concept);
     let mut within: HashMap<&str, usize> = HashMap::new();
-    for id in placed.iter().flatten() {
+    for id in themes.iter().filter_map(concept) {
         for concept in concepts::path(id) {
             *within.entry(concept.id).or_default() += 1;
         }
@@ -152,9 +147,8 @@ pub fn nest(themes: &mut Vec<Theme>, placements: &HashMap<String, Placement>) ->
     };
 
     let mut labels: HashMap<&str, Vec<String>> = HashMap::new();
-    let mut placed = placed.into_iter();
     themes.retain_mut(|theme| {
-        let Some(id) = placed.next().flatten() else {
+        let Some(id) = concept(theme) else {
             return true;
         };
         for concept in concepts::path(id) {
@@ -182,6 +176,7 @@ pub fn nest(themes: &mut Vec<Theme>, placements: &HashMap<String, Placement>) ->
                 .parent
                 .and_then(closest)
                 .map(|above| concept_key(above.id)),
+            placement: None,
             concept: true,
         })
         .collect()
@@ -200,6 +195,8 @@ pub struct Row<'a> {
     pub theme: &'a Theme,
     /// How many open concepts it is under.
     pub depth: usize,
+    /// Whether its contents show, if it is a concept with any in a tree.
+    pub open: Option<bool>,
 }
 
 /// Every theme of one account and kind, at one library revision.
@@ -236,6 +233,22 @@ impl List {
         self.themes.iter().find(|theme| theme.key == key)
     }
 
+    /// What an earlier list called `theme`. A theme that has joined the concept
+    /// it names is found as the concept.
+    pub fn again(&self, theme: &Theme) -> Option<&Theme> {
+        self.theme(&theme.key).or_else(|| {
+            let mut concepts = concepts::all().iter();
+            let named = |word: &&str| fold(word) == theme.key;
+            let concept = concepts.find(|concept| concept.words.iter().any(named))?;
+            let concept = self.theme(&concept_key(concept.id))?;
+            let joined = theme
+                .labels
+                .iter()
+                .any(|label| concept.labels.contains(label));
+            joined.then_some(concept)
+        })
+    }
+
     /// The first `take` rows, and whether more follow. A tree starts closed,
     /// and shows what is in the `open` concepts. A filter finds themes at every
     /// level whose name contains it, or its words in any form.
@@ -256,7 +269,11 @@ impl List {
             theme.name.to_lowercase().contains(&filter)
                 || format!(" {} ", theme.key).contains(&words)
         });
-        let flat = |theme| Row { theme, depth: 0 };
+        let flat = |theme| Row {
+            theme,
+            depth: 0,
+            open: None,
+        };
         let page = matches.by_ref().take(take).map(flat).collect();
         (page, matches.next().is_some())
     }
@@ -270,18 +287,26 @@ impl List {
                 .or_default()
                 .push(theme);
         }
-        let row = |depth| move |theme| Row { theme, depth };
-        let mut next: Vec<_> = below.remove(&None).unwrap_or_default();
-        let mut next: Vec<_> = next.drain(..).map(row(0)).collect();
+        let row = |theme, depth| Row {
+            theme,
+            depth,
+            open: below
+                .contains_key(&Some(&*theme.key))
+                .then(|| open.contains(&theme.key)),
+        };
+        let inside = |key: Option<&str>, depth| {
+            let themes = below.get(&key).into_iter().flatten();
+            themes.map(|theme| row(theme, depth)).collect::<Vec<_>>()
+        };
+        let mut next = inside(None, 0);
         let mut rows = vec![];
         while let Some(shown) = next.pop() {
             if rows.len() == take {
                 return (rows, true);
             }
             rows.push(shown);
-            if open.contains(&shown.theme.key) {
-                let inside = below.remove(&Some(&*shown.theme.key)).unwrap_or_default();
-                next.extend(inside.into_iter().map(row(shown.depth + 1)));
+            if shown.open == Some(true) {
+                next.extend(inside(Some(&shown.theme.key), shown.depth + 1));
             }
         }
         (rows, false)
@@ -410,6 +435,20 @@ mod tests {
         );
         // A name counts as a member, but stays a theme if its concept goes.
         assert_eq!(nested(&[("tree", "tree")]).1, ["tree < -: tree"]);
+        let before = nested(&[("tree", ""), ("sky", "")]).0;
+        let after = list(nested(&[("tree", "tree"), ("oak", "tree")]).0);
+        let again = |key: &str| {
+            let theme = before.iter().find(|theme| theme.name == key).unwrap();
+            after.again(theme).map(|theme| &*theme.key)
+        };
+        // `nested` counts no items for a concept, so `list` drops it.
+        assert_eq!((again("tree"), again("sky")), (None, None));
+        let mut after = after;
+        let mut tree = nested(&[("tree", "tree"), ("oak", "tree")]).0;
+        tree.retain(|theme| theme.key == "concept:tree");
+        after.themes.append(&mut tree);
+        let theme = before.iter().find(|theme| theme.name == "tree").unwrap();
+        assert_eq!(after.again(theme).unwrap().key, "concept:tree");
         // A label and a concept of one name are different entries.
         let (themes, _) = nested(&[("fish", ""), ("trout", "fish"), ("eel", "fish")]);
         let keys: HashSet<_> = themes.iter().map(|theme| &*theme.key).collect();
@@ -454,22 +493,25 @@ mod tests {
             let (rows, more) = list.page(filter, layout, &open, take);
             let rows: Vec<_> = rows
                 .iter()
-                .map(|row| format!("{}{}", "-".repeat(row.depth), row.theme.name))
+                .map(|row| {
+                    let open = row.open.map_or("", |open| if open { "v" } else { ">" });
+                    format!("{}{open}{}", "-".repeat(row.depth), row.theme.name)
+                })
                 .collect();
             (rows.join(" "), more)
         };
         let tree = |open, take| page("", Layout::Tree, open, take);
-        assert_eq!(tree(&[], 9), ("Plants sky".into(), false));
-        assert_eq!(tree(&["tree"], 9), ("Plants sky".into(), false));
+        assert_eq!(tree(&[], 9), (">Plants sky".into(), false));
+        assert_eq!(tree(&["tree"], 9), (">Plants sky".into(), false));
         assert_eq!(
             tree(&["plant"], 9),
-            ("Plants -Trees -fern sky".into(), false)
+            ("vPlants ->Trees -fern sky".into(), false)
         );
-        let all = "Plants -Trees --oak --maple -fern sky";
+        let all = "vPlants -vTrees --oak --maple -fern sky";
         assert_eq!(tree(&["plant", "tree"], 6), (all.into(), false));
         assert_eq!(
             tree(&["plant", "tree"], 3),
-            ("Plants -Trees --oak".into(), true)
+            ("vPlants -vTrees --oak".into(), true)
         );
         assert_eq!(
             page("", Layout::Flat, &[], 9),

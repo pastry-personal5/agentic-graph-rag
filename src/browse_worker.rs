@@ -49,6 +49,11 @@ pub enum Action {
         take: usize,
     },
     MoreThemeItems(themes::Continuation),
+    /// Save the owner's concept for these labels, or that none fits.
+    PlaceLabels {
+        labels: Vec<String>,
+        concept: Option<String>,
+    },
     Reload {
         viewport: Option<Position>,
         current: Option<String>,
@@ -204,7 +209,7 @@ impl Action {
             Self::Poll(_) => Lane::Poll,
             Self::Status(_) => Lane::Status,
             Self::Removal(_) => Lane::Removal,
-            Self::Correction(_) => Lane::Correction,
+            Self::Correction(_) | Self::PlaceLabels { .. } => Lane::Correction,
             Self::Resolve { .. } => Lane::Resolve,
             // A controller shows dates or themes, so neither read cancels the other.
             Self::DateTree(_) | Self::Themes(_) => Lane::Tree,
@@ -240,6 +245,8 @@ pub enum Data {
     /// Neither theme read has a value when the library changed under it.
     Themes(Option<Arc<themes::List>>),
     ThemeItems(Option<themes::Page>),
+    /// Whether the owner's concept was saved.
+    Placed(bool),
     StaleSelection,
     Reloaded {
         page: Page,
@@ -577,7 +584,10 @@ impl Action {
                 Self::Themes(_) | Self::ThemeItems { .. } | Self::MoreThemeItems(_) => {
                     unreachable!()
                 }
-                Self::Removal(_) | Self::Correction(_) | Self::Transfer(..) => unreachable!(),
+                Self::Removal(_)
+                | Self::Correction(_)
+                | Self::PlaceLabels { .. }
+                | Self::Transfer(..) => unreachable!(),
             })
         })?;
         Ok(Reply {
@@ -690,6 +700,33 @@ impl TransferAction {
             data: Data::Transfer(data),
         })
     }
+}
+
+fn place_labels(
+    connection: &Mutex<Connection>,
+    library: &str,
+    db: &Browse,
+    labels: &[String],
+    concept: Option<&str>,
+) -> Result<Reply, Failure> {
+    let writable = connection
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .open_writable()?;
+    if writable.library_id != library {
+        return Err(Failure::WrongLibrary);
+    }
+    // The choice holds whatever else changed since the owner made it.
+    let baseline = db.revision()?;
+    let placed = writable.place_label(labels, concept, baseline).is_ok();
+    let observed = db.revision().unwrap_or(baseline);
+    Ok(Reply {
+        root: db.root().to_owned(),
+        baseline,
+        started: observed,
+        observed,
+        data: Data::Placed(placed),
+    })
 }
 
 impl CorrectionAction {
@@ -930,6 +967,9 @@ impl BrowseWorker {
                             Action::Removal(action) => action.run(&connection, &library, db),
                             Action::Correction(action) => action.run(&connection, &library, db),
                             Action::Transfer(_, action) => action.run(&connection, &library, db),
+                            Action::PlaceLabels { labels, concept } => {
+                                place_labels(&connection, &library, db, labels, concept.as_deref())
+                            }
                             _ => action.read(db, scope.as_deref()),
                         }
                     })();

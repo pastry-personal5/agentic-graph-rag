@@ -68,6 +68,7 @@ fn main() {
         "qml/BrowseViewBar.qml",
         "qml/CaptureDateTree.qml",
         "qml/ThemeList.qml",
+        "qml/ConceptSheet.qml",
         "qml/BrowseCapture.qml",
         "qml/BrowseRow.qml",
         "qml/BrowseDetails.qml",
