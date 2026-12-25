@@ -315,7 +315,6 @@ impl LocalState {
     }
 }
 
-/// Replace an owner-only file and persist its directory entry.
 fn text(value: &Value, key: &str, default: &'static str) -> Result<String, Failure> {
     value.get(key).map_or_else(
         || Ok(default.to_owned()),

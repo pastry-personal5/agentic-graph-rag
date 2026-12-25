@@ -480,9 +480,6 @@ impl Source {
     }
 }
 
-/// Match the account metadata a folder selection declares, before its
-/// inventory is built. Archives expose no readable account file until they
-/// are opened, so they always pass.
 /// Larger files are not read whole for display.
 const ORIGINAL_BYTES: u64 = 512 << 20;
 
@@ -596,6 +593,9 @@ fn verified(reader: &mut dyn Read, original: &Original) -> io::Result<Option<Vec
     Ok((Digest::of(&bytes) == original.digest).then_some(bytes))
 }
 
+/// Match the account metadata a folder selection declares, before its
+/// inventory is built. Archives expose no readable account file until they
+/// are opened, so they always pass.
 pub fn check_account_files(
     selection: &Selection,
     expected: &Account,
