@@ -5,8 +5,8 @@ use super::{Failure, Fault, imports::receipt, interrupt, neo4j::Transaction, wri
 use agr_domain::{
     import::{Account, Hasher, Interruption, Issue},
     jobs::{
-        AnalysisProgress, Calls, Claim, Event, Job, JobStore, Kind, Payload, Progress, Queued,
-        Reason, Request, ReviewScope, Selection, State, StoreError, UpdateCheckpoint,
+        AnalysisProgress, Calls, Claim, Event, Job, JobStore, Kind, Origin, Payload, Progress,
+        Queued, Reason, Request, ReviewScope, Selection, State, StoreError, UpdateCheckpoint,
     },
 };
 use serde_json::{Value, json};
@@ -44,7 +44,7 @@ static FIELDS: LazyLock<String> = LazyLock::new(|| {
              j.analysis_skipped, j.analysis_triples, j.analysis_estimate, j.remove_summary, j.reimport_through,
              j.look_up_capture_places, j.index_account, j.index_failed, j.reason_detail,
              j.review_from, j.review_to, j.review_zone, j.review_selected, j.review_calls, j.review_kept, j.review_checked,
-             j.analysis_web_reason"
+             j.analysis_web_reason, j.follow_up_limit, j.follow_up_items, j.follow_up_of, j.follow_up_of_kind"
     )
 });
 
@@ -61,6 +61,10 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             Value::Null => "import",
             value => value.as_str()?,
         };
+        let follow_up = row
+            .get(56)?
+            .as_u64()
+            .and_then(|limit| u32::try_from(limit).ok());
         let payload = match kind {
             "index" => Payload::Index {
                 account_id: text(45),
@@ -69,6 +73,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 account_id: text(35),
                 all: row[36].as_bool()?,
                 estimated_items: row[41].as_u64()?,
+                follow_up,
             },
             "review" => Payload::Review {
                 scope: if row.get(51)?.as_bool()? {
@@ -97,6 +102,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
             "update" => Payload::Update {
                 account_id: text(19)?,
                 start_item: text(20)?,
+                follow_up,
             },
             "import" => {
                 let paths = row[3]
@@ -113,6 +119,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                     selection,
                     reimport: row.get(43)?.as_u64().is_some(),
                     look_up_capture_places: row.get(44)?.as_bool().unwrap_or(true),
+                    follow_up,
                 }
             }
             _ => return None,
@@ -197,6 +204,16 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                 checked: row[54].as_u64().unwrap_or_default(),
             }),
             web_reason: text(55),
+            follow_up_items: row.get(57)?.as_u64(),
+            origin: match text(58) {
+                Some(job_id) => Some(Origin {
+                    job_id,
+                    kind: [Kind::Import, Kind::Update, Kind::Analyze]
+                        .into_iter()
+                        .find(|kind| Some(kind.code()) == row[59].as_str())?,
+                }),
+                None => None,
+            },
             // Jobs from schema 7 have no counts.
             calls: Calls {
                 limit: row
@@ -226,7 +243,7 @@ pub(super) fn load(transaction: &Transaction<'_>, id: &str) -> Result<Option<Job
     Ok(jobs(&rows)?.pop())
 }
 
-fn queued(transaction: &Transaction<'_>) -> Result<Queued, Failure> {
+pub(super) fn queued(transaction: &Transaction<'_>) -> Result<Queued, Failure> {
     let rows = transaction.run(
         "MATCH (j:AGRJob {state: 'queued'}) RETURN min(j.sequence), max(j.sequence)",
         json!({}),
@@ -245,7 +262,7 @@ pub(super) fn save(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failu
         .map(|_| ())
 }
 
-fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
+pub(super) fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
     transaction.run(
         "MATCH (l:AGRLibrary {key: 'library'})
          CREATE (j:AGRJob {id: $id})
@@ -257,6 +274,7 @@ fn create(transaction: &Transaction<'_>, job: &Job) -> Result<(), Failure> {
         account_id,
         all,
         estimated_items,
+        ..
     } = &job.payload
     {
         transaction.run(
@@ -309,13 +327,17 @@ fn import_start_binding(request: &Request) -> Option<String> {
         Selection::Folder(path) => json!(["folder", path]),
         Selection::Archives(paths) => json!(["archives", paths]),
     };
-    let identity = json!([
+    let mut identity = json!([
         request.account.address,
         selection,
         request.limit,
         request.payload.reimports_removed_photos(),
         request.payload.capture_place_preference(),
     ]);
+    // Bindings saved before the option existed don't mention it.
+    if let (Some(limit), Some(fields)) = (request.payload.follow_up(), identity.as_array_mut()) {
+        fields.push(json!(limit));
+    }
     Some(
         Hasher::new("agr-import-start-v1")
             .field(identity.to_string().as_bytes())
@@ -352,6 +374,7 @@ pub(super) fn properties(job: &Job) -> Value {
         Payload::Update {
             account_id,
             start_item,
+            ..
         } => (None, None, Some(account_id), Some(start_item)),
         Payload::Analyze { .. }
         | Payload::Index { .. }
@@ -363,6 +386,9 @@ pub(super) fn properties(job: &Job) -> Value {
         "kind": job.payload.kind().code(), "address": job.account.address, "account_key": job.account.key,
         "folder": folder, "paths": paths, "update_account": account, "update_start": start,
         "look_up_capture_places": job.payload.capture_place_preference(),
+        "follow_up_limit": job.payload.follow_up(), "follow_up_items": job.follow_up_items,
+        "follow_up_of": job.origin.as_ref().map(|origin| &origin.job_id),
+        "follow_up_of_kind": job.origin.as_ref().map(|origin| origin.kind.code()),
         "state": job.state.code(), "reason": job.reason.map(Reason::code),
         "reason_detail": job.reason_detail,
         "sequence": job.sequence, "generation": job.generation,
@@ -402,6 +428,7 @@ pub(super) fn require_running(
 pub(super) fn finish(
     transaction: &Transaction<'_>,
     claim: &Claim,
+    profile: Option<String>,
 ) -> Result<(), super::ImportError> {
     let pending = transaction.run(
         "MATCH (t:AGRTask {job_id: $job}) WHERE t.photo_revision IS NOT NULL
@@ -414,6 +441,7 @@ pub(super) fn finish(
     let mut job = load(transaction, &claim.job_id)?.ok_or(Interruption::NotRunning)?;
     job.apply(claim.generation, &Event::Finish, None, now_ms())
         .map_err(|_| Interruption::NotRunning)?;
+    super::follow_up::enroll(transaction, &mut job, profile)?;
     transaction.run(
         "MATCH (j:AGRJob|AGRUpdateSession {id: $id}) SET j += $properties RETURN j.id",
         json!({"id": job.id, "properties": properties(&job)}),

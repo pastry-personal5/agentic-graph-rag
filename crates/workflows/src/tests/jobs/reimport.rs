@@ -69,6 +69,7 @@ fn disposable_neo4j_reimports_removed_photos() {
             selection: selection(&folder),
             reimport: true,
             look_up_capture_places: true,
+            follow_up: None,
         },
         ..request("checked", owner, &folder)
     };
@@ -91,6 +92,7 @@ fn disposable_neo4j_reimports_removed_photos() {
                 selection: selection(&inputs.0),
                 reimport: true,
                 look_up_capture_places: true,
+                follow_up: None,
             },
             ..checked.clone()
         },
@@ -264,6 +266,7 @@ fn disposable_neo4j_reimports_removed_photos() {
             selection: selection(root),
             reimport: true,
             look_up_capture_places: true,
+            follow_up: None,
         },
         ..request(id, alias_owner, root)
     };

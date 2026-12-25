@@ -72,6 +72,7 @@ pub(super) fn disposable_neo4j_recovers_foreground_update_after_restart() {
         payload: Payload::Update {
             account_id: item.account_id.clone(),
             start_item: item.item_id.clone(),
+            follow_up: None,
         },
         limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
     };

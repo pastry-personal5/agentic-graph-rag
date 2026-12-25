@@ -14,7 +14,7 @@ use agr_domain::{
         Account, AccountConflictDetails, Counts, Digest, INVENTORY_VERSION, Interruption, Issue,
         Observation, Place, Receipt, Resolver, Summary,
     },
-    jobs::Claim,
+    jobs::{Claim, Kind},
     update, viewer,
 };
 use serde_json::{Map, Value, json};
@@ -589,6 +589,7 @@ impl Writable {
         key: &str,
         end: u64,
     ) -> Result<Receipt, ImportError> {
+        let profile = self.follow_up_profile(Kind::Import);
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         let command = Command {
@@ -606,7 +607,7 @@ impl Writable {
         if session.finished || session.progress.cursor != end || session.total != end {
             return Err(Interruption::StaleCursor.into());
         }
-        jobs::finish(&transaction, claim)?;
+        jobs::finish(&transaction, claim, profile)?;
         let account = transaction.run(
             "MATCH (i:AGRImport {id: $id}) SET i.state = 'finished'
              WITH i MATCH (a:AGRAccount {id: i.account_id})

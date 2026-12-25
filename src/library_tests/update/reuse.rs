@@ -196,6 +196,7 @@ pub(super) fn reuse_viewer_during_import(fixture: &FixtureLibrary, library: &Arc
                     payload: Payload::Update {
                         account_id: "a".into(),
                         start_item: "item-a".into(),
+                        follow_up: None,
                     },
                     limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
                 },

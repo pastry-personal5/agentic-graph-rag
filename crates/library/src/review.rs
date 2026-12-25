@@ -29,12 +29,12 @@ use serde_json::{Value, json};
 
 /// Identifies an item's current analysis. Libraries from before Analyze saved
 /// its task have only the description.
-const ANALYSIS: &str = "coalesce(m.analysis_task, m.analyzed_description_id)";
-const ANALYZED: &str = "m.analyzed_description_id = m.current_description_id";
-const REVIEWED: &str = "coalesce(m.reviewed_analysis_task = coalesce(m.analysis_task, m.analyzed_description_id), false)";
+pub(super) const ANALYSIS: &str = "coalesce(m.analysis_task, m.analyzed_description_id)";
+pub(super) const ANALYZED: &str = "m.analyzed_description_id = m.current_description_id";
+pub(super) const REVIEWED: &str = "coalesce(m.reviewed_analysis_task = coalesce(m.analysis_task, m.analyzed_description_id), false)";
 /// The saved images of an item: a photo's thumbnail, or a preview of each
 /// frame that the current description observed. A missing one has no digest.
-const IMAGES: &str = "CASE m.kind WHEN 'photo'
+pub(super) const IMAGES: &str = "CASE m.kind WHEN 'photo'
     THEN [{digest: m.thumbnail, recipe: m.thumbnail_recipe, bytes: m.thumbnail_bytes}]
     ELSE COLLECT {
         MATCH (:AGRGeneratedText {id: m.current_description_id})-[:AGR_OBSERVES]->

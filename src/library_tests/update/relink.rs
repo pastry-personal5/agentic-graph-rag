@@ -74,6 +74,7 @@ pub(super) fn relinks_survivors_after_removal(fixture: &FixtureLibrary, library:
                 payload: Payload::Update {
                     account_id: "a".into(),
                     start_item: start.into(),
+                    follow_up: None,
                 },
                 limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
             },

@@ -384,6 +384,7 @@ fn disposable_neo4j_skips_import_capture_places() {
             selection: selection(&off_root),
             reimport: false,
             look_up_capture_places: false,
+            follow_up: None,
         },
         ..request("lookup-off", owner, &off_root)
     };
@@ -606,6 +607,7 @@ fn disposable_neo4j_resumes_update_capture_place() {
         payload: Payload::Update {
             account_id,
             start_item: viewer.item.item_id.clone(),
+            follow_up: None,
         },
         limit: 10,
     };
@@ -1075,6 +1077,7 @@ fn disposable_neo4j_resolves_sidecar_and_video_places() {
             selection: selection(&off_root),
             reimport: false,
             look_up_capture_places: false,
+            follow_up: None,
         },
         ..request("video-places-off", "places@example.invalid", &off_root)
     };

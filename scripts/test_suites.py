@@ -125,6 +125,7 @@ database("db-restart", "disposable_neo4j_recovers_foreground_update_after_restar
 database("db-removal", "disposable_neo4j_removes_shared_items disposable_neo4j_runs_bulk_removal disposable_neo4j_reimports_removed_photos", "crates/library/src/removal crates/library/src/merge src/library_tests/removal crates/domain/src/removal.rs crates/library/src/tasks")
 database("db-import-items", "disposable_neo4j_steps_through_import_items", "crates/library/src/imports crates/library/src/browse")
 database("import-items-scale", "disposable_neo4j_measures_import_items", "", "expensive-db")
+database("db-follow-up", "disposable_neo4j_adds_one_follow_up_to_an_import_or_update disposable_neo4j_adds_a_follow_up_only_when_a_run_is_done disposable_neo4j_leaves_changed_items_out_of_a_follow_up disposable_neo4j_adds_one_review_to_an_analysis disposable_neo4j_runs_a_follow_up_like_any_job", "crates/library/src/follow_up crates/library/src/jobs crates/library/src/analysis crates/library/src/review.rs crates/workflows/src/tests/jobs/follow_up")
 database("db-history", "disposable_neo4j_deletes_import_history_entries", "crates/library/src/jobs crates/library/src/imports crates/workflows/src/tests/jobs/history")
 database("live-codex", "disposable_neo4j_describes_takeout_videos_with_codex", "", "live-db")
 database("live-ask", "disposable_neo4j_qualifies_ask_omlx", "", "live-db")

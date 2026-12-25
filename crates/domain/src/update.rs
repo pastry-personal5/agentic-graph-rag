@@ -482,6 +482,7 @@ fn traverse(
     let Payload::Update {
         account_id,
         start_item,
+        ..
     } = &job.payload
     else {
         return Err(Stop::NotRunning);

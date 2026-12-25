@@ -637,6 +637,7 @@ fn verify_described_update(fixture: &FixtureLibrary, services: &Services) {
         payload: Payload::Update {
             account_id: account,
             start_item: item.item_id.clone(),
+            follow_up: None,
         },
         limit: 1,
     };

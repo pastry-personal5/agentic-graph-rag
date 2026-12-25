@@ -47,6 +47,7 @@ fn job() -> Job {
             payload: Payload::Update {
                 account_id: "library-account".into(),
                 start_item: "a".into(),
+                follow_up: None,
             },
             limit: crate::ai::DEFAULT_CALL_LIMIT,
         },

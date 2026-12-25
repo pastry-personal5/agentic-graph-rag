@@ -486,6 +486,9 @@ impl UpdateStore for UpdateWriter<'_> {
 
     fn finish(&self, request: &Request<'_>, checkpoint: &UpdateCheckpoint) -> Result<(), Stop> {
         request.check()?;
+        let profile = self
+            .library
+            .follow_up_profile(agr_domain::jobs::Kind::Update);
         let _files = self.library.lock_files()?;
         let store = self.library.store();
         let transaction = store.lock(&self.library.library_id)?;
@@ -494,7 +497,7 @@ impl UpdateStore for UpdateWriter<'_> {
             retire_outgoing(&transaction, &occurrence, jobs::now_ms())?;
             writes::advance_visible(&transaction)?;
         }
-        jobs::finish(&transaction, request.claim).map_err(|failure| match failure {
+        jobs::finish(&transaction, request.claim, profile).map_err(|failure| match failure {
             ImportError::Interrupted(_) => Stop::NotRunning,
             ImportError::AccountConflict(_) => Stop::NotRunning,
             ImportError::Library(failure) => failure.into(),

@@ -16,6 +16,7 @@ pub(super) fn save_order_steps(
                 payload: Payload::Update {
                     account_id: account.into(),
                     start_item: items[0].into(),
+                    follow_up: None,
                 },
                 limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
             },

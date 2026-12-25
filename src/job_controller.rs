@@ -1705,6 +1705,7 @@ impl ffi::JobController {
                     selection,
                     reimport,
                     look_up_capture_places: crate::settings_controller::look_up_capture_places(),
+                    follow_up: None,
                 },
                 limit,
             },
@@ -3297,6 +3298,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         account_id: None,
         all: false,
         estimated_items: 150,
+        follow_up: None,
     };
     analysis.calls.failed = ISSUE_PAGE as u64;
     with_controller(&mut |controller| controller.open(&QString::from("analysis")));
@@ -3369,6 +3371,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
     foreground.payload = Payload::Update {
         account_id: "owner".into(),
         start_item: "start".into(),
+        follow_up: None,
     };
     foreground.state = State::Running;
     deliver(Update::Started(foreground.clone()));

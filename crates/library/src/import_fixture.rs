@@ -799,6 +799,7 @@ fn verify_update_migration(fixture: &FixtureLibrary) {
                 payload: Payload::Update {
                     account_id: "a".into(),
                     start_item: "item".into(),
+                    follow_up: None,
                 },
                 limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
             },

@@ -526,6 +526,7 @@ fn disposable_neo4j_indexes_and_retrieves_photos() {
                 payload: Payload::Update {
                     account_id: "a".into(),
                     start_item: "new-photo".into(),
+                    follow_up: None,
                 },
                 limit: 0,
             },

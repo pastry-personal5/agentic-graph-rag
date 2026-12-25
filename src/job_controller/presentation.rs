@@ -38,6 +38,7 @@ pub(super) fn view_row(view: &View) -> Value {
         Payload::Update {
             account_id,
             start_item,
+            ..
         } => Some(json!({
             "account": account_id,
             "start": start_item,

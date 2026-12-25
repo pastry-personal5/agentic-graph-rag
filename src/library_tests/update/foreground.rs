@@ -18,6 +18,7 @@ pub(super) fn saves_a_stored_photo_through_the_foreground_port(
         payload: Payload::Update {
             account_id: "a".into(),
             start_item: "item-a".into(),
+            follow_up: None,
         },
         limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
     })
@@ -102,6 +103,7 @@ pub(super) fn saves_a_stored_photo_through_the_foreground_port(
         payload: Payload::Update {
             account_id: item.account_id.clone(),
             start_item: item.item_id.clone(),
+            follow_up: None,
         },
         limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
     };

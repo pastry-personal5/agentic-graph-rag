@@ -1,6 +1,6 @@
 //! Frozen Analyze jobs, evidence reads, and atomic claim publication.
 
-use super::{Failure, Jobs, jobs, neo4j::Transaction, web, writes};
+use super::{Failure, Jobs, follow_up, jobs, neo4j::Transaction, web, writes};
 use agr_domain::evidence::{self as analysis, Evidence};
 use agr_domain::{
     ai::Task,
@@ -44,13 +44,15 @@ pub(super) fn freeze(transaction: &Transaction<'_>, job: &mut Job) -> Result<(),
     if job.analysis.is_some() {
         return Ok(());
     }
+    let items = follow_up::described(job.origin.as_ref());
+    let parent = job.origin.as_ref().map(|origin| &origin.job_id);
     let rows = transaction.run(
-        &format!("MATCH (m:AGRMedia) WHERE {SCOPE} AND {DESCRIBED}
+        &format!("{items} WHERE {SCOPE} AND {DESCRIBED}
             AND ($all OR ({WAITING}))
             CREATE (:AGRAnalysisWork {{job_id: $job, item: m.id, position: m.id, revision: {REVISION},
                 description: m.current_description_id, title: coalesce(m.current_title_id, ''), state: 'pending'}})
             RETURN count(m)"),
-        json!({"job": job.id, "account": account_id, "all": all}),
+        json!({"job": job.id, "account": account_id, "all": all, "parent": parent}),
     )?;
     let total = number(&rows)?;
     transaction.run(
@@ -152,6 +154,7 @@ impl Jobs {
                 account_id,
                 all,
                 estimated_items: number(&estimate)?,
+                follow_up: None,
             },
             limit,
         })
@@ -159,6 +162,7 @@ impl Jobs {
 
     pub fn finish_analysis(&self, claim: &Claim) -> Result<(), StoreError> {
         while self.write(|tx| Ok(web::sweep(tx, jobs::now_ms(), 500)?))? == 500 {}
+        let profile = self.0.follow_up_profile(Kind::Analyze);
         let store = self.0.store();
         let tx = store.lock(&self.0.library_id)?;
         let before = jobs::load(&tx, &claim.job_id)?.ok_or(StoreError::Rejected)?;
@@ -167,6 +171,7 @@ impl Jobs {
             return Err(Failure::Protocol.into());
         }
         job.apply(claim.generation, &Event::Finish, None, jobs::now_ms())?;
+        follow_up::enroll(&tx, &mut job, profile)?;
         jobs::save(&tx, &job)?;
         self.commit(tx, Some(&before), job)?;
         Ok(())

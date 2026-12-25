@@ -232,15 +232,21 @@ pub enum Payload {
         account_id: Option<String>,
         all: bool,
         estimated_items: u64,
+        /// The call limit of a Review job for these results.
+        follow_up: Option<u32>,
     },
     Import {
         selection: Selection,
         reimport: bool,
         look_up_capture_places: bool,
+        /// The call limit of an Analyze job for the items this run describes.
+        follow_up: Option<u32>,
     },
     Update {
         account_id: String,
         start_item: String,
+        /// The same as for Import.
+        follow_up: Option<u32>,
     },
     /// Remove whole items from the library, as single removal does.
     Remove {
@@ -296,7 +302,30 @@ impl Payload {
             selection,
             reimport: false,
             look_up_capture_places: true,
+            follow_up: None,
         }
+    }
+
+    /// The call limit of the job to add when this one is done, if the owner
+    /// asked for one.
+    pub fn follow_up(&self) -> Option<u32> {
+        match self {
+            Self::Import { follow_up, .. }
+            | Self::Update { follow_up, .. }
+            | Self::Analyze { follow_up, .. } => *follow_up,
+            _ => None,
+        }
+    }
+
+    /// Ask for a follow-up job with its own call limit. Other kinds have none.
+    pub fn with_follow_up(mut self, limit: Option<u32>) -> Self {
+        if let Self::Import { follow_up, .. }
+        | Self::Update { follow_up, .. }
+        | Self::Analyze { follow_up, .. } = &mut self
+        {
+            *follow_up = limit;
+        }
+        self
     }
 
     pub fn reimports_removed_photos(&self) -> bool {
@@ -431,6 +460,18 @@ impl Calls {
     }
 }
 
+/// The run that added a job when it was done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    pub job_id: String,
+    pub kind: Kind,
+}
+
+/// The one job that a run can add. Deriving its ID keeps a second one out.
+pub fn follow_up_id(job_id: &str) -> String {
+    format!("{job_id}-follow-up")
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub id: String,
@@ -454,6 +495,9 @@ pub struct Job {
     /// Why the analysis searches Wikipedia instead of Tavily.
     pub web_reason: Option<String>,
     pub calls: Calls,
+    /// How many items the follow-up got when this job was done. Zero added none.
+    pub follow_up_items: Option<u64>,
+    pub origin: Option<Origin>,
 }
 
 /// Identifies one run of a job. Writes require that the run is still current.
@@ -512,7 +556,14 @@ impl Job {
                 limit: Some(request.limit),
                 ..Calls::default()
             },
+            follow_up_items: None,
+            origin: None,
         }
+    }
+
+    /// The ID of the job that this one added when it was done.
+    pub fn follow_up(&self) -> Option<String> {
+        (self.follow_up_items? > 0).then(|| follow_up_id(&self.id))
     }
 
     pub fn claim(&self) -> Claim {

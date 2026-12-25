@@ -69,6 +69,7 @@ fn receipt_and_matching(fixture: &FixtureLibrary, library: &Arc<Writable>) {
             payload: Payload::Update {
                 account_id: "a".into(),
                 start_item: "item-a".into(),
+                follow_up: None,
             },
             limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         })
@@ -163,6 +164,7 @@ fn receipt_and_matching(fixture: &FixtureLibrary, library: &Arc<Writable>) {
             payload: Payload::Update {
                 account_id: "a".into(),
                 start_item: "item-b".into(),
+                follow_up: None,
             },
             limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         })
@@ -220,6 +222,7 @@ fn receipt_and_matching(fixture: &FixtureLibrary, library: &Arc<Writable>) {
             payload: Payload::Update {
                 account_id: "a".into(),
                 start_item: id.into(),
+                follow_up: None,
             },
             limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         })

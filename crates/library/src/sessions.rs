@@ -55,6 +55,7 @@ impl Jobs {
         let Payload::Update {
             account_id,
             start_item,
+            ..
         } = &request.payload
         else {
             return Err(Failure::Protocol);
@@ -85,6 +86,7 @@ impl Jobs {
                 let Payload::Update {
                     account_id: saved_account,
                     start_item: saved_start,
+                    ..
                 } = &saved.payload
                 else {
                     return Err(Failure::Protocol);

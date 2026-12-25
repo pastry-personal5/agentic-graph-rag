@@ -101,6 +101,7 @@ pub(super) fn reconciles_a_qualified_id_during_reimport(
                     payload: Payload::Update {
                         account_id: "a".into(),
                         start_item: item_id.into(),
+                        follow_up: None,
                     },
                     limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
                 },

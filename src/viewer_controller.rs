@@ -447,6 +447,7 @@ impl Tracker {
             payload: Payload::Update {
                 account_id: id.into(),
                 start_item,
+                follow_up: None,
             },
             limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
         })

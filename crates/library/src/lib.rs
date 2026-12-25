@@ -10,6 +10,7 @@ mod concepts;
 pub mod corrections;
 mod describe;
 mod duplicates;
+mod follow_up;
 pub mod graph;
 mod imports;
 mod jobs;

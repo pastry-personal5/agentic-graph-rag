@@ -38,6 +38,7 @@ fn mixed_jobs(fixture: &FixtureLibrary, library: &Arc<Writable>, root: &Path) {
         payload: Payload::Update {
             account_id: "mixed-account".into(),
             start_item: "start".into(),
+            follow_up: None,
         },
         limit: agr_domain::ai::DEFAULT_CALL_LIMIT,
     };
