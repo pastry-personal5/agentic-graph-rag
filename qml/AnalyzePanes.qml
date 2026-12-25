@@ -30,7 +30,7 @@ QtObject {
             selectedView: panes.view
             enabledViews: panes.available
             views: [
-                {id: "new", name: "newAnalysisView", label: qsTr("New analysis"), icon: "icons/add.png"},
+                {id: "new", actionId: "new_analysis", name: "newAnalysisView", label: qsTr("New analysis"), icon: "icons/add.png"},
                 {id: "history", name: "analysisHistoryView", label: qsTr("Analysis history"), icon: "icons/import_history.png"},
             ]
             onChosen: view => panes.viewChosen(view)

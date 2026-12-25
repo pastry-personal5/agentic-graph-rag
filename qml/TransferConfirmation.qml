@@ -343,11 +343,13 @@ Item {
                 visible: !root.decided
                 // The total includes matches that aren't in the list yet.
                 enabled: root.canDecide && root.review.counted === true && root.review.clear > 0
+                actionId: "confirm_clear_transfers"
                 text: qsTr("Confirm all clear matches…")
                 onClicked: root.controller.prepareTransfers("null")
             }
             ShellButton {
                 objectName: "undoSelectedTransfers"
+                actionId: "undo_transfer"
                 visible: root.decided
                 enabled: root.canDecide && root.chosen.length > 0
                 text: qsTr("Undo selected…")

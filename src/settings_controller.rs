@@ -3,6 +3,7 @@
 //! Valid edits save at once. Invalid edits and new rows stay as drafts until
 //! they pass, and are discarded when Settings closes.
 
+use crate::shortcuts;
 use agr_ai::{
     backends::{self as ai_backends, Host},
     preferences::{self, FileState},
@@ -12,6 +13,7 @@ use agr_domain::ai::{
     Task, Throttle, WaitReason, alias_error, call_limit, candidate, endpoint_parts, listed,
     ollama_endpoint, omlx_endpoint,
 };
+use agr_domain::shortcuts::{self as registry, Overrides};
 use agr_domain::web::Source;
 use agr_library::Connection;
 use agr_places::web;
@@ -45,10 +47,54 @@ mod ffi {
         #[qobject]
         #[qml_element]
         #[qproperty(QString, view, READ = view, NOTIFY = view_changed)]
+        #[qproperty(QString, shortcuts, READ = shortcuts, NOTIFY = shortcuts_changed)]
         #[qproperty(QUrl, layout_location, cxx_name = "layoutLocation", READ = layout_location, CONSTANT)]
         type SettingsController = super::SettingsControllerRust;
 
         fn view(self: &SettingsController) -> QString;
+
+        /// Every action with its shortcuts, apart from `view` so that a backend
+        /// check does not rebuild the menus.
+        fn shortcuts(self: &SettingsController) -> QString;
+
+        /// Reads the saved shortcuts. The app calls this at launch, because
+        /// `open` also checks every backend.
+        #[qinvokable]
+        #[cxx_name = "loadShortcuts"]
+        fn load_shortcuts(self: Pin<&mut SettingsController>);
+
+        /// The binding for a pressed key, or empty for a modifier alone.
+        #[qinvokable]
+        #[cxx_name = "shortcutBinding"]
+        fn shortcut_binding(self: &SettingsController, key: i32, modifiers: i32) -> QString;
+
+        /// Each binding of a JSON list as shown in the editor.
+        #[qinvokable]
+        #[cxx_name = "shortcutTexts"]
+        fn shortcut_texts(self: &SettingsController, bindings: &QString) -> QString;
+
+        /// The first problem with a JSON list of bindings, or empty.
+        #[qinvokable]
+        #[cxx_name = "checkShortcuts"]
+        fn check_shortcuts(
+            self: &SettingsController,
+            action: &QString,
+            bindings: &QString,
+        ) -> QString;
+
+        /// Saves a JSON list of bindings, or the factory list when it is empty
+        /// text. Returns the problem that prevented it, or empty.
+        #[qinvokable]
+        #[cxx_name = "setShortcuts"]
+        fn set_shortcuts(
+            self: Pin<&mut SettingsController>,
+            action: &QString,
+            bindings: &QString,
+        ) -> QString;
+
+        #[qsignal]
+        #[cxx_name = "shortcutsChanged"]
+        fn shortcuts_changed(self: Pin<&mut SettingsController>);
 
         #[qinvokable]
         #[cxx_name = "geoapifyUsage"]
@@ -370,6 +416,7 @@ pub struct SettingsControllerRust {
     call_limit_draft: Option<(String, &'static str)>,
     throttle_draft: Option<(String, &'static str)>,
     parallel_failed: bool,
+    shortcuts: Overrides,
     /// `None` while listing. Keyed by backend ID and revision.
     models: HashMap<(String, u64), Option<Listing>>,
     /// `None` while checking.
@@ -417,6 +464,48 @@ impl ffi::SettingsController {
         QString::from(self.rust().view().to_string().as_str())
     }
 
+    fn shortcuts(&self) -> QString {
+        QString::from(shortcuts::view(&self.shortcuts).to_string().as_str())
+    }
+
+    fn load_shortcuts(mut self: Pin<&mut Self>) {
+        let directory =
+            PATHS.with(|slot| slot.borrow().as_ref().map(|paths| paths.directory.clone()));
+        // A file that cannot be read now keeps the shortcuts in use.
+        if let Some(Ok(saved)) = directory.map(|directory| preferences::shortcuts(&directory)) {
+            self.as_mut().rust_mut().shortcuts = saved;
+            self.shortcuts_changed();
+        }
+    }
+
+    fn shortcut_binding(&self, key: i32, modifiers: i32) -> QString {
+        shortcuts::binding(key, modifiers)
+    }
+
+    fn shortcut_texts(&self, bindings: &QString) -> QString {
+        let texts: Vec<Value> = bindings_of(bindings)
+            .unwrap_or_default()
+            .iter()
+            .map(|binding| shortcuts::shown(binding))
+            .collect();
+        QString::from(json!(texts).to_string().as_str())
+    }
+
+    fn check_shortcuts(&self, action: &QString, bindings: &QString) -> QString {
+        problem_text(self.checked_shortcuts(&action.to_string(), bindings).err())
+    }
+
+    fn set_shortcuts(mut self: Pin<&mut Self>, action: &QString, bindings: &QString) -> QString {
+        let result = self
+            .as_mut()
+            .rust_mut()
+            .save_shortcuts(&action.to_string(), bindings);
+        // The first save after an unreadable file also replaces it.
+        self.as_mut().view_changed();
+        self.shortcuts_changed();
+        problem_text(result.err())
+    }
+
     fn layout_location(&self) -> QUrl {
         PATHS.with(|slot| match &*slot.borrow() {
             Some(paths) => QUrl::from_local_file(&QString::from(
@@ -451,6 +540,7 @@ impl ffi::SettingsController {
         state.models.clear();
         state.support.clear();
         state.request_checks(&qt);
+        self.as_mut().load_shortcuts();
         self.view_changed();
     }
 
@@ -913,6 +1003,18 @@ impl ffi::SettingsController {
     }
 }
 
+fn bindings_of(json: &QString) -> Option<Vec<String>> {
+    serde_json::from_str(&json.to_string()).ok()
+}
+
+fn problem_text(problem: Option<Value>) -> QString {
+    QString::from(
+        problem
+            .map_or(String::new(), |problem| problem.to_string())
+            .as_str(),
+    )
+}
+
 impl SettingsControllerRust {
     fn set_web_search(&mut self, on: bool) -> bool {
         if on && self.preferences.web_search_blocked().is_some() {
@@ -959,6 +1061,41 @@ impl SettingsControllerRust {
             .filter(|test| test.key == key)
             .map_or([""; 2], |test| test.results);
         json!({"key": key.is_some(), "tavily": tavily, "wikipedia": wikipedia})
+    }
+
+    /// The list to save for an action. Empty text asks for its factory list.
+    fn checked_shortcuts(
+        &self,
+        id: &str,
+        json: &QString,
+    ) -> Result<(&'static registry::Action, Vec<String>), Value> {
+        let failed = || json!({"code": "failed"});
+        let action = registry::find(id).ok_or_else(failed)?;
+        let bindings = if json.is_empty() {
+            registry::current(action, &Overrides::new())
+        } else {
+            bindings_of(json).ok_or_else(failed)?
+        };
+        registry::check(action, &bindings, &self.shortcuts)
+            .map_err(|(binding, problem)| shortcuts::problem(&binding, &problem))?;
+        Ok((action, bindings))
+    }
+
+    fn save_shortcuts(&mut self, id: &str, json: &QString) -> Result<(), Value> {
+        let (action, bindings) = self.checked_shortcuts(id, json)?;
+        let failed = json!({"code": "failed"});
+        // Only a save of the preferences may replace a damaged file.
+        if self.file == Some(FileState::Unreadable) && !self.save(self.preferences.clone()) {
+            return Err(failed);
+        }
+        let (Some(directory), Some(FileState::Ready)) = (&self.directory, self.file) else {
+            return Err(failed);
+        };
+        let factory = registry::current(action, &Overrides::new());
+        let custom = (bindings != factory).then_some(bindings.as_slice());
+        self.shortcuts =
+            preferences::set_shortcuts(directory, action.id, custom).map_err(|_| failed)?;
+        Ok(())
     }
 
     /// Saves, or restores `previous` when saving fails.

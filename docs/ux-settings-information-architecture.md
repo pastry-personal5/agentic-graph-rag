@@ -27,7 +27,7 @@ The sidebar stays visible as the owner switches categories. The settings pane sh
 | **AI Task** | **Default call limit**, **Task assignments**, and **Copy task assignment**. The limit starts at 10,000 and accepts whole numbers from 1 to 10,000,000. Show an inline error for other input. Each job's setup can override the default. |
 | **AI backends** | A table of configured backends, **Backend permissions**, and AI call pacing. |
 | **Web search** | A switch for web search during Analyze, the state of Tavily and Wikipedia, a **Test** button, and a **Cache** card. The card shows the size, number and location of saved searches, with **Clear cache…**. [Settings and Analyze](phase-2/milestone-21-web-research-architecture.md#settings-and-analyze) |
-| **Keyboard Shortcuts** | Placeholder for the shortcut table and editor in [P2-M23](phase-2/phase-2.md#p2-m23--keyboard-shortcuts). |
+| **Keyboard Shortcuts** | The [shortcut table](#keyboard-shortcuts-layout) and its editor. |
 
 ## Import settings layout
 
@@ -134,11 +134,11 @@ Changing a backend's type or profile home turns off both permissions. A task tha
 
 ## Keyboard Shortcuts layout
 
-This is the [P2-M23 design](phase-2/phase-2.md#p2-m23--keyboard-shortcuts). The table sits directly below the category heading and uses the available pane width. Keep the header visible while the rows scroll. Use these columns in order.
+The table sits directly below the category heading and uses the available pane width. Keep the header visible while the rows scroll. Use these columns in order.
 
 | Column | Content |
 |--------|---------|
-| **Action** | The action's canonical display name. |
+| **Action** | The action's canonical display name. When two actions share a name, such as **Undo**, add the context on a second line. |
 | **Original** | Read-only list of factory shortcuts, or **None**. |
 | **Current** | One active shortcut per line with a bitmap **Remove shortcut** button on its right. The cell grows vertically. An empty cell shows **None**. |
 | **Explanation** | A brief description of what the action does. |

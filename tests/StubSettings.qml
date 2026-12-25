@@ -33,6 +33,50 @@ QtObject {
         cache = {state: "clearing", saved: cache.saved, cleared: 0}
     }
 
+    /// Bindings by action. The core crate owns and tests the real rules.
+    property var bindings: ({})
+    property bool failShortcuts: false
+    readonly property var factory: ({open_settings: ["Ctrl+,"], find_photos: ["Ctrl+F"]})
+    readonly property string shortcuts: {
+        const keys = {}
+        const names = {open_settings: "Open Settings", open_browse: "Open Browse", open_search: "Open Search", find_photos: "Find photos",
+            review_items: "Review items", undo_transfer: "Undo"}
+        const actions = Object.keys(names).map(id => {
+            const current = bindings[id] ?? factory[id] ?? []
+            for (const binding of current)
+                keys[binding] = [...keys[binding] ?? [], id]
+            return {id: id, name: names[id], context: id === "undo_transfer" ? "Decided moves" : "",
+                explanation: ("Explains " + names[id] + ". ").repeat(id === "open_browse" ? 20 : 1), factory: factory[id] ?? [], custom: id in bindings,
+                current: current.map(entry => Object.assign(shown(entry), {problem: null}))}
+        })
+        return JSON.stringify({actions: actions, keys: keys})
+    }
+
+    function shown(binding: string): var { return {binding: binding, text: binding, spoken: binding} }
+    function shortcutTexts(list: string): string { return JSON.stringify(JSON.parse(list).map(shown)) }
+    function shortcutBinding(key: int, modifiers: int): string {
+        if (key >= Qt.Key_Shift && key <= Qt.Key_ScrollLock)
+            return ""
+        return (modifiers & Qt.ControlModifier ? "Ctrl+" : "") + String.fromCharCode(key)
+    }
+    function checkShortcuts(action: string, list: string): string {
+        const used = JSON.parse(list).find(binding => JSON.parse(shortcuts).keys[binding]?.some(id => id !== action))
+        return used ? JSON.stringify({code: "used", text: used, other: {name: "Find photos", context: ""}}) : ""
+    }
+    function setShortcuts(action: string, list: string): string {
+        calls = [...calls, {name: "setShortcuts", args: [action, list]}]
+        const problem = failShortcuts ? JSON.stringify({code: "failed"}) : list ? checkShortcuts(action, list) : ""
+        if (problem)
+            return problem
+        const next = Object.assign({}, bindings)
+        if (list)
+            next[action] = JSON.parse(list)
+        else
+            delete next[action]
+        bindings = next
+        return ""
+    }
+
     function geoapifyUsage(): string { return JSON.stringify(usage) }
     function setLookUpCapturePlaces(enabled: bool): bool {
         calls = [...calls, {name: "setLookUpCapturePlaces", args: [enabled]}]
@@ -78,6 +122,8 @@ QtObject {
         failWebSearch = false
         webServices = {key: true, tavily: "", wikipedia: ""}
         cache = {state: "ready", saved: {location: "/data/databases/neo4j", searches: 0, held: 0, bytes: 0}}
+        bindings = {}
+        failShortcuts = false
         publish()
     }
 

@@ -84,6 +84,9 @@ FocusScope {
         expanded = next
     }
 
+    readonly property bool canRemove: rows.some(row => selectedKeys.includes(row.key) && row.count > 0)
+        && !view.bulk?.resolving
+
     function removeSelected(): void {
         const chosen = rows.filter(row => selectedKeys.includes(row.key))
         controller.prepareRemoval(true, chosen.map(row => summary(row)).join(", "))
@@ -91,6 +94,14 @@ FocusScope {
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Capture date tree")
+
+    ActionTarget {
+        actionId: "remove_selected_from_library"
+        // All accounts is selected by default, so from elsewhere this could offer the whole library.
+        actionRow: root
+        enabled: root.canRemove
+        onClicked: root.removeSelected()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -126,8 +137,7 @@ FocusScope {
                     MenuItem {
                         objectName: "removeDateGroupsAction"
                         text: qsTr("Remove selected from library…")
-                        enabled: root.rows.some(row => root.selectedKeys.includes(row.key) && row.count > 0)
-                            && !root.view.bulk?.resolving
+                        enabled: root.canRemove
                         onTriggered: root.removeSelected()
                     }
                 }

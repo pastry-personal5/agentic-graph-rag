@@ -1,6 +1,7 @@
 import QtCore
 import QtQuick
 import QtTest
+import "../qml"
 
 Item {
     id: host
@@ -20,6 +21,44 @@ Item {
 
     StubJobs { id: jobs }
     StubViewer { id: viewer }
+    StubSettings { id: settingsStub }
+
+    Component {
+        id: actionButtons
+        Row {
+            property int first: 0
+            property int second: 0
+            property int lone: 0
+            Row {
+                id: rowOne
+                objectName: "rowOne"
+                activeFocusOnTab: true
+                ActionTarget { actionId: "undo_transfer"; actionRow: rowOne; onClicked: ++parent.parent.first }
+            }
+            Row {
+                id: rowTwo
+                objectName: "rowTwo"
+                activeFocusOnTab: true
+                ActionTarget { actionId: "undo_transfer"; actionRow: rowTwo; onClicked: ++parent.parent.second }
+            }
+            ActionTarget { objectName: "lone"; actionId: "review_items"; onClicked: ++parent.lone }
+        }
+    }
+
+    Component {
+        id: dateTree
+        CaptureDateTree {
+            id: tree
+            property int removals: 0
+            width: 260
+            height: 300
+            view: ({status: "ready", dateNodes: [], bulk: {resolving: false},
+                dateTree: [{key: "////", depth: 0, count: 6, leaf: false, account: null, address: null}]})
+            controller: QtObject {
+                function prepareRemoval(fromTree: bool, summary: string): void { ++tree.removals }
+            }
+        }
+    }
 
     QtObject {
         id: graphController
@@ -37,7 +76,7 @@ Item {
         function init() {
             component = Qt.createComponent(Qt.resolvedUrl("../qml/MainWindow.qml"));
             verify(component.status === Component.Ready, component.errorString());
-            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel, viewerController: viewer, graphController: graphController});
+            shell = component.createObject(null, {libraryState: "ready", libraryTarget: "", jobController: jobs, openPanel: jobs.panel, viewerController: viewer, graphController: graphController, settingsController: settingsStub});
             verify(!!shell, "Component exists");
             shell.requestActivate();
             tryCompare(shell, "mainWindowActive", true);
@@ -67,6 +106,75 @@ Item {
             mousePress(item, start.x, start.y);
             mouseMove(item, start.x + dx, start.y + dy);
             mouseRelease(item, start.x + dx, start.y + dy);
+        }
+
+        function test_shortcutsRunTheirAction() {
+            settingsStub.reset();
+            const workspace = control("workspace");
+            compare(shell.menuShortcut("find_photos"), "Ctrl+F");
+            compare(shell.menuShortcut("open_browse"), "");
+            verify(!shell.handleKey("Ctrl+B", false, false), "An unbound key passes through");
+
+            settingsStub.setShortcuts("open_browse", '["Ctrl+B", "F5"]');
+            compare(shell.menuShortcut("open_browse"), "Ctrl+B");
+            verify(shell.handleKey("Ctrl+B", false, false));
+            verify(workspace.destination !== "open_browse", "An offer runs nothing");
+            verify(shell.handleKey("Ctrl+B", true, false));
+            tryCompare(workspace, "destination", "open_browse");
+            verify(!shell.handleKey("Ctrl+F", true, false), "This window has no search controller");
+            settingsStub.setShortcuts("open_search", '["Ctrl+S"]');
+            verify(shell.handleKey("Ctrl+S", true, false));
+            tryCompare(workspace, "destination", "open_search");
+            verify(shell.handleKey("F5", true, true), "A held key is kept from the view");
+            compare(workspace.destination, "open_search");
+            verify(shell.handleKey("F5", true, false));
+            tryCompare(workspace, "destination", "open_browse");
+
+            settingsStub.setShortcuts("open_search", "[]");
+            verify(!shell.handleKey("Ctrl+S", true, false));
+            compare(shell.menuShortcut("open_search"), "");
+            shell.pickerOpen = true;
+            verify(!shell.handleKey("F5", true, false), "A sheet blocks actions");
+            shell.pickerOpen = false;
+            settingsStub.reset();
+        }
+
+        function test_shortcutsClickTheButtonOfTheFocusedRow() {
+            const buttons = actionButtons.createObject(shell.contentItem);
+            shell.runAction("review_items");
+            compare(buttons.lone, 1);
+            findChild(buttons, "lone").enabled = false;
+            verify(!shell.actionAvailable("review_items"));
+
+            shell.runAction("undo_transfer");
+            compare(buttons.first + buttons.second, 0);
+            findChild(buttons, "rowTwo").forceActiveFocus();
+            shell.runAction("undo_transfer");
+            compare(buttons.first, 0);
+            compare(buttons.second, 1);
+            buttons.destroy();
+        }
+
+        function test_dateGroupRemovalNeedsFocusInTheTree() {
+            const tree = dateTree.createObject(shell.contentItem);
+            verify(tree.canRemove, "All accounts is selected by default");
+            control("open_browse").forceActiveFocus();
+            shell.runAction("remove_selected_from_library");
+            compare(tree.removals, 0);
+            findChild(tree, "captureDateTree").forceActiveFocus();
+            shell.runAction("remove_selected_from_library");
+            compare(tree.removals, 1);
+            tree.destroy();
+        }
+
+        function test_newImportLeavesItsKeyToTheBrowser() {
+            shell.runAction("open_import");
+            verify(shell.actionAvailable("new_import"));
+            shell.runAction("open_google_photos");
+            verify(shell.browserOpen);
+            verify(!shell.actionAvailable("new_import"));
+            shell.runAction("close_google_photos");
+            verify(shell.actionAvailable("new_import"));
         }
 
         function test_destinationAndListWidthRestore() {

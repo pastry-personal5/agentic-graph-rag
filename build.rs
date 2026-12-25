@@ -53,6 +53,9 @@ fn main() {
         "qml/SettingsThrottling.qml",
         "qml/SettingsWeb.qml",
         "qml/SettingsWebCache.qml",
+        "qml/SettingsShortcuts.qml",
+        "qml/ShortcutEditor.qml",
+        "qml/ActionTarget.qml",
         "qml/Workspace.qml",
         "qml/WorkspaceViewBar.qml",
         "qml/StatusDashboard.qml",
@@ -144,6 +147,7 @@ fn main() {
             "add",
             "folder",
             "remove",
+            "reset",
             "trash",
             "browse_time",
             "browse_order",
@@ -188,8 +192,11 @@ fn main() {
             .file("src/viewer_controller.rs")
             .file("src/webengine.rs")
             .qt_module("WebEngineQuick")
+            .cpp_file("src/shortcut_keys.cpp")
+            .file("src/shortcuts.rs")
             .cpp_file("src/open_panel.mm");
         println!("cargo:rerun-if-changed=src/browse_images.h");
+        println!("cargo:rerun-if-changed=src/shortcut_keys.h");
         for framework in ["AppKit", "Foundation"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

@@ -84,6 +84,7 @@ ScrollView {
         RowLayout {
             ShellButton {
                 objectName: "startIndexingButton"
+                actionId: "start_indexing"
                 text: root.setup.pending ? qsTr("Retry start") : qsTr("Start indexing")
                 highlighted: true
                 enabled: Boolean(root.setup.pending) || (root.current && root.setup.modelConfigured && root.setup.eligible > 0 && root.accounts.some(row => row.id === root.account))

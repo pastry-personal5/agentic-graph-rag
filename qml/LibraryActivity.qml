@@ -90,6 +90,8 @@ ListView {
             }
             ShellButton {
                 objectName: "viewProgressButton"
+                actionId: "view_progress"
+                actionRow: row
                 visible: row.jobId !== ""
                 compact: true
                 text: qsTr("View progress")

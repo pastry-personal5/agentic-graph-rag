@@ -82,6 +82,8 @@ ListView {
 
             JobControls {
                 job: row.job
+                actionRow: row
+                actionCurrent: root.activeFocus && row.ListView.isCurrentItem
                 available: root.available && row.job.id !== root.undoingReview
                 onCommandRequested: (command, job) => root.commandRequested(command, job)
                 onFocusLeft: root.forceActiveFocus()
@@ -89,6 +91,9 @@ ListView {
 
             ShellButton {
                 objectName: "viewProgressButton"
+                actionId: "view_progress"
+                actionRow: row
+                actionCurrent: root.activeFocus && row.ListView.isCurrentItem
                 text: qsTr("View progress")
                 Accessible.name: qsTr("%1, import for %2").arg(text).arg(GoogleAccounts.display(row.job.account))
                 onClicked: root.commandRequested("view_progress", row.job)

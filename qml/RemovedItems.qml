@@ -105,6 +105,8 @@ FocusScope {
 
                     ShellButton {
                         objectName: "allowReimportButton"
+                        actionId: "allow_reimport"
+                        actionRow: row
                         text: qsTr("Allow reimport")
                         enabled: !root.removal?.busy
                         onClicked: root.allowRequested(row.modelData.id)

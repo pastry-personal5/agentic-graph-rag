@@ -70,8 +70,8 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Copy task assignment section | Copy task assignment | `copyTaskAssignment` | `copy_task_assignment` | Radio-selected source task and action to copy its backend and model to all tasks. |
 | Web search settings | Web search | `webSettings` | `web_settings` | Category for the web search switch, the state of both services and their test. |
 | Web search cache card | Cache | `webCache` | `web_cache` | Size and location of the saved web searches, and the action to clear them. |
-| Keyboard shortcut settings | Keyboard Shortcuts | `shortcutSettings` | `shortcut_settings` | Placeholder for viewing and changing app action shortcuts. |
-| Keyboard shortcuts table | — | `keyboardShortcutsTable` | `keyboard_shortcuts_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
+| Keyboard shortcut settings | Keyboard Shortcuts | `shortcutSettings` | `shortcut_settings` | Views and changes the shortcuts of app actions. |
+| Keyboard shortcuts table | — | `shortcutTable` | `shortcut_table` | One row per [app action](ux-actions.md#action-catalog), with original and current shortcuts. |
 | Shortcut editor | — | `shortcutEditor` | `shortcut_editor` | Edits the current shortcut list for one action. |
 | Remove shortcut button | Remove shortcut | `removeShortcutButton` | `remove_shortcut_button` | Bitmap minus button beside each current shortcut. Removes that shortcut alone. |
 | Add shortcut button | Add shortcut | `addShortcutButton` | `add_shortcut_button` | Bitmap plus button immediately left of Reset. Starts recording another shortcut for the action. |

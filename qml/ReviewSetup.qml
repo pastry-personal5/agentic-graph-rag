@@ -288,6 +288,7 @@ ScrollView {
                     ShellButton {
                         id: start
                         objectName: "startReview"
+                        actionId: "start_review"
                         text: root.pending ? qsTr("Retry start") : qsTr("Start review")
                         highlighted: true
                         enabled: Boolean(root.pending) || (root.reviewable > 0 && limit.valid)

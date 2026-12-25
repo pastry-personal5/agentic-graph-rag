@@ -164,15 +164,15 @@ Apply the shared queue controls to Takeout imports, Index, Analyze, bulk removal
 
 ### Keyboard Shortcuts
 
-The category currently shows a placeholder. The editor and custom shortcuts below are the [P2-M23 design](phase-2/phase-2.md#p2-m23--keyboard-shortcuts).
-
 - Show one row per [app action](ux-actions.md#action-catalog) in the [keyboard shortcuts table](ux-settings-information-architecture.md#keyboard-shortcuts-layout). Use compact 11 pt system text by default. Honor larger text settings and let rows grow to fit. Keep text legible on dark surfaces and give buttons enough room for clear pointer targets and focus indicators.
 - Use macOS key notation in **Original** and **Current**. Show one shortcut per line in **Current**. Place a bitmap minus button beside each shortcut. **Remove shortcut** immediately removes only that binding and returns focus to **Current**. Show **None** without a minus button for an empty list.
 - Place a bitmap plus button in **Add**, immediately left of **Reset**. **Add shortcut** opens the editor in recording mode and preserves existing shortcuts. Activating a shortcut in **Current** opens the editor at its **Replace** button. Activating **None** opens the editor at **Add shortcut**.
 - Give the plus and minus buttons tooltips and accessible names that identify the action. Include the key combination in words in each remove button's accessible name.
 - Let the owner add, replace, or remove individual shortcuts in the editor. Capture chords only while recording a shortcut and suspend app shortcut dispatch during capture. Use Escape to cancel capture. Apply the whole edited list together and return focus to the **Current** cell. Cancel discards unapplied edits.
-- Reject duplicate shortcuts within a row, shortcuts reserved by macOS or by standard editing and navigation, and bindings that collide with another action in an overlapping context. Name the conflicting action or reserved binding and keep the active shortcuts in place until the owner resolves the conflict. Use the same check when resetting a row.
+- Accept only a shortcut that includes Command or Control, or that is a function key, so that no shortcut blocks typing or control navigation.
+- Reject duplicate shortcuts within a row, shortcuts reserved by macOS or by standard editing and navigation, and bindings that collide with another action in an overlapping context. Name the conflicting action or reserved binding, add the action's context when two actions share a name, and keep the active shortcuts in place until the owner resolves the conflict. Use the same check when resetting a row.
 - Prefer a Retina-ready bitmap reset icon. Use **Reset to Factory Default** as the tooltip and include the action name in the accessible button name. Disable the button when the row already uses factory defaults. A successful reset restores every factory shortcut for that action, including an empty list, and returns focus to its **Current** cell.
+- If a later version makes a saved shortcut conflict or reserves it, keep it in **Current**, mark it as inactive and give the reason.
 - Update the table, shortcut dispatch, and menu shortcut labels when an edit or reset succeeds. Persist custom bindings between launches. Let the owner navigate rows, edit shortcuts, and reset a row with the keyboard.
 
 ## Qt Quick guidance

@@ -2,12 +2,12 @@
 
 Status: Active
 
-This catalog defines app command IDs, display names, target contexts, explanations, and factory shortcuts. The current app provides Command–F for **Find photos** and Command–Comma for **Settings**. User-editable shortcuts are planned for [P2-M23](phase-2/phase-2.md#p2-m23--keyboard-shortcuts).
+This catalog defines app command IDs, display names, target contexts, explanations, and factory shortcuts. The current app provides Command–F for **Find photos** and Command–Comma for **Settings**. The owner can change them in [Settings](ux-gui.md#keyboard-shortcuts). `crates/domain/src/shortcuts.rs` holds the same list, and a test compares the two.
 
 ## Action rules
 
 - A canonical action is one command with one stable ID. A menu item, toolbar button, and shortcut that invoke the same command use that ID and share its availability checks and any required confirmation. For example, the Settings gear and the app menu entry both invoke `open_settings`. Component labels and identifiers come from the [UX glossary](ux-terms.md).
-- In the planned shortcut editor, **Original** shows the read-only list shipped with the app. **Current** shows the effective list. Each can contain zero, one, or several shortcuts. Start with the factory list and store changes by action ID, including an empty list if the owner clears all factory shortcuts. Applying the factory list or resetting removes the override.
+- In the shortcut editor, **Original** shows the read-only list shipped with the app. **Current** shows the effective list. Each can contain zero, one, or several shortcuts. Start with the factory list and store changes by action ID, including an empty list if the owner clears all factory shortcuts. Applying the factory list or resetting removes the override.
 - Standard macOS commands, text-editing bindings, and control navigation keep their native behavior. Tab navigation, arrow-key movement, Escape to dismiss a temporary view, and Return to submit a focused field belong to the control that handles them.
 - When adding an app action, define its ID, name, context, explanation, and factory list here. The action remains in the catalog even when its feature is unavailable in the current view.
 
@@ -19,11 +19,13 @@ Resolve the target from the current view when invoking an action. **View progres
 
 The native menu places graph commands under **Navigate → Graph**. **Show in Graph** uses the active Browse or Search item. Graph controls require Traverse, and each action checks the state it needs. For example, **Back to previous root** needs a previous scene, and **Focus here** needs a selected node other than the root. Node controls and supporting media links supply their own target. [Graph links](ux-graph-gui.md#browse-and-graph-links)
 
+A shortcut for an action that repeats on every row, such as **Undo** or **View change**, uses the row that has keyboard focus. Without one, it does nothing. **Remove selected from library…** applies to the date groups only while the date tree has keyboard focus.
+
 Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Stop** and **Resume** share a context even though each requires a different job state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
 
 ## Action catalog
 
-**None** means no factory shortcut is specified. The explanations supply the text for the planned **Explanation** column. **Ask a question** and **Ask about this item** describe planned workflows.
+**None** means no factory shortcut is specified. The explanations supply the text for the **Explanation** column.
 
 | Action | ID | Context | Original | Explanation |
 |--------|----|---------|----------------------------|-------------|

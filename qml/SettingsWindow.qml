@@ -24,6 +24,8 @@ ScaffoldWindow {
         {id: "webSettings", label: qsTr("Web search"), icon: "web"},
         {id: "shortcutSettings", label: qsTr("Keyboard Shortcuts"), icon: "keyboard"}
     ]
+    /// Keys belong to the shortcut editor while it records.
+    readonly property bool recordingShortcut: visible && shortcutTable.recording
     readonly property int categoryIndex: categories.findIndex(entry => entry.id === selectedCategory)
 
     function typeLabel(type: string): string {
@@ -80,8 +82,22 @@ ScaffoldWindow {
             }
         }
 
+        SettingsShortcuts {
+            id: shortcutTable
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: 26
+            visible: root.selectedCategory === "shortcutSettings"
+            controller: root.controller
+            title: root.categories[root.categoryIndex]?.label ?? ""
+            fileMessage: root.fileText(root.view.file)
+            mutedText: root.mutedText
+            separatorColor: root.separatorColor
+        }
+
         ScrollView {
             objectName: "settingsScroll"
+            visible: !shortcutTable.visible
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
@@ -186,16 +202,6 @@ ScaffoldWindow {
                     view: root.view
                     mutedText: root.mutedText
                     separatorColor: root.separatorColor
-                }
-
-                Label {
-                    Layout.leftMargin: 26
-                    Layout.rightMargin: 26
-                    Layout.fillWidth: true
-                    visible: root.selectedCategory === "shortcutSettings"
-                    text: qsTr("Controls for this category will be available in a later milestone.")
-                    color: root.mutedText
-                    wrapMode: Text.WordWrap
                 }
             }
         }

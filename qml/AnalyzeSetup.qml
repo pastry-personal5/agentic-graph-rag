@@ -183,6 +183,7 @@ ScrollView {
                     ShellButton {
                         id: start
                         objectName: "startAnalysis"
+                        actionId: "start_analysis"
                         text: root.pending ? qsTr("Retry start") : qsTr("Start analysis")
                         highlighted: true
                         enabled: Boolean(root.pending) || (root.count > 0 && limit.valid && root.accounts.some(row => row.id === root.account))

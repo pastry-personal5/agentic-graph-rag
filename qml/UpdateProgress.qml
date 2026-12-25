@@ -79,6 +79,7 @@ ScrollView {
 
         ShellButton {
             objectName: "openUpdateItemButton"
+            actionId: "open_update_item"
             visible: root.job?.state === "stopped" && Boolean(root.job?.updateTarget)
             text: qsTr("Open Item")
             onClicked: root.commandRequested("open_update_item", root.job)
@@ -94,6 +95,7 @@ ScrollView {
 
         ShellButton {
             objectName: "confirmMovesAndCopiesButton"
+            actionId: "confirm_moves_and_copies"
             visible: root.job?.state === "done"
             enabled: root.available
             text: qsTr("Confirm moves and copies…")

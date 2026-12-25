@@ -78,6 +78,7 @@ DetailCard {
             }
             ShellButton {
                 objectName: "undoAllReviewChanges"
+                actionId: "undo_review"
                 visible: root.showUndoAll
                 enabled: root.canUndoAll
                 text: qsTr("Undo all changes…")
@@ -291,6 +292,8 @@ DetailCard {
                 ShellButton {
                     id: undoButton
                     objectName: "undoReviewChange"
+                    actionId: "undo_review_change"
+                    actionRow: row
                     visible: row.undoable
                     enabled: root.available && !root.undoing
                     compact: true

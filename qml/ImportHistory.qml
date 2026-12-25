@@ -56,6 +56,7 @@ Pane {
             ShellButton {
                 visible: !root.analysis && !root.update && !root.review
                 objectName: root.indexing ? "newIndexButton" : "newImportButton"
+                actionId: root.indexing ? "new_index" : ""
                 text: root.indexing ? qsTr("New index") : qsTr("New import")
                 highlighted: root.openId !== ""
                 onClicked: root.commandRequested(root.indexing ? "new_index" : "new_import", null)

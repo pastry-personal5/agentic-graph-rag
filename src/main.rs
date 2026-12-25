@@ -25,6 +25,8 @@ mod library_update;
 mod search_controller;
 #[cfg(target_os = "macos")]
 mod settings_controller;
+#[cfg(target_os = "macos")]
+mod shortcuts;
 mod synthetic_photos;
 #[cfg(target_os = "macos")]
 mod viewer_controller;
@@ -161,6 +163,11 @@ fn run_gui(log: Option<Arc<AppLog>>) -> ExitCode {
     let root_created = Arc::clone(&created);
     let _connection = engine.as_mut().on_object_created(move |_, object, _| {
         root_created.store(!object.is_null(), Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        if !preview && !object.is_null() {
+            // The engine just created this window on the main thread.
+            unsafe { shortcuts::install_shortcut_keys(object) };
+        }
     });
     let entry = if preview {
         "SearchPreview.qml"

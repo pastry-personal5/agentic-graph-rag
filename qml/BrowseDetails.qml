@@ -212,6 +212,8 @@ Item {
                 }
                 ShellButton {
                     objectName: "browseViewChange"
+                    actionId: "view_review_change"
+                    actionRow: entry
                     visible: root.reviewAvailable
                     compact: true
                     text: qsTr("View change")
@@ -311,6 +313,7 @@ Item {
 
                     ShellButton {
                         objectName: "findSimilarPhotos"
+                        actionId: "find_similar_photos"
                         visible: root.similarityAvailable && root.photo?.kind === "photo" && !root.view.bulkSelection
                         quiet: true
                         compact: true
@@ -321,6 +324,7 @@ Item {
 
                     ShellButton {
                         objectName: "askAboutItem"
+                        actionId: "ask_about_item"
                         visible: root.askAvailable && Boolean(root.photo) && !root.view.bulkSelection
                         quiet: true
                         compact: true
@@ -345,6 +349,7 @@ Item {
                     ShellButton {
                         id: correctButton
                         objectName: "correctDetailsAction"
+                        actionId: "correct_details"
                         visible: root.correctionsAvailable && Boolean(root.photo) && !root.view.bulkSelection
                         quiet: true
                         compact: true
@@ -354,6 +359,7 @@ Item {
 
                     ShellButton {
                         objectName: "reviewItemAction"
+                        actionId: "review_items"
                         visible: root.reviewAvailable && Boolean(root.photo) && !root.view.bulkSelection
                         quiet: true
                         compact: true
@@ -365,6 +371,7 @@ Item {
                     ShellButton {
                         id: removeButton
                         objectName: "removeFromLibraryAction"
+                        actionId: "remove_from_library"
                         visible: Boolean(root.photo)
                         enabled: !root.view.removal?.busy && Boolean(root.view.removeRevision)
                         quiet: true
@@ -679,6 +686,8 @@ Item {
                                         }
                                         ShellButton {
                                             objectName: "undoTransfer"
+                                            actionId: "undo_transfer"
+                                            actionRow: transfer
                                             visible: !transfer.modelData.ended
                                             enabled: root.correctionsAvailable && !root.undoing
                                             compact: true

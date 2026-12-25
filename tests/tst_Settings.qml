@@ -85,6 +85,89 @@ Item {
             return id
         }
 
+        function shortcutRow(id) {
+            settings.selectedCategory = "shortcutSettings"
+            tryVerify(() => count("shortcutRow:" + id) === 1)
+            return named("shortcutRow:" + id)
+        }
+
+        function within(row, name, index) {
+            const found = []
+            const visit = item => {
+                if (item.objectName === name && item.visible)
+                    found.push(item)
+                item.children.forEach(visit)
+            }
+            visit(row)
+            return found[index ?? 0] ?? null
+        }
+
+        function editor() {
+            return findChild(settings, "shortcutEditor")
+        }
+
+        function test_shortcutTableRemovesAndResetsAtOnce() {
+            const row = shortcutRow("find_photos")
+            compare(within(row, "originalShortcuts").text, "Ctrl+F")
+            compare(within(row, "currentShortcut").text, "Ctrl+F")
+            verify(!within(row, "resetShortcutButton").enabled)
+            within(row, "removeShortcutButton").clicked()
+            compare(lastCall().args, ["find_photos", "[]"])
+            tryVerify(() => within(row, "currentShortcut")?.text === "None")
+            compare(within(row, "originalShortcuts").text, "Ctrl+F")
+            tryVerify(() => within(row, "currentShortcut").activeFocus)
+            within(row, "resetShortcutButton").clicked()
+            compare(lastCall().args, ["find_photos", ""])
+            tryVerify(() => within(row, "currentShortcut")?.text === "Ctrl+F")
+            compare(within(shortcutRow("undo_transfer"), "shortcutContext").text, "Decided moves")
+            // A long explanation wraps and leaves the columns aligned.
+            const long = within(shortcutRow("open_browse"), "originalShortcuts")
+            compare(long.mapToItem(null, 0, 0).x, within(row, "originalShortcuts").mapToItem(null, 0, 0).x)
+            compare(count("settingsScroll"), 0)
+
+            stub.failShortcuts = true
+            within(row, "removeShortcutButton").clicked()
+            verify(named("shortcutMessage").text.includes("could not be saved"))
+            compare(within(row, "currentShortcut").text, "Ctrl+F")
+        }
+
+        function test_shortcutEditorRecordsReplacesAndCancels() {
+            const row = shortcutRow("open_browse")
+            within(row, "addShortcutButton").clicked()
+            tryCompare(editor(), "opened", true)
+            verify(settings.recordingShortcut)
+            const recorder = findChild(editor().contentItem, "shortcutRecorder")
+            tryCompare(recorder, "activeFocus", true)
+
+            // A conflict names the other action and keeps recording.
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            compare(findChild(editor().contentItem, "shortcutEditorMessage").text, "Ctrl+F is used by Find photos.")
+            verify(settings.recordingShortcut)
+            keyClick(Qt.Key_B, Qt.ControlModifier)
+            verify(!settings.recordingShortcut)
+            compare(editor().draft, ["Ctrl+B"])
+            compare(stub.bindings.open_browse, undefined)
+
+            // Escape ends the recording first, and then closes the sheet.
+            findChild(editor().contentItem, "recordShortcut").clicked()
+            keyClick(Qt.Key_Escape)
+            verify(!settings.recordingShortcut)
+            verify(editor().opened)
+            findChild(editor(), "applyShortcuts").clicked()
+            tryCompare(editor(), "visible", false)
+            compare(stub.bindings.open_browse, ["Ctrl+B"])
+            tryVerify(() => within(row, "currentShortcut").activeFocus)
+
+            within(row, "currentShortcut").clicked()
+            tryCompare(editor(), "opened", true)
+            findChild(editor().contentItem, "replaceShortcut").clicked()
+            keyClick(Qt.Key_J, Qt.ControlModifier)
+            compare(editor().draft, ["Ctrl+J"])
+            findChild(editor(), "cancelShortcuts").clicked()
+            tryCompare(editor(), "visible", false)
+            compare(stub.bindings.open_browse, ["Ctrl+B"])
+        }
+
         function test_opensAndClosesTheController() {
             compare(stub.calls[0].name, "open")
             settings.close()

@@ -149,6 +149,7 @@ ColumnLayout {
         }
         ShellButton {
             objectName: "searchBulkReview"
+            actionId: "review_items"
             visible: root.reviewAvailable
             text: qsTr("Review selected…")
             enabled: !root.view.bulk?.resolving && !root.view.paging && !root.view.changed
@@ -156,6 +157,7 @@ ColumnLayout {
         }
         ShellButton {
             objectName: "searchBulkRemove"
+            actionId: "remove_selected_from_library"
             text: qsTr("Remove selected from library…")
             enabled: root.canRemove && !root.view.bulk?.resolving && !root.view.paging
                      && Boolean(root.view.removeRevision) && !root.view.changed

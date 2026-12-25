@@ -27,9 +27,9 @@ Native.MenuBar {
         Native.MenuItem {
             text: qsTr("Settings…")
             role: Native.MenuItem.PreferencesRole
-            shortcut: StandardKey.Preferences
-            enabled: root.shell.settingsAvailable
-            onTriggered: root.shell.run("open_settings", null)
+            shortcut: root.shell.menuShortcut("open_settings")
+            enabled: root.shell.actionAvailable("open_settings")
+            onTriggered: root.shell.runAction("open_settings")
         }
         Native.MenuItem {
             text: qsTr("Close Window")
@@ -91,8 +91,9 @@ Native.MenuBar {
                 required property var modelData
                 text: modelData.menu
                 role: Native.MenuItem.NoRole
-                enabled: root.shell.mainCommandsAvailable && (modelData.id !== "open_graph" || root.shell.graphAvailable)
-                onTriggered: root.shell.run(modelData.id, null)
+                shortcut: root.shell.menuShortcut(modelData.id)
+                enabled: root.shell.actionAvailable(modelData.id)
+                onTriggered: root.shell.runAction(modelData.id)
             }
             onObjectAdded: (index, item) => navigate.insertItem(index, item)
             onObjectRemoved: (index, item) => navigate.removeItem(item)
@@ -125,8 +126,9 @@ Native.MenuBar {
                     required property var modelData
                     role: Native.MenuItem.NoRole
                     text: modelData.label
-                    enabled: root.shell.canRunGraph(modelData.action)
-                    onTriggered: root.shell.runGraph(modelData.action)
+                    shortcut: root.shell.menuShortcut(modelData.action)
+                    enabled: root.shell.actionAvailable(modelData.action)
+                    onTriggered: root.shell.runAction(modelData.action)
                 }
                 onObjectAdded: (index, item) => graphMenu.insertItem(index, item)
                 onObjectRemoved: (index, item) => graphMenu.removeItem(item)
@@ -136,29 +138,32 @@ Native.MenuBar {
         Native.MenuItem {
             text: qsTr("Find photos")
             role: Native.MenuItem.NoRole
-            shortcut: StandardKey.Find
-            enabled: root.shell.findAvailable
-            onTriggered: root.shell.run("find_photos", null)
+            shortcut: root.shell.menuShortcut("find_photos")
+            enabled: root.shell.actionAvailable("find_photos")
+            onTriggered: root.shell.runAction("find_photos")
         }
 
         Native.MenuItem {
             text: qsTr("Ask a question")
             role: Native.MenuItem.NoRole
-            enabled: root.shell.findAvailable && root.shell.askController !== null
-            onTriggered: root.shell.run("ask_a_question", null)
+            shortcut: root.shell.menuShortcut("ask_a_question")
+            enabled: root.shell.actionAvailable("ask_a_question")
+            onTriggered: root.shell.runAction("ask_a_question")
         }
 
         Native.MenuItem {
             text: qsTr("Open Google Photos")
             role: Native.MenuItem.NoRole
-            enabled: root.shell.openBrowserAvailable
-            onTriggered: root.shell.run("open_google_photos", null)
+            shortcut: root.shell.menuShortcut("open_google_photos")
+            enabled: root.shell.actionAvailable("open_google_photos")
+            onTriggered: root.shell.runAction("open_google_photos")
         }
         Native.MenuItem {
             text: qsTr("Close Google Photos")
             role: Native.MenuItem.NoRole
-            enabled: root.shell.mainCommandsAvailable && root.shell.browserOpen
-            onTriggered: root.shell.run("close_google_photos", null)
+            shortcut: root.shell.menuShortcut("close_google_photos")
+            enabled: root.shell.actionAvailable("close_google_photos")
+            onTriggered: root.shell.runAction("close_google_photos")
         }
     }
 
@@ -167,27 +172,29 @@ Native.MenuBar {
 
         Native.MenuItem {
             text: qsTr("New import")
-            enabled: root.shell.mainCommandsAvailable && root.shell.importActive && root.shell.jobsAvailable
-            onTriggered: root.shell.runJob("new_import", null)
+            shortcut: root.shell.menuShortcut("new_import")
+            enabled: root.shell.actionAvailable("new_import")
+            onTriggered: root.shell.runAction("new_import")
         }
         Native.MenuSeparator {}
         Native.MenuItem {
             text: qsTr("Stop")
-            enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.stop ?? false)
-            onTriggered: root.shell.runJob("stop_job", root.shell.selectedJob)
+            shortcut: root.shell.menuShortcut("stop_job")
+            enabled: root.shell.actionAvailable("stop_job")
+            onTriggered: root.shell.runAction("stop_job")
         }
         Native.MenuItem {
             objectName: "resumeJobMenuItem"
             text: qsTr("Resume")
-            // Update sessions resume from their saved item in the browser, not the queue.
-            enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.resume ?? false)
-                && root.shell.selectedJob?.kind !== "update" && root.shell.selectedJob?.id !== root.shell.undoingReview
-            onTriggered: root.shell.runJob("resume_job", root.shell.selectedJob)
+            shortcut: root.shell.menuShortcut("resume_job")
+            enabled: root.shell.actionAvailable("resume_job")
+            onTriggered: root.shell.runAction("resume_job")
         }
         Native.MenuItem {
             text: qsTr("Cancel job…")
-            enabled: root.shell.mainCommandsAvailable && (root.shell.selectedJob?.actions.cancel ?? false)
-            onTriggered: root.shell.runJob("cancel_job", root.shell.selectedJob)
+            shortcut: root.shell.menuShortcut("cancel_job")
+            enabled: root.shell.actionAvailable("cancel_job")
+            onTriggered: root.shell.runAction("cancel_job")
         }
     }
 
@@ -196,29 +203,34 @@ Native.MenuBar {
 
         Native.MenuItem {
             text: root.shell.historicalShown ? qsTr("Hide historical records") : qsTr("Show historical records")
-            enabled: root.shell.mainCommandsAvailable && root.shell.historicalAvailable
-            onTriggered: root.shell.run("show_historical_records", null)
+            shortcut: root.shell.menuShortcut("show_historical_records")
+            enabled: root.shell.actionAvailable("show_historical_records")
+            onTriggered: root.shell.runAction("show_historical_records")
         }
         Native.MenuSeparator {}
         Native.MenuItem {
             text: qsTr("Show Activity")
-            enabled: root.shell.mainCommandsAvailable
-            onTriggered: root.shell.run("show_activity", null)
+            shortcut: root.shell.menuShortcut("show_activity")
+            enabled: root.shell.actionAvailable("show_activity")
+            onTriggered: root.shell.runAction("show_activity")
         }
         Native.MenuItem {
             text: qsTr("Show Jobs")
-            enabled: root.shell.mainCommandsAvailable
-            onTriggered: root.shell.run("show_jobs", null)
+            shortcut: root.shell.menuShortcut("show_jobs")
+            enabled: root.shell.actionAvailable("show_jobs")
+            onTriggered: root.shell.runAction("show_jobs")
         }
         Native.MenuItem {
             text: qsTr("Show Problems")
-            enabled: root.shell.mainCommandsAvailable
-            onTriggered: root.shell.run("show_problems", null)
+            shortcut: root.shell.menuShortcut("show_problems")
+            enabled: root.shell.actionAvailable("show_problems")
+            onTriggered: root.shell.runAction("show_problems")
         }
         Native.MenuItem {
             text: qsTr("Collapse bottom pane")
-            enabled: root.shell.mainCommandsAvailable && root.shell.bottomExpanded
-            onTriggered: root.shell.run("collapse_bottom_pane", null)
+            shortcut: root.shell.menuShortcut("collapse_bottom_pane")
+            enabled: root.shell.actionAvailable("collapse_bottom_pane")
+            onTriggered: root.shell.runAction("collapse_bottom_pane")
         }
     }
 

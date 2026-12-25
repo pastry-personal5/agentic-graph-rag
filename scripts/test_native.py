@@ -270,6 +270,8 @@ def settings(app):
     # The cache is read from the open library.
     app.click("Settings", "webSettings", lambda: "webCacheLocation" in app.controls("Settings"))
     screenshot(app, "Settings", "native-settings-web")
+    app.click("Settings", "shortcutSettings", lambda: "shortcutTable" in app.controls("Settings"))
+    screenshot(app, "Settings", "native-shortcuts")
     app.click("Settings", "taskSettings", lambda: app.selected("Settings", "taskSettings"))
     close()
     app.click(MAIN, "settingsButton", lambda: app.find_window("Settings"))

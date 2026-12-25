@@ -259,6 +259,7 @@ ScrollView {
                     }
                     ShellButton {
                         objectName: "confirmMovesAndCopiesButton"
+                        actionId: "confirm_moves_and_copies"
                         visible: root.job?.state === "done"
                         enabled: root.available
                         text: qsTr("Confirm moves and copies…")
@@ -266,6 +267,7 @@ ScrollView {
                     }
                     ShellButton {
                         objectName: "continueWithoutCapturePlacesButton"
+                        actionId: "continue_without_capture_places"
                         visible: root.job?.state === "stopped" && (root.job.reason?.startsWith("place_") ?? false)
                         enabled: root.available
                         text: qsTr("Continue without capture places…")

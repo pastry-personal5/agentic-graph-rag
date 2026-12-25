@@ -49,6 +49,8 @@ ColumnLayout {
     ShellButton {
         id: correctClaim
         objectName: "graphCorrectClaim"
+        actionId: "correct_details"
+        actionRow: root
         visible: root.correctionsAvailable && Boolean(root.claim?.id) && Boolean(root.relation?.owner)
         compact: true
         text: qsTr("Correct details…")
@@ -87,6 +89,8 @@ ColumnLayout {
 
     ShellButton {
         objectName: "graphViewChange"
+        actionId: "view_review_change"
+        actionRow: root
         visible: root.reviewAvailable && Boolean(root.claim?.change) && root.claim?.origin !== "owner"
         compact: true
         text: qsTr("View change")

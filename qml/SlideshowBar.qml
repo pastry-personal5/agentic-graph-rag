@@ -64,6 +64,7 @@ Pane {
 
         ShellButton {
             objectName: "startSlideshowButton"
+            actionId: "start_update"
             visible: !root.running && !root.canResume
             text: qsTr("Start slideshow")
             highlighted: true
@@ -73,6 +74,7 @@ Pane {
 
         ShellButton {
             objectName: "pauseSlideshowButton"
+            actionId: "pause_update"
             visible: root.running && !root.paused
             enabled: ["playing", "saving", "downloading", "describing"].includes(root.slideshow.state)
             text: qsTr("Pause slideshow")
@@ -81,6 +83,7 @@ Pane {
 
         ShellButton {
             objectName: "resumeSlideshowButton"
+            actionId: "resume_update"
             visible: root.canResume || root.running && root.paused
             enabled: root.canContinue
             text: qsTr("Resume slideshow")
@@ -94,6 +97,7 @@ Pane {
 
         ShellButton {
             objectName: "stopSlideshowButton"
+            actionId: "stop_update"
             visible: root.running
             enabled: root.slideshow.state !== "stopping"
             text: qsTr("Stop slideshow")

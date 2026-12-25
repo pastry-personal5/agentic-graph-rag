@@ -111,6 +111,19 @@ Item {
         function onRowsChanged(): void { root.updateRows() }
     }
 
+    ActionTarget {
+        actionId: "review_items"
+        // One item has its own button in Item details.
+        enabled: root.reviewAvailable && Boolean(root.view.bulkSelection) && root.hasSelection && !root.view.bulk?.resolving
+        onClicked: root.controller.prepareReview()
+    }
+
+    ActionTarget {
+        actionId: "remove_selected_from_library"
+        enabled: root.hasSelection && !root.view.bulk?.resolving
+        onClicked: root.removeSelected()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0

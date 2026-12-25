@@ -397,6 +397,131 @@ ScaffoldWindow {
             (workspace.contentItem as SearchContent)?.focusQuery()
     }
 
+    /// Every app action with its shortcuts, and the actions each binding runs.
+    readonly property var shortcuts: JSON.parse(settingsController?.shortcuts ?? '{"actions":[],"keys":{}}')
+
+    /// The native key filter offers each possible shortcut here before a menu or
+    /// control sees it, first as an offer and then as a press. Returns whether
+    /// an action owns it now.
+    function handleKey(binding: string, press: bool, repeat: bool): bool {
+        const actions = shortcuts.keys[binding]
+        if (!actions || settings.recordingShortcut)
+            return false
+        // A held key runs nothing more, even after its action opened a sheet.
+        if (repeat)
+            return true
+        const id = actions.find(id => actionAvailable(id))
+        if (id === undefined)
+            return false
+        if (press)
+            runAction(id)
+        return true
+    }
+
+    /// The binding a menu item shows. The item never receives the key itself.
+    function menuShortcut(id: string): string {
+        const action = shortcuts.actions.find(entry => entry.id === id)
+        return action?.current.find(entry => !entry.problem)?.binding ?? ""
+    }
+
+    function actionAvailable(id: string): bool {
+        if (id === "open_settings")
+            return settingsAvailable
+        if (!mainCommandsAvailable)
+            return false
+        switch (id) {
+        case "find_photos": return findAvailable
+        case "ask_a_question": return findAvailable && askController !== null
+        case "open_google_photos": return openBrowserAvailable
+        case "close_google_photos": return browserOpen
+        case "show_historical_records": return historicalAvailable
+        case "show_activity":
+        case "show_jobs":
+        case "show_problems": return true
+        case "collapse_bottom_pane": return bottom.expanded
+        // An action of the browser may share this shortcut.
+        case "new_import": return importActive && jobsAvailable && !browserOpen
+        case "stop_job": return selectedJob?.actions.stop ?? false
+        // Update sessions resume from their saved item in the browser, not the queue.
+        case "resume_job": return (selectedJob?.actions.resume ?? false) && selectedJob.kind !== "update"
+            && selectedJob.id !== undoingReview
+        case "cancel_job": return selectedJob?.actions.cancel ?? false
+        }
+        if (id === "show_in_graph" || id === "show_in_browse" || id.startsWith("graph_"))
+            return canRunGraph(id)
+        if (destinations.some(entry => entry.id === id))
+            return id !== "open_graph" || graphAvailable
+        return actionButton(id) !== null
+    }
+
+    /// Run an action from a menu or shortcut, on the target the view has selected.
+    function runAction(id: string): void {
+        if (!actionAvailable(id))
+            return
+        switch (id) {
+        case "new_import":
+            runJob(id, null)
+            break
+        case "stop_job":
+        case "resume_job":
+        case "cancel_job":
+            runJob(id, selectedJob)
+            break
+        case "open_settings":
+        case "find_photos":
+        case "ask_a_question":
+        case "open_google_photos":
+        case "close_google_photos":
+        case "show_historical_records":
+        case "show_activity":
+        case "show_jobs":
+        case "show_problems":
+        case "collapse_bottom_pane":
+            run(id, null)
+            break
+        default:
+            if (id === "show_in_graph" || id === "show_in_browse" || id.startsWith("graph_"))
+                runGraph(id)
+            else if (destinations.some(entry => entry.id === id))
+                run(id, null)
+            else
+                actionButton(id).click()
+        }
+    }
+
+    function holds(ancestor: Item, item: Item): bool {
+        for (let at = item; at; at = at.parent) {
+            if (at === ancestor)
+                return true
+        }
+        return false
+    }
+
+    /// The button on screen that runs an action, or null. The button already has
+    /// the target, availability and confirmation. When several qualify, the one
+    /// nearest the focus counts, and a tie counts as none.
+    function actionButton(id: string): var {
+        // An open sheet or menu covers the buttons behind it.
+        if (holds(root.Overlay.overlay, activeFocusItem))
+            return null
+        const found = []
+        const visit = item => {
+            if (!item.visible || !item.enabled)
+                return
+            if (item.actionId === id && (!item.actionRow || item.actionCurrent || holds(item.actionRow, activeFocusItem)))
+                found.push(item)
+            for (const child of item.children)
+                visit(child)
+        }
+        visit(contentItem)
+        for (let scope = activeFocusItem; scope && found.length > 1; scope = scope.parent) {
+            const near = found.filter(button => holds(scope, button))
+            if (near.length > 0)
+                return near.length === 1 ? near[0] : null
+        }
+        return found.length === 1 ? found[0] : null
+    }
+
     function run(command: string, source: Item): void {
         if (command === "open_settings" && settingsAvailable) {
             if (mainWindowActive)
@@ -1487,7 +1612,9 @@ ScaffoldWindow {
                         ToolTip {
                             parent: settingsButton
                             palette: root.palette
-                            text: qsTr("Open Settings (⌘,)")
+                            readonly property string keys: root.shortcuts.actions.find(entry => entry.id === "open_settings")
+                                ?.current.find(entry => !entry.problem)?.text ?? ""
+                            text: keys ? qsTr("Open Settings (%1)").arg(keys) : qsTr("Open Settings")
                             delay: 800
                             visible: settingsButton.hovered && root.mainCommandsAvailable
                         }

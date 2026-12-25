@@ -93,6 +93,7 @@ ColumnLayout {
         }
         ShellButton {
             objectName: "searchForTheme"
+            actionId: "search_for_theme"
             compact: true
             text: qsTr("Search for this theme")
             onClicked: root.searchRequested(root.theme.name, root.view.account ?? "")

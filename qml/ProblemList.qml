@@ -57,6 +57,8 @@ ColumnLayout {
 
             ShellButton {
                 objectName: "resolveCorrectionMerge"
+                actionId: "resolve_correction_merge"
+                actionRow: row
                 visible: row.job?.reason === "correction_conflict"
                 text: qsTr("Resolve corrections…")
                 onClicked: root.commandRequested("resolve_correction_merge", row.job)
@@ -64,6 +66,8 @@ ColumnLayout {
 
             ShellButton {
                 objectName: "viewProblemButton"
+                actionId: "view_progress"
+                actionRow: row
                 visible: row.job !== null
                 text: qsTr("View progress")
                 Accessible.name: row.job ? qsTr("%1, %2").arg(text).arg(words.title(row.job)) : text

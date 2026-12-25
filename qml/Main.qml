@@ -141,6 +141,7 @@ MainWindow {
     }
 
     Component.onCompleted: {
+        settingsController.loadShortcuts()
         jobs.attach()
         controller.retry()
     }

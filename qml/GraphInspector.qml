@@ -200,6 +200,7 @@ FocusScope {
                     ShellButton {
                         id: correctNode
                         objectName: "graphCorrectDetails"
+                        actionId: "correct_details"
                         visible: root.correctionsAvailable && Boolean(root.node?.media)
                         compact: true
                         text: qsTr("Correct details…")
@@ -451,6 +452,8 @@ FocusScope {
                             }
                             ShellButton {
                                 objectName: "graphDecisionChange"
+                                actionId: "view_review_change"
+                                actionRow: decision
                                 visible: root.reviewAvailable && decision.review && Boolean(decision.modelData.change)
                                 compact: true
                                 text: qsTr("View change")

@@ -37,6 +37,7 @@ Rectangle {
                 id: button
                 required property var modelData
                 objectName: modelData.name
+                readonly property string actionId: modelData.actionId ?? ""
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
                 display: AbstractButton.IconOnly

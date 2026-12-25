@@ -352,6 +352,7 @@ ScrollView {
 
                 ShellButton {
                     objectName: "startImportButton"
+                    actionId: "start_import"
                     Layout.alignment: Qt.AlignRight
                     Layout.preferredWidth: 176
                     implicitHeight: 44
