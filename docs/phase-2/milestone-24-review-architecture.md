@@ -106,7 +106,7 @@ Follow the [owner decision](milestone-24-review-overview.md#owner-decisions) of 
 
 - A named person needs the same name or distinctive identifier and a separate distinguishing detail, independently supported for each linked item. This is Analyze's rule, with the new observation accepted as support for the reviewed item.
 - Confirming clears `provisional` only when the observation of this item's image supports both details.
-- Rust checks that the name and the detail are separate passages of the quoted observation. It can't tell whether the name belongs to that person, so a name on a shop sign beside someone with the right detail would pass. Only the prompt guards against that, and [stage 11](milestone-24-review-execution-plan.md#stage-11-person-identity) measures it.
+- One quoted sentence of the observation must contain both the name and the detail, apart from each other. Rust checks this, because a name on a shop sign beside someone with the right detail identifies nobody. The prompt asks for text on a person and text on anything else in separate sentences. Rust can't tell whether a sentence that names both is about one person, so the prompt guards that case. [Stage 11 evidence](milestone-24-review-execution-plan.md#stage-11-evidence)
 - Similar appearance, a common name or the model's own recognition is not evidence. Keep the finding provisional or use generic people.
 - Reject every merge of people, and any identity the owner has separated or corrected.
 

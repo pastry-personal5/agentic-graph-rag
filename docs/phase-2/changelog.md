@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-26 — Finished the native checks of P2-M24 and measured person identity. Review had confirmed a person from a name on a nearby shop sign or poster. It now needs one sentence that gives the same person both the name and the detail. In three runs of the labeled set, now 66 scenes, no wrong person was confirmed and no true finding was removed or corrected. That holds at High effort only. The owner's review of their own photos remains. [Evidence](milestone-24-review-execution-plan.md#stage-11-evidence)
+
 - 2026-12-25 — Checked the P2-M24 plans against the code and planned the rest with the owner. Review stays open until the owner has used it on their own library. Before that come five native checks and a first measurement of person identity with a real model. The reader check is closed, because all 15 database suites passed with P2-M7 included. Corrected `software-architecture.md`, which said that a changed item is checked again once instead of up to three times, and the Phase 1 handoff table, where later edits had marked P1-M21 and P1-M24 Done. [Remaining work](milestone-24-review-execution-plan.md#remaining-work)
 
 - 2026-12-25 — Built P2-M7: a job that places labels in a fixed list of concepts, a tree of themes in Browse, concepts in Basic Search and Traverse, and schema 19. The limit for the theme list is now 7 seconds, because the list with concepts takes 6.8 seconds (p95) at 100,000 items. The owner had accepted a longer wait. A live run on oMLX placed 112 of 115 hand-labeled words as expected. The milestone stays open until the owner approves closing it. [Evidence](milestone-07-shared-concepts-overview.md#evidence)

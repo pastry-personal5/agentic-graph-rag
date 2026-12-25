@@ -151,7 +151,7 @@ Added **Settings → Keyboard Shortcuts**, where the owner can change the shortc
 
 Status: Active
 
-Publish evidence-backed triple fixes over frozen work sets, honor owner corrections, and support individual and whole-review undo. It is built and tested. Five native checks, person identity and a review of the owner's own photos remain. [Remaining work](milestone-24-review-execution-plan.md#remaining-work)
+Publish evidence-backed triple fixes over frozen work sets, honor owner corrections, and support individual and whole-review undo. It is built and tested. Only the owner's review of their own photos remains. [Remaining work](milestone-24-review-execution-plan.md#remaining-work)
 
 [Overview](milestone-24-review-overview.md) · [Architecture](milestone-24-review-architecture.md) · [Execution plan](milestone-24-review-execution-plan.md)
 

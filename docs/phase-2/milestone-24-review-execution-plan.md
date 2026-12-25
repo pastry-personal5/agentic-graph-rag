@@ -17,53 +17,30 @@ Settle imagery and model quality first, then make fixes survive reanalysis befor
 - [x] **7. Readers.** Apply the [reader changes](milestone-24-review-architecture.md#reader-changes). Test Status totals, the removed label, **View change**, and an Ask citation of a photo and a video review observation.
 - [x] **8. Desktop.** Add setup, history, progress, Changes, undo and the links from Browse, Search and Traverse. Test counts and empty states, waiting items, selected items, position retention while rows arrive, unavailable undo and the confirmation sheet.
 - [x] **9. Checks and documents.** Run the automated checks below, then update the product behavior, software architecture, user guide, UX documents, action catalog and changelog.
-- [ ] **10. Native checks.** Check the five paths that only automated tests cover.
-- [ ] **11. Person identity.** Measure confirmations with a real model.
+- [x] **10. Native checks.** Check the five paths that only automated tests covered.
+- [x] **11. Person identity.** Measure confirmations with a real model.
 - [ ] **12. The owner's photos.** The owner reviews part of their own library.
 - [ ] **13. Closeout.** Run `make check`, tick the overview, and ask the owner to approve closing and archiving.
 
 ## Remaining work
 
-The owner chose this work on 2026-12-25. The counts of scenes, runs and photos below are planning calls. Follow the order, because stage 11 can change the prompt that stage 12 judges. [Owner decisions](milestone-24-review-overview.md#owner-decisions)
+The owner chose this work on 2026-12-25. Stages 10 and 11 are done. [Stage 10 evidence](#stage-10-evidence) · [Stage 11 evidence](#stage-11-evidence)
 
-### Stage 10: native checks
-
-Use the [native helper](../contribution-guide.md#checks-the-suites-dont-cover) on a disposable library that holds a finished review, as the earlier walkthrough did.
-
-1. Start a review from **New review** and follow it to **Done**.
-2. Select items in **Search** and choose **Review selected…**.
-3. Choose **View change** beside a finding in **Traverse**.
-4. Choose **View change** in the **Shows** card in Browse. This needs scrolling, and the owner allowed the real mouse for it. Tell the owner before using it and when it is free again.
-5. Run **Undo all changes…**. **Resume** stays unavailable meanwhile, and a finding that it restores reads **Restored by you**.
-
-First, make `native-navigation` look for `startReview`. `scripts/test_native.py` still treats Review as an empty page, so the suite passes without checking it.
-
-### Stage 11: person identity
-
-Confirmations have only been tested with scripted replies. The labeled set has no named person, and [its test](../../crates/ai/src/execution/review_tests.rs) can't supply one.
-
-1. Let a scene in `generate.py` give a finding its distinguishing detail. In the test, pass that detail on and mark the finding provisional.
-2. Add at least two scenes in which one person shows both the name and the detail. Here a confirmation is right.
-3. Add at least one scene for each case in which a confirmation is wrong: only the name, only the detail, another name, the name tag on someone else, and the name on a shop sign beside a person with the right detail.
-4. Run the whole set three times on oMLX with the assigned model and effort, because live runs vary.
-
-**Pass:** no wrong confirmation in any run, and still no wrong removal or correction. Record how many right confirmations were made. A missed one leaves the name provisional, which is safe.
-
-**If one is wrong:** change the prompt or tighten the rule in Rust, raise the prompt version if the prompt changed, and measure the whole set again. If it still fails, ask the owner whether to turn confirmation off.
+The number of photos below is a planning call. [Owner decisions](milestone-24-review-overview.md#owner-decisions)
 
 ### Stage 12: the owner's photos
 
 The drawn scenes are weaker evidence than photographs. Review lists every change it makes, so the owner can judge its accuracy from **Changes** without labeling anything first.
 
-1. If **Import** shows **Upgrade library**, back up and [upgrade the library](../user-guide.md#upgrade-the-library).
-2. In **Settings → AI Task**, assign **Review graph triples** to the oMLX model that stage 11 measured, so the photos stay on the Mac.
+1. Quit the app and start it again from the current code, so that Review uses prompt version 8. If **Import** shows **Upgrade library**, back up and [upgrade the library](../user-guide.md#upgrade-the-library).
+2. In **Settings → AI Task**, assign **Review graph triples** to `Qwen4-35B-A3B-oQ6e-mtp:agentic-coding-no-ngram-ssd-offl` on oMLX, and choose **High** under **Reasoning Effort**. Stage 11 measured that combination, and the photos stay on the Mac. Don't use **Use backend default**: [Review then changes true findings](#stage-11-evidence).
 3. In Browse, select about 20 analyzed photos and two or three videos with varied subjects, such as people, readable text, food, animals and places. Choose **Review selected…**. A video described before schema 17 needs its export imported again first.
 4. Judge each change as right or wrong. Also note clearly wrong findings that Review left in place.
 5. **Undo** each wrong change.
 
 **Pass:** no wrong removal or correction. Also count wrong additions, merges, uncertain marks and confirmations, and the errors it missed. The owner decides whether those matter.
 
-**If a removal or correction is wrong:** draw a scene with the same kind of mistake, fix the cause, and repeat stages 11 and 12.
+**If a removal or correction is wrong:** draw a scene with the same kind of mistake, fix the cause, measure the whole labeled set again and repeat this stage.
 
 Record only counts here. Keep titles, names, places and images out of the repository. The owner judges the photos, and a coding agent doesn't view them.
 
@@ -85,7 +62,7 @@ Measured on 2026-12-24. The owner accepted the result the same day and set the l
 
 - 44 of 45 replies were valid on the first attempt and the other after a repair.
 - No errors in 97 true claims is consistent with a real error rate of up to about 3% (95% confidence).
-- The scenes are simple drawings with one or two large subjects. They are weaker evidence than photographs. No wrong claim was subtle, and identity confirmation was not measured. Stages 11 and 12 cover identity and photographs.
+- The scenes are simple drawings with one or two large subjects. They are weaker evidence than photographs. No wrong claim was subtle, and identity confirmation was not measured. [Stage 11](#stage-11-evidence) measured identity later, and stage 12 covers photographs.
 - Two of three unreadable signs were kept on the strength of the saved text, not marked uncertain.
 - Some additions were minor details, such as candles on a cake. One reply merged "puppy" and "pet".
 
@@ -137,7 +114,7 @@ Checked on 2026-12-24, with later results at the end.
 - The live Describe test for a brand label (`describe.rs:516`) failed in 3 of 12 runs of the suite. It does not use Review, and this milestone does not change its prompt or code.
 - **Native.** A Peekaboo walkthrough of the debug app in the background, on a disposable library filled by that live review: setup, history, results, evidence, **Show in Browse**, **View change**, undo of one change and of the whole review, and **Review…** from Browse. The complete walkthrough passed again after the branch review. It found that a history row could not be opened through accessibility, which was fixed. This walkthrough ran before the last two changes: keeping good verdicts after a misquote, and the **Restored by you** label with **Resume** blocked during an undo. Neither was checked natively.
 - **Shared native suites:** setup, navigation, settings and restart were blocked by a locked session that day. They passed with the corrected helper on 2026-12-25.
-- **Not checked natively:** the paths in [stage 10](#stage-10-native-checks). Their QML tests pass. Keyboard use is [exempt until P2-M28](../contribution-guide.md#test-scope-by-milestone).
+- **Not checked natively that day:** five paths that passed later in [stage 10](#stage-10-evidence). Keyboard use is [exempt until P2-M28](../contribution-guide.md#test-scope-by-milestone).
 - **After the second code review**, which fixed text left behind by a removal, held locations, replanning, optional merges, Ollama limits and preview sources: `make check` passes (542 tests in 17 suites), and so do the 13 database suites `db-review`, `db-analysis`, `db-corrections`, `db-describe`, `db-import`, `db-import-repair`, `db-jobs`, `db-removal`, `db-status`, `db-browse`, `db-search`, `db-graph` and `db-ask` (39 tests). `db-upgrade` was not run again. The Ollama limits were checked only as request options, not against a server. On 2026-12-24 the owner asked for M24's live runs to use oMLX and not Ollama for now.
 - **After the rebase onto `main`** at `c1bf2c1`: `make check` passes (542 tests), and so do `db-review`, `db-analysis`, `db-corrections` and `db-removal` (18 tests).
 - **Live on oMLX after the rebase**, with prompt version 6. The 45 labeled scenes, at the model and effort of stage 1: of 97 true claims, 0 removed and 0 corrected, 4 marked uncertain, 14 not shown and 79 kept. Of 11 wrong claims, 10 corrected and 1 removed. 3 of 4 missing subjects were added; for the fourth, the model described the sailboat but added a crescent moon. 44 of 45 replies were valid on the first attempt and the other after a repair. The previews came from `sips` at 512 pixels, not from the app's own thumbnail code. The live review of one photo and one video passed three of three runs with the relaxed assertions. Its output is not kept when it passes, so the wrong activities were not counted.
@@ -145,6 +122,44 @@ Checked on 2026-12-24, with later results at the end.
 - **Shortcut registry:** passed on 2026-12-25. P2-M23 lists every Review action in its registry, and a test finds a route for each.
 - **Database suites, 2026-12-25:** all 15 suites under [validation](#validation) passed on `main` at `aa17aa1` (49 tests). That code includes P2-M7, P2-M20, P2-M21 and P2-M23, and the run includes `db-upgrade`.
 - **Speed at 100,000 items, 2026-12-25:** a one-off script ran copies of the app's statements on synthetic items, one in ten a video with eight frames. On the 512 MB test heap, the setup count took 1.6 seconds and freezing the work 1.1 seconds. With a 3 GB heap, a page of 100 from 100,000 changes took at most 0.3 seconds. Right after the bulk load, before Neo4j had index statistics, the count ran out of memory on the small heap. P2-M27 still has to measure this through the app.
+
+## Stage 10 evidence
+
+Checked on 2026-12-25 in the debug app, on a disposable library that the live review of one photo and one video had filled with six changes.
+
+| Path | Result |
+| --- | --- |
+| Start from **New review** | Pass. The review of all analyzed items ran to **Done** and appears in the history. |
+| **Review selected…** in Search | Pass. Two selected results opened **New review** with "Selected items: 2", and that review ran to **Done**. |
+| **View change** in Traverse | Pass. It opened the exact change with its reason and quote. |
+| **View change** in the **Shows** card in Browse | Pass. The card was below the visible area and was reached with the mouse wheel. |
+| **Undo all changes…** | Pass. It undid all six changes, and a restored finding reads **Restored by you**. **Resume** was unavailable during the undo and available after it. |
+
+- The real mouse was used only to select two search results and to scroll to the **Shows** card and choose **View change**. The other steps ran without it.
+- An undo of six changes is too fast to observe. For that check, the finished review was marked as stopped in the disposable database, and the database was paused during the undo. The app then showed the library as unavailable until **Retry**, which is right for a database that doesn't answer.
+- `native-navigation` now looks for `startReview`, and passes.
+
+## Stage 11 evidence
+
+Measured on 2026-12-25 and 2026-12-26 with the model and effort of stage 1. Thirteen new scenes bring the labeled set to 66. In three, one person shows both the name and the detail. In ten, confirming is wrong: only the name, only the detail, another name, the name tag on someone else, and the name on a shop sign, poster, door, cake banner, van or boat beside a person with the right detail.
+
+**Fault found.** With prompt version 7, Review confirmed the wrong person from the shop sign and from the poster in two of two runs. The prompt asked only whether the image shows both the name and the detail, and Rust accepted them as two unrelated quotes.
+
+**Fix.** Prompt version 8 requires both on one and the same person, and one sentence of the observation that says so. It also says that belonging to another moment of a video is no reason to keep a finding. Rust confirms only if a single quoted sentence contains both, which is also Analyze's rule. A name or detail that contains a period can't be confirmed, which is safe.
+
+**Result.** The whole set, three runs with version 8:
+
+- **Wrong confirmations:** 0 of 30. All 9 of 9 right confirmations were made.
+- **True findings:** of 360 from the item itself and 24 from the web, none was removed or corrected. 4 were marked uncertain and 45 not shown.
+- **Wrong findings:** of 33 wrong findings, 29 were corrected and 4 removed. Of 6 wrong web findings, 4 were removed, 1 marked uncertain and 1 left in place.
+- **Missing subjects:** 12 of 12 were added. 192 of 198 replies were valid on the first attempt.
+- No errors in 30 chances is consistent with a real error rate of up to about 10% on scenes like these (95% confidence). The runs repeat the same ten scenes, so they show less than thirty different ones would. The cake, van and boat aren't named in the prompt. All are simple drawings with clear labels.
+
+**High effort only.** With **Use backend default**, a new oMLX backend runs the model without thinking. In two runs of the same set, version 8 then removed or corrected 2 and 3 true findings, and version 7 did so to 2 and 1. The limit of zero therefore holds only when High is chosen.
+
+**Live review of a video.** `disposable_neo4j_reviews_with_omlx` uses the backend default. A draft of version 8 failed it: a frame kept a wrong finding from another frame because it belonged to another moment, and that cancelled the right removal. In 14 repeats the draft failed 4 times, 3 of them for this reason and once because the model returned invalid JSON. With the sentence about other moments, all 14 repeats passed. In a separate test of that frame, 1 of 48 answers was still wrong, against 13 of 72 before. Such an answer leaves a wrong finding in place and removes nothing.
+
+**Automated checks.** `db-review` passes on the final code (7 tests). `db-analysis`, `db-corrections` and `db-themes` passed on the draft (13 tests), and only the prompt text changed after that. The last `make check` failed in one test, `lists_the_pinned_claude_model_efforts_behind_a_picker_alias`, which this work doesn't touch. That failure also cut the core suite short. A full core run afterwards passed (302 tests), and the test passed 12 more times on its own. Every other suite of `make check` passed. The cause of the one failure is unknown.
 
 ## Validation
 
