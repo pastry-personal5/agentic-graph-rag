@@ -133,19 +133,20 @@ pub(super) fn labels(tx: &Transaction<'_>, media: &str) -> Result<Vec<Value>, Fa
 
 /// Delete the placements and queued work of labels that no finding has now.
 pub(super) fn forget(tx: &Transaction<'_>, labels: &[Value]) -> Result<(), Failure> {
-    for (node, settle) in [
-        ("(n:AGRConceptLabel {label: label})", ""),
-        (
-            "(n:AGRConceptWork {label: label}) WHERE n.job_id IS NOT NULL",
-            "OPTIONAL MATCH (j:AGRJob {id: n.job_id})
-             SET j.analysis_skipped = coalesce(j.analysis_skipped, 0) + 1",
-        ),
+    for forget in [
+        "MATCH (p:AGRConceptLabel {label: label}) DELETE p",
+        "WITH collect(label) AS gone
+         MATCH (w:AGRConceptWork)
+         WITH w, gone, size([label IN w.labels WHERE label IN gone]) AS skipped WHERE skipped > 0
+         SET w.labels = [label IN w.labels | CASE WHEN label IN gone THEN '' ELSE label END]
+         WITH w, skipped MATCH (j:AGRJob {id: w.job_id})
+         SET j.analysis_skipped = coalesce(j.analysis_skipped, 0) + skipped",
     ] {
         tx.run(
             &format!(
                 "UNWIND $labels AS label
                  WITH label WHERE NOT EXISTS {{ MATCH (:AGRClaimValue {{label: label}}) }}
-                 MATCH {node} {settle} DELETE n"
+                 {forget}"
             ),
             json!({"labels": labels}),
         )?;

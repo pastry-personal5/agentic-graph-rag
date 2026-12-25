@@ -1,7 +1,8 @@
 use super::*;
-use crate::{Writable, import_fixture::FixtureLibrary};
+use crate::{Jobs, Writable, import_fixture::FixtureLibrary};
 use agr_domain::{
     corrections::{Change, Command},
+    jobs::JobStore as _,
     removal::{RemovalStore, Remove},
     themes::Kind,
 };
@@ -539,4 +540,23 @@ fn disposable_neo4j_measures_themes() {
         params(None, Kind::All),
     );
     plan(&fixture, "items", &items_statement(None), args);
+
+    // A first job saves its labels in one transaction, and cancels in one.
+    let jobs = Jobs(Arc::new(fixture.open("app").unwrap()));
+    let estimate = timed("concepts, estimate", 1, || {
+        jobs.concepts_estimate().unwrap()
+    });
+    eprintln!("concepts estimate: {estimate}");
+    let request = jobs.concepts_request(true, "concepts".into(), 1).unwrap();
+    jobs.add(&request).unwrap();
+    let job = timed("concepts, first claim", 1, || {
+        jobs.claim().unwrap().unwrap()
+    });
+    assert!(job.analysis.unwrap().total > 300_000);
+    timed("concepts, cancel", 1, || {
+        jobs.write(|tx| Ok(crate::concepts::job::cancel(tx, "concepts")?))
+            .unwrap()
+    });
+    let left = fixture.query("MATCH (w:AGRConceptWork) RETURN count(w)");
+    assert_eq!(left, [[json!(0)]]);
 }

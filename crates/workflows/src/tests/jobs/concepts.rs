@@ -127,8 +127,10 @@ impl World {
     }
 
     fn work(&self) -> Value {
-        self.fixture
-            .query("MATCH (w:AGRConceptWork) RETURN count(w)")[0][0]
+        self.fixture.query(
+            "OPTIONAL MATCH (w:AGRConceptWork)
+                 RETURN coalesce(sum(size([label IN w.labels WHERE label <> ''])), 0)",
+        )[0][0]
             .clone()
     }
 
@@ -249,6 +251,33 @@ fn disposable_neo4j_concepts_keep_logs_of_other_batches() {
     world.remove("m2");
     assert_eq!(world.logs("place"), 1);
     assert_eq!(world.placed().len(), 40);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_concepts_forget_an_item_removed_during_its_call() {
+    let world = Arc::new(World::new(&[("m1", words(0..2)), ("m2", words(2..43))]));
+    let during = Arc::downgrade(&world);
+    answer(move |at, labels| {
+        if at == 0 {
+            during.upgrade().unwrap().remove("m2");
+        }
+        all_in("tool", &labels)
+    });
+    let (_, done) = world.start("place", false, 9);
+    assert_eq!(done.state, State::Done);
+    let progress = done.analysis.unwrap();
+    assert_eq!((progress.total, progress.failed), (43, 0));
+    assert_eq!((progress.succeeded, progress.skipped), (2, 41));
+    assert_eq!(world.placed(), ["word00 tool ai", "word01 tool ai"]);
+    assert_eq!(world.work(), 0);
+    // No kept log quotes the removed item.
+    let library = &world.services.library;
+    let exchanges = &world.services.ai.as_ref().unwrap().exchanges;
+    let rows = exchanges.inspect(&library.library_id, Some("place"), None, true);
+    for row in rows.unwrap() {
+        assert!(!row["payload"].to_string().contains("In m2"), "{row}");
+    }
 }
 
 #[test]

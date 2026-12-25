@@ -1,5 +1,6 @@
 //! The job that asks an AI model for the concept of each label. Its labels are
-//! frozen in numbered batches, and a label's row is deleted once it settles.
+//! frozen in one row per batch, which is deleted once the batch settles. A
+//! label's number is its place in the row, and a settled label is left empty.
 
 use super::{PLACEMENTS, Placement, read_placements};
 use crate::{
@@ -58,8 +59,8 @@ fn work(store: &Store<'_>, choices: &[bool]) -> Result<Vec<Work>, Failure> {
 }
 
 /// Fix the labels of a job when it first runs, and copy what is already known.
-// shortcut: one transaction holds every label. Freeze in parts if a library
-// has more labels than Neo4j can write at once.
+// shortcut: one transaction copies every new form of a placed word. Copy in
+// parts if a library has more of those than Neo4j can write at once.
 pub(crate) fn freeze(
     store: &Store<'_>,
     tx: &Transaction<'_>,
@@ -91,15 +92,15 @@ pub(crate) fn freeze(
     if !known.is_empty() {
         writes::advance_visible(tx)?;
     }
-    let numbered: Vec<_> = ask
-        .iter()
+    let batches: Vec<_> = ask
+        .chunks(BATCH)
         .enumerate()
-        .map(|(at, label)| json!({"label": label, "batch": at / BATCH + 1, "number": at % BATCH + 1}))
+        .map(|(at, labels)| json!({"batch": at + 1, "labels": labels}))
         .collect();
-    for rows in numbered.chunks(ROWS) {
+    for rows in batches.chunks(ROWS / BATCH) {
         tx.run(
             "UNWIND $rows AS row
-             CREATE (:AGRConceptWork {job_id: $job, label: row.label, batch: row.batch, number: row.number})",
+             CREATE (:AGRConceptWork {job_id: $job, batch: row.batch, labels: row.labels})",
             json!({"job": job.id, "rows": rows}),
         )?;
     }
@@ -145,15 +146,35 @@ pub struct Batch {
     pub repair: bool,
 }
 
-/// Settle labels without a new placement.
-fn skip(tx: &Transaction<'_>, job: &str, batch: u64, numbers: &[usize]) -> Result<(), Failure> {
+/// Count labels of a batch in `counter`, and empty their places.
+fn settle(
+    tx: &Transaction<'_>,
+    job: &str,
+    batch: u64,
+    counter: &str,
+    numbers: &Value,
+) -> Result<(), Failure> {
     tx.run(
-        "MATCH (j:AGRJob {id: $job}), (w:AGRConceptWork {job_id: $job, batch: $batch})
-         WHERE w.number IN $numbers
-         WITH j, collect(w) AS work
-         SET j.analysis_skipped = coalesce(j.analysis_skipped, 0) + size(work)
-         FOREACH (w IN work | DELETE w)",
+        &format!(
+            "MATCH (j:AGRJob {{id: $job}}), (w:AGRConceptWork {{job_id: $job, batch: $batch}})
+             SET j.{counter} = coalesce(j.{counter}, 0) + size($numbers),
+                 w.labels = [at IN range(1, size(w.labels)) |
+                     CASE WHEN at IN $numbers THEN '' ELSE w.labels[at - 1] END]"
+        ),
         json!({"job": job, "batch": batch, "numbers": numbers}),
+    )?;
+    Ok(())
+}
+
+/// Delete the batch, and count the labels that are left in `counter`.
+fn close(tx: &Transaction<'_>, job: &str, batch: u64, counter: &str) -> Result<(), Failure> {
+    tx.run(
+        &format!(
+            "MATCH (j:AGRJob {{id: $job}}), (w:AGRConceptWork {{job_id: $job, batch: $batch}})
+             SET j.{counter} = coalesce(j.{counter}, 0) + size([label IN w.labels WHERE label <> ''])
+             DELETE w"
+        ),
+        json!({"job": job, "batch": batch}),
     )?;
     Ok(())
 }
@@ -228,10 +249,12 @@ impl Jobs {
             let rows = tx.run(
                 &format!(
                     "MATCH (w:AGRConceptWork {{job_id: $job, batch: $batch}})
-                     WITH w ORDER BY w.number
-                     RETURN w.number, EXISTS {{ MATCH (:AGRConceptLabel {{label: w.label, origin: 'owner'}}) }},
+                     UNWIND range(1, size(w.labels)) AS number
+                     WITH number, w.labels[number - 1] AS label ORDER BY number
+                     WHERE label <> ''
+                     RETURN number, EXISTS {{ MATCH (:AGRConceptLabel {{label: label, origin: 'owner'}}) }},
                          head(COLLECT {{
-                             MATCH (v:AGRClaimValue {{label: w.label}})<-[:AGR_CLAIM_VALUE]-(c:AGRClaim {{effective: true}})
+                             MATCH (v:AGRClaimValue {{label: label}})<-[:AGR_CLAIM_VALUE]-(c:AGRClaim {{effective: true}})
                                  -[:AGR_CLAIM_OF]->(m:AGRMedia)
                              WHERE {} AND {}
                              WITH m, c, v ORDER BY m.id, c.id LIMIT 1
@@ -270,8 +293,9 @@ impl Jobs {
                         .map(|text| excerpt(text, quoted["quote"].as_str().unwrap_or_default())),
                 });
             }
-            skip(tx, job, number, &gone)?;
+            settle(tx, job, number, "analysis_skipped", &json!(gone))?;
             if labels.is_empty() {
+                close(tx, job, number, "analysis_skipped")?;
                 done(tx, lease, "done")?;
                 return Ok(None);
             }
@@ -372,25 +396,29 @@ pub(crate) fn publish(
         .collect();
     let number = batch(lease)?;
     let saved = tx.run(
-        "MATCH (j:AGRJob {id: $job})
+        "MATCH (w:AGRConceptWork {job_id: $job, batch: $batch})
          UNWIND $rows AS row
-         MATCH (w:AGRConceptWork {job_id: $job, batch: $batch}) WHERE w.number = row.number
+         WITH row, w.labels[row.number - 1] AS label
          // The owner may have placed or renamed the label during the call.
-         WITH j, w, row WHERE EXISTS { MATCH (:AGRClaimValue {label: w.label}) }
-           AND NOT EXISTS { MATCH (:AGRConceptLabel {label: w.label, origin: 'owner'}) }
-         MERGE (p:AGRConceptLabel {label: w.label})
+         WHERE label <> '' AND EXISTS { MATCH (:AGRClaimValue {label: label}) }
+           AND NOT EXISTS { MATCH (:AGRConceptLabel {label: label, origin: 'owner'}) }
+         MERGE (p:AGRConceptLabel {label: label})
          SET p.concept = row.concept, p.origin = 'ai', p.attempt = $attempt, p.prompt_version = $version
-         DELETE w
-         WITH j, count(*) AS saved
-         SET j.analysis_succeeded = coalesce(j.analysis_succeeded, 0) + saved
-         RETURN saved",
+         RETURN row.number",
         json!({"job": job.id, "batch": number, "rows": rows, "attempt": attempt.id,
             "version": PROMPT.version}),
     )?;
-    if saved.first().is_some_and(|row| row[0] != 0) {
+    if !saved.is_empty() {
         writes::advance_visible(tx)?;
     }
-    skip(tx, &job.id, number, &(1..=BATCH).collect::<Vec<_>>())?;
+    settle(
+        tx,
+        &job.id,
+        number,
+        "analysis_succeeded",
+        &json!(saved.concat()),
+    )?;
+    close(tx, &job.id, number, "analysis_skipped")?;
     done(tx, lease, "done")?;
     Ok(true)
 }
@@ -402,15 +430,12 @@ pub(crate) fn fail(
     cause: FailureCause,
 ) -> Result<(), Failure> {
     tx.run(
-        "MATCH (j:AGRJob {id: $job}), (w:AGRConceptWork {job_id: $job, batch: $batch})
-         WITH j, collect(w) AS work
-         SET j.calls_failed = coalesce(j.calls_failed, 0) + size(work)
-         MERGE (i:AGRIssue {key: $key})
-         SET i.code = 'concepts_failed', i.import_id = $job, i.position = $batch, i.analysis_cause = $cause
-         FOREACH (w IN work | DELETE w)",
+        "MERGE (i:AGRIssue {key: $key})
+         SET i.code = 'concepts_failed', i.import_id = $job, i.position = $batch, i.analysis_cause = $cause",
         json!({"job": lease.task.job_id, "batch": batch(lease)?, "key": lease.task.key(),
             "cause": cause.codes().1}),
     )?;
+    close(tx, &lease.task.job_id, batch(lease)?, "calls_failed")?;
     done(tx, lease, "failed")
 }
 

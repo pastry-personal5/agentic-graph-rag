@@ -69,7 +69,7 @@ Schema 19 adds:
 | --- | --- |
 | `AGRClaimValue` | `label`: the owner's name or the text, in lowercase and normalized, as `Browse::themes` computes it today. Indexed. |
 | `AGRConceptLabel` | `label` (unique), `concept` or none, `origin` (`ai` or `owner`), `attempt`, `prompt_version` |
-| `AGRConceptWork` | `job_id`, `batch`, `label`, `state`. The labels frozen for one job, unique by job and label. |
+| `AGRConceptWork` | `job_id`, `batch`, `labels`. The labels frozen for one batch, unique by job and batch. A label's number is its place in the list, and a settled label is left empty. |
 
 - **Writing `label`.** Set it in the same statement as the text or owner name: Analyze publication, Review publication, an owner's add or replace, an owner's rename, and the name reset during removal. The upgrade fills in existing values in batches and can resume.
 - **Readers.** Themes read `label` instead of computing it. Search and Traverse find the photos of a concept through its index.
@@ -202,6 +202,8 @@ Measured on 2026-12-25 with release builds of `themes-scale`, `search-scale` and
 | Search for a concept word, slowest of 4 runs | 1.2 s, or 1.4 s for two words | Limit of `search-scale` |
 | Traverse a concept, slowest warm run | 0.35 s | Limit of `graph-scale` |
 
+- Two later runs of the same reads differed: the whole list had a p95 of 8.4 s and 5.8 s, and the largest concept 2.2 s and 1.0 s. A busy computer probably explains the slow run, but nothing recorded its load.
+- A job saves its labels when it first runs. With 360,022 labels that took 4.2 s, and canceling took 0.1 s. One row per label ran out of the 358 MB that a transaction may use at 185,000 labels, so each row holds a batch.
 - Counting items by concept takes about half of the list's time. The placements and the header counts are read while the list statement runs.
 - The 10-second stop leaves about 3 seconds for a busy computer. A list that misses it shows **Themes could not be loaded** with a retry.
 - Traverse finds a concept's photos from its labels, or by going through photos in order when the concept has more than 1,000 labels. Each way is slow in the other's case.

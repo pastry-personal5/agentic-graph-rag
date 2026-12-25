@@ -160,7 +160,7 @@ An AI job places each label once in a fixed list of about 55 concepts. Concepts 
 
 Each request holds up to 40 labels. Each label goes with at most 160 characters from one saved description, so that the model can tell its meaning. A label that fits no concept stays in the list by itself.
 
-To correct a placement, select the theme, choose **Change concept…**, and pick another concept or **No concept**. Later jobs keep your choice.
+To correct a placement, select the theme, choose **Change concept…**, and pick another concept or **No concept**. Later jobs keep your choice. A theme that is just another name for its concept, such as “trees” in **Trees**, joins the concept's row. You can't change the placement of such a theme on its own.
 
 ## Analyze
 
@@ -232,7 +232,7 @@ Select a photo or video in **Browse** or **Search**, then choose **Show in Graph
 
 - Select a node to see its **Relationships**. Double-click it to focus **Graph details**, where cards group the selected node, relationship sets, and evidence. Select a relationship on the canvas or in the list to see its **Evidence**, including saved excerpts, video timestamps, and links to supporting media.
 - Use **Expand** or the node’s **+** control to load more neighbors. Use **Collapse** or **−** to release that expansion. **Show more** in Relationships reads more rows independently of the visible canvas.
-- Expand a photo or a theme to see its concepts, and a concept to see its photos and broader or narrower concepts. The line to a photo shows the label, such as “oak”.
+- Expand a theme to see its concept, and a concept to see its photos and broader or narrower concepts. The line to a photo shows the label, such as “oak”.
 - The graph holds 60 nodes and 120 relationships. When an expansion needs room, the app closes the expansions that you used least recently and says how many. It keeps the root, your selection, the way to it and nodes that you moved. **Undo** brings the closed ones back, until the next change to the graph.
 - Choose **Focus here** to make the selected node the root. Use **Back** to restore the previous graph. Drag the background to pan, and choose **Fit graph** to bring the visible scene into view.
 - Switch between **Radial** and **Force-directed**. In Force-directed, drag a node to place it or choose **Rearrange** to recalculate the layout. Use **Filters** to hide relationship types, concepts or entity categories in both views. The app remembers the layout and saved filters across launches. The **Similarity** filter applies during this session.

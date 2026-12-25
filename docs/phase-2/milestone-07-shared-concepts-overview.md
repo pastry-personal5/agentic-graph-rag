@@ -44,21 +44,21 @@ The owner decided these on 2026-12-25.
 
 ## Completion checklist
 
-- [ ] A Concepts job places labels in batches, most used first. Stop, Resume, Cancel, the call limit and a restart lose no saved placement and repeat no settled call.
-- [ ] **All labels** places earlier AI choices again and keeps every owner choice.
-- [ ] A reply with an unknown concept or label is rejected, and a batch that keeps failing leaves its labels as they were.
-- [ ] With “oak”, “maple” and “fern” photos in the library, the oak photo appears under Trees and Plants in Browse by theme. A photo labeled “oak” and “tree” counts once. Every count equals the number of listed items.
-- [ ] A label that is just a concept's name has no row of its own.
-- [ ] People holds photos with unnamed people and generic labels such as “children”. No named person appears in it.
-- [ ] Rejected findings, events, places and hidden historical records add nothing to a concept. Corrections and Review fixes move items.
-- [ ] The tree and flat list show the same themes, and the choice survives a restart.
+- [x] A Concepts job places labels in batches, most used first. Stop, Resume, Cancel, the call limit and a restart lose no saved placement and repeat no settled call.
+- [x] **All labels** places earlier AI choices again and keeps every owner choice.
+- [x] A reply with an unknown concept or label is rejected, and a batch that keeps failing leaves its labels as they were.
+- [x] With “oak”, “maple” and “fern” photos in the library, the oak photo appears under Trees and Plants in Browse by theme. A photo labeled “oak” and “tree” counts once. Every count equals the number of listed items.
+- [x] A label that is just a concept's name has no row of its own.
+- [x] People holds photos with unnamed people and generic labels such as “children”. No named person appears in it.
+- [x] Rejected findings, events, places and hidden historical records add nothing to a concept. Corrections and Review fixes move items.
+- [x] The tree and flat list show the same themes, and the choice survives a restart.
 - [ ] **Change concept…** moves or clears a label everywhere, and a later job keeps it.
-- [ ] A Basic Search for “plant” or “식물” finds a photo labeled only “oak”, ranked after direct matches. Ask gives the same results as before.
-- [ ] In Traverse, expanding “oak” shows Trees, and expanding Trees shows Plants and a page of photos. Expanding again at the 60-node limit closes unneeded expansions and never the root, the selection or the path between them. **Undo** brings them back.
-- [ ] Removing the last item with a label also removes its placement, and removing any item removes the AI logs that hold its excerpt.
-- [ ] A schema 18 library upgrades from a backup with its data unchanged and every value labeled.
+- [x] A Basic Search for “plant” or “식물” finds a photo labeled only “oak”, ranked after direct matches. Ask gives the same results as before.
+- [x] In Traverse, expanding “oak” shows Trees, and expanding Trees shows Plants and a page of photos. Expanding again at the 60-node limit closes unneeded expansions and never the root, the selection or the path between them. **Undo** brings them back.
+- [x] Removing the last item with a label also removes its placement, and removing any item removes the AI logs that hold its excerpt.
+- [x] A schema 18 library upgrades from a backup with its data unchanged and every value labeled.
 - [ ] At 100,000 items, the theme list meets 4 seconds or the longer limit set from the measurements. Opening a theme or concept takes 1.25 seconds, and Search and Traverse keep their existing limits.
-- [ ] A live run on oMLX places a labeled test set, with the match rate recorded.
+- [x] A live run on oMLX places a labeled test set, with the match rate recorded.
 - [ ] `make check`, the suites in the [execution plan](milestone-07-shared-concepts-execution-plan.md#task-10-closeout) and the affected docs are complete.
 
 ## Evidence
@@ -67,8 +67,15 @@ Recorded on 2026-12-25.
 
 | Check | Result |
 | --- | --- |
-| Theme list at 100,000 items | p95 of 6.8 s over the whole list, 2.5 s for one account and 4.0 s for one kind. The limit is now 7 s. |
-| Opening a theme or concept at 100,000 items | p95 of 0.3 s for a common theme and 1.1 s for the largest concept. The first opening of that concept took 1.4 s. |
+| Theme list at 100,000 items | p95 of 6.8 s, 8.4 s and 5.8 s over the whole list in three runs of the same reads. The limit is now 7 s, so the second run missed it. |
+| Opening a theme or concept at 100,000 items | p95 of 0.3, 0.5 and 0.3 s for a common theme, and 1.1, 2.2 and 1.0 s for the largest concept. The second run missed the limit of 1.25 s. |
+| First run of a job with 360,022 labels | 4.2 s to save the labels and 0.1 s to cancel |
 | Search and Traverse at 100,000 items | Within their existing limits |
 | Live job on oMLX (Qwen4-35B-A3B-oQ6e-mtp) | 112 of 115 public, hand-labeled words placed as expected. Five of the words appear with two meanings each |
 | Owner's labels, read-only and with the final prompt | 906 distinct labels. 570 got a concept, which covers 72% of their uses, and 336 fit none. The excerpts were left out. |
+
+Three completion items stay open:
+
+- **Change concept…** isn't offered for a theme that is another name for its concept, such as “trees”, because it joins the concept's row. The owner decides whether that is enough.
+- One of three speed runs missed the limits for the theme list and the largest concept. The owner decides whether to accept that.
+- The native suites last passed before the final interface changes. They couldn't run again because the Mac was locked.

@@ -14,7 +14,7 @@ pub const SERVER_VERSION: &str = "2026.11.0";
 pub const SCHEMA_VERSION: u64 = 19;
 /// How many leading definitions each version has, starting with version 1.
 const DEFINITIONS: [usize; SCHEMA_VERSION as usize] = [
-    2, 15, 18, 20, 25, 33, 40, 45, 46, 52, 55, 57, 60, 63, 65, 68, 76, 79, 84,
+    2, 15, 18, 20, 25, 33, 40, 45, 46, 52, 55, 57, 60, 63, 65, 68, 76, 79, 83,
 ];
 
 /// How many leading definitions a known schema version has.

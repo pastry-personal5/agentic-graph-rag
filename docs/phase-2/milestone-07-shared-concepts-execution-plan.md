@@ -33,10 +33,10 @@ Measure speed first, then build the concept list and storage, the job and each v
 
 **Files:** modify `crates/library/src/themes.rs` and `crates/library/src/themes/tests.rs`.
 
-- [ ] In `themes-scale`, add the saved `label` and its index, placements for 80% of the labels, unnamed people on half of the items, and one concept that covers half of the items.
-- [ ] Try the list statement on `label`, and a count statement in which one label counts for its theme and up to three concepts. Remove repeats within each item before counting.
-- [ ] Run it with a release build. Record the times and server memory in the architecture, and follow the [speed rules](milestone-07-shared-concepts-architecture.md#speed).
-- [ ] Keep the scale data for Task 6 and drop the trial statements. Commit `test(themes): measure concept counts`.
+- [x] In `themes-scale`, add the saved `label` and its index, placements for 80% of the labels, unnamed people on half of the items, and one concept that covers half of the items.
+- [x] Try the list statement on `label`, and a count statement in which one label counts for its theme and up to three concepts. Remove repeats within each item before counting.
+- [x] Run it with a release build. Record the times and server memory in the architecture, and follow the [speed rules](milestone-07-shared-concepts-architecture.md#speed).
+- [x] Keep the scale data for Task 6 and drop the trial statements. Commit `test(themes): measure concept counts`.
 
 ## Task 2: Concept list
 
@@ -54,9 +54,9 @@ pub fn below(id: &str) -> Vec<&'static Concept>;     // itself and everything un
 pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 ```
 
-- [ ] Test: every parent exists, no loop or repeated ID, at most three levels, groups have no search words, every other concept has English and Korean ones, no word belongs to two concepts, `path("tree")` ends at `plant`, `named` finds Plants for “plant”, “plants” and “식물”, and People is not under Animals.
-- [ ] Show the owner the names and Korean words, and apply their changes.
-- [ ] Implement, run `cargo test --quiet -p agr-domain concepts`, and commit `feat(concepts): add the concept list`.
+- [x] Test: every parent exists, no loop or repeated ID, at most three levels, groups have no search words, every other concept has English and Korean ones, no word belongs to two concepts, `path("tree")` ends at `plant`, `named` finds Plants for “plant”, “plants” and “식물”, and People is not under Animals.
+- [x] Show the owner the names and Korean words, and apply their changes.
+- [x] Implement, run `cargo test --quiet -p agr-domain concepts`, and commit `feat(concepts): add the concept list`.
 
 ## Task 3: Schema 19 and placements
 
@@ -64,12 +64,12 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 **Produces:** `Browse::placements() -> Result<HashMap<String, Placement>, Failure>`, `Library::place_label(labels, concept, revision)` for the owner, and the suite `db-concepts`.
 
-- [ ] Test: a populated schema 18 library upgrades from a backup with its findings unchanged and a `label` on every value, and a partial upgrade resumes.
-- [ ] Test: Analyze, Review, an owner's add, replace and rename, and the name reset during removal each leave `label` equal to the normalized owner name or text.
-- [ ] Read `label` in the theme statements, with unchanged `db-themes` results.
-- [ ] Test: an owner placement advances the revision, a replay changes nothing, and an unknown concept or stale revision is rejected.
-- [ ] Test: removing the last item with a label deletes its placement, and removing one of two keeps it.
-- [ ] Implement, run `db-upgrade`, `db-analysis`, `db-review`, `db-corrections`, `db-removal`, `db-themes` and `db-concepts`, and commit `feat(library): save concept placements`.
+- [x] Test: a populated schema 18 library upgrades from a backup with its findings unchanged and a `label` on every value, and a partial upgrade resumes.
+- [x] Test: Analyze, Review, an owner's add, replace and rename, and the name reset during removal each leave `label` equal to the normalized owner name or text.
+- [x] Read `label` in the theme statements, with unchanged `db-themes` results.
+- [x] Test: an owner placement advances the revision, a replay changes nothing, and an unknown concept or stale revision is rejected.
+- [x] Test: removing the last item with a label deletes its placement, and removing one of two keeps it.
+- [x] Implement, run `db-upgrade`, `db-analysis`, `db-review`, `db-corrections`, `db-removal`, `db-themes` and `db-concepts`, and commit `feat(library): save concept placements`.
 
 ## Task 4: The Concepts job
 
@@ -77,11 +77,11 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 **Produces:** `Kind::Concepts`, `Payload::Concepts`, `Task::PlaceConcepts`, `Call::Concepts`, and `concepts::check(reply, batch) -> Result<Vec<(usize, Option<&'static Concept>)>, Vec<String>>`.
 
-- [ ] Test `check`: accepts a complete reply and `none`. Rejects a missing, repeated or unknown number, a group, and an unknown concept.
-- [ ] Test the prompt: labels and excerpts are quoted data, excerpts stop at 160 characters on a character boundary, and people, place and event names are told to get `none`.
-- [ ] Test the job on disposable Neo4j with scripted replies: order by use, batches of 40, known keys copied without a call, **All labels** keeping owner choices, call limit then Resume, Stop, Cancel, restart with an unknown outcome, a lost commit reply, a batch that fails three times, and an owner change during a call.
-- [ ] Test AI logs: each batch is its own run and names every item it quotes, and removing one item leaves the other batches.
-- [ ] Implement, run `db-concepts`, `db-jobs`, `db-analysis` and `db-review`, and commit `feat(concepts): place labels in a job`.
+- [x] Test `check`: accepts a complete reply and `none`. Rejects a missing, repeated or unknown number, a group, and an unknown concept.
+- [x] Test the prompt: labels and excerpts are quoted data, excerpts stop at 160 characters on a character boundary, and people, place and event names are told to get `none`.
+- [x] Test the job on disposable Neo4j with scripted replies: order by use, batches of 40, known keys copied without a call, **All labels** keeping owner choices, call limit then Resume, Stop, Cancel, restart with an unknown outcome, a lost commit reply, a batch that fails three times, and an owner change during a call.
+- [x] Test AI logs: each batch is its own run and names every item it quotes, and removing one item leaves the other batches.
+- [x] Implement, run `db-concepts`, `db-jobs`, `db-analysis` and `db-review`, and commit `feat(concepts): place labels in a job`.
 
 ## Task 5: Counts for themes
 
@@ -89,12 +89,12 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 **Produces:** `Theme { parent: Option<String>, concept: bool, .. }`, `nest(&mut [Theme], &HashMap<String, Placement>) -> Vec<Theme>`, and `List::page(filter, layout, open, take) -> (Vec<Row>, bool)`, where `Row` holds a theme and its depth.
 
-- [ ] Test `nest`: oak, maple and fern give Plants with Trees below it. Oak and fern alone give Plants only. “tree” and “나무” join Trees, and the label “fish” and the concept Fish have different keys.
-- [ ] Test People: unnamed people count with the kind **All** only, and named or renamed people never do.
-- [ ] Test `page`: closed and open concepts, the flat layout, and a filter that finds a theme in a closed concept.
-- [ ] Test on Neo4j with one “oak, tree” item, one “oak”, one “fern”, a rejected “maple”, an event named “tree” and a historical “oak”: Trees 2 and Plants 3, or 3 and 4 with historical records shown.
-- [ ] Extend the correction and Review tests: “oak” changed to “heron” moves the item from Plants to Animals.
-- [ ] Implement, run `db-themes`, and commit `feat(themes): count items by concept`.
+- [x] Test `nest`: oak, maple and fern give Plants with Trees below it. Oak and fern alone give Plants only. “tree” and “나무” join Trees, and the label “fish” and the concept Fish have different keys.
+- [x] Test People: unnamed people count with the kind **All** only, and named or renamed people never do.
+- [x] Test `page`: closed and open concepts, the flat layout, and a filter that finds a theme in a closed concept.
+- [x] Test on Neo4j with one “oak, tree” item, one “oak”, one “fern”, a rejected “maple”, an event named “tree” and a historical “oak”: Trees 2 and Plants 3, or 3 and 4 with historical records shown.
+- [x] Extend the correction and Review tests: “oak” changed to “heron” moves the item from Plants to Animals.
+- [x] Implement, run `db-themes`, and commit `feat(themes): count items by concept`.
 
 ## Task 6: Search, Traverse reads and the speed check
 
@@ -102,28 +102,28 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 **Produces:** `NodeId::Concept`, `Node::Concept`, `RelationKind::Concept` and their `graph_page` results.
 
-- [ ] Test Search: “plant”, “plants” and “식물” find the “oak” item after direct matches, “red plant” needs both words, account scope and historical records apply, and pages neither repeat nor skip items.
-- [ ] Test that Ask's candidates and citations are the same with and without placements.
-- [ ] Test Traverse pages: “oak” to Trees, Trees to Plants, narrower concepts in use, photos in stable pages, filters, unnamed people to People, one line for a photo with two fitting labels, and its evidence.
-- [ ] Implement, and run `db-search`, `db-ask` and `db-graph`.
-- [ ] Add placements to `search-scale` and `graph-scale`, run them and `themes-scale` with a release build, and record the times in the architecture.
-- [ ] Follow the [speed rules](milestone-07-shared-concepts-architecture.md#speed), then commit `feat(concepts): search and traverse by concept`.
+- [x] Test Search: “plant”, “plants” and “식물” find the “oak” item after direct matches, “red plant” needs both words, account scope and historical records apply, and pages neither repeat nor skip items.
+- [x] Test that Ask's candidates and citations are the same with and without placements.
+- [x] Test Traverse pages: “oak” to Trees, Trees to Plants, narrower concepts in use, photos in stable pages, filters, unnamed people to People, one line for a photo with two fitting labels, and its evidence.
+- [x] Implement, and run `db-search`, `db-ask` and `db-graph`.
+- [x] Add placements to `search-scale` and `graph-scale`, run them and `themes-scale` with a release build, and record the times in the architecture.
+- [x] Follow the [speed rules](milestone-07-shared-concepts-architecture.md#speed), then commit `feat(concepts): search and traverse by concept`.
 
 ## Task 7: Themes panel
 
 **Files:** modify `src/browse_controller/themes.rs`, `src/browse_controller.rs`, `src/browse_worker.rs`, `src/browse_controller_tests.rs`, `qml/ThemeList.qml`, `qml/SearchResults.qml` and `tests/tst_Browse.qml`. Create `qml/ConceptSheet.qml`. Read the required [skills](../../AGENTS.md#required-skill-usage) before each interface task.
 
-- [ ] Test the controller: opening and closing, the layout choice, open concepts and selection across a refresh, a selected concept that disappears, and an owner change that fails.
-- [ ] Test the view: the triangle opens without selecting, the name selects, rows indent, the switch changes the layout, and **Change concept…** saves a concept or none.
-- [ ] Implement, run `qml-browse` and the controller tests, lint, and commit `feat(browse): open themes by concept`.
+- [x] Test the controller: opening and closing, the layout choice, open concepts and selection across a refresh, a selected concept that disappears, and an owner change that fails.
+- [x] Test the view: the triangle opens without selecting, the name selects, rows indent, the switch changes the layout, and **Change concept…** saves a concept or none.
+- [x] Implement, run `qml-browse` and the controller tests, lint, and commit `feat(browse): open themes by concept`.
 
 ## Task 8: Job screens and settings
 
 **Files:** modify `src/job_controller.rs`, `src/job_worker.rs`, `src/settings_controller.rs`, `qml/MainWindow.qml`, `qml/JobText.qml`, `qml/SettingsTasks.qml` and their tests. Create `qml/ConceptsSetup.qml`.
 
-- [ ] Test setup with waiting labels, none waiting, **All labels**, no assigned model, and a missing upgrade. Test progress, history, Problems, and the assignment's default and saved values.
-- [ ] Open setup from **Organize…** in Themes and show progress in the bottom pane. Add no navigation sidebar entry.
-- [ ] Implement, run `desktop`, and commit `feat(concepts): add job setup and progress`.
+- [x] Test setup with waiting labels, none waiting, **All labels**, no assigned model, and a missing upgrade. Test progress, history, Problems, and the assignment's default and saved values.
+- [x] Open setup from **Organize…** in Themes and show progress in the bottom pane. Add no navigation sidebar entry.
+- [x] Implement, run `desktop`, and commit `feat(concepts): add job setup and progress`.
 
 ## Task 9: Traverse view
 
@@ -131,15 +131,15 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 **Produces:** `Scene::make_room(needed, keep) -> Vec<NodeId>`, which returns the closed expansions, the set of moved nodes in `Scene`, and the order of use and Undo copy in the controller.
 
-- [ ] Test `make_room`: closes nothing when there is room, closes the least recently used first, and keeps the root, the selection, their paths, shared nodes and moved nodes.
-- [ ] Test that **Undo** restores the closed expansions and positions, that it disappears after the next change or a library refresh, and that **Back** still works afterward.
-- [ ] Test the view: concept cards, “Is a kind of”, label text on lines, the **Concepts** filter and the status text.
-- [ ] Implement, run `desktop` and the graph controller tests, and commit `feat(graph): expand concepts and make room`.
+- [x] Test `make_room`: closes nothing when there is room, closes the least recently used first, and keeps the root, the selection, their paths, shared nodes and moved nodes.
+- [x] Test that **Undo** restores the closed expansions and positions, that it disappears after the next change or a library refresh, and that **Back** still works afterward.
+- [x] Test the view: concept cards, “Is a kind of”, label text on lines, the **Concepts** filter and the status text.
+- [x] Implement, run `desktop` and the graph controller tests, and commit `feat(graph): expand concepts and make room`.
 
 ## Task 10: Closeout
 
-- [ ] Run a live job on oMLX with a public, hand-labeled set in English and Korean, including ambiguous words. Record the match rate and fix the prompt if needed.
-- [ ] Read the owner's distinct labels and counts, read-only, and place them with the final prompt. Report totals and problems to the owner, and keep the labels out of the repository.
-- [ ] Update the user guide, [product behavior](../product-behavior.md), GUI, information architecture, actions, terms and software architecture docs.
+- [x] Run a live job on oMLX with a public, hand-labeled set in English and Korean, including ambiguous words. Record the match rate and fix the prompt if needed.
+- [x] Read the owner's distinct labels and counts, read-only, and place them with the final prompt. Report totals and problems to the owner, and keep the labels out of the repository.
+- [x] Update the user guide, [product behavior](../product-behavior.md), GUI, information architecture, actions, terms and software architecture docs.
 - [ ] Run `make check` and `make test-focused SUITES=db-upgrade,db-concepts,db-themes,db-search,db-ask,db-graph,db-jobs,db-analysis,db-corrections,db-review,db-removal,desktop,native`, and look at the native screenshots.
-- [ ] Get a review of the whole branch, check each [completion item](milestone-07-shared-concepts-overview.md#completion-checklist) against its evidence, and update the status.
+- [x] Get a review of the whole branch, check each [completion item](milestone-07-shared-concepts-overview.md#completion-checklist) against its evidence, and update the status.

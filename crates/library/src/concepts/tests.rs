@@ -161,12 +161,14 @@ fn disposable_neo4j_removal_forgets_labels() {
     );
     fixture.query(
         "UNWIND ['oak', 'elm', 'old friend'] AS label
-         CREATE (:AGRConceptLabel {label:label, concept:'tree', origin:'ai'}),
-                (:AGRConceptWork {job_id:'job', label:label, batch:0})",
+         CREATE (:AGRConceptLabel {label:label, concept:'tree', origin:'ai'})
+         WITH collect(label) AS labels CREATE (:AGRConceptWork {job_id:'job', batch:1, labels:labels})",
     );
     let left = || {
         let rows = fixture.query(
-            "MATCH (n:AGRConceptLabel|AGRConceptWork) RETURN n.label ORDER BY n.label, labels(n)",
+            "MATCH (n:AGRConceptLabel|AGRConceptWork)
+             UNWIND coalesce(n.labels, [n.label]) AS label
+             WITH label WHERE label <> '' RETURN label ORDER BY label",
         );
         rows.iter()
             .map(|row| row[0].as_str().unwrap().to_owned())
