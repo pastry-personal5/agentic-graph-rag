@@ -7,6 +7,7 @@ Contributor and coding-agent instructions. `CLAUDE.md` imports this file. Start 
 - Work on a clear task in the current milestone. Use the [roadmap](docs/roadmap.md) to find its plans and read the relevant design first.
 - Follow the [development process](docs/development-process.md) and [required validation](docs/contribution-guide.md#required-validation). Leave checks without evidence unchecked and report blockers.
 - Follow the [owner-approved constraints](docs/product-behavior.md#owner-approved-constraints) and resolve relevant [deferred decisions](docs/product-behavior.md#deferred-owner-decisions) with the owner before proceeding.
+- Follow the [commit message rules](docs/contribution-guide.md#commit-messages). Describe what changed, and keep phase and milestone numbers out of the scope and title.
 
 ## Required Skill Usage
 

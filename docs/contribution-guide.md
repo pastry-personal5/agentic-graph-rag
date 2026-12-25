@@ -216,6 +216,11 @@ Use [Conventional Commits](https://www.conventionalcommits.org):
 `<type>[(scope)]: <imperative summary>`. Keep the lowercase title at most 50
 characters with no period. Use a short body only to explain why.
 
+Don't put phase or milestone numbers in the scope or title. Describe what changed
+instead, and use the affected area as the scope: `fix(web-search): reuse searches
+across apostrophes`, not `fix(p2-m21): ...`. The body may mention them when
+really necessary.
+
 Keep each commit focused. Example:
 
     feat(parser): add support for nested lists
