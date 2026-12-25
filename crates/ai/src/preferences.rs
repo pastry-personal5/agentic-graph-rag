@@ -1,5 +1,8 @@
 //! Private SQLite storage for application preferences.
-use agr_domain::ai::{Effort, Preferences};
+use agr_domain::{
+    ai::{Effort, Preferences},
+    shortcuts::Overrides,
+};
 use agr_platform::files::{private_directory, private_file};
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
 use serde_json::{Map, json};
@@ -68,6 +71,12 @@ DELETE FROM assignments WHERE task IN ('photo_title', 'video_title');
         CHECK (show_original_photos IN (0, 1));",
     "ALTER TABLE settings ADD COLUMN web_search INTEGER NOT NULL DEFAULT 0
         CHECK (web_search IN (0, 1));",
+    // A row replaces an action's factory shortcuts. `bindings` is a JSON list,
+    // and an empty list means none.
+    "CREATE TABLE shortcuts (
+        action TEXT PRIMARY KEY,
+        bindings TEXT NOT NULL
+    ) STRICT;",
 ];
 
 /// What the app found in `preferences.sqlite3`.
@@ -315,6 +324,71 @@ fn create_private_database(path: &Path) -> Result<(), FileState> {
     Ok(())
 }
 
+/// Runs one change to a table that `save` leaves alone, in its own transaction.
+fn change<T>(
+    directory: &Path,
+    change: impl FnOnce(&Transaction) -> Result<T, FileState>,
+) -> Result<T, FileState> {
+    let path = directory.join(FILE);
+    private_directory(directory).map_err(|_| FileState::Unreadable)?;
+    create_private_database(&path)?;
+    let mut connection = open(&path, MIGRATIONS)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let fresh = version(&transaction)? == 0;
+    migrate(&transaction, MIGRATIONS)?;
+    if fresh {
+        insert_settings(&transaction, &Preferences::default())?;
+    }
+    let changed = change(&transaction)?;
+    transaction.commit()?;
+    Ok(changed)
+}
+
+fn missing(directory: &Path) -> bool {
+    fs::symlink_metadata(directory.join(FILE))
+        .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+}
+
+fn read_shortcuts(transaction: &Transaction) -> Result<Overrides, FileState> {
+    transaction
+        .prepare("SELECT action, bindings FROM shortcuts")?
+        .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+        .map(|row| {
+            let (action, bindings) = row?;
+            let bindings = serde_json::from_str(&bindings).map_err(|_| FileState::Unreadable)?;
+            Ok((action, bindings))
+        })
+        .collect()
+}
+
+/// The owner's shortcuts, including those of actions this version lacks.
+pub fn shortcuts(directory: &Path) -> Result<Overrides, FileState> {
+    if missing(directory) {
+        return Ok(Overrides::new());
+    }
+    change(directory, read_shortcuts)
+}
+
+/// Saves one action's shortcuts, or removes them to restore the factory list.
+/// Returns every saved shortcut.
+pub fn set_shortcuts(
+    directory: &Path,
+    action: &str,
+    bindings: Option<&[String]>,
+) -> Result<Overrides, FileState> {
+    change(directory, |transaction| {
+        match bindings {
+            Some(bindings) => transaction.execute(
+                "INSERT INTO shortcuts (action, bindings) VALUES (?1, ?2)
+                 ON CONFLICT(action) DO UPDATE SET bindings = excluded.bindings",
+                params![action, json!(bindings).to_string()],
+            )?,
+            None => transaction.execute("DELETE FROM shortcuts WHERE action = ?1", [action])?,
+        };
+        read_shortcuts(transaction)
+    })
+}
+
 pub enum RecentFolderChange {
     Read,
     Remember(String),
@@ -327,50 +401,39 @@ pub fn recent_folders(
     directory: &Path,
     change: RecentFolderChange,
 ) -> Result<Vec<String>, FileState> {
-    let path = directory.join(FILE);
-    if matches!(change, RecentFolderChange::Read)
-        && fs::symlink_metadata(&path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
-    {
+    if matches!(change, RecentFolderChange::Read) && missing(directory) {
         return Ok(Vec::new());
     }
-    private_directory(directory).map_err(|_| FileState::Unreadable)?;
-    create_private_database(&path)?;
-    let mut connection = open(&path, MIGRATIONS)?;
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let fresh = version(&transaction)? == 0;
-    migrate(&transaction, MIGRATIONS)?;
-    if fresh {
-        insert_settings(&transaction, &Preferences::default())?;
-    }
-    match change {
-        RecentFolderChange::Read => {}
-        RecentFolderChange::Remember(folder) => {
-            if !Path::new(&folder).is_absolute() {
-                return Err(FileState::Unreadable);
+    self::change(directory, |transaction| {
+        match change {
+            RecentFolderChange::Read => {}
+            RecentFolderChange::Remember(folder) => {
+                if !Path::new(&folder).is_absolute() {
+                    return Err(FileState::Unreadable);
+                }
+                transaction.execute(
+                    "INSERT INTO recent_folders (path, position)
+                     VALUES (?1, (SELECT coalesce(max(position), 0) + 1 FROM recent_folders))
+                     ON CONFLICT(path) DO UPDATE SET position = excluded.position",
+                    params![folder],
+                )?;
             }
-            transaction.execute(
-                "INSERT INTO recent_folders (path, position)
-                 VALUES (?1, (SELECT coalesce(max(position), 0) + 1 FROM recent_folders))
-                 ON CONFLICT(path) DO UPDATE SET position = excluded.position",
-                params![folder],
-            )?;
+            RecentFolderChange::Remove(folder) => {
+                transaction.execute(
+                    "DELETE FROM recent_folders WHERE path = ?1",
+                    params![folder],
+                )?;
+            }
+            RecentFolderChange::Clear => {
+                transaction.execute("DELETE FROM recent_folders", [])?;
+            }
         }
-        RecentFolderChange::Remove(folder) => {
-            transaction.execute(
-                "DELETE FROM recent_folders WHERE path = ?1",
-                params![folder],
-            )?;
-        }
-        RecentFolderChange::Clear => {
-            transaction.execute("DELETE FROM recent_folders", [])?;
-        }
-    }
-    let folders = transaction
-        .prepare("SELECT path FROM recent_folders ORDER BY position DESC")?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    transaction.commit()?;
-    Ok(folders)
+        let folders = transaction
+            .prepare("SELECT path FROM recent_folders ORDER BY position DESC")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(folders)
+    })
 }
 
 #[cfg(test)]
@@ -441,6 +504,61 @@ mod tests {
         assert!(change(Clear).is_empty());
         assert!(change(Read).is_empty());
         assert_eq!(load(&directory), (saved, FileState::Ready));
+    }
+
+    #[test]
+    fn shortcuts_survive_settings_saves_upgrades_and_unknown_actions() {
+        let root = TempDirectory::new();
+        let directory = root.0.join("app");
+        let path = directory.join(FILE);
+        let list = |bindings: &[&str]| -> Vec<String> {
+            bindings.iter().map(|&binding| binding.into()).collect()
+        };
+        assert_eq!(shortcuts(&directory), Ok(Overrides::new()));
+        assert!(!path.exists());
+
+        // A populated version 10 store gains the table and keeps its values.
+        let saved = full_preferences(&root.0);
+        save(&directory, &saved, FileState::Ready).unwrap();
+        sql(&path, "DROP TABLE shortcuts; PRAGMA user_version = 10;");
+        assert_eq!(shortcuts(&directory), Ok(Overrides::new()));
+        assert_eq!(load(&directory), (saved.clone(), FileState::Ready));
+
+        set_shortcuts(&directory, "later_action", Some(&list(&["Ctrl+L"]))).unwrap();
+        set_shortcuts(&directory, "find_photos", Some(&[])).unwrap();
+        let expected = Overrides::from([
+            ("find_photos".into(), vec![]),
+            ("later_action".into(), list(&["Ctrl+L"])),
+            ("open_browse".into(), list(&["Meta+Shift+B", "Ctrl+B"])),
+        ]);
+        let two = list(&["Meta+Shift+B", "Ctrl+B"]);
+        assert_eq!(
+            set_shortcuts(&directory, "open_browse", Some(&two)),
+            Ok(expected.clone())
+        );
+        save(&directory, &Preferences::default(), FileState::Ready).unwrap();
+        assert_eq!(shortcuts(&directory), Ok(expected.clone()));
+
+        let reset = set_shortcuts(&directory, "find_photos", None).unwrap();
+        assert!(!reset.contains_key("find_photos"));
+        assert_eq!(reset.len(), 2);
+
+        // A failed change keeps the list, and a newer or damaged file is refused.
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        assert_eq!(
+            set_shortcuts(&directory, "open_browse", None),
+            Err(FileState::Busy)
+        );
+        other.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(shortcuts(&directory), Ok(reset));
+        sql(&path, "UPDATE shortcuts SET bindings = 'x'");
+        assert_eq!(shortcuts(&directory), Err(FileState::Unreadable));
+        sql(&path, "PRAGMA user_version = 99");
+        assert_eq!(
+            set_shortcuts(&directory, "open_browse", None),
+            Err(FileState::Newer)
+        );
     }
 
     #[test]
@@ -584,7 +702,8 @@ mod tests {
         write(&path, &preferences, MIGRATIONS).unwrap();
         sql(
             &path,
-            "ALTER TABLE assignments DROP COLUMN effort_explicit;
+            "DROP TABLE shortcuts;
+             ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN parallel_requests;
              ALTER TABLE settings DROP COLUMN show_original_photos;
              ALTER TABLE settings DROP COLUMN web_search; PRAGMA user_version = 6;",
@@ -643,6 +762,7 @@ mod tests {
         sql(
             &path,
             "DROP TABLE recent_folders;
+             DROP TABLE shortcuts;
              ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN parallel_requests;
@@ -686,6 +806,7 @@ mod tests {
         sql(
             &path,
             "DROP TABLE recent_folders;
+             DROP TABLE shortcuts;
              ALTER TABLE assignments DROP COLUMN effort_explicit;
              ALTER TABLE settings DROP COLUMN look_up_capture_places;
              ALTER TABLE settings DROP COLUMN parallel_requests;
