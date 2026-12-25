@@ -26,14 +26,23 @@ pub(super) fn described(origin: Option<&Origin>) -> &'static str {
 }
 
 impl Writable {
-    /// The model settings for the job after a run of this kind.
-    pub(super) fn follow_up_profile(&self, kind: Kind) -> Option<String> {
-        let service = self.ai.as_ref()?;
-        match kind {
-            Kind::Import | Kind::Update => service.analysis_snapshot(),
-            Kind::Analyze => service.review_snapshot(),
-            _ => None,
-        }
+    /// The model settings for the job that this run adds. Reading them can
+    /// contact the backend, so a run without the option skips that, and callers
+    /// read them before they take the library lock.
+    pub(super) fn follow_up_profile(&self, run: &str) -> Result<Option<String>, Failure> {
+        let Some(service) = &self.ai else {
+            return Ok(None);
+        };
+        let rows = self.store().select(
+            "MATCH (j:AGRJob|AGRUpdateSession {id: $id}) WHERE j.follow_up_limit IS NOT NULL
+             RETURN coalesce(j.kind, 'import')",
+            json!({"id": run}),
+        )?;
+        Ok(match rows.first().and_then(|row| row[0].as_str()) {
+            None => None,
+            Some("analyze") => service.review_snapshot(),
+            Some(_) => service.analysis_snapshot(),
+        })
     }
 }
 

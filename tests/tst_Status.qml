@@ -237,7 +237,10 @@ Item {
                 jobs.row("paused-index", "stopped", {kind: "index", account: host.accountA.address, reason: "index_model"}),
                 jobs.row("all-analysis", "queued", {kind: "analyze", account: ""}),
                 jobs.row("a-update", "stopped", {kind: "update", account: host.accountA.address}),
-                jobs.row("other-update", "stopped", {kind: "update", account: host.accountB.address})
+                jobs.row("other-update", "stopped", {kind: "update", account: host.accountB.address}),
+                jobs.row("a-follow-up", "stopped", {kind: "review", account: host.accountA.address,
+                    reviewScope: {selected: true}, origin: {id: "a", kind: "analyze"}}),
+                jobs.row("chosen", "stopped", {kind: "review", account: "", reviewScope: {selected: true}})
             ])
             shell.run("open_status", null)
             const dashboard = findChild(shell.contentItem, "statusDashboard")
@@ -245,6 +248,8 @@ Item {
             verify(findChild(dashboard, "statusProgress_paused-index"))
             verify(findChild(dashboard, "statusProgress_all-analysis"))
             verify(!findChild(dashboard, "statusProgress_other-update"))
+            verify(findChild(dashboard, "statusProgress_a-follow-up"))
+            verify(!findChild(dashboard, "statusProgress_chosen"))
             verify(findChild(dashboard, "statusJob_paused-index").text.includes("DINOv2 model is unavailable"))
             compare(findChild(dashboard, "statusJob_all-analysis").text, "Analyze · All accounts · Queued")
             jobs.calls = []

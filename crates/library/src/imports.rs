@@ -14,7 +14,7 @@ use agr_domain::{
         Account, AccountConflictDetails, Counts, Digest, INVENTORY_VERSION, Interruption, Issue,
         Observation, Place, Receipt, Resolver, Summary,
     },
-    jobs::{Claim, Kind},
+    jobs::Claim,
     update, viewer,
 };
 use serde_json::{Map, Value, json};
@@ -589,7 +589,7 @@ impl Writable {
         key: &str,
         end: u64,
     ) -> Result<Receipt, ImportError> {
-        let profile = self.follow_up_profile(Kind::Import);
+        let profile = self.follow_up_profile(&claim.job_id)?;
         let store = self.store();
         let transaction = store.lock(&self.library_id)?;
         let command = Command {

@@ -486,9 +486,7 @@ impl UpdateStore for UpdateWriter<'_> {
 
     fn finish(&self, request: &Request<'_>, checkpoint: &UpdateCheckpoint) -> Result<(), Stop> {
         request.check()?;
-        let profile = self
-            .library
-            .follow_up_profile(agr_domain::jobs::Kind::Update);
+        let profile = self.library.follow_up_profile(&request.claim.job_id)?;
         let _files = self.library.lock_files()?;
         let store = self.library.store();
         let transaction = store.lock(&self.library.library_id)?;

@@ -162,7 +162,7 @@ impl Jobs {
 
     pub fn finish_analysis(&self, claim: &Claim) -> Result<(), StoreError> {
         while self.write(|tx| Ok(web::sweep(tx, jobs::now_ms(), 500)?))? == 500 {}
-        let profile = self.0.follow_up_profile(Kind::Analyze);
+        let profile = self.0.follow_up_profile(&claim.job_id)?;
         let store = self.0.store();
         let tx = store.lock(&self.0.library_id)?;
         let before = jobs::load(&tx, &claim.job_id)?.ok_or(StoreError::Rejected)?;

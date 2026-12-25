@@ -4,12 +4,14 @@
 
 use super::{analysis::configured_analysis, *};
 use agr_domain::{
+    ai::ProfileSnapshots,
     import::TakeoutFileCounts,
     jobs::{Cancel, Claim, Origin, UpdateCheckpoint, follow_up_id},
     removal::{RemovalStore as _, Remove},
     update::{self, UpdateStore as _},
 };
 use agr_library::{Session, testing::publish_thumbnail};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const LIMIT: u32 = 7;
 
@@ -44,7 +46,40 @@ fn mock(call: &Call) -> Reply {
     )
 }
 
+/// Counts the checks that a finish makes, since each can contact a backend.
+struct Counted(Arc<dyn ProfileSnapshots>, Arc<AtomicUsize>);
+
+impl ProfileSnapshots for Counted {
+    fn describe_snapshot(&self) -> Option<String> {
+        self.0.describe_snapshot()
+    }
+    fn video_snapshot(&self) -> Option<String> {
+        self.0.video_snapshot()
+    }
+    fn analysis_snapshot(&self) -> Option<String> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.analysis_snapshot()
+    }
+    fn analysis_metered(&self) -> Option<bool> {
+        self.0.analysis_metered()
+    }
+    fn review_snapshot(&self) -> Option<String> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.review_snapshot()
+    }
+    fn review_metered(&self) -> Option<bool> {
+        self.0.review_metered()
+    }
+    fn concepts_snapshot(&self) -> Option<String> {
+        self.0.concepts_snapshot()
+    }
+    fn concepts_metered(&self) -> Option<bool> {
+        self.0.concepts_metered()
+    }
+}
+
 struct World {
+    checks: Arc<AtomicUsize>,
     fixture: FixtureLibrary,
     services: Services,
     store: Jobs,
@@ -52,7 +87,7 @@ struct World {
 
 /// A started import or update whose items can be described.
 enum First {
-    Import(Claim, Session),
+    Import(Claim, Box<Session>),
     Update(Claim),
 }
 
@@ -72,9 +107,14 @@ impl World {
             "CREATE (:AGRAccount {id: 'a', address: 'one@example.invalid', key: 'one@example.invalid', imported: true}),
                     (:AGRAccount {id: 'b', address: 'two@example.invalid', key: 'two@example.invalid', imported: true})",
         );
-        let services = configured_analysis(&fixture, Some(mock));
+        let mut services = configured_analysis(&fixture, Some(mock));
+        let checks = Arc::new(AtomicUsize::new(0));
+        let library = Arc::get_mut(&mut services.library).unwrap();
+        let ai = library.ai.take().unwrap();
+        library.ai = Some(Arc::new(Counted(ai, checks.clone())));
         let store = Jobs(services.library.clone());
         Self {
+            checks,
             fixture,
             services,
             store,
@@ -151,7 +191,7 @@ impl World {
                 TakeoutFileCounts::default(),
             )
             .unwrap();
-        First::Import(claim, session)
+        First::Import(claim, Box::new(session))
     }
 
     /// Describe photos for a run. One named `failing` gets no text.
@@ -395,7 +435,9 @@ fn disposable_neo4j_adds_a_follow_up_only_when_a_run_is_done() {
     // The option is off.
     let off = world.begin(Kind::Import, "off", None);
     world.describe(&off, &["p0"]);
+    world.checks.store(0, Ordering::Relaxed);
     assert!(world.finish(&off));
+    assert_eq!(world.checks.load(Ordering::Relaxed), 0);
     assert_eq!(world.job("off").follow_up_items, None);
     // Canceled and failed runs keep what they saved.
     for (id, item, event) in [
@@ -650,10 +692,8 @@ fn disposable_neo4j_runs_a_follow_up_like_any_job() {
     let directory = world.fixture.root.join("app");
     let (preferences, saved) = agr_ai::preferences::load(&directory);
     let mut unassigned = ai::Preferences::default();
-    for backend in ["fixture-analysis"] {
-        unassigned.put_backend(ai::Backend::new(backend.into(), ai::Kind::Codex));
-        unassigned.assign(Task::PhotoDescription, backend);
-    }
+    unassigned.put_backend(ai::Backend::new("fixture-analysis".into(), ai::Kind::Codex));
+    unassigned.assign(Task::PhotoDescription, "fixture-analysis");
     agr_ai::preferences::save(&directory, &unassigned, saved).unwrap();
     world.photo("three");
     let first = world.begin(Kind::Import, "unassigned", Some(LIMIT));
