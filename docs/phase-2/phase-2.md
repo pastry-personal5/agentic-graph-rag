@@ -21,7 +21,7 @@ Phase 1 closed on 2026-12-21 with 32 milestones done, three in progress, and eig
 | P1-M16 | In progress | [P2-M18 Video Descriptions and Evidence](#p2-m18--video-descriptions-and-evidence) |
 | P1-M40 | In progress | [P2-M19 Status](#p2-m19--status) |
 | P1-M38 | Planned | [P2-M20 Theme Browser](#p2-m20--theme-browser) |
-| P1-M21 | Active | [P2-M21 Web Research](#p2-m21--web-research) |
+| P1-M21 | Done | [P2-M21 Web Research](#p2-m21--web-research) |
 | P1-M23 | Planned | [P2-M22 Confirm Moves and Copies](#p2-m22--confirm-moves-and-copies) |
 | P1-M24 | Planned | [P2-M23 Keyboard Shortcuts](#p2-m23--keyboard-shortcuts) |
 | P1-M25 | Planned | [P2-M24 Review](#p2-m24--review) |
@@ -125,7 +125,7 @@ Added **Browse by theme**, which groups photos and videos by the labels of their
 
 ### P2-M21 — Web Research
 
-Status: Active
+Status: Done
 
 Let Analyze make up to two text lookups per item on Tavily, with Wikipedia as the free fallback, and save confirmed names, place links, maker links and background notes with their web source. Add the Status web-triple count and close Review's web evidence check. [Owner decisions](milestone-21-web-research-overview.md#owner-decisions)
 

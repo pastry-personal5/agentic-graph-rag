@@ -1,6 +1,6 @@
 # P2-M21 — Web Research Architecture
 
-Status: Planned
+Status: Done
 
 Analyze gains two optional steps between reading a photo's text and publishing: up to two searches, then one AI request that reads the results. Everything is still published in one commit per item.
 

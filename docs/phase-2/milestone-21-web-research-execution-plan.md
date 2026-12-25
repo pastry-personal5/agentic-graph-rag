@@ -1,6 +1,6 @@
 # P2-M21 — Web Research Execution Plan
 
-Status: Active
+Status: Done
 
 Seven stages, each with its own checks. The pilot of both search services comes first, because poor results would change or stop the rest.
 

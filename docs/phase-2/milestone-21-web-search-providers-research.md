@@ -1,6 +1,6 @@
 # P2-M21 — Web Search Provider Research
 
-Status: Active
+Status: Done
 
 This research compares the APIs, storage rights and operating costs for Analyze web research. First-party sources were checked on 2026-12-20, and the Tavily, Google Cloud and Wikimedia pages again on 2026-12-24. Nothing has been tested live yet.
 

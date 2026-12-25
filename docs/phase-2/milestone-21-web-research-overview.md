@@ -1,6 +1,6 @@
 # P2-M21 — Web Research
 
-Status: Active
+Status: Done
 
 Let Analyze look up things and places it reads about in a photo or video, and save what it learns with the web source. Searches are text only and count toward the job's call limit. They go to Tavily, or to Wikipedia when Tavily can't be used.
 
@@ -91,4 +91,4 @@ Recorded on 2026-12-25 with synthetic, public and invented data only.
 - **Final review.** A separate review found seven important defects and nine minor ones. The seven and five of the minor ones are fixed, each with a test. The important ones were a search that could be paid for twice, a web page that could name a person, web text sent to a Review backend with permissions, searches that went on after Settings showed web search as off, page titles read as markup, a missing explanation in Ask, and one oversized reply that stopped a whole job.
 - **Pilot.** Wikipedia ran on two days and Tavily on one. The owner accepted the results on 2026-12-25 and skipped Tavily's second day.
 - **Native checks.** Settings, Analyze setup, Status, Browse details with the link prompt, and the **Evidence** tab passed with Peekaboo on a disposable library.
-- **Open.** The owner's approval to merge, close and archive the milestone.
+- **Closing.** The owner approved closing the milestone on 2026-12-25. Merging and archiving wait for a separate decision.

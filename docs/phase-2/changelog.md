@@ -6,7 +6,7 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
-- 2026-12-25 — Built P2-M21: web search in Analyze, its Settings page, sources in Browse and Traverse, and support in Ask, Review and Status, with schema 18. Live runs and a final review tightened the finding rules, so a page can't name a person and a doubtful name gains nothing. The owner exempted Ollama and asked for oMLX wherever an AI backend is needed. The owner accepted the pilot. The merge is open. [Evidence](milestone-21-web-research-overview.md#evidence)
+- 2026-12-25 — Built P2-M21: web search in Analyze, its Settings page, sources in Browse and Traverse, and support in Ask, Review and Status, with schema 18. Live runs and a final review tightened the finding rules, so a page can't name a person and a doubtful name gains nothing. The owner exempted Ollama and asked for oMLX wherever an AI backend is needed. The owner accepted the pilot. The owner approved closing the milestone, before the merge. [Evidence](milestone-21-web-research-overview.md#evidence)
 
 - 2026-12-24 — The owner approved the remaining choices in the P2-M21 plan, including the project's public repository address as the contact that Wikipedia requires. Coding waits for the owner's go-ahead. [Planning calls](milestone-21-web-research-overview.md#approved-planning-calls)
 
