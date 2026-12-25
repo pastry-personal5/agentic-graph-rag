@@ -127,6 +127,45 @@ Item {
             tryCompare(list, "activeFocus", true)
         }
 
+        function test_reviewCanFollowAnAnalysis() {
+            const pane = createTemporaryObject(setupPane, stage)
+            pane.setup = {account: "", reviewMetered: true,
+                estimate: {photos: 4, all: 3, waiting: 2, metered: false, accounts: []}}
+            const option = findChild(pane, "reviewWhenDoneCheckbox")
+            const group = findChild(pane, "reviewFollowUp")
+            const limit = findChild(pane, "followUpCallLimitField")
+            const button = findChild(pane, "startAnalysis")
+            const spy = createTemporaryObject(starts, stage, {target: pane})
+            compare(option.checked, false)
+            compare(limit.visible, false)
+            tryVerify(() => option.height > 0)
+            mouseClick(option)
+            tryCompare(limit, "visible", true)
+            compare(limit.text, "10000")
+            compare(findChild(group, "callEstimate").text, "At least 2 calls")
+            compare(findChild(group, "followUpWebSearch").visible, false)
+            limit.text = "0"
+            compare(button.enabled, false)
+            limit.text = "1"
+            verify(findChild(group, "callLimitError").text.startsWith("The limit is below the estimate"))
+            waitForRendering(pane)
+            pane.contentItem.contentY = Math.max(0, pane.contentHeight - pane.height)
+            mouseClick(button)
+            compare(spy.signalArguments[0][3], "1")
+
+            // An unconfirmed start keeps both values.
+            pane.setup = {account: "", estimate: pane.estimate, reviewMetered: false,
+                pending: {account: "", all: false, limit: 25, followUp: 9}}
+            tryCompare(limit, "text", "9")
+            verify(limit.readOnly)
+            verify(option.checked)
+            verify(!option.enabled)
+            compare(findChild(group, "callEstimate").text, "No metered AI calls are expected.")
+            pane.setup = {account: "", estimate: pane.estimate,
+                pending: {account: "", all: false, limit: 25, followUp: null}}
+            tryCompare(option, "checked", false)
+        }
+
         function test_startsTheSelectedScope() {
             const pane = createTemporaryObject(setupPane, stage)
             verify(pane)

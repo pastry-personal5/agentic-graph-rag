@@ -83,6 +83,8 @@ ScrollView {
                 Label {
                     objectName: "reviewScope"
                     Layout.fillWidth: true
+                    // The items are the results of the run that added this job.
+                    visible: !root.job?.origin
                     text: words.reviewScope(root.job?.reviewScope)
                     wrapMode: Text.Wrap
                 }
@@ -187,6 +189,7 @@ ScrollView {
                         job: root.job
                         defaultLimit: root.defaultLimit
                         available: root.available
+                        onProgressRequested: job => root.commandRequested("view_progress", job)
                         onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
                     }
                 }

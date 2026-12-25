@@ -18,6 +18,7 @@ QtObject {
     required property string view
     required property var limitDraft
     required property bool reimportDraft
+    required property var followUpDraft
     required property string account
     required property color mutedText
     signal commandRequested(string command, var job)
@@ -25,6 +26,7 @@ QtObject {
     signal exportRequested()
     signal draftLimitEdited(var value)
     signal draftReimportEdited(bool value)
+    signal draftFollowUpEdited(var draft)
     signal accountEdited(string account)
     signal statisticsRequested()
     signal detailsRequested(string item)
@@ -86,14 +88,16 @@ QtObject {
             available: panes.available
             limitDraft: panes.limitDraft
             reimportDraft: panes.reimportDraft
+            followUpDraft: panes.followUpDraft
             onExportRequested: panes.exportRequested()
             onRecentFolderChosen: path => panes.controller.chooseExport(JSON.stringify([path]))
             onRecentAccountRemoved: address => panes.controller.removeRecentAccount(address)
             onRecentFolderRemoved: path => panes.controller.removeRecentFolder(path)
             onRecentFoldersRefreshRequested: panes.controller.refreshRecentFolders()
-            onStartRequested: (account, limit, reimport) => panes.controller.start(account, limit, reimport)
+            onStartRequested: (account, limit, reimport, followUp) => panes.controller.start(account, limit, reimport, followUp)
             onLimitEdited: value => panes.draftLimitEdited(value)
             onReimportEdited: value => panes.draftReimportEdited(value)
+            onFollowUpEdited: draft => panes.draftFollowUpEdited(draft)
             onAccountChanged: panes.accountEdited(account)
             Component.onCompleted: account = panes.account
         }

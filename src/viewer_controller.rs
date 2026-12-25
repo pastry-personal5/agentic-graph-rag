@@ -48,6 +48,7 @@ mod ffi {
             seconds: &QString,
             resume: &QString,
             limit: &QString,
+            follow_up: &QString,
         );
         #[qinvokable]
         #[cxx_name = "controlUpdate"]
@@ -598,6 +599,7 @@ impl ffi::ViewerController {
         seconds: &QString,
         resume: &QString,
         limit: &QString,
+        follow_up: &QString,
     ) {
         use crate::job_worker::Command;
         let resume = resume.to_string();
@@ -605,13 +607,15 @@ impl ffi::ViewerController {
             && self.playback.ready()
             && let Ok(observation) = serde_json::from_str(&observation.to_string())
             && let Some(mut request) = self.tracker.update_request(&observation)
-            // A resumed session keeps the limit it was saved with.
+            // A resumed session keeps the limits it was saved with.
             && let Ok(limit) = agr_domain::ai::call_limit(&limit.to_string())
+            && let Ok(follow_up) = crate::job_controller::follow_up_limit(follow_up)
             && let Ok(seconds) = seconds.to_string().parse::<u32>()
             && seconds > 0
             && (resume.is_empty() && observation["kind"] == "photo" || !resume.is_empty())
         {
             request.limit = limit;
+            request.payload = request.payload.with_follow_up(follow_up);
             crate::job_controller::send_update_command(Command::StartUpdate {
                 request,
                 seconds,

@@ -36,6 +36,7 @@ fn main() {
         "qml/UpdatePanes.qml",
         "qml/BrowsePanes.qml",
         "qml/CallLimitField.qml",
+        "qml/FollowUpOption.qml",
         "qml/JobCalls.qml",
         "qml/MainMenu.qml",
         "qml/Sidebar.qml",

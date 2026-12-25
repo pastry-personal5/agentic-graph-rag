@@ -20,6 +20,7 @@ ColumnLayout {
     property var limitDraft: null
     signal limitRequested(string limit)
     signal analyzeRequested()
+    signal progressRequested(var job)
 
     spacing: 8
     onJobIdChanged: limitDraft = null
@@ -63,9 +64,43 @@ ColumnLayout {
     ShellButton {
         objectName: "goToAnalyzeButton"
         visible: !root.analysis && root.job?.state === "done" && (root.calls.waitingAnalysis ?? 0) > 0
+            && !root.job.followUp?.id
         enabled: root.available
         text: qsTr("Go to Analyze")
         onClicked: root.analyzeRequested()
+    }
+
+    Label {
+        objectName: "followUpStatus"
+        Layout.fillWidth: true
+        visible: text !== ""
+        text: words.followUp(root.job)
+        wrapMode: Text.WordWrap
+    }
+
+    ShellButton {
+        objectName: "viewFollowUpButton"
+        visible: Boolean(root.job?.followUp?.id)
+        text: qsTr("View progress")
+        Accessible.name: root.job?.followUp?.kind === "review" ? qsTr("View progress of the added review")
+            : qsTr("View progress of the added analysis")
+        onClicked: root.progressRequested(root.job.followUp)
+    }
+
+    Label {
+        objectName: "originStatus"
+        Layout.fillWidth: true
+        visible: text !== ""
+        text: words.origin(root.job)
+        wrapMode: Text.WordWrap
+    }
+
+    ShellButton {
+        objectName: "viewOriginButton"
+        visible: Boolean(root.job?.origin)
+        text: qsTr("View progress")
+        Accessible.name: qsTr("View progress of the run that added this job")
+        onClicked: root.progressRequested(root.job.origin)
     }
 
     GridLayout {

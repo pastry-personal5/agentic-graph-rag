@@ -16,9 +16,10 @@ ScrollView {
     property alias account: accountField.text
     property var limitDraft: null
     property bool reimportDraft: true
+    property var followUpDraft: null
     readonly property bool accountValid: validAccount(account)
     readonly property bool exportValid: setup.names.length > 0 && !setup.error && !setup.checking
-    readonly property bool canStart: available && accountValid && exportValid && limit.valid
+    readonly property bool canStart: available && accountValid && exportValid && limit.valid && followUp.valid
     readonly property bool startPending: (setup.pendingLimit ?? null) !== null
     signal exportRequested()
     signal recentFolderChosen(string path)
@@ -32,9 +33,10 @@ ScrollView {
                 candidate.popup.close()
         }
     }
-    signal startRequested(string account, string limit, bool reimport)
+    signal startRequested(string account, string limit, bool reimport, string followUp)
     signal limitEdited(var value)
     signal reimportEdited(bool value)
+    signal followUpEdited(var draft)
 
     function focusFirst(): void {
         accountField.forceActiveFocus()
@@ -43,7 +45,7 @@ ScrollView {
     function start(): void {
         if (canStart) {
             accountField.normalize()
-            startRequested(account, limit.text, reimportPhotos.checked)
+            startRequested(account, limit.text, reimportPhotos.checked, followUp.value)
         }
     }
 
@@ -329,6 +331,23 @@ ScrollView {
                                 when: limit.locked
                                 value: String(root.setup.pendingLimit)
                             }
+                        }
+
+                        FollowUpOption {
+                            id: followUp
+                            objectName: "analysisFollowUp"
+                            Layout.fillWidth: true
+                            text: qsTr("Analyze new items when done")
+                            optionName: "analyzeWhenDoneCheckbox"
+                            explanation: qsTr("Adds a separate analysis job to the end of the queue for the items this import describes.")
+                            defaultLimit: root.setup.callLimit ?? 10000
+                            estimate: root.setup.followUp?.estimate ?? -1
+                            webSearch: root.setup.followUp?.webSearch
+                            available: root.available
+                            draft: root.followUpDraft
+                            locked: root.startPending
+                            savedLimit: root.setup.pendingFollowUp ?? null
+                            onEdited: draft => root.followUpEdited(draft)
                         }
                     }
                 }

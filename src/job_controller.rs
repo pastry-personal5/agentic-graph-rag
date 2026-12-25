@@ -158,6 +158,7 @@ mod ffi {
             account: &QString,
             all: bool,
             limit: &QString,
+            follow_up: &QString,
         );
         #[qinvokable]
         #[cxx_name = "moreAnalysisHistory"]
@@ -215,7 +216,13 @@ mod ffi {
             paths: &QString,
         );
         #[qinvokable]
-        fn start(self: Pin<&mut JobController>, address: &QString, limit: &QString, reimport: bool);
+        fn start(
+            self: Pin<&mut JobController>,
+            address: &QString,
+            limit: &QString,
+            reimport: bool,
+            follow_up: &QString,
+        );
         /// Change a queued or stopped job's call limit.
         #[qinvokable]
         #[cxx_name = "setLimit"]
@@ -899,6 +906,14 @@ struct AnalysisStart {
     account: String,
     all: bool,
     limit: u32,
+    follow_up: Option<u32>,
+}
+
+/// The limit of the job to add, or none when the option is off.
+pub fn follow_up_limit(text: &QString) -> Result<Option<u32>, ai::CallLimitError> {
+    (!text.is_empty())
+        .then(|| ai::call_limit(&text.to_string()))
+        .transpose()
 }
 
 thread_local! {
@@ -1155,13 +1170,14 @@ impl ffi::JobController {
     }
 
     fn analysis_setup(&self) -> QString {
-        let pending = self
-            .analysis_pending
-            .as_ref()
-            .map(|start| json!({"account": start.account, "all": start.all, "limit": start.limit}));
+        let pending = self.analysis_pending.as_ref().map(|start| {
+            json!({"account": start.account, "all": start.all, "limit": start.limit,
+                "followUp": start.follow_up})
+        });
         text(
             &json!({"estimate": self.analysis_estimate, "account": self.analysis_account,
             "pending": pending, "estimateFailed": self.analysis_estimate_failed,
+            "reviewMetered": crate::settings_controller::follow_up_estimate(ai::Task::ReviewTriples, None).is_none(),
             "webSearch": crate::settings_controller::searches_web()}),
         )
     }
@@ -1190,9 +1206,18 @@ impl ffi::JobController {
         self.analysis_setup_changed();
     }
 
-    fn start_analysis(mut self: Pin<&mut Self>, account: &QString, all: bool, limit: &QString) {
+    fn start_analysis(
+        mut self: Pin<&mut Self>,
+        account: &QString,
+        all: bool,
+        limit: &QString,
+        follow_up: &QString,
+    ) {
         if self.analysis_pending.is_none() {
-            let Ok(limit) = ai::call_limit(&limit.to_string()) else {
+            let (Ok(limit), Ok(follow_up)) = (
+                ai::call_limit(&limit.to_string()),
+                follow_up_limit(follow_up),
+            ) else {
                 return self.refused(QString::from("call_limit"));
             };
             let Ok(id) = agr_library::new_id() else {
@@ -1203,6 +1228,7 @@ impl ffi::JobController {
                 account: account.to_string(),
                 all,
                 limit,
+                follow_up,
             });
         }
         if let Some(start) = &self.analysis_pending {
@@ -1211,6 +1237,7 @@ impl ffi::JobController {
                 account: (!start.account.is_empty()).then(|| start.account.clone()),
                 all: start.all,
                 limit: start.limit,
+                follow_up: start.follow_up,
             });
         }
         self.analysis_setup_changed();
@@ -1556,6 +1583,11 @@ impl ffi::JobController {
             "folder": matches!(selection, Some(Selection::Folder(_))),
             "names": selection.map(names).unwrap_or_default(),
             "pendingLimit": self.pending.as_ref().map(|request| request.limit),
+            "pendingFollowUp": self.pending.as_ref().and_then(|request| request.payload.follow_up()),
+            "followUp": {
+                "estimate": crate::settings_controller::follow_up_estimate(ai::Task::BuildTriples, None),
+                "webSearch": crate::settings_controller::searches_web(),
+            },
             "pendingReimport": self.pending.as_ref().map(|request| request.payload.reimports_removed_photos()),
             "accountHistory": self.import_accounts,
             "accountHistoryPending": self.recent_accounts_pending,
@@ -1679,7 +1711,13 @@ impl ffi::JobController {
         }
     }
 
-    fn start(mut self: Pin<&mut Self>, address: &QString, limit: &QString, reimport: bool) {
+    fn start(
+        mut self: Pin<&mut Self>,
+        address: &QString,
+        limit: &QString,
+        reimport: bool,
+        follow_up: &QString,
+    ) {
         // A retry must use the original request even if the first reply was lost.
         if let Some(request) = &self.pending {
             self.send(Command::Start(request.clone()));
@@ -1688,7 +1726,10 @@ impl ffi::JobController {
         if self.checking {
             return;
         }
-        let Ok(limit) = ai::call_limit(&limit.to_string()) else {
+        let (Ok(limit), Ok(follow_up)) = (
+            ai::call_limit(&limit.to_string()),
+            follow_up_limit(follow_up),
+        ) else {
             return self.refused(QString::from("call_limit"));
         };
         let (Ok(account), Some(selection)) = (
@@ -1705,7 +1746,7 @@ impl ffi::JobController {
                     selection,
                     reimport,
                     look_up_capture_places: crate::settings_controller::look_up_capture_places(),
-                    follow_up: None,
+                    follow_up,
                 },
                 limit,
             },
@@ -2999,13 +3040,26 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         assert_eq!(setup["callLimit"], json!(10_000));
         assert_eq!(setup["estimate"], Value::Null);
         let limit = QString::from("25");
+        let off = QString::default();
         controller
             .as_mut()
-            .start(&owner, &QString::from("0"), false);
-        controller.as_mut().start(&owner, &limit, true);
+            .start(&owner, &QString::from("0"), false, &off);
+        // Each limit is checked before anything is sent.
+        for refused in ["0", "x", "10000001"] {
+            let refused = QString::from(refused);
+            controller.as_mut().start(&owner, &limit, true, &refused);
+        }
+        assert_eq!(parse(controller.setup())["pendingLimit"], Value::Null);
+        assert_eq!(
+            parse(controller.setup())["followUp"],
+            json!({"estimate": null, "webSearch": false})
+        );
+        let follow_up = QString::from("7");
+        controller.as_mut().start(&owner, &limit, true, &follow_up);
+        assert_eq!(parse(controller.setup())["pendingFollowUp"], json!(7));
         assert_eq!(parse(controller.setup())["pendingLimit"], json!(25));
         assert_eq!(parse(controller.setup())["pendingReimport"], json!(true));
-        controller.as_mut().start(&owner, &limit, false);
+        controller.as_mut().start(&owner, &limit, false, &off);
         // A delayed reply must leave the original import request intact.
         controller
             .as_mut()
@@ -3014,6 +3068,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
             &QString::from("another@example.com"),
             &QString::from("500"),
             false,
+            &off,
         );
     });
     // Repeating an unconfirmed start names the same job.
@@ -3024,6 +3079,7 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         };
         assert_eq!(request.limit, 25);
         assert!(request.payload.reimports_removed_photos());
+        assert_eq!(request.payload.follow_up(), Some(7));
         assert_eq!(request.account.address, "owner@gmail.com");
         assert_eq!(
             request.payload.export(),

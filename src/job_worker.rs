@@ -81,6 +81,7 @@ pub enum Command {
         account: Option<String>,
         all: bool,
         limit: u32,
+        follow_up: Option<u32>,
     },
     /// The number of this request.
     EstimateConcepts(u64),
@@ -820,10 +821,14 @@ impl Service {
                     account,
                     all,
                     limit,
+                    follow_up,
                 } => queue
                     .store()
                     .analysis_request(account, all, id, limit)
-                    .and_then(|request| queue.start(&request))
+                    .and_then(|mut request| {
+                        request.payload = request.payload.with_follow_up(follow_up);
+                        queue.start(&request)
+                    })
                     .map(|job| {
                         let _ = self.wake.try_send(());
                         self.send(Update::Started(job));

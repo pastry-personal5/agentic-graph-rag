@@ -14,6 +14,11 @@ Item {
     }
 
     Component {
+        id: jobText
+        App.JobText {}
+    }
+
+    Component {
         id: browseStub
         QtObject {
             property string rows: "[]"
@@ -461,6 +466,100 @@ Item {
             verify(control("analyzeSetup").visible)
             tryCompare(control("analysisAccount"), "activeFocus", true)
             verify(!jobs.calls.some(call => call.startsWith("startAnalysis ")))
+        }
+
+        function test_analysisCanFollowAnImport() {
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {
+                names: ["export"], followUp: {estimate: 0, webSearch: false}
+            }))
+            shell.runJob("new_import", null)
+            control("importAccountField").text = "me@example.com"
+            const start = control("startImportButton")
+            const option = control("analyzeWhenDoneCheckbox")
+            const limit = control("followUpCallLimitField")
+            compare(option.checked, false)
+            compare(limit.visible, false)
+            click(option)
+            tryCompare(limit, "visible", true)
+            compare(limit.text, "10000")
+            compare(control("followUpWebSearch").text, "Web search: Off")
+            compare(control("callLimitField").text, "10000")
+            click(limit)
+            limit.selectAll()
+            keyClick(Qt.Key_0)
+            compare(start.enabled, false)
+            limit.selectAll()
+            keyClick(Qt.Key_7)
+            compare(start.enabled, true)
+
+            // The choice stays while other pages are open.
+            shell.runJob("new_analysis", null)
+            shell.runJob("new_import", null)
+            tryVerify(() => control("analyzeWhenDoneCheckbox").checked)
+            compare(control("followUpCallLimitField").text, "7")
+            click(control("startImportButton"))
+            compare(lastCall(), "start me@example.com 10000 true then 7")
+
+            // An unconfirmed start keeps both values, and a confirmed one
+            // leaves the option off for the next import.
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: 10000, pendingFollowUp: 9}))
+            tryCompare(control("followUpCallLimitField"), "text", "9")
+            verify(control("followUpCallLimitField").readOnly)
+            verify(!control("analyzeWhenDoneCheckbox").enabled)
+            jobs.setup = JSON.stringify(Object.assign(JSON.parse(jobs.setup), {pendingLimit: null, pendingFollowUp: null}))
+            jobs.started("another")
+            shell.runJob("new_import", null)
+            tryVerify(() => !control("analyzeWhenDoneCheckbox").checked)
+        }
+
+        function test_runsAndTheirFollowUpsLinkToEachOther_data() {
+            return [
+                {tag: "import", kind: "import", next: "analyze", from: "after import", source: "Added by an import"},
+                {tag: "update", kind: "update", next: "analyze", from: "after update", source: "Added by an update"},
+                {tag: "analysis", kind: "analyze", next: "review", from: "after analysis", source: "Added by an analysis"},
+            ]
+        }
+
+        function test_runsAndTheirFollowUpsLinkToEachOther(data) {
+            const planned = {kind: data.next, limit: 7, items: null, id: null}
+            const extra = {kind: data.kind, calls: {described: 2, waitingAnalysis: 2, used: 0, reserved: 0}, followUp: planned}
+            const added = jobs.row("first-follow-up", "queued", {
+                kind: data.next, account: "first@example.com", origin: {id: "first", kind: data.kind},
+                reviewScope: data.next === "review" ? {selected: true} : null,
+                calls: {limit: 7, used: 0, reserved: 0}
+            })
+            const show = first => {
+                jobs.publish([first, added])
+                jobs.show(first)
+                jobs.openedUpdate = JSON.stringify({id: "first", job: first})
+                shell.runJob("view_progress", first)
+                tryVerify(() => control("followUpStatus").visible)
+            }
+            show(jobs.row("first", "stopped", extra))
+            compare(control("followUpStatus").text, data.next === "review"
+                ? "When this is done, a review job is added with a call limit of 7."
+                : "When this is done, an analysis job is added with a call limit of 7.")
+            verify(!control("viewFollowUpButton").visible)
+
+            show(jobs.row("first", "done", Object.assign({}, extra, {followUp: Object.assign({}, planned, {items: 0})})))
+            compare(control("followUpStatus").text, data.next === "review"
+                ? "There was nothing to review, so no job was added."
+                : "There was nothing to analyze, so no job was added.")
+
+            show(jobs.row("first", "done", Object.assign({}, extra, {
+                followUp: Object.assign({}, planned, {items: 2, id: "first-follow-up"})
+            })))
+            compare(control("followUpStatus").text, data.next === "review"
+                ? "A review job was added for 2 items." : "An analysis job was added for 2 items.")
+            verify(!control("goToAnalyzeButton").visible)
+            click(control("viewFollowUpButton"))
+            tryVerify(() => control("originStatus").visible)
+            compare(control("originStatus").text, data.source)
+            const words = createTemporaryObject(jobText, host)
+            verify(words.title(added).endsWith(data.from))
+            verify(words.title(added).includes("first"))
+            click(control("viewOriginButton"))
+            tryVerify(() => control("followUpStatus").visible)
         }
 
         function test_analyzeViewBarSwitchesSetupAndHistory() {

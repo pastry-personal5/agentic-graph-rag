@@ -1,5 +1,7 @@
 //! Canonical JSON mapping for jobs and queue trouble rows.
-use agr_domain::jobs::{Actions, Job, Payload, Reason, ReviewScope, Selection, Trouble, View};
+use agr_domain::jobs::{
+    Actions, Job, Kind, Payload, Reason, ReviewScope, Selection, Trouble, View,
+};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -93,6 +95,11 @@ pub(super) fn view_row(view: &View) -> Value {
             Payload::Remove { summary, .. } => Some(summary),
             _ => None,
         },
+        "followUp": job.payload.follow_up().map(|limit| json!({
+            "id": job.follow_up(), "limit": limit, "items": job.follow_up_items,
+            "kind": if job.payload.kind() == Kind::Analyze { "review" } else { "analyze" },
+        })),
+        "origin": job.origin.as_ref().map(|origin| json!({"id": origin.job_id, "kind": origin.kind.code()})),
         "analysisWebReason": job.web_reason,
         "analysisProgress": job.analysis.map(|p| json!({"total": p.total, "succeeded": p.succeeded,
             "settled": p.settled(), "skipped": p.skipped, "failed": p.failed, "triples": p.triples, "kept": p.kept, "checked": p.checked})),

@@ -159,6 +159,7 @@ ScaffoldWindow {
     property string updateView: "new"
     property var importLimitDraft: null
     property bool importReimportDraft: true
+    property var importFollowUpDraft: null
     property string analysisJobId: ""
     property string analysisView: "new"
     property bool showingAnalysisJob: false
@@ -1064,6 +1065,7 @@ ScaffoldWindow {
             root.importAccount = ""
             root.importLimitDraft = null
             root.importReimportDraft = true
+            root.importFollowUpDraft = null
             if (root.importActive)
                 root.showImport(id)
         }
@@ -1298,6 +1300,7 @@ ScaffoldWindow {
         view: root.importView
         limitDraft: root.importLimitDraft
         reimportDraft: root.importReimportDraft
+        followUpDraft: root.importFollowUpDraft
         account: root.importAccount
         mutedText: root.mutedText
         onCommandRequested: (command, job) => root.runJob(command, job)
@@ -1308,6 +1311,7 @@ ScaffoldWindow {
         onExportRequested: Qt.callLater(root.chooseImportExport)
         onDraftLimitEdited: value => root.importLimitDraft = value
         onDraftReimportEdited: value => root.importReimportDraft = value
+        onDraftFollowUpEdited: draft => root.importFollowUpDraft = draft
         onAccountEdited: account => root.importAccount = account
         onStatisticsRequested: statistics.open()
         onDetailsRequested: item => activityDetails.open(item)

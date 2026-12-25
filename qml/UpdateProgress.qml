@@ -53,6 +53,7 @@ ScrollView {
             available: root.available
             Layout.fillWidth: true
             onAnalyzeRequested: root.commandRequested("new_analysis", null)
+            onProgressRequested: job => root.commandRequested("view_progress", job)
             onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
         }
 

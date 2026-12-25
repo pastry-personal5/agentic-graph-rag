@@ -320,9 +320,9 @@ FocusScope {
             session: root.updateSession
             onAnalyzeRequested: root.analyzeRequested()
             calls: root.calls
-            onStartRequested: (seconds, resume, limit) => {
+            onStartRequested: (seconds, resume, limit, followUp) => {
                 if (root.targetMatches)
-                    root.controller.startUpdate(JSON.stringify(root.status), seconds, resume, limit)
+                    root.controller.startUpdate(JSON.stringify(root.status), seconds, resume, limit, followUp)
             }
             onControlRequested: action => root.controller.controlUpdate(action)
             onProgressRequested: session => root.progressRequested(session)

@@ -55,7 +55,7 @@ QtObject {
 
     /// The account, or what a job covers instead.
     function subject(job: var): string {
-        return job?.reviewScope?.selected ? qsTr("Selected items")
+        return job?.reviewScope?.selected && !job.origin ? qsTr("Selected items")
             : GoogleAccounts.display(job?.account) || qsTr("All accounts")
     }
 
@@ -64,7 +64,49 @@ QtObject {
         return job.conceptsAll ? qsTr("All labels") : qsTr("Waiting labels")
     }
 
+    /// The run that added a job.
+    function origin(job: var): string {
+        switch (job?.origin?.kind) {
+        case "import": return qsTr("Added by an import")
+        case "update": return qsTr("Added by an update")
+        case "analyze": return qsTr("Added by an analysis")
+        default: return ""
+        }
+    }
+
+    /// The job that a run adds when it is done, or why it added none.
+    function followUp(job: var): string {
+        const next = job?.followUp
+        if (!next || ["canceled", "failed"].includes(job.state))
+            return ""
+        const review = next.kind === "review"
+        if (job.state !== "done")
+            return (review ? qsTr("When this is done, a review job is added with a call limit of %L1.")
+                : qsTr("When this is done, an analysis job is added with a call limit of %L1.")).arg(next.limit)
+        if (!next.id)
+            return review ? qsTr("There was nothing to review, so no job was added.")
+                : qsTr("There was nothing to analyze, so no job was added.")
+        if (next.items === 1)
+            return review ? qsTr("A review job was added for 1 item.") : qsTr("An analysis job was added for 1 item.")
+        return (review ? qsTr("A review job was added for %L1 items.")
+            : qsTr("An analysis job was added for %L1 items.")).arg(next.items)
+    }
+
+    function webSearch(on: bool): string {
+        return on ? qsTr("Web search: On. Adds up to 2 lookups and 1 more AI call per item.") : qsTr("Web search: Off")
+    }
+
     function title(job: var): string {
+        const name = ownTitle(job)
+        switch (job.origin?.kind) {
+        case "import": return qsTr("%1 · after import").arg(name)
+        case "update": return qsTr("%1 · after update").arg(name)
+        case "analyze": return qsTr("%1 · after analysis").arg(name)
+        default: return name
+        }
+    }
+
+    function ownTitle(job: var): string {
         if (job.kind === "review")
             return qsTr("Review · %1").arg(subject(job))
         if (job.kind === "remove")

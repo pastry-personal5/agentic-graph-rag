@@ -23,6 +23,8 @@ ColumnLayout {
     /// Names the job in accessible names, when this belongs to one.
     property string owner: ""
     property var draft: null
+    property alias title: name.text
+    property alias fieldName: field.objectName
     property alias text: field.text
     readonly property real fieldHeight: field.height
     readonly property bool valid: /^[0-9]{1,8}$/.test(text) && Number(text) >= Math.max(1, spent)
@@ -44,7 +46,7 @@ ColumnLayout {
         rowSpacing: 6
 
         Label {
-            id: title
+            id: name
             text: qsTr("Call limit")
             font.weight: Font.DemiBold
         }
@@ -57,7 +59,7 @@ ColumnLayout {
             text: root.draft ?? String(root.defaultLimit)
             inputMethodHints: Qt.ImhDigitsOnly
             readOnly: root.locked
-            Accessible.name: root.label(title.text)
+            Accessible.name: root.label(name.text)
             onAccepted: root.accepted()
             onTextEdited: root.edited(text)
         }

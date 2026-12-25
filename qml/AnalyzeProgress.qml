@@ -130,6 +130,7 @@ ScrollView {
                         job: root.job
                         defaultLimit: root.defaultLimit
                         available: root.available
+                        onProgressRequested: job => root.commandRequested("view_progress", job)
                         onLimitRequested: limit => root.commandRequested("set_limit", Object.assign({}, root.job, {limit: limit}))
                     }
                 }

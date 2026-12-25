@@ -318,6 +318,12 @@ pub fn call_setup() -> (u32, Option<u64>) {
     )
 }
 
+/// The fewest calls of a job that a run adds, `None` until its items are known.
+pub fn follow_up_estimate(task: Task, items: Option<u64>) -> Option<u64> {
+    let metered = agr_domain::ai::metered_categories(&saved_preferences(), &[task]);
+    agr_domain::ai::estimate(items, metered)
+}
+
 type Job = Box<dyn FnOnce(Client, Host) -> Pin<Box<dyn Future<Output = ()>>> + Send>;
 
 /// Runs alt-ai calls one at a time off the GUI thread.

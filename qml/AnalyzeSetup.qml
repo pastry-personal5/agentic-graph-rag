@@ -19,12 +19,15 @@ ScrollView {
     readonly property bool all: pending?.all ?? allItems.checked
     readonly property real count: (account === (setup.account ?? "") ? (all ? estimate.all : estimate.waiting) : null) ?? -1
     signal estimateRequested(string account)
-    signal startRequested(string account, bool all, string limit)
+    property var followUpDraft: null
+    signal startRequested(string account, bool all, string limit, string followUp)
     signal importRequested()
 
     contentWidth: availableWidth
     contentHeight: content.implicitHeight + 52
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+    JobText { id: words }
 
     function selectWaiting(target: string): void {
         selectedAccount = target
@@ -145,8 +148,7 @@ ScrollView {
                         objectName: "analysisWebSearch"
                         Layout.fillWidth: true
                         visible: typeof root.setup.webSearch === "boolean"
-                        text: root.setup.webSearch ? qsTr("Web search: On. Adds up to 2 lookups and 1 more AI call per item.")
-                            : qsTr("Web search: Off")
+                        text: words.webSearch(root.setup.webSearch === true)
                         wrapMode: Text.WordWrap
                     }
 
@@ -155,6 +157,21 @@ ScrollView {
                         visible: root.count > 0 && typeof root.estimate.metered !== "boolean"
                         text: qsTr("The call estimate is unavailable. Check Graph extraction in Settings.")
                         wrapMode: Text.WordWrap
+                    }
+
+                    FollowUpOption {
+                        id: followUp
+                        objectName: "reviewFollowUp"
+                        Layout.fillWidth: true
+                        text: qsTr("Review when done")
+                        optionName: "reviewWhenDoneCheckbox"
+                        explanation: qsTr("Adds a separate review job to the end of the queue for the items this analysis completes.")
+                        defaultLimit: root.defaultLimit
+                        estimate: root.setup.reviewMetered === false ? 0 : root.count
+                        draft: root.followUpDraft
+                        locked: Boolean(root.pending)
+                        savedLimit: root.pending?.followUp ?? null
+                        onEdited: draft => root.followUpDraft = draft
                     }
 
                 }
@@ -186,8 +203,8 @@ ScrollView {
                         actionId: "start_analysis"
                         text: root.pending ? qsTr("Retry start") : qsTr("Start analysis")
                         highlighted: true
-                        enabled: Boolean(root.pending) || (root.count > 0 && limit.valid && root.accounts.some(row => row.id === root.account))
-                        onClicked: if (enabled) root.startRequested(root.account, root.all, limit.text)
+                        enabled: Boolean(root.pending) || (root.count > 0 && limit.valid && followUp.valid && root.accounts.some(row => row.id === root.account))
+                        onClicked: if (enabled) root.startRequested(root.account, root.all, limit.text, followUp.value)
                     }
 
                     ShellButton {

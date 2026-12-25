@@ -35,7 +35,7 @@ Item {
 
         function clickControl(control: Item): void {
             tryVerify(() => control.visible && control.enabled && control.width > 0 && control.height > 0)
-            waitForPolish(control.parent)
+            waitForPolish(root.Window.window)
             mouseClick(control)
         }
 
@@ -58,6 +58,54 @@ Item {
             compare(starts.signalArguments[0][2], "10000")
             findChild(bar, "callLimitField").text = "0"
             compare(start.enabled, false)
+        }
+
+        function test_analysisCanFollowANewUpdate(): void {
+            const bar = createTemporaryObject(barComponent, root, {canStart: true,
+                calls: {callLimit: 350, estimate: 0, followUp: {estimate: null, webSearch: true}}})
+            const start = findChild(bar, "startSlideshowButton")
+            const option = findChild(bar, "analyzeWhenDoneCheckbox")
+            const limit = findChild(bar, "followUpCallLimitField")
+            const starts = createTemporaryObject(signalSpy, root, {target: bar, signalName: "startRequested"})
+            compare(option.checked, false)
+            compare(limit.visible, false)
+            clickControl(start)
+            compare(starts.signalArguments[0][3], "")
+
+            clickControl(option)
+            tryCompare(limit, "visible", true)
+            compare(limit.text, "350")
+            verify(findChild(bar, "followUpExplanation").text.includes("Stopping the slideshow starts nothing"))
+            verify(findChild(bar, "followUpWebSearch").text.startsWith("Web search: On"))
+            limit.text = "0"
+            compare(start.enabled, false)
+            limit.text = "7"
+            verify(start.x + start.width <= bar.width)
+            clickControl(start)
+            compare(starts.signalArguments[1][2], "350")
+            compare(starts.signalArguments[1][3], "7")
+
+            // Each new run starts with the option off.
+            bar.slideshow = {state: "playing", seconds: 15}
+            compare(option.visible, false)
+            bar.slideshow = {state: "", seconds: 0}
+            tryCompare(option, "visible", true)
+            compare(option.checked, false)
+            // A resumed session keeps the choice it was saved with.
+            bar.canResume = true
+            compare(option.visible, false)
+            clickControl(findChild(bar, "resumeSlideshowButton"))
+            compare(starts.signalArguments[2][3], "")
+        }
+
+        function test_anAddedAnalysisReplacesGoToAnalyze(): void {
+            const session = {id: "one", kind: "update", state: "done", calls: {waitingAnalysis: 2},
+                followUp: {kind: "analyze", limit: 7, items: 0, id: null}}
+            const bar = createTemporaryObject(barComponent, root, {session: session})
+            const analyze = findChild(bar, "goToAnalyzeFromSlideshow")
+            compare(analyze.visible, true)
+            bar.session = Object.assign({}, session, {followUp: {kind: "analyze", limit: 7, items: 2, id: "one-follow-up"}})
+            compare(analyze.visible, false)
         }
 
         function test_pauseResumeAndStopFollowPlaybackState(): void {

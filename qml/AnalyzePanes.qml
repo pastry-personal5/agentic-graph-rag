@@ -68,7 +68,7 @@ QtObject {
             selectedAccount: panes.targetAccount
             defaultLimit: panes.defaultLimit
             onEstimateRequested: account => panes.controller.estimateAnalysis(account)
-            onStartRequested: (account, all, limit) => panes.controller.startAnalysis(account, all, limit)
+            onStartRequested: (account, all, limit, followUp) => panes.controller.startAnalysis(account, all, limit, followUp)
             onImportRequested: panes.importRequested()
         }
     }

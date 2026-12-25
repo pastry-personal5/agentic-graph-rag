@@ -73,8 +73,8 @@ QtObject {
     }
     function refreshRecentFolders(): void { call("refreshRecentFolders") }
     function replaceExport(id: string, generation: int, paths: string): void { call("replaceExport", id, generation, paths) }
-    function start(address: string, limit: string, reimport: bool): void {
-        call("start", address.includes("@") ? address : address + "@gmail.com", limit, reimport)
+    function start(address: string, limit: string, reimport: bool, followUp: string): void {
+        call("start", address.includes("@") ? address : address + "@gmail.com", limit, reimport, ...added(followUp))
     }
     function setLimit(id: string, generation: int, limit: string): void { call("setLimit", id, generation, limit) }
     function stop(id: string, generation: int): void { call("stop", id, generation) }
@@ -87,7 +87,11 @@ QtObject {
     function startIndex(account: string): void { call("startIndex", account) }
     function moreIndexHistory(): void { call("moreIndexHistory") }
     function estimateAnalysis(account: string): void { call("estimateAnalysis", account) }
-    function startAnalysis(account: string, all: bool, limit: string): void { call("startAnalysis", account, all, limit) }
+    function startAnalysis(account: string, all: bool, limit: string, followUp: string): void {
+        call("startAnalysis", account, all, limit, ...added(followUp))
+    }
+    /// The limit of the job to add when a run is done, if one was asked for.
+    function added(followUp: string): var { return followUp === "" ? [] : ["then", followUp] }
     function moreAnalysisHistory(): void { call("moreAnalysisHistory") }
     function estimateConcepts(): void { call("estimateConcepts") }
     function startConcepts(all: bool, limit: string): void { call("startConcepts", all, limit) }
