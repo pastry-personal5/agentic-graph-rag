@@ -166,6 +166,7 @@ ScrollView {
                     ShellButton {
                         id: start
                         objectName: "startConcepts"
+                        actionId: "start_concepts"
                         text: root.pending ? qsTr("Retry start") : qsTr("Start")
                         highlighted: true
                         enabled: root.available && (Boolean(root.pending)

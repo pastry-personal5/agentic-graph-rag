@@ -120,6 +120,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-update`, `db-restart` | Viewer reconciliation, timeline edges, foreground worker and service restart. |
 | `db-removal` | Item and bulk removal, suppression, reimport, and private asset cleanup. |
 | `live-omlx`, `live-ask`, `live-codex`, `live-geoapify` | Explicit live connector/provider qualification. |
+| `live-concepts` | Places a public, hand-labeled set of English and Korean labels with oMLX and prints the match rate. `AGR_FIXTURE_LABELS` names another file, for which it prints totals only. |
 | `live-wikipedia`, `live-tavily`, `live-web` | Searches with public and invented subjects only. `live-web` also needs oMLX, and uses Tavily only when `TAVILY_API_KEY` is set. Keep the results private, because Tavily's terms don't allow sharing them. |
 | `live-ollama` | Optional diagnostics during Phases 1 and 2 under the owner-approved exemption. |
 | `scale` | 100,000-item synthetic viewer chain measurement, run explicitly when applicable. |

@@ -590,7 +590,7 @@ Item {
             shell.themesFlat = true;
             shell.graphForceLayout = true;
             shell.graphInspectorWidth = 480;
-            shell.graphFilters = JSON.stringify({predicates: ["depicts"], categories: ["place"], next: true, similarity: true, concepts: true});
+            shell.graphFilters = JSON.stringify({predicates: ["depicts"], categories: ["place"], next: true, concepts: true});
             mouseClick(control("toggleNavigationSidebar"));
             tryCompare(shell, "navigationCollapsed", true);
             // macOS limits the window to the screen, so use the widest it allows up to 1600.
@@ -628,7 +628,7 @@ Item {
             compare(shell.themesFlat, true);
             compare(shell.graphForceLayout, true);
             compare(shell.graphInspectorWidth, 480);
-            compare(JSON.parse(shell.graphFilters), {predicates: ["depicts"], categories: ["place"], next: true, similarity: true, concepts: true});
+            compare(JSON.parse(shell.graphFilters), {predicates: ["depicts"], categories: ["place"], next: true, concepts: true});
             tryCompare(control("navigationSidebar"), "width", 52);
             shell.destinationList = fixtureList;
             tryCompare(control("workspace"), "listWidth", 400);

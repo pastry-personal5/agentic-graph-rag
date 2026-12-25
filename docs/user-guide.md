@@ -138,14 +138,29 @@ Select **Browse by Google Photos order**, the list icon, and choose an account t
 
 ## Browse by theme
 
-Open **Browse** and select **Browse by theme**, the tag icon. **Themes** lists the themes, activities and things that at least two of your photos or videos share, most items first. Singular and plural forms count as one theme. Translations and synonyms stay separate. Select a theme to list its items, newest first.
+Open **Browse** and select **Browse by theme**, the tag icon. **Themes** lists the themes, activities and things that at least two of your photos or videos share, most items first. Singular and plural forms count as one theme. Translations and synonyms stay separate rows, but can share a concept. Select a theme or a concept to list its items, newest first.
 
 - Choose an account, or show only themes, activities or things. **Filter themes** finds a theme by part of its name, or by a whole word in singular or plural form.
 - Themes come from **Analyze**. When items are waiting for it, the panel shows how many, and **Analyze…** opens the setup for them.
+- Choose **Tree** to see themes under their concepts, such as Plants → Trees → oak, or **Flat** for one list. A concept counts each item once. Open or close it with its triangle or the Left and Right arrow keys. The app remembers the choice.
+- **People** also holds photos with people whom Analyze didn't name. Named people stay out.
 - **Search for this theme** looks for the same word in saved titles, descriptions and findings.
 - To move an item out of a theme or into another one, use **Correct details…** on the item.
 - **Select all** covers the items loaded so far. Use **Load more** to include others.
-- The list updates by itself, about every 10 seconds at most while a job runs. With a very large library, a read can take a few seconds.
+- The list updates by itself, about every 10 seconds at most while a job runs. With a very large library, a read can take about 7 seconds.
+
+### Organize labels into concepts
+
+An AI job places each label once in a fixed list of about 55 concepts. Concepts then work in Browse by theme, Basic Search and Traverse. Ask doesn't use them yet.
+
+1. In **Settings → AI Task**, choose a backend and model for **Organize labels**.
+2. In **Browse by theme**, select **Organize…**.
+3. Choose **Waiting labels** for labels without a concept, or **All labels** to place earlier AI choices again, for example with a better model.
+4. Check the call limit and select **Start**. You can stop, resume or cancel the job, and placements saved so far stay.
+
+Each request holds up to 40 labels. Each label goes with at most 160 characters from one saved description, so that the model can tell its meaning. A label that fits no concept stays in the list by itself.
+
+To correct a placement, select the theme, choose **Change concept…**, and pick another concept or **No concept**. Later jobs keep your choice.
 
 ## Analyze
 
@@ -199,7 +214,7 @@ Select a photo in Browse or Search and choose **Find similar photos**. The accou
 
 ## Find and explore photos
 
-Open **Search → Basic Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
+Open **Search → Basic Search** or press Command–F. Enter words from a photo or video’s saved title, description, caption, capture place, or Analyze findings. Press Return or choose **Search**. Every word must match somewhere on the item. A word that names a concept, such as “plant” or “식물”, also finds items whose labels are under it, such as “oak”, after the direct matches. Search ignores case, recognizes common English plurals, and uses spellings saved with the item. A title match ranks ahead of a match found only in the description or other details.
 
 Choose **All accounts** or one account above the results. Select an item to see its preview and available detail cards, such as **Findings**, **Captured on**, **Shows**, and **Other metadata**. Choose **Load more** for the next page. Command-click toggles a result, and Shift-click selects a range. Command–A selects the loaded results. Use **Clear selection** to return to one item. [Photo Search](archive/phase-1/milestone-17-photo-search-overview.md)
 
@@ -217,8 +232,10 @@ Select a photo or video in **Browse** or **Search**, then choose **Show in Graph
 
 - Select a node to see its **Relationships**. Double-click it to focus **Graph details**, where cards group the selected node, relationship sets, and evidence. Select a relationship on the canvas or in the list to see its **Evidence**, including saved excerpts, video timestamps, and links to supporting media.
 - Use **Expand** or the node’s **+** control to load more neighbors. Use **Collapse** or **−** to release that expansion. **Show more** in Relationships reads more rows independently of the visible canvas.
+- Expand a photo or a theme to see its concepts, and a concept to see its photos and broader or narrower concepts. The line to a photo shows the label, such as “oak”.
+- The graph holds 60 nodes and 120 relationships. When an expansion needs room, the app closes the expansions that you used least recently and says how many. It keeps the root, your selection, the way to it and nodes that you moved. **Undo** brings the closed ones back, until the next change to the graph.
 - Choose **Focus here** to make the selected node the root. Use **Back** to restore the previous graph. Drag the background to pan, and choose **Fit graph** to bring the visible scene into view.
-- Switch between **Radial** and **Force-directed**. In Force-directed, drag a node to place it or choose **Rearrange** to recalculate the layout. Use **Filters** to hide relationship types or entity categories in both views. The app remembers the layout and saved filters across launches. The **Similarity** filter applies during this session.
+- Switch between **Radial** and **Force-directed**. In Force-directed, drag a node to place it or choose **Rearrange** to recalculate the layout. Use **Filters** to hide relationship types, concepts or entity categories in both views. The app remembers the layout and saved filters across launches. The **Similarity** filter applies during this session.
 - Use **Show in Browse** on a media node or supporting item to open it in capture order. **Observed Next** reports adjacency recorded in a specific Google Photos account. When items are waiting for analysis, **Go to Analyze** opens the job setup.
 
 Traverse reads the saved library. Exploring uses no AI calls. [Graph workspace](ux-graph-information-architecture.md)

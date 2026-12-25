@@ -48,6 +48,7 @@ pub const ACTIONS: &[Action] = &[
     action("graph_expand", "Expand", "Traverse", &[], "Expand the selected or explicitly invoked node across enabled relationship groups."),
     action("graph_collapse", "Collapse", "Traverse", &[], "Collapse that node's expansions while retaining shared branches."),
     action("graph_rearrange", "Rearrange", "Traverse", &[], "Recalculate the current force-directed layout."),
+    action("graph_undo", "Reopen closed expansions", "Traverse", &[], "Restore the graph from before the last expansion, if that expansion closed others."),
     action("graph_zoom_in", "Zoom in", "Traverse", &[], "Enlarge the graph view."),
     action("graph_zoom_out", "Zoom out", "Traverse", &[], "Reduce the graph view scale."),
     action("graph_fit", "Fit graph", "Traverse", &[], "Frame the visible graph in the canvas."),
@@ -77,6 +78,9 @@ pub const ACTIONS: &[Action] = &[
     action("remove_selected_from_library", "Remove selected from library…", "Browse or Search selection", &[], "Open the confirmation sheet for removing items from the selected date groups or list results in one job."),
     action("browse_by_theme", "Browse by theme", "Browse", &[], "Show the themes and the items of the selected theme."),
     action("search_for_theme", "Search for this theme", "Browse by theme", &[], "Open Basic Search with the theme's name and account."),
+    action("change_concept", "Change concept…", "Browse by theme", &[], "Choose the concept of the selected theme's labels, or none."),
+    action("organize_labels", "Organize…", "Browse by theme", &[], "Open the setup, progress and history of the job that places labels in concepts."),
+    action("start_concepts", "Start organizing labels", "Browse by theme", &[], "Start placing the waiting labels or all labels."),
     action("open_removed_items", "Open Removed items", "Browse", &[], "Show the items removed from the local library."),
     action("allow_reimport", "Allow reimport", "Removed items", &[], "Make the selected removed item eligible for a future import or update."),
     action("new_import", "New import", "Import", &[], "Open the setup for a Takeout import."),
@@ -184,7 +188,8 @@ fn views(context: &str) -> u32 {
         "Review" => REVIEW_SETUP | REVIEW_JOB,
         "Review setup" => REVIEW_SETUP,
         "Review change" | "Selected review" => REVIEW_JOB,
-        "Selected job" => JOBS,
+        // Organize labels runs its jobs in Browse by theme.
+        "Selected job" => JOBS | THEMES,
         "Google Photos browser"
         | "Running foreground update"
         | "Active foreground update"

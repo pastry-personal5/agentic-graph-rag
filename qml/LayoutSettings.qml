@@ -112,10 +112,8 @@ QtObject {
                     ? GraphLabels.relationKeys().filter(key => !GraphLabels.flagKeys().includes(key) && filters.predicates.includes(key)) : []
                 const categories = Array.isArray(filters.categories)
                     ? GraphLabels.categoryKeys().filter(key => filters.categories.includes(key)) : []
-                const restored = {predicates, categories}
-                for (const key of GraphLabels.flagKeys())
-                    restored[key] = filters[key] === true
-                shell.graphFilters = JSON.stringify(restored)
+                shell.graphFilters = JSON.stringify({predicates, categories, next: filters.next === true,
+                    concepts: filters.concepts === true})
             }
         } catch (unreadable) {
             // Keep the default filters.

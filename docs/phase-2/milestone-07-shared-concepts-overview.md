@@ -1,6 +1,6 @@
 # P2-M7 — Shared Concepts
 
-Status: Planned
+Status: Active
 
 Connect photos and videos through shared concepts, such as one “Trees” that leads to every tree photo, and place each concept under broader ones, such as Trees → Plants. An AI job places each label once, and Browse by theme, Basic Search and Traverse use the result.
 
@@ -60,3 +60,15 @@ The owner decided these on 2026-12-25.
 - [ ] At 100,000 items, the theme list meets 4 seconds or the longer limit set from the measurements. Opening a theme or concept takes 1.25 seconds, and Search and Traverse keep their existing limits.
 - [ ] A live run on oMLX places a labeled test set, with the match rate recorded.
 - [ ] `make check`, the suites in the [execution plan](milestone-07-shared-concepts-execution-plan.md#task-10-closeout) and the affected docs are complete.
+
+## Evidence
+
+Recorded on 2026-12-25.
+
+| Check | Result |
+| --- | --- |
+| Theme list at 100,000 items | p95 of 6.8 s over the whole list, 2.5 s for one account and 4.0 s for one kind. The limit is now 7 s. |
+| Opening a theme or concept at 100,000 items | p95 of 0.3 s for a common theme and 1.1 s for the largest concept. The first opening of that concept took 1.4 s. |
+| Search and Traverse at 100,000 items | Within their existing limits |
+| Live job on oMLX (Qwen4-35B-A3B-oQ6e-mtp) | 112 of 115 public, hand-labeled words placed as expected. Five of the words appear with two meanings each |
+| Owner's labels, read-only and with the final prompt | 906 distinct labels. 570 got a concept, which covers 72% of their uses, and 336 fit none. The excerpts were left out. |

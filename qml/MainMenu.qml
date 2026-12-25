@@ -115,6 +115,7 @@ Native.MenuBar {
                     {action: "graph_expand", label: qsTr("Expand")},
                     {action: "graph_collapse", label: qsTr("Collapse")},
                     {action: "graph_rearrange", label: qsTr("Rearrange")},
+                    {action: "graph_undo", label: qsTr("Reopen closed expansions")},
                     {action: "graph_zoom_in", label: qsTr("Zoom in")},
                     {action: "graph_zoom_out", label: qsTr("Zoom out")},
                     {action: "graph_fit", label: qsTr("Fit graph")},

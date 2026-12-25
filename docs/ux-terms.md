@@ -121,6 +121,11 @@ This section covers current and planned components. Use these names and labels i
 | Theme kind selector | Kind | `themeKind` | `theme_kind` | Shows all labels, or only themes, activities or things. |
 | Theme filter | Filter themes | `themeFilter` | `theme_filter` | Filters the theme list by name. |
 | Theme search button | Search for this theme | `searchForTheme` | `search_for_theme` | Opens Basic Search with the theme's name and account. |
+| Theme layout selector | Tree, Flat | `themeLayout` | `theme_layout` | Shows themes under their concepts or as one list. The app remembers the choice. |
+| Concept | The concept's name, such as Trees | `concept` | `concept` | An entry of the fixed concept list. It groups labels, and most concepts belong to a broader one. |
+| Concept change button | Change concept… | `changeConcept` | `change_concept` | Opens the sheet that places the selected theme's labels in another concept or in none. |
+| Organize labels button | Organize… | `organizeLabels` | `organize_labels` | Opens **Organize labels** in Browse by theme. |
+| Organize labels page | Organize labels | `conceptsSetup` | `concepts_setup` | Setup, progress and history of the job that places labels in concepts. |
 | Capture date tree | Date groups | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |
 | Date group actions | Date group actions | `dateGroupsMoreButton` | `date_groups_more_button` | Opens the three-dot menu in the Date groups heading. |
 | Remove date groups action | Remove selected from library… | `removeDateGroupsAction` | `remove_date_groups_action` | Opens bulk removal confirmation for the selected date groups. |
@@ -150,6 +155,7 @@ This section covers current and planned components. Use these names and labels i
 | Graph expansion | Expand | `graphExpand` | `graph_expand` | Expand a node from Graph view or Graph details. |
 | Graph collapse | Collapse | `graphCollapse` | `graph_collapse` | Collapse expansions from a node while preserving shared relationships. |
 | Graph rearrangement | Rearrange | `graphRearrange` | `graph_rearrange` | Recalculate the loaded scene in Force-directed mode. |
+| Graph undo | Undo | `graphUndo` | `graph_undo` | Reopens the expansions that the last expansion closed to make room. |
 | Graph item link | Show in Graph | `showInGraph` | `show_in_graph` | Bitmap link in Browse and Search that focuses the current photo or video in Traverse. |
 | Browse item link | Show in Browse | `graphShowInBrowse` | `graph_show_in_browse` | Bitmap link in Graph details that focuses the selected or supporting photo or video in Browse. |
 | Import view bar | — | `importViewBar` | `import_view_bar` | Bitmap buttons for switching between **Import Photos** and **Import History**. |

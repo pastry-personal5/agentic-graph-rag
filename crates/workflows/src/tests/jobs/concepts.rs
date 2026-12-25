@@ -392,3 +392,117 @@ fn disposable_neo4j_concepts_stop_and_cancel() {
         .filter(|row| row.contains(" art "));
     assert_eq!(art.count(), 40);
 }
+
+/// Places the labels of a file in a real job and prints how many match. The
+/// default set is public and labeled by hand. For another file, only totals are
+/// printed, and `AGR_FIXTURE_LABELS_OUT` names a file for the placements.
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance and qualified oMLX text inference"]
+fn disposable_neo4j_places_labels_with_omlx() {
+    let public =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/concepts/labels.tsv");
+    let private = std::env::var("AGR_FIXTURE_LABELS").ok();
+    let text = fs::read_to_string(private.as_ref().map_or(&*public, Path::new)).unwrap();
+    // A library has one placement for each label, so a second meaning of a word
+    // waits for the next round.
+    let mut rounds: Vec<std::collections::BTreeMap<String, Vec<&str>>> = vec![];
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let row: Vec<_> = line.split('\t').collect();
+        assert_eq!(row.len(), 4);
+        let label = row[0].to_lowercase();
+        match rounds.iter_mut().find(|round| !round.contains_key(&label)) {
+            Some(round) => _ = round.insert(label, row),
+            None => rounds.push([(label, row)].into()),
+        }
+    }
+
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    let directory = fixture.root.join("app");
+    let mut preferences = ai::Preferences::default();
+    let mut backend = ai::Backend::new("fixture-omlx-concepts".into(), ai::Kind::Omlx);
+    backend.alias = "fixture-omlx-concepts".into();
+    backend.endpoint = std::env::var("AGR_FIXTURE_OMLX_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:8196".into());
+    preferences.put_backend(backend.clone());
+    preferences.assign(Task::PlaceConcepts, &backend.id);
+    let model =
+        std::env::var("AGR_FIXTURE_OMLX_MODEL").unwrap_or_else(|_| "Qwen4-35B-A3B-oQ6e-mtp".into());
+    preferences.set_model(Task::PlaceConcepts, &model, None);
+    let ready = agr_ai::preferences::FileState::Ready;
+    agr_ai::preferences::save(&directory, &preferences, ready).unwrap();
+    let config = directory.join("global_config.yaml");
+    let service = agr_ai::Service::new(directory, config, Default::default()).unwrap();
+    let services = crate::tests::services(fixture.open("app").unwrap(), Some(service));
+
+    let (mut total, mut matched, mut calls, mut seconds) = (0, 0, vec![], 0);
+    let mut saved = String::new();
+    for (number, round) in rounds.iter().enumerate() {
+        fixture.query("MATCH (n) WHERE n:AGRMedia OR n:AGRClaim OR n:AGRClaimValue OR n:AGRGeneratedText OR n:AGRConceptLabel DETACH DELETE n");
+        let rows: Vec<_> = round.values().map(|row| json!(row)).collect();
+        for (at, rows) in rows.chunks(200).enumerate() {
+            fixture.query(&format!(
+                "WITH {} AS rows UNWIND range(0, size(rows) - 1) AS i
+                 WITH rows[i] AS row, 'm{number}-{at}-' + i AS id
+                 CREATE (m:AGRMedia {{id: id, digest: id, photo_input: id, kind: 'photo', filename: id}}),
+                        (c:AGRClaim {{id: id, slot: id, media_id: id, origin: 'ai', effective: true,
+                            predicate: CASE row[1] WHEN 'theme' THEN 'has_theme' WHEN 'activity' THEN 'shows_activity' ELSE 'depicts' END}})
+                            -[:AGR_CLAIM_OF]->(m),
+                        (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key: id, kind: row[1], text: row[0]}})
+                 FOREACH (text IN CASE row[2] WHEN '' THEN [] ELSE [row[2]] END |
+                     CREATE (:AGRGeneratedText {{id: id, text: text}})-[:AGR_TEXT_OF]->(m),
+                            (c)-[:AGR_CITES {{version: id, field: 'description', start: 0, end: 1, quote: row[0]}}]->(m))",
+                json!(rows)
+            ));
+        }
+        fixture.label_values();
+        let queue = open(&services, true);
+        let id = format!("omlx-concepts-{number}");
+        let request = queue
+            .store()
+            .concepts_request(false, id.clone(), 10_000)
+            .unwrap();
+        let started = Instant::now();
+        queue.start(&request).unwrap();
+        queue.run_next().unwrap();
+        seconds += started.elapsed().as_secs();
+        let job = job(&queue, &id);
+        calls.push(job.calls);
+        println!(
+            "round {number}: state={:?} reason={:?} labels={}",
+            job.state,
+            job.reason,
+            round.len()
+        );
+        let placed: std::collections::HashMap<String, String> = fixture
+            .query("MATCH (p:AGRConceptLabel) RETURN p.label, coalesce(p.concept, 'none')")
+            .iter()
+            .map(|row| {
+                (
+                    row[0].as_str().unwrap().into(),
+                    row[1].as_str().unwrap().into(),
+                )
+            })
+            .collect();
+        for (label, row) in round {
+            let concept = placed.get(label).map_or("unplaced", String::as_str);
+            total += 1;
+            if row[3].split(' ').any(|accepted| accepted == concept) {
+                matched += 1;
+            } else if private.is_none() {
+                println!("{}: {concept}, not {}", row[0], row[3]);
+            }
+            saved.push_str(&format!("{}\t{concept}\n", row[0]));
+        }
+    }
+    println!(
+        "oMLX concepts: labels={total} matched={matched} calls={calls:?} seconds={seconds} model={model}"
+    );
+    if let Ok(path) = std::env::var("AGR_FIXTURE_LABELS_OUT") {
+        fs::write(path, saved).unwrap();
+    }
+    assert!(
+        private.is_some() || matched * 10 >= total * 9,
+        "too few match"
+    );
+}

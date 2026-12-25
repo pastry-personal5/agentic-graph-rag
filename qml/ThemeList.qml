@@ -255,6 +255,7 @@ FocusScope {
 
         ShellButton {
             objectName: "organizeLabels"
+            actionId: "organize_labels"
             Layout.leftMargin: 10
             // Also without waiting labels, to place all again or see earlier runs.
             visible: root.ready && !["loading", "failed", "libraryEmpty", "undescribed", "unanalyzed"].includes(root.status)

@@ -106,6 +106,7 @@ ColumnLayout {
         }
         ShellButton {
             objectName: "changeConcept"
+            actionId: "change_concept"
             compact: true
             text: qsTr("Change concept…")
             onClicked: conceptSheet.active = true

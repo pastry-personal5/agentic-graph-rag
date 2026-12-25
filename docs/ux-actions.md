@@ -43,6 +43,7 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Expand | `graph_expand` | Traverse | None | Expand the selected or explicitly invoked node across enabled relationship groups. |
 | Collapse | `graph_collapse` | Traverse | None | Collapse that node's expansions while retaining shared branches. |
 | Rearrange | `graph_rearrange` | Traverse | None | Recalculate the current force-directed layout. |
+| Reopen closed expansions | `graph_undo` | Traverse | None | Restore the graph from before the last expansion, if that expansion closed others. |
 | Zoom in | `graph_zoom_in` | Traverse | None | Enlarge the graph view. |
 | Zoom out | `graph_zoom_out` | Traverse | None | Reduce the graph view scale. |
 | Fit graph | `graph_fit` | Traverse | None | Frame the visible graph in the canvas. |
@@ -72,6 +73,9 @@ Shortcut contexts overlap when the same window and view satisfy both actions' co
 | Remove selected from library… | `remove_selected_from_library` | Browse or Search selection | None | Open the confirmation sheet for removing items from the selected date groups or list results in one job. |
 | Browse by theme | `browse_by_theme` | Browse | None | Show the themes and the items of the selected theme. |
 | Search for this theme | `search_for_theme` | Browse by theme | None | Open Basic Search with the theme's name and account. |
+| Change concept… | `change_concept` | Browse by theme | None | Choose the concept of the selected theme's labels, or none. |
+| Organize… | `organize_labels` | Browse by theme | None | Open the setup, progress and history of the job that places labels in concepts. |
+| Start organizing labels | `start_concepts` | Browse by theme | None | Start placing the waiting labels or all labels. |
 | Open Removed items | `open_removed_items` | Browse | None | Show the items removed from the local library. |
 | Allow reimport | `allow_reimport` | Removed items | None | Make the selected removed item eligible for a future import or update. |
 | New import | `new_import` | Import | None | Open the setup for a Takeout import. |

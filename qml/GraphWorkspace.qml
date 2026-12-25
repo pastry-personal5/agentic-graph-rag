@@ -38,6 +38,7 @@ ColumnLayout {
         case "graph_expand": return Boolean(selectedNode?.expand) && !graphView.states?.[graphView.selected]
         case "graph_collapse": return Boolean(selectedNode?.collapse)
         case "graph_rearrange": return forceLayout && Boolean(graphView.root)
+        case "graph_undo": return Boolean(graphView.closed)
         case "graph_filters":
         case "graph_layout_radial":
         case "graph_layout_force_directed": return true
@@ -55,6 +56,7 @@ ColumnLayout {
         case "graph_expand": controller.expand(selectedNode.key); break
         case "graph_collapse": controller.collapse(selectedNode.key); break
         case "graph_rearrange": controller.rearrange(); break
+        case "graph_undo": controller.undo(); break
         case "graph_zoom_in": canvas.zoomBy(1.2); break
         case "graph_zoom_out": canvas.zoomBy(0.83); break
         case "graph_fit": canvas.fit(); break
@@ -199,7 +201,7 @@ ColumnLayout {
             compact: true
             text: qsTr("Undo")
             Accessible.description: qsTr("Reopen the closed expansions")
-            onClicked: root.controller.undo()
+            onClicked: root.run("graph_undo")
         }
         ShellButton {
             objectName: "graphRetryCoverage"

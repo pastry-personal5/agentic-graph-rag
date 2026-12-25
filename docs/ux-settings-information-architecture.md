@@ -64,6 +64,7 @@ Place the standalone **Default call limit** row above the two assignment section
 | Generate video title and description | Takeout Import with an image-capable Codex, Ollama, or oMLX assignment under [P2-M5](phase-2/milestone-05-media-describe-architecture.md#video-request-support). [Update library](phase-2/milestone-26-live-video-descriptions-overview.md) follows after viewer rendition qualification. |
 | Build graph triples from descriptions | Analyze, [P1-M15](archive/phase-1/phase-1.md#p1-m15--analyze) |
 | Review graph triples | Review, [P2-M24](phase-2/phase-2.md#p2-m24--review) |
+| Organize labels | Browse by theme, [P2-M7](phase-2/phase-2.md#p2-m7--shared-concepts) |
 | Answer questions about the library | Ask, [P1-M22](archive/phase-1/phase-1.md#p1-m22--ask) |
 
 ### P2-M1 AI Task layout
@@ -91,6 +92,7 @@ Task assignments
 [ Generate video title and description card ]
 [ Build graph triples from descriptions card ]
 [ Review graph triples card ]
+[ Organize labels card ]
 [ Answer questions about the library card ]
 
 Copy task assignment
@@ -99,6 +101,7 @@ Copy task assignment
   ○  Generate video title and description
   ●  Build graph triples from descriptions
   ○  Review graph triples
+  ○  Organize labels
   ○  Answer questions about the library
 ```
 

@@ -1,6 +1,6 @@
 # P2-M7 — Shared Concepts Architecture
 
-Status: Planned
+Status: Active
 
 Keep a short concept tree in the app and save one placement per label in Neo4j. A new AI job writes placements, and Browse, Basic Search and Traverse read them.
 

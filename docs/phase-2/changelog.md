@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-25 — Built P2-M7: a job that places labels in a fixed list of concepts, a tree of themes in Browse, concepts in Basic Search and Traverse, and schema 19. The limit for the theme list is now 7 seconds, because the list with concepts takes 6.8 seconds (p95) at 100,000 items. The owner had accepted a longer wait. A live run on oMLX placed 112 of 115 hand-labeled words as expected. The milestone stays open until the owner approves closing it. [Evidence](milestone-07-shared-concepts-overview.md#evidence)
+
 - 2026-12-25 — The owner settled the open P2-M7 choices. It comes next, before P2-M25, and takes schema 19. People also collects unnamed people, searches work in English and Korean, the job can place all labels again, and Traverse gets a one-step **Undo**. The theme list may take longer than 4 seconds if concepts need it. The review of the plan also added a saved label on each finding's value and moved the speed trial to the start. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
 
 - 2026-12-25 — The owner decided how P2-M7 works: an AI job that the owner starts places each label under a short concept list, and Browse by theme, Basic Search and Traverse use it. This replaced a draft that used WordNet and changed only Browse by theme. The milestone now needs schema 19. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
