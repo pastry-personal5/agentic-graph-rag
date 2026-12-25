@@ -1,0 +1,61 @@
+# id	name	parent	search words. A line without words is a group, which holds other concepts only.
+people	People		people 사람 인물
+plant	Plants		plant 식물
+tree	Trees	plant	tree 나무
+flower	Flowers	plant	flower 꽃
+animal	Animals		animal 동물
+bird	Birds	animal	bird 새 조류
+fish	Fish	animal	fish 물고기
+insect	Insects	animal	insect bug 곤충 벌레
+reptile	Reptiles	animal	reptile 파충류
+mammal	Mammals	animal	mammal 포유류
+dog	Dogs	mammal	dog 개 강아지
+cat	Cats	mammal	cat 고양이
+food	Food and drink		food 음식
+fruit	Fruit	food	fruit 과일
+vegetable	Vegetables	food	vegetable 채소 야채
+drink	Drinks	food	drink beverage 음료 음료수
+dessert	Desserts	food	dessert 디저트 후식
+meal	Meals	food	meal 식사
+vehicle	Vehicles		vehicle 차량 탈것
+car	Cars	vehicle	car automobile 자동차 차
+boat	Boats	vehicle	boat 보트 배
+aircraft	Aircraft	vehicle	aircraft airplane 비행기 항공기
+bicycle	Bicycles	vehicle	bicycle bike 자전거
+train	Trains	vehicle	train 기차 열차
+built	Buildings and roads
+building	Buildings	built	building 건물
+house	Houses	building	house 집 주택
+room	Rooms	built	room 방
+bridge	Bridges	built	bridge 다리 교량
+road	Roads	built	road 도로 길
+nature	Nature
+water	Water	nature	water 물
+mountain	Mountains	nature	mountain 산
+beach	Beaches	nature	beach 해변 바닷가
+weather	Weather	nature	weather 날씨
+sky	Sky events	nature	sky 하늘
+clothing	Clothing and accessories		clothing clothes 옷 의류
+footwear	Footwear	clothing	footwear shoe 신발
+hat	Hats	clothing	hat 모자
+jewelry	Jewelry	clothing	jewelry jewellery 장신구 주얼리
+household	Household
+furniture	Furniture	household	furniture 가구
+tableware	Tableware	household	tableware 식기 그릇
+container	Containers	household	container 용기
+appliance	Home appliances	household	appliance 가전 가전제품
+electronics	Electronics	household	electronics 전자제품 전자기기
+tool	Tools	household	tool 도구 공구
+toy	Toys	household	toy 장난감 완구
+book	Books	household	book 책 도서
+activity	Activities
+sport	Sports	activity	sport 스포츠 운동
+sports_equipment	Sports equipment	sport	equipment 운동기구
+game	Games	activity	game 게임
+music	Music	activity	music 음악
+instrument	Musical instruments	music	instrument 악기
+dance	Dance	activity	dance dancing 춤 댄스
+travel	Travel	activity	travel trip 여행
+celebration	Celebrations	activity	celebration 축하 잔치
+ceremony	Ceremonies	activity	ceremony 의식 예식
+art	Art		art artwork 미술 예술

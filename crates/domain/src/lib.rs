@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod ask;
 pub mod browse;
+pub mod concepts;
 pub mod corrections;
 pub mod evidence;
 pub mod exchanges;
