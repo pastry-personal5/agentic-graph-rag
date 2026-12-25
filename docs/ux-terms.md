@@ -218,6 +218,10 @@ This section covers current and planned components. Use these names and labels i
 | Analyze when done checkbox | Analyze new items when done | `analyzeWhenDoneCheckbox` | `analyze_when_done_checkbox` | Adds an analysis job for the new items after an import or update is done. |
 | Follow-up call limit field | Follow-up call limit | `followUpCallLimitField` | `follow_up_call_limit_field` | Call limit for the follow-up job, shown in setup when a follow-up checkbox is on. |
 | Review when done checkbox | Review when done | `reviewWhenDoneCheckbox` | `review_when_done_checkbox` | Adds a review job for the analyzed items after an analysis is done. |
+| Follow-up status | An analysis job was added for 3 items. | `followUpStatus` | `follow_up_status` | In a run's progress, the job it will add or has added, or that there was nothing to do. |
+| View follow-up button | View progress | `viewFollowUpButton` | `view_follow_up_button` | Opens the job that this run added. |
+| Follow-up origin | Added by an import | `originStatus` | `origin_status` | In an added job's progress, the kind of run that added it. |
+| View origin button | View progress | `viewOriginButton` | `view_origin_button` | Opens the run that added this job. |
 | Stop button | Stop | `stopButton` | `stop_button` | Stops the running job and keeps its checkpoint so it can be resumed. |
 | Resume button | Resume | `resumeButton` | `resume_button` | Puts a stopped job at the front of the queue. |
 | Cancel job button | Cancel job… | `cancelJobButton` | `cancel_job_button` | Opens a confirmation before ending the job permanently. Saved results stay. |

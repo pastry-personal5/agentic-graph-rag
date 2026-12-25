@@ -97,7 +97,7 @@ Follow [the bu and CXX-Qt integration findings](archive/research/p1-m1/local-ai-
 
 ### Job queue
 
-The [owner-facing rules](product-behavior.md#jobs-and-the-job-queue) define the states and controls. Persist each job with its kind, account scope, start parameters, state, stop reason, queue sequence, generation, checkpoint, limit, optional follow-up kind and call limit, originating job and timestamps.
+The [owner-facing rules](product-behavior.md#jobs-and-the-job-queue) define the states and controls. Persist each job with its kind, account scope, start parameters, state, stop reason, queue sequence, generation, checkpoint, limit, optional follow-up call limit, originating job and timestamps.
 
 - Change state under the library write lock and reject any transition outside the table below. At most one job is `running`. Claim the lowest queue sequence when none is. A started job takes a sequence after every queued job, and a resumed job takes one before them. Resume never interrupts the running job.
 - Advance the generation whenever a job leaves `running`. Late callbacks and leases from an earlier generation cannot change the job, its checkpoint or the library. Settle their call attempts under the [accounting rules](#per-job-accounting), even after cancellation. Keep a valid late result with its attempt so a resumed job can check and reuse it without another paid call. Cancel discards it.
@@ -105,7 +105,7 @@ The [owner-facing rules](product-behavior.md#jobs-and-the-job-queue) define the 
 - Create tasks in bounded batches from the checkpoint. On Stop, return undispatched tasks to ready. On Cancel, delete the job's unfinished tasks and keep all committed records.
 - On the first transition to `running`, Index freezes canonical photo IDs and thumbnail identities in `AGRIndexWork`. Vector publication and work settlement share the visible-revision transaction. Resume retains the frozen work; a new photo or replacement thumbnail waits for another Index job.
 - On the first transition to `running`, an analyze or review job records its ordered item IDs and reuses that list on resume. Skip an item that was removed. For analysis, also record each description revision. If it changed, leave the item waiting for another job. For review, skip an item that is waiting for analysis by the time its task starts.
-- When a job with a follow-up becomes `done`, create the follow-up in the same transaction, keyed by the originating job ID so a replay adds no second job. Cover only the items the first job described or analyzed whose result is still current and eligible. Create nothing when there are none. Give it the follow-up limit stored with the originating job and no follow-up of its own.
+- When a job with a follow-up becomes `done`, create the follow-up in the same transaction, keyed by the originating job ID so a replay adds no second job. Cover only the items the first job described or analyzed whose result is still current and eligible. Create nothing when there are none. Give it the follow-up limit stored with the originating job and no follow-up of its own. [`follow_up.rs`](../crates/library/src/follow_up.rs) holds these rules. An update runs outside the queue, so its end wakes the queue to claim the added job.
 - On open, move a job found `running` or `queued` to `stopped` with the reason `app_closed`, then reconcile its dispatched attempts before allowing resume.
 
 | From | Event | To |

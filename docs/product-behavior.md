@@ -176,9 +176,9 @@ Cancel: Queued, Running or Stopped ──▶ Canceled
 
 ### Starting the next step automatically
 
-[P2-M25](phase-2/phase-2.md#p2-m25--automatic-follow-up-jobs) adds **Analyze new items when done** to Import and Update library, and **Review when done** to Analyze. Both are off by default. Completing a foreground update may launch a separate Analyze job if the owner enables that option.
+Import and Update library offer **Analyze new items when done**, and Analyze offers **Review when done**. Both are off for every new run.
 
-- When the first job or update session is **Done**, add one follow-up job to the end of the queue. It covers only the items described or analyzed by that run. Skip the follow-up when there are none.
+- When the first job or update session is **Done**, add one follow-up job to the end of the queue. It covers only the items described or analyzed by that run. Skip the follow-up when there are none. An item that was removed, described again, or already analyzed or reviewed before the follow-up reaches it is left out.
 - A stopped, failed or canceled run starts no follow-up. If a stopped run is resumed and finishes, its follow-up starts then.
 - The follow-up is an ordinary job with its own controls, history and call limit. When the option is on, setup shows a separate limit for the follow-up, filled with the default. It starts no further step, so an import never leads to a review on its own.
 

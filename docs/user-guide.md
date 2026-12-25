@@ -268,7 +268,7 @@ Use **Jobs** to follow progress and call usage. Import setup and the **Start sli
 
 Quitting the app stops its running and queued jobs. Select **Resume** on each one after reopening. If an export moved or changed, select **Choose Export…** on the stopped job, then **Resume**.
 
-The planned automatic follow-up options will queue a separate Analyze job after a completed import or foreground update, or a Review job after a completed analysis. Set the follow-up job's call limit separately. [Job controls](product-behavior.md#jobs-and-the-job-queue) · [Automatic follow-up jobs](product-behavior.md#starting-the-next-step-automatically)
+To start the next step automatically, turn on **Analyze new items when done** before you start an import or update, or **Review when done** before you start an analysis. Set its **Follow-up call limit** separately. When the run is done, a separate job for only its new results joins the end of the queue. A run that you stop adds nothing until you resume it and it finishes. For Update library, that means the slideshow must reach the end. **View progress** opens the added job from the first run, and the first run from the added job. [Job controls](product-behavior.md#jobs-and-the-job-queue) · [Automatic follow-up jobs](product-behavior.md#starting-the-next-step-automatically)
 
 ## Diagnostics
 

@@ -33,7 +33,7 @@ Out of scope: remembering the checkbox between runs, changing the option after a
 - [ ] A failed commit leaves neither **Done** nor a follow-up. A lost reply or repeated completion leaves exactly one.
 - [ ] A follow-up from Update library starts without another owner action when nothing else is queued or running.
 - [ ] The follow-up uses its own limit and never starts another one.
-- [ ] Items that were removed, merged, described again, or already analyzed or reviewed before the follow-up reaches them are left out. No other item is added.
+- [ ] Items that were removed, described again, or already analyzed or reviewed before the follow-up reaches them are left out. After a merge, an analysis covers the kept item only if it took over the new description, and a review skips the merged item. No other item is added.
 - [ ] After a restart, a queued follow-up is **Stopped** and waits for **Resume**, like any job.
 - [ ] Both progress views name the other run and open it, including after the import is deleted from Import History.
 - [ ] Automated, disposable database and short native checks are recorded here.

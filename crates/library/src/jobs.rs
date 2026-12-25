@@ -931,3 +931,36 @@ impl Writable {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_import_without_a_follow_up_keeps_its_earlier_binding() {
+        let mut request = Request {
+            id: "one".into(),
+            account: Account::new("one@example.invalid").unwrap(),
+            payload: Payload::import(Selection::Folder("/synthetic".into())),
+            limit: 10,
+        };
+        // The fields that a binding held before the option existed.
+        let earlier = json!([
+            "one@example.invalid",
+            ["folder", "/synthetic"],
+            10,
+            false,
+            true
+        ]);
+        let earlier = Hasher::new("agr-import-start-v1")
+            .field(earlier.to_string().as_bytes())
+            .finish()
+            .to_string();
+        assert_eq!(import_start_binding(&request), Some(earlier.clone()));
+        request.payload = request.payload.with_follow_up(Some(7));
+        let asked = import_start_binding(&request);
+        assert_ne!(asked, Some(earlier));
+        request.payload = request.payload.with_follow_up(Some(8));
+        assert_ne!(import_start_binding(&request), asked);
+    }
+}
