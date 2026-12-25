@@ -160,6 +160,7 @@ pub(super) fn relation_allowed(edge: &Relationship, filters: &Filters) -> bool {
         RelationDetails::Claim { predicate, .. } => !filters.predicates.contains(predicate),
         RelationDetails::ObservedNext { .. } => !filters.hide_next,
         RelationDetails::Similarity { .. } => !filters.hide_similarity,
+        RelationDetails::Concept { .. } => !filters.hide_concepts,
     }
 }
 
@@ -254,5 +255,7 @@ pub(super) fn group_key(group: Group) -> &'static str {
         (ObservedNext, Outgoing) => "next",
         (Claim, Incoming) => "incoming",
         (Claim, Outgoing) => "outgoing",
+        (Concept, Incoming) => "narrower",
+        (Concept, Outgoing) => "broader",
     }
 }

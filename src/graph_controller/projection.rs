@@ -8,6 +8,7 @@ pub(super) fn node_key(id: &NodeId) -> String {
     match id {
         NodeId::Media(id) => format!("media:{id}"),
         NodeId::Entity(id) => format!("entity:{id}"),
+        NodeId::Concept(id) => format!("concept:{id}"),
     }
 }
 
@@ -24,6 +25,9 @@ pub(super) fn edge_key(id: &RelationId) -> String {
             from_source,
             to_source,
         } => json!([account, from_source, to_source]).to_string(),
+        RelationId::Concept { from, concept } => {
+            json!(["concept", node_key(from), concept]).to_string()
+        }
     }
 }
 
@@ -56,6 +60,7 @@ fn node_value(node: &Node, epoch: u64, preferred: &str) -> Value {
         Node::Entity(entity) => json!({
             "key": key, "kind": entity.kind, "title": entity.text, "context": entity.identity_context, "ownerName":entity.owner_name
         }),
+        Node::Concept(concept) => json!({"key": key, "kind": "concept", "title": concept.name}),
     }
 }
 
@@ -90,6 +95,9 @@ fn relationship_value(relation: &Relationship) -> Value {
             };
             json!({"key": key, "from": from, "to": to, "kind": "next", "account": account,
                 "job": job, "step": step, "seen": seen_ms})
+        }
+        RelationDetails::Concept { label } => {
+            json!({"key": key, "from": from, "to": to, "kind": "concept", "label": label})
         }
     }
 }

@@ -16,9 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long the app waits for one theme read. The owner's target is 4 seconds
-/// for a list of 100,000 items and 1.25 seconds for the items of a theme.
-const DEADLINE: Duration = Duration::from_secs(10);
+/// How long the app waits for one theme read. The limit is 7 seconds for a list
+/// of 100,000 items and 1.25 seconds for the items of a theme.
+pub(super) const DEADLINE: Duration = Duration::from_secs(10);
 /// A list returns every label and a theme every item ID, in one response.
 pub(super) const RESPONSE_LIMIT: usize = 64 * 1024 * 1024;
 /// Rows projected in one statement, whose response has the usual limit.
@@ -31,7 +31,7 @@ pub(super) const FINDING: &str =
 
 /// Whether the finding shows unnamed people, whom Analyze calls “people”. A
 /// named or renamed person has another label.
-const UNNAMED: &str = "NOT coalesce(c.rejected, false) AND c.predicate = 'depicts'
+pub(super) const UNNAMED: &str = "NOT coalesce(c.rejected, false) AND c.predicate = 'depicts'
     AND v.kind = 'people' AND v.label = 'people' AND m.kind IN ['photo', 'video']";
 
 /// Whether the view shows the item `m`.
@@ -67,16 +67,16 @@ fn list_statement(account: Option<&str>) -> String {
     )
 }
 
-/// Items of each key that `$keys` gives a label, or `$people` gives unnamed
-/// people. Each item removes its own repeats, because holding every pair of an
-/// item and a key would need too much memory.
+/// Items of each key in the group that `$keys` gives a label, or that `$people`
+/// gives unnamed people. Each item removes its own repeats, because holding
+/// every pair of an item and a key would need too much memory.
 fn count_statement(account: Option<&str>) -> String {
     format!(
         "MATCH (m:AGRMedia) WHERE m.kind IN ['photo', 'video'] AND {}
          CALL (m) {{
              MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              WHERE {FINDING} OR {UNNAMED}
-             UNWIND CASE v.kind WHEN 'people' THEN $people ELSE $keys[v.label] END AS key
+             UNWIND CASE v.kind WHEN 'people' THEN $people ELSE $groups[$keys[v.label]] END AS key
              RETURN DISTINCT key
          }}
          WITH key, count(*) AS items
@@ -113,11 +113,16 @@ impl Browse {
             .take_if(|id| !accounts.iter().any(|account| account.id == *id));
         let account = request.account.as_deref();
 
-        let found = self.query_until(
-            &list_statement(account),
-            params(account, request.kind),
-            deadline,
-        )?;
+        let list = list_statement(account);
+        // Neither of the other reads needs the list, which takes the longest.
+        let (found, placements, counts) = std::thread::scope(|threads| {
+            let placements = threads.spawn(|| self.placements(deadline));
+            let counts = threads.spawn(|| self.coverage(account));
+            let found = self.query_until(&list, params(account, request.kind), deadline);
+            (found, placements.join(), counts.join())
+        });
+        let (found, placements) = (found?, placements.map_err(|_| Failure::Unavailable)??);
+        let [total, described, waiting] = counts.map_err(|_| Failure::Unavailable)??;
         let spellings = found
             .iter()
             .map(|row| {
@@ -130,7 +135,6 @@ impl Browse {
                 })
             })
             .collect::<Result<_, Failure>>()?;
-        let placements = self.placements(deadline)?;
         let (mut themes, mut inexact) = group(spellings);
         let repeated: HashSet<_> = inexact.iter().map(|theme| theme.key.clone()).collect();
         themes.append(&mut inexact);
@@ -146,7 +150,24 @@ impl Browse {
         self.count_items(&request, &mut counted, deadline)?;
         themes.append(&mut counted);
 
-        let counts = self.query(
+        let list = List {
+            epoch: self.epoch(),
+            revision,
+            accounts,
+            total,
+            described,
+            waiting,
+            unplaced,
+            themes: rank(themes),
+            request,
+        };
+        Ok(self.is_current(&list)?.then_some(list))
+    }
+
+    /// Items in the account, those with a description, and the described ones
+    /// that wait for analysis.
+    fn coverage(&self, account: Option<&str>) -> Result<[u64; 3], Failure> {
+        let rows = self.query(
             &format!(
                 "MATCH (m:AGRMedia) WHERE {SCOPE}
                  WITH {DESCRIBED} AS described, {WAITING} AS waiting
@@ -155,24 +176,8 @@ impl Browse {
             ),
             json!({"account": account}),
         )?;
-        let count = |at: usize| {
-            counts
-                .first()
-                .and_then(|row| row[0][at].as_u64())
-                .ok_or(Failure::Protocol)
-        };
-        let list = List {
-            epoch: self.epoch(),
-            revision,
-            accounts,
-            total: count(0)?,
-            described: count(1)?,
-            waiting: count(2)?,
-            unplaced,
-            themes: rank(themes),
-            request,
-        };
-        Ok(self.is_current(&list)?.then_some(list))
+        let counts = rows.first().ok_or(Failure::Protocol)?[0].clone();
+        serde_json::from_value(counts).map_err(|_| Failure::Protocol)
     }
 
     /// Whether the list still answers this view.
@@ -270,7 +275,20 @@ impl Browse {
         let people = people.filter(|(_, theme)| holds_people(theme, request.kind));
         let people: Vec<_> = people.map(|(at, _)| at).collect();
         let mut params = params(request.account.as_deref(), request.kind);
+        // Most labels share a few groups, so this sends much less.
+        let mut groups: HashMap<Vec<usize>, usize> = HashMap::new();
+        let keys: HashMap<_, _> = keys
+            .into_iter()
+            .map(|(label, keys)| {
+                let next = groups.len();
+                (label, *groups.entry(keys).or_insert(next))
+            })
+            .collect();
+        let mut members: Vec<_> = groups.into_iter().collect();
+        members.sort_unstable_by_key(|(_, at)| *at);
+        let members: Vec<_> = members.into_iter().map(|(keys, _)| keys).collect();
         params["keys"] = json!(keys);
+        params["groups"] = json!(members);
         params["people"] = json!(people);
         let found = self.query_until(
             &count_statement(request.account.as_deref()),

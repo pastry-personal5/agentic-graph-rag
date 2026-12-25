@@ -470,7 +470,7 @@ fn disposable_neo4j_measures_themes() {
         all.described,
         all.waiting
     );
-    let common = "portrait".to_owned();
+    let common = agr_domain::search::live::fold("garden");
     let rare = all.themes.last().unwrap().key.clone();
     let concepts = all.themes.iter().filter(|theme| theme.concept);
     let largest = concepts.max_by_key(|theme| theme.labels.len()).unwrap();

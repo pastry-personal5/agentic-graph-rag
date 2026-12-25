@@ -12,6 +12,7 @@ use std::{
     sync::LazyLock,
 };
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Concept {
     pub id: &'static str,
     pub name: &'static str,

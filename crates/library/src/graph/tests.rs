@@ -572,6 +572,159 @@ fn disposable_neo4j_projects_graph_neighborhoods() {
 }
 
 #[test]
+#[ignore = "requires a fresh disposable Neo4j instance"]
+fn disposable_neo4j_expands_concepts() {
+    use agr_domain::graph::{EvidenceGroup, EvidenceItems};
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    fixture.query("DROP INDEX agr_photo_vector_dinov2");
+    fixture.query(
+        "CREATE (:AGRAccount {id:'a', address:'a@example.invalid'})
+         WITH 1 AS seed UNWIND [
+            {id:'p1', found:[['depicts','thing','Oak'], ['depicts','thing','maple'], ['has_theme','theme','sky']]},
+            {id:'p2', found:[['depicts','thing','fern']]},
+            {id:'p3', found:[['depicts','thing','oak','rejected'], ['taken_during','event','oak'], ['depicts','people','people']]},
+            {id:'p4', old:true, found:[['depicts','thing','rose']]},
+            {id:'p5', found:[['depicts','thing','oak'], ['depicts','people','Mina']]}
+         ] AS item
+         CREATE (m:AGRMedia {id:item.id, filename:item.id, kind:'photo', historical:coalesce(item.old, false)})
+         CREATE (:AGRCopy {key:item.id + ':a', account_id:'a', media_id:item.id, historical:coalesce(item.old, false)})
+             -[:AGR_COPY_OF]->(m)
+         WITH m, item UNWIND item.found AS f
+         CREATE (c:AGRClaim {id:item.id + '-' + f[2] + ':' + f[1], media_id:item.id, predicate:f[0], origin:'ai', effective:true,
+             rejected:f[3] = 'rejected'})-[:AGR_CLAIM_OF]->(m)
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:c.id, kind:f[1], text:f[2]})
+         CREATE (c)-[:AGR_CITES {version:c.id, field:'description', start:0, end:3, quote:f[2]}]->(m)",
+    );
+    fixture.query(
+        "UNWIND [['oak','tree'], ['maple','tree'], ['fern','plant'], ['rose','flower'], ['heron','bird']] AS row
+         CREATE (:AGRConceptLabel {label:row[0], concept:row[1], origin:'ai'})",
+    );
+    fixture.label_values();
+    let db = fixture.browse(5);
+    let concept = |id: &str| NodeId::Concept(id.into());
+    let name = |id: &NodeId| match id {
+        NodeId::Media(id) | NodeId::Entity(id) => id.clone(),
+        NodeId::Concept(id) => format!("#{id}"),
+    };
+    let show = |db: &Browse, focus: &NodeId, direction| {
+        let request = request(focus.clone(), RelationKind::Concept, direction, 2);
+        let mut lines = vec![];
+        let mut cursor = None;
+        loop {
+            let page = db.graph_page(request.clone(), cursor.as_ref());
+            let page = page.unwrap().value.unwrap();
+            assert_eq!(page.focus.unwrap().id(), *focus);
+            for line in &page.relationships {
+                let RelationDetails::Concept { label } = &line.details else {
+                    panic!("not a concept line")
+                };
+                let label = label.as_deref().unwrap_or("");
+                lines.push(
+                    format!("{} {} {label}", name(&line.from), name(&line.to))
+                        .trim_end()
+                        .to_owned(),
+                );
+            }
+            let ends: BTreeSet<_> = page.neighbors.iter().map(Node::id).collect();
+            assert!(page.relationships.iter().all(|line| {
+                line.from == *focus && ends.contains(&line.to) || ends.contains(&line.from)
+            }));
+            cursor = page.next;
+            if cursor.is_none() {
+                return lines;
+            }
+        }
+    };
+    let (up, down) = (Direction::Outgoing, Direction::Incoming);
+    let oak = entity("p1-Oak:thing");
+    assert_eq!(show(&db, &oak, up), ["p1-Oak:thing #tree"]);
+    assert_eq!(
+        show(&db, &entity("p3-people:people"), up),
+        ["p3-people:people #people"]
+    );
+    for other in ["p1-sky:theme", "p3-oak:event", "p5-Mina:people"] {
+        assert!(show(&db, &entity(other), up).is_empty(), "{other}");
+    }
+    assert!(show(&db, &media("p1"), up).is_empty());
+    assert_eq!(show(&db, &concept("tree"), up), ["#tree #plant"]);
+    assert!(show(&db, &concept("plant"), up).is_empty());
+    // Flowers have only a historical item. A photo with two labels has one line.
+    let plants = [
+        "#tree #plant",
+        "p1 #plant maple",
+        "p2 #plant fern",
+        "p5 #plant oak",
+    ];
+    assert_eq!(show(&db, &concept("plant"), down), plants);
+    assert_eq!(
+        show(&db, &concept("tree"), down),
+        ["p1 #tree maple", "p5 #tree oak"]
+    );
+    assert_eq!(show(&db, &concept("people"), down), ["p3 #people people"]);
+    let mut shown = fixture.browse(5);
+    shown.historical = true;
+    assert_eq!(
+        show(&shown, &concept("plant"), down),
+        [
+            "#flower #plant",
+            "#tree #plant",
+            "p1 #plant maple",
+            "p2 #plant fern",
+            "p4 #plant rose",
+            "p5 #plant oak"
+        ]
+    );
+    // Reading items in order gives the same page as reading labels.
+    let page = request(concept("plant"), RelationKind::Concept, down, 12);
+    let read = |scan| {
+        let statement = statement(&page, false, scan).unwrap();
+        db.query(&statement, page_parameters(&page, None)).unwrap()
+    };
+    assert_eq!(read(true).len(), 4);
+    assert_eq!(read(true), read(false));
+
+    let available = |focus: NodeId, filters: Filters| {
+        let read = db.graph_availability(focus, filters, None).unwrap();
+        read.value.unwrap()
+    };
+    let groups = available(concept("tree"), Filters::default()).groups;
+    let expected = [
+        ((RelationKind::Concept, up), 1),
+        ((RelationKind::Concept, down), 2),
+    ];
+    assert_eq!(groups, expected);
+    let hidden = Filters {
+        hide_concepts: true,
+        ..Filters::default()
+    };
+    let filtered = available(concept("tree"), hidden);
+    assert!(filtered.groups.is_empty() && filtered.hidden_relationships);
+
+    let evidence = |from: NodeId, to: &str| {
+        let id = RelationId::Concept {
+            from,
+            concept: to.into(),
+        };
+        let read = db.graph_evidence(&id, EvidenceGroup::Citations, None);
+        let page = read.unwrap().value.unwrap()?;
+        assert_eq!(page.relationship.id, id);
+        assert_eq!(page.endpoints.len(), 2);
+        Some(page)
+    };
+    let photo = evidence(media("p1"), "plant").unwrap();
+    assert_eq!(photo.claim.unwrap().id, "p1-maple:thing");
+    let EvidenceItems::Citations(citations) = photo.items else {
+        panic!("missing citations")
+    };
+    assert_eq!(citations[0].quote, "maple");
+    assert!(evidence(oak, "tree").unwrap().claim.is_none());
+    assert!(evidence(concept("tree"), "plant").is_some());
+    assert!(evidence(concept("tree"), "animal").is_none());
+    assert!(evidence(media("p3"), "tree").is_none());
+}
+
+#[test]
 #[ignore = "requires a disposable Neo4j instance and 100,000 synthetic items"]
 fn disposable_neo4j_measures_graph_pages() {
     let fixture = FixtureLibrary::new();
@@ -593,6 +746,11 @@ fn disposable_neo4j_measures_graph_pages() {
              CREATE (c:AGRClaim {{id:'claim-'+toString(i), effective:true, origin:'ai', predicate:'taken_at'}})
                    -[:AGR_CLAIM_OF]->(m),
                     (c)-[:AGR_CLAIM_VALUE]->(shared)
+             WITH m, i, hidden, 'thing ' + toString(i % 20000) AS label
+             CREATE (thing:AGRClaim {{id:'thing-'+toString(i), effective:true, origin:'ai', predicate:'depicts'}})-[:AGR_CLAIM_OF]->(m)
+             CREATE (thing)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key:thing.id, kind:'thing', text:label, label:label}})
+             MERGE (p:AGRConceptLabel {{label:label}})
+             ON CREATE SET p.origin = 'ai', p.concept = CASE WHEN i % 2000 = 0 THEN 'art' WHEN i % 2 = 0 THEN 'tree' ELSE 'bird' END
              WITH m, i, hidden
              WHERE i % 2 = 0
              CREATE (hiddenClaim:AGRClaim {{id:'hidden-'+toString(i), effective:true, origin:'ai', predicate:'taken_during'}})
@@ -655,8 +813,37 @@ fn disposable_neo4j_measures_graph_pages() {
             "graph trial {attempt}: entity first {initial:?}, continuation {continuation:?}, observed Next {observed:?}"
         );
     }
-    let query = statement(&page_request, false).unwrap();
-    let params = page_parameters(&page_request, None);
+    // Many labels, ten labels, and none.
+    for id in ["plant", "art", "car"] {
+        let focus = NodeId::Concept(id.into());
+        let request = request(
+            focus.clone(),
+            RelationKind::Concept,
+            Direction::Incoming,
+            12,
+        );
+        for attempt in 0..4 {
+            let start = std::time::Instant::now();
+            let first = db.graph_page(request.clone(), None).unwrap().value.unwrap();
+            let initial = start.elapsed();
+            assert_eq!(first.relationships.len(), if id == "car" { 0 } else { 12 });
+            let start = std::time::Instant::now();
+            if first.next.is_some() {
+                db.graph_page(request.clone(), first.next.as_ref()).unwrap();
+            }
+            let continuation = start.elapsed();
+            let start = std::time::Instant::now();
+            db.graph_availability(focus.clone(), Filters::default(), None)
+                .unwrap();
+            eprintln!(
+                "concept {id} {attempt}: first {initial:?}, continuation {continuation:?}, availability {:?}",
+                start.elapsed()
+            );
+        }
+    }
+    let query = statement(&page_request, false, false).unwrap();
+    let mut params = page_parameters(&page_request, None);
+    params["historical"] = json!(false);
     let (plan, result_bytes) = fixture.with_store(|store| {
         let plan = store.profile_fixture(&query, params.clone());
         let rows = store.select(&query, params).unwrap();

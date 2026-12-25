@@ -4,9 +4,15 @@ use crate::{
     Failure,
     browse::{Browse, DESCRIPTION, Observed, PAGE_SIZE, TITLE, read_row, row_fields, visible},
     corrections::PLACE,
+    themes::{self, DEADLINE, FINDING, UNNAMED},
 };
-use agr_domain::search::live::{Cursor, Page, Query, Rank};
-use serde_json::json;
+use agr_domain::{
+    concepts,
+    search::live::{Cursor, Page, Query, Rank},
+    themes::{Kind, PEOPLE},
+};
+use serde_json::{Value, json};
+use std::{collections::HashMap, time::Instant};
 
 impl Browse {
     /// A missing value means the caller needs to restart at page one.
@@ -65,19 +71,16 @@ impl Browse {
         cursor: Option<&Cursor>,
         revision: u64,
     ) -> Result<(Vec<agr_domain::browse::Row>, Option<Cursor>), Failure> {
-        let args = cursor.map(|cursor| {
+        let args = json!(cursor.map(|cursor| {
             let after = &cursor.after;
             json!({"title": after.title, "description": after.description,
                    "capture": after.capture_ms, "id": after.id})
-        });
-        let terms: Vec<_> = query
-            .terms()
-            .map(|(han, forms)| pattern(han, &forms))
-            .collect();
-        let records = self.query(
-            &statement(),
-            json!({"terms": terms, "account": scope, "after": args, "limit": PAGE_SIZE + 1}),
-        )?;
+        }));
+        let mut params = self.terms(query)?;
+        params["account"] = json!(scope);
+        params["after"] = args;
+        params["limit"] = json!(PAGE_SIZE + 1);
+        let records = self.query(&statement(), params)?;
         let rows: Vec<_> = records
             .iter()
             .take(PAGE_SIZE)
@@ -103,6 +106,43 @@ impl Browse {
             None
         };
         Ok((rows, next))
+    }
+
+    /// The pattern of each term. A term that names a concept also accepts the
+    /// labels in it, so `concepts` has the terms of each label by position.
+    fn terms(&self, query: &Query) -> Result<Value, Failure> {
+        let (mut patterns, mut people) = (vec![], vec![]);
+        let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (at, (han, forms)) in query.terms().enumerate() {
+            patterns.push(pattern(han, &forms));
+            for concept in concepts::named(&forms) {
+                if concept.id == PEOPLE {
+                    people.push(at);
+                }
+                for below in concepts::below(concept.id) {
+                    named.entry(below.id).or_default().push(at);
+                }
+            }
+        }
+        let mut labels: HashMap<String, &[usize]> = HashMap::new();
+        if !named.is_empty() {
+            let ids: Vec<_> = named.keys().collect();
+            let rows = self.query_until(
+                "MATCH (p:AGRConceptLabel) WHERE p.concept IN $ids RETURN [p.label, p.concept] AS result",
+                json!({"ids": ids}),
+                Instant::now() + DEADLINE,
+            )?;
+            for row in rows.iter().map(|row| &row[0]) {
+                let label = row[0].as_str().ok_or(Failure::Protocol)?;
+                let terms = row[1].as_str().and_then(|concept| named.get(concept));
+                labels.insert(label.to_owned(), terms.ok_or(Failure::Protocol)?);
+            }
+        }
+        let mut params = themes::params(None, Kind::All);
+        params["terms"] = json!(patterns);
+        params["concepts"] = json!(labels);
+        params["people"] = json!(people);
+        Ok(params)
     }
 }
 
@@ -132,7 +172,11 @@ fn statement() -> String {
                 }}
                 OR EXISTS {{
                     MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
-                    WHERE NOT coalesce(c.rejected, false) AND normalize(coalesce(v.owner_name, v.text)) =~ term
+                    WHERE NOT coalesce(c.rejected, false) 
+                      AND (normalize(coalesce(v.owner_name, v.text)) =~ term
+                        OR any(at IN CASE WHEN {FINDING} THEN coalesce($concepts[v.label], [])
+                                          WHEN {UNNAMED} THEN $people ELSE [] END
+                               WHERE normalize($terms[at]) = term))
                 }})
               WITH m, size(titles) AS titleRank, size(descriptions) AS descriptionRank,
                    m.capture_ms AS capture, m.capture_ms IS NULL AS undated

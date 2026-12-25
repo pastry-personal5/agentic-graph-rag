@@ -4,12 +4,15 @@ use crate::{
     Failure,
     analysis::{DESCRIBED, WAITING},
     browse::{Browse, Observed, read_row, row_fields, visible},
+    themes::{self, FINDING, UNNAMED},
 };
+use agr_domain::concepts;
 use agr_domain::graph::{
     AnalysisState, Availability, Coverage, Cursor, Direction, EntityNode, Filters, GROUPS,
     MediaNode, Node, NodeId, Page, PagePosition, RelationDetails, RelationId, RelationKind,
     Relationship, Request, SimilarityStatus,
 };
+use agr_domain::themes::{Kind, PEOPLE};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -155,6 +158,7 @@ impl Browse {
     ) -> Result<Vec<(agr_domain::graph::Group, usize)>, Failure> {
         let mut branches = Vec::new();
         let mut parameters = json!({});
+        let scan = self.many_labels(focus)?;
         for (index, (kind, direction)) in GROUPS.into_iter().enumerate() {
             let request = Request {
                 focus: focus.clone(),
@@ -164,7 +168,7 @@ impl Browse {
                 filters: filters.clone(),
                 root: root.cloned(),
             };
-            if let Some(statement) = statement(&request, true) {
+            if let Some(statement) = statement(&request, true, scan) {
                 // Scope each LIMIT to its availability group before combining the results.
                 branches.push(format!(
                     "CALL () {{ {statement} }} RETURN {{group:{index}, count:count(result)}} AS result"
@@ -363,7 +367,8 @@ impl Browse {
         request: &Request,
         cursor: Option<&Cursor>,
     ) -> Result<Vec<(Relationship, PagePosition)>, Failure> {
-        let Some(statement) = statement(request, false) else {
+        let scan = self.many_labels(&request.focus)?;
+        let Some(statement) = statement(request, false, scan) else {
             return Ok(vec![]);
         };
         self.query(&statement, page_parameters(request, cursor))?
@@ -372,22 +377,44 @@ impl Browse {
             .collect()
     }
 
+    /// Whether a concept holds so many labels that reading items in order finds
+    /// a page sooner than reading the labels does.
+    fn many_labels(&self, focus: &NodeId) -> Result<bool, Failure> {
+        let NodeId::Concept(id) = focus else {
+            return Ok(false);
+        };
+        let rows = self.query(
+            "MATCH (p:AGRConceptLabel) WHERE p.concept IN $concepts RETURN count(*) AS result",
+            json!({"concepts": below(id)}),
+        )?;
+        let labels = rows.first().map(|row| number(&row[0]));
+        Ok(labels.ok_or(Failure::Protocol)?? > 1000)
+    }
+
     fn graph_nodes(&self, ids: &BTreeSet<NodeId>) -> Result<BTreeMap<NodeId, Node>, Failure> {
         let media: Vec<_> = ids
             .iter()
             .filter_map(|id| match id {
                 NodeId::Media(id) => Some(id),
-                NodeId::Entity(_) => None,
+                _ => None,
             })
             .collect();
         let entities: Vec<_> = ids
             .iter()
             .filter_map(|id| match id {
                 NodeId::Entity(id) => Some(id),
-                NodeId::Media(_) => None,
+                _ => None,
             })
             .collect();
-        let mut nodes = BTreeMap::new();
+        let mut nodes: BTreeMap<_, _> = ids
+            .iter()
+            .filter_map(|id| match id {
+                NodeId::Concept(concept) => {
+                    Some((id.clone(), Node::Concept(concepts::get(concept)?)))
+                }
+                _ => None,
+            })
+            .collect();
         if !media.is_empty() {
             let rows = self.query(
                 &format!("MATCH (m:AGRMedia) WHERE m.id IN $ids AND {}
@@ -478,7 +505,7 @@ pub(super) fn observed_ends() -> String {
 
 fn page_parameters(request: &Request, cursor: Option<&Cursor>) -> Value {
     let focus = match &request.focus {
-        NodeId::Media(id) | NodeId::Entity(id) => id,
+        NodeId::Media(id) | NodeId::Entity(id) | NodeId::Concept(id) => id,
     };
     let after = cursor.map(|cursor| {
         let after = &cursor.after;
@@ -489,13 +516,149 @@ fn page_parameters(request: &Request, cursor: Option<&Cursor>) -> Value {
         Some(NodeId::Entity(id)) => Some(id),
         _ => None,
     };
-    json!({"focus": focus, "after": after, "limit": request.size + 1,
-        "predicates": request.filters.predicates, "categories": request.filters.categories, "root": root})
+    let after_media = cursor.filter(|cursor| cursor.after.namespace == "media");
+    let mut params = concept_parameters(focus);
+    params["focus"] = json!(focus);
+    params["after"] = json!(after);
+    params["after_media"] = json!(after_media.map_or("", |cursor| &cursor.after.neighbor));
+    params["limit"] = json!(request.size + 1);
+    params["predicates"] = json!(request.filters.predicates);
+    params["categories"] = json!(request.filters.categories);
+    params["root"] = json!(root);
+    params
 }
 
-fn statement(request: &Request, existence: bool) -> Option<String> {
+fn below(concept: &str) -> Vec<&'static str> {
+    let below = concepts::below(concept).into_iter();
+    below.map(|concept| concept.id).collect()
+}
+
+/// What `HELD`, `line` and the concept statements read. Every list is empty
+/// when `focus` isn't a concept.
+fn concept_parameters(focus: &str) -> Value {
+    let children = concepts::all().iter();
+    let children = children.filter(|concept| concept.parent == Some(focus));
+    let narrower: Vec<_> = children
+        .map(|concept| json!({"id": concept.id, "within": below(concept.id)}))
+        .collect();
+    let placeable = concepts::all().iter().filter(|concept| !concept.group);
+    let mut params = themes::params(None, Kind::All);
+    params["concepts"] = json!(below(focus));
+    params["narrower"] = json!(narrower);
+    params["broader"] = json!(concepts::get(focus).and_then(|concept| concept.parent));
+    params["people"] = json!(focus == PEOPLE);
+    params["placeable"] = json!(placeable.map(|concept| concept.id).collect::<Vec<_>>());
+    params
+}
+
+/// Whether the finding `c` with the value `v` of the item `m` puts it in the
+/// concept.
+fn held() -> String {
+    format!(
+        "($people AND {UNNAMED} OR {FINDING} AND EXISTS {{
+            MATCH (p:AGRConceptLabel {{label: v.label}}) WHERE p.concept IN $concepts }})"
+    )
+}
+
+/// The finding that puts the item `$media` in the concept, first in label order.
+fn line(media: &str) -> String {
+    format!(
+        "MATCH (m:AGRMedia {{id: {media}}})<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         WHERE {} AND {}
+         WITH c, v ORDER BY v.label, c.id LIMIT 1
+         RETURN coalesce(v.owner_name, v.text) AS label, c.id AS claim",
+        held(),
+        visible("m")
+    )
+}
+
+fn concept_statement(request: &Request, existence: bool, scan: bool) -> Option<String> {
+    if request.filters.hide_concepts {
+        return None;
+    }
+    let shown = visible("m");
+    let (rows, line) = match (&request.focus, request.direction) {
+        (NodeId::Media(_), _) | (NodeId::Entity(_), Direction::Incoming) => return None,
+        (NodeId::Entity(_), Direction::Outgoing) => (
+            "MATCH (v:AGRClaimValue {key: $focus}) WHERE v.kind IN ['theme', 'activity', 'thing']
+             MATCH (p:AGRConceptLabel {label: v.label}) WHERE p.concept IN $placeable
+             RETURN 'entity' AS from_type, $focus AS from_id, 'concept' AS namespace, p.concept AS neighbor
+             UNION ALL
+             MATCH (v:AGRClaimValue {key: $focus}) WHERE v.kind = 'people' AND v.label = 'people'
+             RETURN 'entity' AS from_type, $focus AS from_id, 'concept' AS namespace, 'people' AS neighbor"
+                .to_owned(),
+            None,
+        ),
+        (NodeId::Concept(_), Direction::Outgoing) => (
+            "WITH $broader AS broader WHERE broader IS NOT NULL
+             RETURN 'concept' AS from_type, $focus AS from_id, 'concept' AS namespace, broader AS neighbor"
+                .to_owned(),
+            None,
+        ),
+        (NodeId::Concept(_), Direction::Incoming) => {
+            let items = if scan {
+                format!(
+                    "MATCH (m:AGRMedia) WHERE m.id > $after_media AND {shown} AND EXISTS {{
+                         MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+                         WHERE {} }}",
+                    held()
+                )
+            } else {
+                format!(
+                    "CALL () {{
+                         MATCH (p:AGRConceptLabel) WHERE p.concept IN $concepts RETURN p.label AS label
+                         UNION
+                         WITH 'people' AS label WHERE $people RETURN label
+                     }}
+                     MATCH (v:AGRClaimValue {{label: label}})<-[:AGR_CLAIM_VALUE]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                     WHERE m.id > $after_media AND {shown} AND {}",
+                    held()
+                )
+            };
+            (
+                format!(
+                    "UNWIND $narrower AS child WITH child WHERE EXISTS {{
+                         MATCH (p:AGRConceptLabel) WHERE p.concept IN child.within
+                         MATCH (v:AGRClaimValue {{label: p.label}})<-[:AGR_CLAIM_VALUE]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_OF]->(m:AGRMedia)
+                         WHERE {FINDING} AND {shown} }}
+                     RETURN 'concept' AS from_type, child.id AS from_id, 'concept' AS namespace, child.id AS neighbor
+                     UNION ALL
+                     {items} WITH DISTINCT m.id AS id ORDER BY id LIMIT $limit
+                     RETURN 'media' AS from_type, id AS from_id, 'media' AS namespace, id AS neighbor"
+                ),
+                Some(line("neighbor")),
+            )
+        }
+    };
+    if existence {
+        return Some(format!(
+            "CALL () {{ {rows} }} RETURN 1 AS result LIMIT $limit"
+        ));
+    }
+    let to = match request.direction {
+        Direction::Outgoing => "neighbor",
+        Direction::Incoming => "$focus",
+    };
+    let line = line.map_or_else(
+        || "WITH *, null AS label".to_owned(),
+        |line| format!("OPTIONAL CALL (neighbor) {{ {line} }}"),
+    );
+    Some(format!(
+        "CALL () {{ {rows} }}
+         WITH from_type, from_id, namespace, neighbor, neighbor AS key, '' AS other_key
+         {PAGE}
+         {line}
+         RETURN {{namespace: namespace, neighbor: neighbor, key: key, other_key: other_key,
+             from_type: from_type, from_id: from_id, to_type: 'concept', to_id: {to}, label: label}} AS result
+         ORDER BY namespace, neighbor"
+    ))
+}
+
+/// `scan` reads the items of a concept in order, rather than from its labels.
+fn statement(request: &Request, existence: bool, scan: bool) -> Option<String> {
     match request.kind {
         RelationKind::Similarity => None,
+        RelationKind::Concept => concept_statement(request, existence, scan),
         RelationKind::Claim => {
             let (pattern, direction_filter, namespace, neighbor, category) = match (&request.focus, request.direction) {
                 (NodeId::Media(_), Direction::Outgoing) => (
@@ -508,7 +671,7 @@ fn statement(request: &Request, existence: bool) -> Option<String> {
                 (NodeId::Entity(_), Direction::Incoming) => (
                     "MATCH (v:AGRClaimValue {key: $focus})<-[:AGR_CLAIM_VALUE]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_OF]->(m:AGRMedia)",
                     "", "CASE WHEN subject IS NULL THEN 'media' ELSE 'entity' END", "coalesce(subject.key, m.id)", "subject.kind"),
-                (NodeId::Media(_), Direction::Incoming) => return None,
+                (NodeId::Media(_), Direction::Incoming) | (NodeId::Concept(_), _) => return None,
             };
             let shown = visible("m");
             let base = format!("{pattern}
@@ -596,6 +759,15 @@ fn read_relationship(
                 seen_ms: value["seen_ms"].as_i64(),
             },
         ),
+        RelationKind::Concept => (
+            RelationId::Concept {
+                from: node_id(&value["from_type"], &value["from_id"])?,
+                concept: string(&value["to_id"])?,
+            },
+            RelationDetails::Concept {
+                label: optional_string(&value["label"]),
+            },
+        ),
     };
     Ok((
         Relationship {
@@ -613,6 +785,7 @@ fn node_id(namespace: &Value, id: &Value) -> Result<NodeId, Failure> {
     match namespace.as_str() {
         Some("media") => Ok(NodeId::Media(id)),
         Some("entity") => Ok(NodeId::Entity(id)),
+        Some("concept") => Ok(NodeId::Concept(id)),
         _ => Err(Failure::Protocol),
     }
 }

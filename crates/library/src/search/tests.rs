@@ -162,6 +162,71 @@ fn disposable_neo4j_searches_current_library() {
 }
 
 #[test]
+#[ignore = "requires a fresh disposable Neo4j instance"]
+fn disposable_neo4j_searches_by_concept() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    fixture.query(
+        "CREATE (:AGRAccount {id:'a', address:'a@example.invalid'}), (:AGRAccount {id:'b', address:'b@example.invalid'})
+         WITH 1 AS seed UNWIND range(0, 59) AS i
+         WITH i, CASE WHEN i < 50 THEN right('0' + toString(i), 2) ELSE 'x' + toString(i) END AS id
+         CREATE (m:AGRMedia {id:id, filename:id, kind:'photo', capture_ms:100 - i, historical:i = 59,
+             owner_title:CASE i WHEN 49 THEN 'A plant' WHEN 48 THEN 'Red wall' ELSE 'Untitled' END})
+         CREATE (:AGRCopy {key:id + ':a', account_id:CASE i WHEN 1 THEN 'b' ELSE 'a' END, media_id:id, historical:i = 59})
+             -[:AGR_COPY_OF]->(m)
+         WITH m, i, CASE WHEN i < 50 OR i = 59 THEN ['depicts', 'thing', 'Oak'] WHEN i = 50 THEN ['taken_during', 'event', 'oak']
+             WHEN i = 51 THEN ['depicts', 'people', 'people'] WHEN i = 52 THEN ['depicts', 'people', 'Mina']
+             ELSE ['depicts', 'thing', 'sky'] END AS f
+         CREATE (c:AGRClaim {id:m.id, media_id:m.id, predicate:f[0], origin:'ai', effective:true, rejected:i = 47})
+             -[:AGR_CLAIM_OF]->(m)
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:m.id, kind:f[1], text:f[2]})",
+    );
+    fixture.query("CREATE (:AGRConceptLabel {label:'oak', concept:'tree', origin:'ai'})");
+    fixture.label_values();
+    let db = fixture.browse(5);
+    // The title comes first, then what only the concept finds.
+    let expected: Vec<_> = std::iter::once(49)
+        .chain((0..47).chain([48]))
+        .map(|i| format!("{i:02}"))
+        .collect();
+    for word in ["plant", "Plants", "식물"] {
+        let mut found = vec![];
+        let mut cursor = None;
+        loop {
+            let page = read(&db, word, None, cursor.as_ref()).unwrap();
+            found.extend(ids(&page).into_iter().map(str::to_owned));
+            cursor = page.next;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        // “식물” isn't in the title.
+        let mut found_all = found.clone();
+        found_all.sort();
+        let mut all = expected.clone();
+        all.sort();
+        assert_eq!(found_all, all, "{word}");
+        assert!(word == "식물" || found == expected, "{word}: {found:?}");
+    }
+    let found = |input: &str, account: Option<&str>| {
+        let page = read(&db, input, account, None).unwrap();
+        ids(&page).join(" ")
+    };
+    assert_eq!(found("red plant", None), "48");
+    assert_eq!(found("plant tree", Some("b")), "01");
+    assert_eq!(found("flower", None), "");
+    assert_eq!(found("people", None), "x51");
+    assert_eq!(found("사람", None), "x51");
+    let mut shown = fixture.browse(5);
+    shown.historical = true;
+    let last = read(&shown, "red plant", None, None).unwrap();
+    assert_eq!(ids(&last), ["48"]);
+    let first = read(&shown, "plant", None, None).unwrap();
+    let rest = read(&shown, "plant", None, first.next.as_ref()).unwrap();
+    assert_eq!(ids(&rest).last(), Some(&"x59"));
+}
+
+#[test]
 #[ignore = "requires a disposable Neo4j instance and 100,000 synthetic items"]
 fn disposable_neo4j_measures_photo_search() {
     let fixture = FixtureLibrary::new();
@@ -176,12 +241,25 @@ fn disposable_neo4j_measures_photo_search() {
              CREATE (:AGRGeneratedText {{id:m.current_title_id, text:
                 CASE WHEN i % 4999=0 THEN 'Wuliangye' ELSE 'Tea by the coast' END}}),
                 (:AGRGeneratedText {{id:m.current_description_id, text:'A bowl beside a window looking onto a street'}}),
-                (:AGRCopy {{key:m.id+':a', account_id:'a', media_id:m.id}})-[:AGR_COPY_OF]->(m)",
+                (:AGRCopy {{key:m.id+':a', account_id:'a', media_id:m.id}})-[:AGR_COPY_OF]->(m)
+             WITH m, i, 'thing ' + toString(i % 20000) AS label
+             CREATE (c:AGRClaim {{id:m.id, media_id:m.id, predicate:'depicts', origin:'ai', effective:true}})-[:AGR_CLAIM_OF]->(m)
+             CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {{key:m.id, kind:'thing', text:label, label:label}})
+             MERGE (p:AGRConceptLabel {{label:label}})
+             ON CREATE SET p.origin = 'ai', p.concept = CASE WHEN i % 2000 = 0 THEN 'art' WHEN i % 2 = 0 THEN 'tree' ELSE 'bird' END",
             first + 4999,
         ));
     }
     let db = fixture.browse(1);
-    for input in ["Wuliangye", "Tea", "absentword", "tea street"] {
+    for input in [
+        "Wuliangye",
+        "Tea",
+        "absentword",
+        "tea street",
+        "plant",
+        "art",
+        "tea bird",
+    ] {
         for attempt in 0..4 {
             let start = Instant::now();
             let first = read(&db, input, None, None).unwrap();
@@ -197,9 +275,12 @@ fn disposable_neo4j_measures_photo_search() {
         }
     }
     let plan = fixture.with_store(|store| {
-        store.profile_fixture(&statement(), json!({
-            "terms": [pattern(false, &["tea".into()])], "account": null, "after": null, "limit": PAGE_SIZE + 1,
-        }))
+        let mut params = db.terms(&Query::parse("tea").unwrap()).unwrap();
+        params["account"] = json!(null);
+        params["after"] = json!(null);
+        params["limit"] = json!(PAGE_SIZE + 1);
+        params["historical"] = json!(false);
+        store.profile_fixture(&statement(), params)
     });
     fn bounded(plan: &serde_json::Value) -> bool {
         let capped = plan["operatorType"]

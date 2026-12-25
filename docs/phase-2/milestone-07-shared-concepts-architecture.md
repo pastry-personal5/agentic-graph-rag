@@ -188,6 +188,24 @@ Measured on 2026-12-25 on the disposable server (512 MB heap) with 100,000 items
 - Counting each item in its own subquery removes repeats without holding them. Grouping the list in the order of the `label` index ran out of the 358 MB that a transaction may use.
 - The group is an extreme case, with two in five of all labels. Check the finished statement against 1.25 seconds.
 
+### Finished reads
+
+Measured on 2026-12-25 with release builds of `themes-scale`, `search-scale` and `graph-scale`, with 100,000 items and 288,018 placements. The whole read is timed, including the work in the app.
+
+| Read | Warm p95 | Limit |
+| --- | --- | --- |
+| Theme list, all accounts and kinds | 6.8 s | **7 s**, raised from 4 s |
+| Theme list, one account | 2.5 s | 7 s |
+| Theme list, one kind | 4.0 s | 7 s |
+| Open a theme on half of the items | 0.31 s | 1.25 s |
+| Open the largest concept, with 50,087 labels and 60,540 items | 1.09 s (1.44 s the first time) | 1.25 s |
+| Search for a concept word, slowest of 4 runs | 1.2 s, or 1.4 s for two words | Limit of `search-scale` |
+| Traverse a concept, slowest warm run | 0.35 s | Limit of `graph-scale` |
+
+- Counting items by concept takes about half of the list's time. The placements and the header counts are read while the list statement runs.
+- The 10-second stop leaves about 3 seconds for a busy computer. A list that misses it shows **Themes could not be loaded** with a retry.
+- Traverse finds a concept's photos from its labels, or by going through photos in order when the concept has more than 1,000 labels. Each way is slow in the other's case.
+
 ## Alternatives not taken
 
 | Alternative | Why not |

@@ -361,6 +361,7 @@ impl ffi::GraphController {
             categories: keys("categories"),
             hide_next: value["next"].as_bool().unwrap_or(false),
             hide_similarity: value["similarity"].as_bool().unwrap_or(false),
+            hide_concepts: value["concepts"].as_bool().unwrap_or(false),
         }
         .normalized();
         if filters == self.filters {

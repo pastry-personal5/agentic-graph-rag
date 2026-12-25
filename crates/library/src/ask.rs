@@ -739,6 +739,23 @@ mod tests {
             db.ask_page(&plan, &all, None).unwrap().value.coverage.total,
             16
         );
+        // Placements change neither what Ask finds nor what it cites.
+        let before = format!("{first:?}{tail:?}");
+        fixture.query("CREATE (:AGRConceptLabel {label:'kayak', concept:'boat', origin:'ai'})");
+        fixture.label_values();
+        let first = db.ask_page(&plan, &scope, None).unwrap().value;
+        let after = &first.rows.last().unwrap().id;
+        let tail = db.ask_page(&plan, &scope, Some(after)).unwrap().value;
+        assert_eq!(format!("{first:?}{tail:?}"), before);
+        let boats = Plan::parse(r#"{"operation":"count","claims":[{"predicate":"depicts","kind":"thing","value":"boat"}]}"#).unwrap();
+        assert_eq!(
+            db.ask_page(&boats, &scope, None)
+                .unwrap()
+                .value
+                .coverage
+                .total,
+            0
+        );
         let mut latest = plan.clone();
         latest.operation = Operation::Latest;
         let most_recent = db.ask_page(&latest, &scope, None).unwrap().value;

@@ -12,6 +12,8 @@ pub const MAX_RELATIONSHIPS: usize = 120;
 pub enum NodeId {
     Media(String),
     Entity(String),
+    /// A listed concept, by its ID.
+    Concept(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +47,7 @@ pub struct EntityNode {
 pub enum Node {
     Media(MediaNode),
     Entity(EntityNode),
+    Concept(&'static crate::concepts::Concept),
 }
 
 impl Node {
@@ -52,6 +55,7 @@ impl Node {
         match self {
             Self::Media(media) => NodeId::Media(media.position.id.clone()),
             Self::Entity(entity) => NodeId::Entity(entity.key.clone()),
+            Self::Concept(concept) => NodeId::Concept(concept.id.into()),
         }
     }
 }
@@ -61,6 +65,8 @@ pub enum RelationKind {
     Claim,
     ObservedNext,
     Similarity,
+    /// From something to a concept that includes it.
+    Concept,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -81,6 +87,10 @@ pub enum RelationId {
         account: String,
         from_source: String,
         to_source: String,
+    },
+    Concept {
+        from: NodeId,
+        concept: String,
     },
 }
 
@@ -104,6 +114,11 @@ pub enum RelationDetails {
         job: Option<String>,
         step: Option<u64>,
         seen_ms: Option<i64>,
+    },
+    Concept {
+        /// For a photo or video, the label that puts it here. If several do,
+        /// this is the first.
+        label: Option<String>,
     },
 }
 
@@ -131,6 +146,7 @@ pub struct Filters {
     pub categories: BTreeSet<String>,
     pub hide_next: bool,
     pub hide_similarity: bool,
+    pub hide_concepts: bool,
 }
 
 impl Filters {
@@ -139,6 +155,7 @@ impl Filters {
             && self.categories.is_empty()
             && !self.hide_next
             && !self.hide_similarity
+            && !self.hide_concepts
     }
 
     pub fn normalized(mut self) -> Self {
@@ -158,12 +175,14 @@ impl Filters {
 
 pub type Group = (RelationKind, Direction);
 
-pub const GROUPS: [Group; 5] = [
+pub const GROUPS: [Group; 7] = [
     (RelationKind::ObservedNext, Direction::Incoming),
     (RelationKind::ObservedNext, Direction::Outgoing),
     (RelationKind::Claim, Direction::Incoming),
     (RelationKind::Claim, Direction::Outgoing),
     (RelationKind::Similarity, Direction::Outgoing),
+    (RelationKind::Concept, Direction::Outgoing),
+    (RelationKind::Concept, Direction::Incoming),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

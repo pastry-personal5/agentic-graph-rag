@@ -44,7 +44,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 83] = [
+const DEFINITIONS: [Definition; 84] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -217,6 +217,7 @@ const DEFINITIONS: [Definition; 83] = [
     // Version 19 finds values by label, and saves the concept of each label.
     index("agr_claim_value_label", "AGRClaimValue", &["label"]),
     unique("agr_concept_label", "AGRConceptLabel", &["label"]),
+    index("agr_concept_label_concept", "AGRConceptLabel", &["concept"]),
     unique(
         "agr_concept_work_label",
         "AGRConceptWork",

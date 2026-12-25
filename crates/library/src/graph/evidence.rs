@@ -95,8 +95,11 @@ impl Browse {
                 revision,
             }));
         }
+        if let RelationId::Concept { from, concept } = id {
+            return self.concept_evidence(id, from, concept, (group, cursor, revision));
+        }
         let (kind, rows) = match id {
-            RelationId::Similarity { .. } => unreachable!(),
+            RelationId::Similarity { .. } | RelationId::Concept { .. } => unreachable!(),
             RelationId::Claim(id) => (
                 RelationKind::Claim,
                 self.query(
@@ -188,6 +191,75 @@ impl Browse {
                 revision,
                 after,
             }),
+            revision,
+        }))
+    }
+
+    /// A line from a photo or video has the evidence of its finding. The others
+    /// come from a placement, which has none.
+    fn concept_evidence(
+        &self,
+        id: &RelationId,
+        from: &NodeId,
+        concept: &str,
+        (group, cursor, revision): (EvidenceGroup, Option<&EvidenceCursor>, u64),
+    ) -> Result<Option<EvidencePage>, Failure> {
+        let to = NodeId::Concept(concept.into());
+        let relationship = |label| Relationship {
+            id: id.clone(),
+            from: from.clone(),
+            to: to.clone(),
+            details: RelationDetails::Concept { label },
+        };
+        let endpoints = self.graph_nodes(&BTreeSet::from([from.clone(), to.clone()]))?;
+        if endpoints.len() < 2 {
+            return Ok(None);
+        }
+        let endpoints: Vec<_> = endpoints.into_values().collect();
+        if let NodeId::Media(media) = from {
+            let mut params = concept_parameters(concept);
+            params["media"] = json!(media);
+            let rows = self.query(
+                &format!(
+                    "CALL () {{ {} }} RETURN [label, claim] AS result",
+                    line("$media")
+                ),
+                params,
+            )?;
+            let Some(row) = rows.first() else {
+                return Ok(None);
+            };
+            let claim = RelationId::Claim(string(&row[0][1])?);
+            let page = self.read_graph_evidence(&claim, group, cursor, revision)?;
+            return Ok(page.map(|page| EvidencePage {
+                relationship: relationship(optional_string(&row[0][0])),
+                endpoints,
+                next: page.next.map(|next| EvidenceCursor {
+                    relation: id.clone(),
+                    ..next
+                }),
+                ..page
+            }));
+        }
+        let request = Request {
+            focus: from.clone(),
+            kind: RelationKind::Concept,
+            direction: Direction::Outgoing,
+            size: 1,
+            filters: Filters::default(),
+            root: None,
+        };
+        let lines = self.graph_relationships(&request, None)?;
+        if !lines.iter().any(|(line, _)| line.id == *id) {
+            return Ok(None);
+        }
+        Ok(Some(EvidencePage {
+            relationship: relationship(None),
+            endpoints,
+            claim: None,
+            items: EvidenceItems::Citations(vec![]),
+            web: vec![],
+            next: None,
             revision,
         }))
     }
