@@ -120,14 +120,16 @@ fn node_limit_keeps_partial_page_and_accepts_an_edge_between_held_nodes() {
             revision: 1,
         },
     )]);
-    branches.consume(&root, &mut scene);
+    let lines = branches.take();
+    branches.place(&root, &mut scene, lines);
     assert!(scene.edges.contains_key(&holds.id));
     assert!(!scene.edges.contains_key(&blocked.id));
     assert!(branches.paused);
     assert!(branches.has_more());
     assert!(branches.fetch().is_empty());
     scene.collapse(&entity(1).id());
-    branches.consume(&root, &mut scene);
+    let lines = branches.take();
+    branches.place(&root, &mut scene, lines);
     assert!(scene.edges.contains_key(&blocked.id));
     assert!(!branches.paused);
     assert_eq!(branches.fetch(), [(GROUP, cursor.clone())]);
@@ -341,4 +343,266 @@ fn similarity_pair_shares_expansion_ownership_with_distinct_parallel_edges() {
     scene.collapse(&to);
     assert!(scene.edges.is_empty());
     assert_eq!(scene.nodes.len(), 1);
+}
+
+/// Root 0 with neighbors 1 to 4. Nodes 1, 2 and 3 are open with 16 neighbors
+/// each: 10 to 25, 30 to 45 and 50 to 65.
+fn busy_scene() -> Scene {
+    let mut scene = root_scene();
+    for (owner, first, count) in [(0, 1, 4), (1, 10, 16), (2, 30, 16), (3, 50, 16)] {
+        for id in first..first + count {
+            assert!(scene.insert(&entity(owner).id(), &relation(id, owner, id), &[entity(id)]));
+        }
+    }
+    scene
+}
+
+fn ids<const N: usize>(ids: [usize; N]) -> Vec<NodeId> {
+    ids.into_iter().map(|id| entity(id).id()).collect()
+}
+
+fn lines(from: usize, neighbors: std::ops::Range<usize>) -> Vec<Relationship> {
+    neighbors.map(|id| relation(id, from, id)).collect()
+}
+
+fn make_room(
+    scene: &mut Scene,
+    needed: &[Relationship],
+    open: Vec<NodeId>,
+    keep: Vec<NodeId>,
+) -> Vec<NodeId> {
+    let needed: Vec<_> = needed.iter().collect();
+    scene.make_room(&needed, &open, &keep, &Filters::default())
+}
+
+#[test]
+fn make_room_closes_nothing_when_the_new_nodes_fit() {
+    let mut scene = busy_scene();
+    let before = scene.nodes.len();
+    let closed = make_room(&mut scene, &lines(4, 100..107), ids([0, 2, 1, 3]), ids([4]));
+    assert!(closed.is_empty());
+    assert_eq!(scene.nodes.len(), before);
+}
+
+#[test]
+fn make_room_closes_the_least_recently_used_first_and_stops_once_it_fits() {
+    let mut scene = busy_scene();
+    let closed = make_room(&mut scene, &lines(4, 100..112), ids([0, 2, 1, 3]), ids([4]));
+    assert_eq!(closed, ids([2]));
+    assert!(scene.nodes.contains_key(&entity(2).id()));
+    assert!(!scene.nodes.contains_key(&entity(30).id()));
+    assert!(scene.nodes.contains_key(&entity(10).id()));
+    assert!(!scene.has_expansion(&entity(2).id()));
+
+    let mut scene = busy_scene();
+    let closed = make_room(&mut scene, &lines(4, 100..130), ids([0, 2, 1, 3]), ids([4]));
+    assert_eq!(closed, ids([2, 1]));
+}
+
+#[test]
+fn make_room_keeps_paths_shared_nodes_and_moved_nodes() {
+    let mut scene = busy_scene();
+    let shared = relation(200, 3, 31);
+    assert!(scene.insert(&entity(3).id(), &shared, &[]));
+    // Node 33 is open too, and only node 2 leads to it.
+    assert!(scene.insert(&entity(33).id(), &relation(201, 33, 70), &[entity(70)]));
+    scene.moved.insert(entity(30).id());
+    let closed = make_room(
+        &mut scene,
+        &lines(4, 100..112),
+        ids([0, 1, 2, 3, 33]),
+        ids([10, 4]),
+    );
+    assert_eq!(closed, ids([2]));
+    for kept in [10, 30, 31, 33, 70] {
+        assert!(scene.nodes.contains_key(&entity(kept).id()), "node {kept}");
+    }
+    assert!(!scene.nodes.contains_key(&entity(32).id()));
+
+    // Too much for any graph: only the root and the way to the selection stay open.
+    let closed = make_room(
+        &mut scene,
+        &lines(4, 100..190),
+        ids([0, 1, 3, 33]),
+        ids([10, 4]),
+    );
+    assert_eq!(closed, ids([3, 33]));
+    for kept in [1, 10, 11, 30] {
+        assert!(scene.nodes.contains_key(&entity(kept).id()), "node {kept}");
+    }
+    for gone in [31, 33, 50, 70] {
+        assert!(!scene.nodes.contains_key(&entity(gone).id()), "node {gone}");
+    }
+}
+
+#[test]
+fn make_room_keeps_the_path_that_the_filters_show() {
+    let mut scene = root_scene();
+    for (id, owner, to) in [(1, 0, 1), (2, 0, 2), (3, 1, 6), (4, 2, 6)] {
+        assert!(scene.insert(&entity(owner).id(), &relation(id, owner, to), &[entity(to)]));
+    }
+    let mut filters = Filters::default();
+    filters.categories.insert("event".into());
+    let needed = lines(6, 100..160);
+    let closed = scene.make_room(
+        &needed.iter().collect::<Vec<_>>(),
+        &ids([0, 2, 1]),
+        &ids([6]),
+        &filters,
+    );
+    assert_eq!(closed, ids([1]));
+    assert!(scene.visible(&filters).0.contains(&entity(6).id()));
+}
+
+#[test]
+fn make_room_counts_relationships() {
+    let mut scene = root_scene();
+    assert!(scene.insert(&entity(0).id(), &relation(0, 0, 1), &[entity(1)]));
+    for id in 1..111 {
+        assert!(scene.insert(&entity(1).id(), &relation(id, 1, 2), &[entity(2)]));
+    }
+    let needed: Vec<_> = (300..312).map(|id| relation(id, 0, 1)).collect();
+    let closed = make_room(&mut scene, &needed, ids([0, 1]), ids([0]));
+    assert_eq!(closed, ids([1]));
+}
+
+fn page(from: usize, neighbors: std::ops::Range<usize>) -> Vec<(Group, Page)> {
+    vec![(
+        GROUP,
+        Page {
+            similarity: None,
+            focus: Some(entity(from)),
+            neighbors: neighbors.clone().map(entity).collect(),
+            relationships: lines(from, neighbors),
+            next: None,
+            revision: 1,
+        },
+    )]
+}
+
+/// A graph where expanding node 4 closed node 2.
+fn crowded() -> (GraphControllerRust, Focus) {
+    let mut state = GraphControllerRust::default();
+    state.mode = 1;
+    state.focus.scene = busy_scene();
+    state.focus.selected = Some(entity(4).id());
+    state.focus.used = ids([0, 2, 1, 3]);
+    for id in [0, 1, 2, 3] {
+        state
+            .focus
+            .expansions
+            .insert(entity(id).id(), Expansion::default());
+    }
+    state.arrange();
+    let before = state.focus.clone();
+    state.apply_expansion(&entity(4).id(), page(4, 100..112));
+    (state, before)
+}
+
+#[test]
+fn an_expansion_closes_an_earlier_one_and_undo_restores_the_graph() {
+    let (mut state, before) = crowded();
+    assert_eq!(state.undo.as_ref().map(|undo| undo.closed), Some(1));
+    assert!(state.focus.scene.nodes.contains_key(&entity(111).id()));
+    assert!(!state.focus.expansions.contains_key(&entity(2).id()));
+    assert_eq!(state.focus.used, ids([0, 1, 3, 4]));
+
+    state.undo_expansion();
+    assert!(state.undo.is_none());
+    assert_eq!(state.focus.scene.positions, before.scene.positions);
+    assert_eq!(state.focus.scene.edges, before.scene.edges);
+    assert_eq!(state.focus.scene.owners, before.scene.owners);
+    assert!(state.focus.expansions.contains_key(&entity(2).id()));
+    assert!(!state.focus.expansions.contains_key(&entity(4).id()));
+    assert_eq!(state.focus.used, before.used);
+}
+
+#[test]
+fn undo_keeps_a_later_selection_and_drops_running_expansions() {
+    let (mut state, _) = crowded();
+    state.focus.selected = Some(entity(10).id());
+    state.pending.insert(
+        Lane::Expand(entity(4).id()),
+        Pending {
+            generation: 1,
+            action: Action::Coverage,
+            failed: false,
+        },
+    );
+    state.undo_expansion();
+    assert_eq!(state.focus.selected, Some(entity(10).id()));
+    assert!(state.pending.is_empty());
+
+    let (mut state, _) = crowded();
+    state.focus.selected = Some(entity(100).id());
+    state.undo_expansion();
+    assert_eq!(state.focus.selected, Some(entity(4).id()));
+}
+
+#[test]
+fn undo_disappears_after_the_next_change() {
+    type Change = fn(&mut GraphControllerRust);
+    let changes: [(&str, Change); 6] = [
+        ("expand", |state| {
+            state.apply_expansion(&entity(4).id(), vec![])
+        }),
+        ("collapse", |state| state.collapse_node(&entity(3).id())),
+        ("move", |state| state.put_node(entity(3).id(), [9.0, 9.0])),
+        ("rearrange", |state| state.rearrange_nodes()),
+        ("refresh", |state| state.forget_graph()),
+        ("back", |state| {
+            state.restore_previous();
+        }),
+    ];
+    for (name, change) in changes {
+        let (mut state, _) = crowded();
+        let previous = Focus {
+            scene: root_scene(),
+            ..Focus::default()
+        };
+        state.history.push(Snapshot {
+            focus: previous,
+            rows: Rows::default(),
+            evidence: BTreeMap::new(),
+            filters: Filters::default(),
+            evidence_missing: false,
+        });
+        assert!(state.undo.is_some());
+        change(&mut state);
+        assert!(state.undo.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn back_still_works_after_undo() {
+    let (mut state, _) = crowded();
+    let previous = Focus {
+        scene: root_scene(),
+        selected: Some(entity(0).id()),
+        ..Focus::default()
+    };
+    state.history.push(Snapshot {
+        focus: previous,
+        rows: Rows::default(),
+        evidence: BTreeMap::new(),
+        filters: Filters::default(),
+        evidence_missing: false,
+    });
+    state.undo_expansion();
+    assert_eq!(state.history.len(), 1);
+    assert!(state.restore_previous());
+    assert_eq!(state.focus.scene.nodes.len(), 1);
+    assert_eq!(state.focus.selected, Some(entity(0).id()));
+}
+
+#[test]
+fn rearrange_forgets_which_nodes_were_moved() {
+    let mut state = GraphControllerRust::default();
+    state.mode = 1;
+    state.focus.scene = busy_scene();
+    state.arrange();
+    state.put_node(entity(30).id(), [900.0, 900.0]);
+    assert_eq!(state.focus.scene.moved, [entity(30).id()].into());
+    state.rearrange_nodes();
+    assert!(state.focus.scene.moved.is_empty());
 }

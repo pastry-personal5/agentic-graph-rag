@@ -70,7 +70,7 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 text: root.relation ? (root.relation.kind === "similarity"
                     ? qsTr("%1 ↔ %2 ↔ %3") : qsTr("%1 → %2 → %3")).arg(GraphLabels.title(root.header.from))
-                    .arg(GraphLabels.relation(root.relation.kind)).arg(GraphLabels.title(root.header.to)) : ""
+                    .arg(GraphLabels.line(root.relation)).arg(GraphLabels.title(root.header.to)) : ""
                 font.weight: Font.DemiBold
                 Accessible.role: Accessible.Heading
             }

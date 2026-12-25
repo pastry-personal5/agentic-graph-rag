@@ -90,6 +90,8 @@ Item {
     }
 
     ShellButton {
+        objectName: "graphEdgeLabel-" + root.line.key
+        readonly property string caption: root.line.kind === "next" ? qsTr("Next") : GraphLabels.line(root.line)
         x: root.route.mx - width / 2
         y: root.route.my - height / 2
         scale: 1 / root.zoom
@@ -97,7 +99,8 @@ Item {
         z: root.selected ? 1 : 0
         compact: true
         highlighted: root.selected
-        text: root.line.kind === "next" ? qsTr("Next") : GraphLabels.relation(root.line.kind)
+        text: caption.length > 24 ? caption.slice(0, 23) + "…" : caption
+        Accessible.name: caption
         onClicked: root.chosen()
     }
 }

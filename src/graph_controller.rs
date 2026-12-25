@@ -79,6 +79,10 @@ mod ffi {
         #[qinvokable]
         fn rearrange(self: Pin<&mut GraphController>);
 
+        /// Reopen the expansions that the last one closed.
+        #[qinvokable]
+        fn undo(self: Pin<&mut GraphController>);
+
         #[qinvokable]
         #[cxx_name = "moveNode"]
         fn move_node(self: Pin<&mut GraphController>, node: &QString, x: f64, y: f64);
@@ -157,9 +161,32 @@ struct Focus {
     selected_edge: Option<Relationship>,
     presentation: String,
     account: String,
+    /// Nodes with an expansion in the scene, the least recently used first.
+    used: Vec<NodeId>,
 }
 
 impl Focus {
+    fn choose(&mut self, node: NodeId) {
+        if self.used.contains(&node) {
+            self.touch(&node);
+        }
+        self.selected = Some(node);
+        // The earlier selection no longer keeps its expansions open.
+        self.unpause();
+    }
+
+    /// Make this the most recently used expansion.
+    fn touch(&mut self, node: &NodeId) {
+        self.used.retain(|id| id != node);
+        self.used.push(node.clone());
+    }
+
+    fn unpause(&mut self) {
+        for expansion in self.expansions.values_mut() {
+            expansion.paused = false;
+        }
+    }
+
     fn change_expansion_filters(&mut self, filters: &Filters) {
         if &self.expansion_filters == filters {
             return;
@@ -200,6 +227,12 @@ struct Evidence {
     next: Option<EvidenceCursor>,
 }
 
+/// The graph from before an expansion that closed others.
+struct Undo {
+    focus: Focus,
+    closed: usize,
+}
+
 struct Snapshot {
     focus: Focus,
     rows: Rows,
@@ -217,6 +250,7 @@ pub struct GraphControllerRust {
     revision: Option<u64>,
     generation: u64,
     history: Vec<Snapshot>,
+    undo: Option<Undo>,
     focus: Focus,
     target: Option<NodeId>,
     target_account: String,
@@ -369,6 +403,7 @@ impl ffi::GraphController {
         }
         {
             let mut state = self.as_mut().rust_mut();
+            state.undo = None;
             state.filters = filters.clone();
             state.pending.retain(|lane, _| *lane == Lane::Coverage);
             state.focus.change_expansion_filters(&filters);
@@ -410,7 +445,7 @@ impl ffi::GraphController {
         }
         {
             let mut state = self.as_mut().rust_mut();
-            state.focus.selected = Some(node);
+            state.focus.choose(node);
             state.focus.selected_edge = None;
             state.clear_evidence();
         }
@@ -439,7 +474,7 @@ impl ffi::GraphController {
         {
             let mut state = self.as_mut().rust_mut();
             if change {
-                state.focus.selected = Some(edge.from.clone());
+                state.focus.choose(edge.from.clone());
             }
             state.focus.selected_edge = Some(edge);
         }
@@ -492,30 +527,7 @@ impl ffi::GraphController {
         let Some(node) = self.rust().visible_node(&node.to_string()) else {
             return;
         };
-        {
-            let mut state = self.as_mut().rust_mut();
-            state.focus.scene.collapse(&node);
-            state.focus.expansions.remove(&node);
-            state.focus.saved_expansions.clear();
-            for expansion in state.focus.expansions.values_mut() {
-                expansion.paused = false;
-            }
-            let retained = state
-                .focus
-                .scene
-                .nodes
-                .keys()
-                .cloned()
-                .collect::<std::collections::BTreeSet<_>>();
-            state
-                .focus
-                .expansions
-                .retain(|key, _| retained.contains(key));
-            state.pending.retain(
-                |lane, _| !matches!(lane, Lane::Expand(id) if id == &node || !retained.contains(id)),
-            );
-            state.reconcile();
-        }
+        self.as_mut().rust_mut().collapse_node(&node);
         if self.focus.selected != self.list_node {
             self.as_mut().read_list();
         }
@@ -548,21 +560,7 @@ impl ffi::GraphController {
         }
         let reuse;
         {
-            let mut state = self.as_mut().rust_mut();
-            let snapshot = state.history.pop().expect("nonempty history");
-            state.focus = snapshot.focus;
-            reuse = snapshot.filters == state.filters;
-            state.rows = snapshot.rows;
-            state.evidence = snapshot.evidence;
-            state.evidence_missing = snapshot.evidence_missing;
-            state.list_node = state.focus.selected.clone();
-            state.target = state.focus.scene.root.clone();
-            state.target_account = state.focus.account.clone();
-            state.pending.retain(|lane, _| *lane == Lane::Coverage);
-            state.missing = false;
-            state.presentation_epoch += 1;
-            state.reconcile();
-            state.arrange();
+            reuse = self.as_mut().rust_mut().restore_previous();
         }
         if !reuse || self.rows.availability.is_none() || self.focus.selected != self.list_node {
             self.as_mut().read_list();
@@ -577,14 +575,31 @@ impl ffi::GraphController {
         self.publish();
     }
 
+    fn undo(mut self: Pin<&mut Self>) {
+        if self.undo.is_none() {
+            return;
+        }
+        let edge = self
+            .focus
+            .selected_edge
+            .as_ref()
+            .map(|edge| edge.id.clone());
+        self.as_mut().rust_mut().undo_expansion();
+        if self.focus.selected != self.list_node {
+            self.as_mut().read_list();
+        }
+        if self.focus.selected_edge.as_ref().map(|edge| &edge.id) != edge.as_ref() {
+            self.as_mut().read_selected_evidence();
+        }
+        self.publish();
+    }
+
     fn rearrange(mut self: Pin<&mut Self>) {
         if self.mode != 1 {
             return;
         }
         {
-            let mut state = self.as_mut().rust_mut();
-            state.focus.scene.positions[1].clear();
-            state.arrange();
+            self.as_mut().rust_mut().rearrange_nodes();
         }
         self.publish();
     }
@@ -594,7 +609,7 @@ impl ffi::GraphController {
             return;
         }
         if let Some(node) = self.rust().visible_node(&node.to_string()) {
-            self.as_mut().rust_mut().focus.scene.positions[1].insert(node, [x, y]);
+            self.as_mut().rust_mut().put_node(node, [x, y]);
             self.publish();
         }
     }
@@ -775,17 +790,7 @@ impl ffi::GraphController {
                     )
                 });
             }
-            state.focus.scene = Scene::default();
-            state.focus.expansions.clear();
-            state.focus.saved_expansions.clear();
-            state.focus.selected = None;
-            state.focus.selected_edge = None;
-            state.focus.presentation.clear();
-            state.rows = Rows::default();
-            state.clear_evidence();
-            state.history.clear();
-            state.pending.clear();
-            state.coverage = None;
+            state.forget_graph();
             state.register_assets();
         }
         if let Some(target) = target {
@@ -902,6 +907,99 @@ impl GraphControllerRust {
                 .pending
                 .get(lane)
                 .is_some_and(|pending| pending.generation == generation)
+    }
+
+    /// Clear everything that was read at an earlier library revision.
+    fn forget_graph(&mut self) {
+        self.undo = None;
+        self.focus = Focus {
+            account: std::mem::take(&mut self.focus.account),
+            expansion_filters: std::mem::take(&mut self.focus.expansion_filters),
+            ..Focus::default()
+        };
+        self.rows = Rows::default();
+        self.clear_evidence();
+        self.history.clear();
+        self.pending.clear();
+        self.coverage = None;
+    }
+
+    fn collapse_node(&mut self, node: &NodeId) {
+        self.undo = None;
+        self.focus.scene.collapse(node);
+        self.focus.expansions.remove(node);
+        self.pending.remove(&Lane::Expand(node.clone()));
+        self.release_closed();
+        self.reconcile();
+    }
+
+    /// Drop the reads and paging state of expansions that left the scene.
+    fn release_closed(&mut self) {
+        let focus = &mut self.focus;
+        focus.saved_expansions.clear();
+        focus.unpause();
+        focus.used.retain(|id| focus.scene.has_expansion(id));
+        focus
+            .expansions
+            .retain(|key, _| focus.scene.nodes.contains_key(key));
+        self.pending.retain(
+            |lane, _| !matches!(lane, Lane::Expand(id) if !focus.scene.nodes.contains_key(id)),
+        );
+    }
+
+    fn put_node(&mut self, node: NodeId, point: scene::Point) {
+        self.undo = None;
+        self.focus.scene.moved.insert(node.clone());
+        self.focus.scene.positions[1].insert(node, point);
+    }
+
+    fn rearrange_nodes(&mut self) {
+        self.undo = None;
+        self.focus.scene.moved.clear();
+        self.focus.scene.positions[1].clear();
+        self.arrange();
+    }
+
+    /// Go back to the previous graph. Its rows can be reused if the filters are the same.
+    fn restore_previous(&mut self) -> bool {
+        let snapshot = self.history.pop().expect("nonempty history");
+        self.undo = None;
+        self.focus = snapshot.focus;
+        self.rows = snapshot.rows;
+        self.evidence = snapshot.evidence;
+        self.evidence_missing = snapshot.evidence_missing;
+        self.list_node = self.focus.selected.clone();
+        self.target = self.focus.scene.root.clone();
+        self.target_account = self.focus.account.clone();
+        self.pending.retain(|lane, _| *lane == Lane::Coverage);
+        self.missing = false;
+        self.presentation_epoch += 1;
+        self.reconcile();
+        self.arrange();
+        snapshot.filters == self.filters
+    }
+
+    /// Restore the graph from before the expansion that closed others.
+    fn undo_expansion(&mut self) {
+        let Some(undo) = self.undo.take() else {
+            return;
+        };
+        let later = std::mem::replace(&mut self.focus, undo.focus);
+        self.focus.presentation = later.presentation;
+        self.focus.account = later.account;
+        let (visible, _) = self.focus.scene.visible(&self.filters);
+        if later
+            .selected
+            .as_ref()
+            .is_some_and(|id| visible.contains(id))
+        {
+            self.focus.selected = later.selected;
+            self.focus.selected_edge = later.selected_edge;
+        }
+        self.pending
+            .retain(|lane, _| !matches!(lane, Lane::Expand(_)));
+        self.reconcile();
+        self.arrange();
     }
 
     fn arrange(&mut self) {
@@ -1025,9 +1123,56 @@ impl GraphControllerRust {
     }
 
     fn apply_expansion(&mut self, id: &NodeId, pages: Vec<(Group, agr_domain::graph::Page)>) {
+        let before = self.focus.clone();
+        self.focus.unpause();
         let expansion = self.focus.expansions.entry(id.clone()).or_default();
         expansion.accept(pages);
-        expansion.consume(id, &mut self.focus.scene);
+        let lines = expansion.take();
+        let needed: Vec<_> = lines.iter().map(|(_, (edge, _))| edge).collect();
+        // A node whose lines are still being read stays open too.
+        let running = self
+            .pending
+            .iter()
+            .filter_map(|(lane, pending)| match lane {
+                Lane::Expand(id) if !pending.failed => Some(id),
+                _ => None,
+            });
+        let keep: Vec<_> = std::iter::once(id)
+            .chain(&self.focus.selected)
+            .chain(running)
+            .cloned()
+            .collect();
+        let closed = self
+            .focus
+            .scene
+            .make_room(&needed, &self.focus.used, &keep, &self.filters);
+        if !closed.is_empty() {
+            self.focus.expansions.retain(|id, _| !closed.contains(id));
+            self.focus.used.retain(|id| !closed.contains(id));
+            self.release_closed();
+        }
+        if let Some(expansion) = self.focus.expansions.get_mut(id) {
+            expansion.place(id, &mut self.focus.scene, lines);
+        }
+        // A node that this expansion shares with a closed one stays where it was.
+        for (positions, before) in self
+            .focus
+            .scene
+            .positions
+            .iter_mut()
+            .zip(&before.scene.positions)
+        {
+            for (id, point) in before {
+                if self.focus.scene.nodes.contains_key(id) {
+                    positions.entry(id.clone()).or_insert(*point);
+                }
+            }
+        }
+        self.focus.touch(id);
+        self.undo = (!closed.is_empty()).then_some(Undo {
+            focus: before,
+            closed: closed.len(),
+        });
         self.arrange();
     }
 }

@@ -41,11 +41,13 @@ Item {
                 property string lastRetry: ""
                 property string pagedGroup: ""
                 property string movedNode: ""
+                property int undone: 0
                 property int relationshipReads: 0
                 readonly property point placePosition: Qt.point(data.nodes[1]?.x ?? 0, data.nodes[1]?.y ?? 0)
 
                 function retry(lane: string): void { lastRetry = lane }
                 function loadMore(group: string): void { pagedGroup = group }
+                function undo(): void { ++undone }
                 function moveNode(node: string, x: real, y: real): void {
                     movedNode = node
                     data = Object.assign({}, data, {
@@ -369,6 +371,60 @@ Item {
             tryCompare(pane, "filterSettings", '{"categories":["place"]}')
             mouseClick(filters)
             tryCompare(popup, "opened", false)
+        }
+
+        function test_conceptCardsAndLines() {
+            const pane = createTemporaryObject(fixture, host)
+            const trees = {key: "concept:trees", kind: "concept", title: "Trees", x: 185, y: 0, expand: true}
+            const plants = {key: "concept:plants", kind: "concept", title: "Plants", x: 0, y: 185, expand: true}
+            const placed = {key: "oak", kind: "concept", from: pane.harbor.key, to: trees.key, label: "oak"}
+            const kind = {key: "kind", kind: "concept", from: trees.key, to: plants.key, label: null}
+            pane.controller.data = Object.assign({}, pane.controller.data, {
+                nodes: [pane.harbor, trees, plants], edges: [placed, kind], selected: trees.key,
+                relationshipNodes: {"media:harbor": pane.harbor, "concept:trees": trees, "concept:plants": plants},
+                groups: [{key: "narrower", rows: [placed]}, {key: "broader", rows: [kind]}]
+            })
+            const card = findChild(pane, "graphNode-concept:trees")
+            verify(card, "Object exists")
+            compare(card.Accessible.name, "Trees, Concept")
+            compare(findChild(pane, "graphEdgeLabel-oak").text, "oak")
+            compare(findChild(pane, "graphEdgeLabel-kind").text, "Is a kind of")
+            compare(findChild(pane, "graphRelationship-oak").text, "← oak · Harbor")
+            compare(findChild(pane, "graphRelationship-kind").text, "→ Is a kind of · Plants")
+        }
+
+        function test_filterConcepts() {
+            const pane = createTemporaryObject(fixture, host)
+            const filters = findChild(pane, "graphFilters")
+            mouseClick(filters)
+            const popup = findChild(pane, "graphFiltersPopup")
+            tryCompare(popup, "opened", true)
+            const concepts = findChild(popup.contentItem, "graphRelation-concepts")
+            verify(concepts, "Object exists")
+            compare(concepts.text, "Concepts")
+            compare(concepts.checked, true)
+            mouseClick(concepts)
+            tryCompare(pane, "filterSettings", '{"concepts":true}')
+            compare(filters.text, "Filters (1)")
+            mouseClick(filters)
+            tryCompare(popup, "opened", false)
+        }
+
+        function test_undoClosedExpansions_data() {
+            return [{tag: "one", closed: 1, text: "Closed 1 earlier expansion to make room."},
+                {tag: "two", closed: 2, text: "Closed 2 earlier expansions to make room."}]
+        }
+
+        function test_undoClosedExpansions(data) {
+            const pane = createTemporaryObject(fixture, host)
+            const undo = findChild(pane, "graphUndo")
+            verify(undo, "Object exists")
+            compare(undo.visible, false)
+            pane.controller.data = Object.assign({}, pane.controller.data, {closed: data.closed})
+            tryCompare(undo, "visible", true)
+            compare(findChild(pane, "graphStatus").text, data.text)
+            mouseClick(undo)
+            compare(pane.controller.undone, 1)
         }
 
         function test_dragNodeInForceLayout_data() {

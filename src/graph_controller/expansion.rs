@@ -12,8 +12,11 @@ pub(super) struct Expansion {
 #[derive(Clone, Default)]
 struct Branch {
     next: Option<Cursor>,
-    pending: VecDeque<(Relationship, Vec<Node>)>,
+    pending: VecDeque<Line>,
 }
+
+/// A relationship with the nodes at its ends.
+pub(super) type Line = (Relationship, Vec<Node>);
 
 impl Expansion {
     pub fn accept(&mut self, pages: Vec<(Group, Page)>) {
@@ -60,9 +63,9 @@ impl Expansion {
             .any(|branch| branch.next.is_some() || !branch.pending.is_empty())
     }
 
-    pub fn consume(&mut self, owner: &NodeId, scene: &mut Scene) {
-        let mut used = 0;
-        let mut blocked = BTreeMap::<Group, VecDeque<_>>::new();
+    /// The next lines to show, from each group in turn.
+    pub fn take(&mut self) -> Vec<(Group, Line)> {
+        let mut taken = Vec::new();
         let mut keys: Vec<_> = self.groups.keys().copied().collect();
         if !keys.is_empty() {
             let len = keys.len();
@@ -74,23 +77,31 @@ impl Expansion {
             .map(|key| self.groups[key].pending.len())
             .collect();
         let mut remaining = sizes.iter().sum::<usize>();
-        while used < PAGE_SIZE && remaining > 0 {
+        while taken.len() < PAGE_SIZE && remaining > 0 {
             for (index, key) in keys.iter().enumerate() {
                 if sizes[index] == 0 {
                     continue;
                 }
                 sizes[index] -= 1;
                 let branch = self.groups.get_mut(key).expect("known expansion group");
-                if let Some((edge, nodes)) = branch.pending.pop_front() {
+                if let Some(line) = branch.pending.pop_front() {
                     remaining -= 1;
-                    used += 1;
-                    if !scene.insert(owner, &edge, &nodes) {
-                        blocked.entry(*key).or_default().push_back((edge, nodes));
-                    }
-                    if used == PAGE_SIZE || remaining == 0 {
+                    taken.push((*key, line));
+                    if taken.len() == PAGE_SIZE || remaining == 0 {
                         break;
                     }
                 }
+            }
+        }
+        taken
+    }
+
+    /// Add the lines that fit, and keep the others for later.
+    pub fn place(&mut self, owner: &NodeId, scene: &mut Scene, lines: Vec<(Group, Line)>) {
+        let mut blocked = BTreeMap::<Group, VecDeque<_>>::new();
+        for (group, (edge, nodes)) in lines {
+            if !scene.insert(owner, &edge, &nodes) {
+                blocked.entry(group).or_default().push_back((edge, nodes));
             }
         }
         self.paused = !blocked.is_empty();

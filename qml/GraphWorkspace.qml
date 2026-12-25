@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
+import "graph-labels.js" as GraphLabels
 
 ColumnLayout {
     id: root
@@ -117,7 +118,7 @@ ColumnLayout {
 
     function toggle(group: string, key: string): void {
         const value = JSON.parse(filterSettings)
-        if (key === "next" || key === "similarity") {
+        if (GraphLabels.flagKeys().includes(key)) {
             value[key] = !value[key]
         } else {
             const keys = new Set(value[group] ?? [])
@@ -179,15 +180,26 @@ ColumnLayout {
         Layout.leftMargin: 9
         Layout.rightMargin: 9
         Layout.bottomMargin: visible ? 6 : 0
-        visible: (root.graphView.waiting ?? 0) > 0 || Boolean(root.graphView.capacity) || root.graphView.states?.coverage === "failed"
+        visible: (root.graphView.waiting ?? 0) > 0 || Boolean(root.graphView.closed) || Boolean(root.graphView.capacity) || root.graphView.states?.coverage === "failed"
 
         Label {
             Layout.fillWidth: true
+            objectName: "graphStatus"
             elide: Text.ElideRight
-            text: [root.graphView.capacity ? qsTr("Graph capacity reached. Collapse a branch to continue expanding.") : "",
+            text: [root.graphView.closed === 1 ? qsTr("Closed 1 earlier expansion to make room.")
+                    : root.graphView.closed ? qsTr("Closed %L1 earlier expansions to make room.").arg(root.graphView.closed) : "",
+                root.graphView.capacity ? qsTr("Graph capacity reached. Collapse a branch to continue expanding.") : "",
                 root.graphView.states?.coverage === "failed" ? qsTr("Analysis coverage is unavailable.")
                     : root.graphView.waiting === 1 ? qsTr("1 item waiting for analysis")
                     : root.graphView.waiting > 0 ? qsTr("%L1 items waiting for analysis").arg(root.graphView.waiting) : ""].filter(Boolean).join(" · ")
+        }
+        ShellButton {
+            objectName: "graphUndo"
+            visible: Boolean(root.graphView.closed)
+            compact: true
+            text: qsTr("Undo")
+            Accessible.description: qsTr("Reopen the closed expansions")
+            onClicked: root.controller.undo()
         }
         ShellButton {
             objectName: "graphRetryCoverage"

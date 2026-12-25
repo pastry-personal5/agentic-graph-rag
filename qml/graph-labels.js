@@ -4,6 +4,15 @@ function relationKeys() {
     return ["next", "similarity", "depicts", "shows_activity", "taken_during", "taken_at", "took_place_at", "located_in", "made_by", "captured_on", "has_theme"]
 }
 
+/// Filters that hide one kind of line each, by their key in the saved filters.
+function flagKeys() {
+    return ["next", "similarity", "concepts"]
+}
+
+function filterKeys() {
+    return relationKeys().concat("concepts")
+}
+
 function categoryKeys() {
     return ["thing", "people", "activity", "event", "place", "date", "theme"]
 }
@@ -21,8 +30,15 @@ function relation(kind) {
     case "made_by": return qsTr("Made by")
     case "captured_on": return qsTr("Captured on")
     case "has_theme": return qsTr("Has theme")
+    case "concept": return qsTr("Is a kind of")
+    case "concepts": return qsTr("Concepts")
     default: return qsTr("Relationship")
     }
+}
+
+/// The caption of one line. A photo's line to a concept has the label that puts it there.
+function line(edge) {
+    return edge?.kind === "concept" && edge.label ? edge.label : relation(edge?.kind)
 }
 
 function category(kind) {
@@ -36,6 +52,7 @@ function category(kind) {
     case "place": return qsTr("Place")
     case "date": return qsTr("Date")
     case "theme": return qsTr("Theme")
+    case "concept": return qsTr("Concept")
     default: return qsTr("Entity")
     }
 }
@@ -48,6 +65,7 @@ function icon(kind) {
     case "place": return "▼"
     case "date": return "▦"
     case "theme": return "✦"
+    case "concept": return "◎"
     default: return "■"
     }
 }
@@ -60,6 +78,7 @@ function tint(kind) {
     case "place": return "#85cce1"
     case "date": return "#e7cb89"
     case "theme": return "#e0aacf"
+    case "concept": return "#a9c3f5"
     default: return "#b6c3d4"
     }
 }

@@ -109,10 +109,13 @@ QtObject {
             const filters = JSON.parse(saved.graphFilters)
             if (filters && typeof filters === "object" && !Array.isArray(filters)) {
                 const predicates = Array.isArray(filters.predicates)
-                    ? GraphLabels.relationKeys().filter(key => key !== "next" && filters.predicates.includes(key)) : []
+                    ? GraphLabels.relationKeys().filter(key => !GraphLabels.flagKeys().includes(key) && filters.predicates.includes(key)) : []
                 const categories = Array.isArray(filters.categories)
                     ? GraphLabels.categoryKeys().filter(key => filters.categories.includes(key)) : []
-                shell.graphFilters = JSON.stringify({predicates, categories, next: filters.next === true})
+                const restored = {predicates, categories}
+                for (const key of GraphLabels.flagKeys())
+                    restored[key] = filters[key] === true
+                shell.graphFilters = JSON.stringify(restored)
             }
         } catch (unreadable) {
             // Keep the default filters.

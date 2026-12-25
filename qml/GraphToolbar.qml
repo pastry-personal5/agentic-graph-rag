@@ -73,6 +73,7 @@ RowLayout {
         compact: true
         highlighted: root.view.filtered ?? false
         readonly property int excluded: Number(root.filters.next ?? false) + Number(root.filters.similarity ?? false)
+            + Number(root.filters.concepts ?? false)
             + (root.filters.predicates?.length ?? 0) + (root.filters.categories?.length ?? 0)
         text: excluded ? qsTr("Filters (%L1)").arg(excluded) : qsTr("Filters")
         onClicked: filterPopup.opened ? filterPopup.close() : root.openFilters()
@@ -103,11 +104,12 @@ RowLayout {
                     columnSpacing: 8
                     rowSpacing: 0
                     Repeater {
-                        model: GraphLabels.relationKeys()
+                        model: GraphLabels.filterKeys()
                         delegate: ShellCheckBox {
                             required property string modelData
+                            objectName: "graphRelation-" + modelData
                             text: GraphLabels.relation(modelData)
-                            checked: modelData === "next" || modelData === "similarity" ? !root.filters[modelData] : !(root.filters.predicates ?? []).includes(modelData)
+                            checked: GraphLabels.flagKeys().includes(modelData) ? !root.filters[modelData] : !(root.filters.predicates ?? []).includes(modelData)
                             onToggled: root.filterToggled("predicates", modelData)
                         }
                     }

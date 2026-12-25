@@ -311,6 +311,7 @@ impl GraphControllerRust {
                 .map(|(indexed,total)| json!({"indexed":indexed,"total":total})),
             "presentation": self.focus.presentation, "presentationEpoch": self.presentation_epoch,
             "filtered": !self.filters.is_empty(),
+            "closed": self.undo.as_ref().map(|undo| undo.closed),
             "capacity": self.focus.expansions.values().any(|expansion| expansion.paused),
         }).to_string().as_str())
     }

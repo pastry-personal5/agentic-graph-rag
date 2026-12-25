@@ -11,6 +11,8 @@ pub(super) struct Scene {
     pub edges: BTreeMap<RelationId, Relationship>,
     pub owners: BTreeMap<RelationId, BTreeSet<NodeId>>,
     pub positions: [BTreeMap<NodeId, Point>; 2],
+    /// Nodes that the owner dragged.
+    pub moved: BTreeSet<NodeId>,
 }
 
 pub(super) type Point = [f64; 2];
@@ -53,6 +55,11 @@ impl Scene {
         for owners in self.owners.values_mut() {
             owners.remove(owner);
         }
+        self.prune();
+    }
+
+    /// Remove lines that nobody owns, and what they connected to the root.
+    fn prune(&mut self) {
         loop {
             self.owners.retain(|_, owners| !owners.is_empty());
             self.edges.retain(|id, _| self.owners.contains_key(id));
@@ -61,6 +68,7 @@ impl Scene {
             for positions in &mut self.positions {
                 positions.retain(|id, _| reachable.contains(id));
             }
+            self.moved.retain(|id| reachable.contains(id));
             let previous = self.edges.len();
             self.owners.retain(|id, owners| {
                 let edge = &self.edges[id];
@@ -71,6 +79,102 @@ impl Scene {
                 break;
             }
         }
+    }
+
+    /// Close expansions until the `needed` lines fit, and return the closed ones.
+    /// `open` lists the expansions, the least recently used first. An expansion
+    /// on the way from the root to a node in `keep` stays open.
+    pub fn make_room(
+        &mut self,
+        needed: &[&Relationship],
+        open: &[NodeId],
+        keep: &[NodeId],
+        filters: &Filters,
+    ) -> Vec<NodeId> {
+        let mut open = open.to_vec();
+        let mut closed = Vec::new();
+        if self.fits(needed) {
+            return closed;
+        }
+        let parents = self.parents(filters);
+        let path = |mut id: NodeId| {
+            let mut path = Vec::new();
+            while let Some((edge, parent)) = parents.get(&id) {
+                path.push((edge.clone(), std::mem::replace(&mut id, parent.clone())));
+            }
+            path
+        };
+        let mut protected: BTreeSet<_> = self.root.iter().chain(keep).cloned().collect();
+        for id in keep {
+            protected.extend(path(id.clone()).into_iter().map(|(_, id)| id));
+        }
+        while !self.fits(needed) {
+            let Some(index) = open.iter().position(|id| !protected.contains(id)) else {
+                break;
+            };
+            closed.push(open.remove(index));
+            // A moved node and an open expansion stay connected to the root.
+            let held: BTreeSet<_> = open
+                .iter()
+                .chain(keep)
+                .chain(&self.moved)
+                .flat_map(|id| path(id.clone()))
+                .map(|(edge, _)| edge)
+                .collect();
+            self.owners.retain(|id, owners| {
+                if held.contains(id) {
+                    return true;
+                }
+                owners.retain(|owner| open.contains(owner));
+                !owners.is_empty()
+            });
+            self.prune();
+        }
+        closed
+    }
+
+    fn fits(&self, needed: &[&Relationship]) -> bool {
+        let nodes: BTreeSet<_> = needed
+            .iter()
+            .flat_map(|edge| [&edge.from, &edge.to])
+            .filter(|id| !self.nodes.contains_key(*id))
+            .collect();
+        let edges: BTreeSet<_> = needed
+            .iter()
+            .map(|edge| &edge.id)
+            .filter(|id| !self.edges.contains_key(*id))
+            .collect();
+        self.nodes.len() + nodes.len() <= MAX_NODES
+            && self.edges.len() + edges.len() <= MAX_RELATIONSHIPS
+    }
+
+    /// The line and the node that lead to each node on a shortest way from the
+    /// root, through visible lines where there are any.
+    fn parents(&self, filters: &Filters) -> BTreeMap<NodeId, (RelationId, NodeId)> {
+        let mut parents = BTreeMap::new();
+        let mut reached: Vec<_> = self.root.iter().cloned().collect();
+        for filters in [filters, &Filters::default()] {
+            let (_, edges) = self.visible(filters);
+            let mut next = 0;
+            while let Some(from) = reached.get(next).cloned() {
+                next += 1;
+                for id in &edges {
+                    let edge = &self.edges[id];
+                    let to = if edge.from == from {
+                        &edge.to
+                    } else if edge.to == from {
+                        &edge.from
+                    } else {
+                        continue;
+                    };
+                    if !reached.contains(to) {
+                        reached.push(to.clone());
+                        parents.insert(to.clone(), (id.clone(), from.clone()));
+                    }
+                }
+            }
+        }
+        parents
     }
 
     pub fn visible(&self, filters: &Filters) -> (BTreeSet<NodeId>, BTreeSet<RelationId>) {

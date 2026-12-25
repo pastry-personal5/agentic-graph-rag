@@ -390,6 +390,8 @@ FocusScope {
                                         case "next": return qsTr("Observed Next · Outgoing")
                                         case "incoming": return qsTr("Claims · Incoming")
                                         case "outgoing": return qsTr("Claims · Outgoing")
+                                        case "narrower": return qsTr("Concepts · Incoming")
+                                        case "broader": return qsTr("Concepts · Outgoing")
                                         default: return qsTr("Selected relationship")
                                         }
                                     }
@@ -406,7 +408,7 @@ FocusScope {
                                         wrapCaption: true
                                         highlighted: root.view.selectedEdge === modelData.key
                                         text: qsTr("%1 %2 · %3").arg(modelData.kind === "similarity" ? "↔" : modelData.from === root.view.selected ? "→" : "←")
-                                            .arg(GraphLabels.relation(modelData.kind)).arg(GraphLabels.title(related))
+                                            .arg(GraphLabels.line(modelData)).arg(GraphLabels.title(related))
                                             + (modelData.kind === "similarity" ? qsTr(" · %1").arg(Number(modelData.score).toFixed(3)) : "")
                                             + (modelData.accountAddress ? qsTr(" · %1").arg(GoogleAccounts.display(modelData.accountAddress)) : "")
                                             + (highlighted && !root.selectedEdgeOnCanvas ? qsTr(" · Outside graph view") : "")
