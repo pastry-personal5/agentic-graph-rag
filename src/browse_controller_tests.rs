@@ -909,6 +909,7 @@ fn verify_themes(
             total: 90,
             described: 80,
             waiting: 7,
+            unplaced: 0,
             themes: themes
                 .iter()
                 .map(|(name, items)| themes::Theme {
@@ -916,6 +917,8 @@ fn verify_themes(
                     name: (*name).into(),
                     items: *items,
                     labels: vec![name.to_lowercase()],
+                    parent: None,
+                    concept: false,
                 })
                 .collect(),
         })

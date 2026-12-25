@@ -12,7 +12,6 @@ use std::{collections::HashMap, time::Instant};
 
 impl Browse {
     /// The concept of each placed label.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the theme list reads it next"))]
     pub(super) fn placements(
         &self,
         deadline: Instant,

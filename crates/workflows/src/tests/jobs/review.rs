@@ -1456,10 +1456,22 @@ fn disposable_neo4j_themes_follow_review_fixes() {
          WHERE m.id IN ['t3', 't4', 't5'] AND own <> v
          CREATE (c)-[:AGR_CLAIM_VALUE]->(v) DELETE link",
     );
+    world.fixture.query(
+        "UNWIND [['kayak', 'boat'], ['canoe', 'boat'], ['dog', 'mammal'], ['pup', 'mammal'], ['puppy', 'mammal']] AS row
+         CREATE (:AGRConceptLabel {label: row[0], concept: row[1], origin: 'ai'})",
+    );
     let db = world.fixture.browse(1);
+    let (boats, mammals) = ("concept:boat", "concept:mammal");
+    let concept = |key: &str| {
+        let list = std::sync::Arc::new(db.themes(&Default::default()).unwrap().unwrap());
+        let page = db.theme_items(&list, key, 48).unwrap()?;
+        let ids: Vec<_> = page.rows.iter().map(|row| &*row.position.id).collect();
+        Some(ids.join(" "))
+    };
     let themes = || {
         let list = std::sync::Arc::new(db.themes(&Default::default()).unwrap().unwrap());
-        let themes = list.themes.iter().map(|theme| {
+        let themes = list.themes.iter().filter(|theme| !theme.concept);
+        let themes = themes.map(|theme| {
             let page = db.theme_items(&list, &theme.key, 48).unwrap().unwrap();
             assert_eq!(page.total as u64, theme.items);
             let ids: Vec<_> = page.rows.iter().map(|row| &*row.position.id).collect();
@@ -1477,6 +1489,8 @@ fn disposable_neo4j_themes_follow_review_fixes() {
         "puppy: t2 t0 t4",
     ];
     assert_eq!(themes(), original);
+    assert_eq!(concept(boats).as_deref(), Some("t1 t0"));
+    assert_eq!(concept(mammals).as_deref(), Some("t3 t2 t0 t4 t5"));
     world.fixture.assert_labels();
 
     script(
@@ -1506,6 +1520,9 @@ fn disposable_neo4j_themes_follow_review_fixes() {
             "raft: t1 t0"
         ]
     );
+    // “raft” has no placement yet.
+    assert_eq!(concept(boats), None);
+    assert_eq!(concept(mammals).as_deref(), Some("t3 t2 t1 t0 t4 t5"));
 
     for (at, change) in world.changes("review").iter().enumerate() {
         world.undo(&format!("undo-{at}"), change);

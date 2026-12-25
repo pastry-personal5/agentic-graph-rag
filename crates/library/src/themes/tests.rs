@@ -263,6 +263,92 @@ fn disposable_neo4j_themes_follow_corrections() {
     assert_eq!(garden(), "gardens: g3 k1 x1");
 }
 
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance"]
+fn disposable_neo4j_counts_items_by_concept() {
+    let fixture = FixtureLibrary::new();
+    fixture.initialize();
+    fixture.query(
+        "CREATE (:AGRAccount {id:'a', address:'a@example.invalid'})
+         WITH 1 AS seed UNWIND [
+            {id:'i1', ms:90, found:[['depicts','thing','Oak'], ['has_theme','theme','tree']]},
+            {id:'i2', ms:80, found:[['depicts','thing','oak']]},
+            {id:'i3', ms:70, found:[['depicts','thing','fern']]},
+            {id:'i4', ms:60, found:[['depicts','thing','maple','rejected'], ['taken_during','event','tree'], ['depicts','people','People']]},
+            {id:'i5', ms:50, old:true, found:[['depicts','thing','oak'], ['depicts','people','people']]},
+            {id:'i6', ms:40, found:[['depicts','people','Mina'], ['depicts','people','people']]},
+            {id:'i7', ms:30, found:[['depicts','people','Mina'], ['depicts','thing','eagle'], ['depicts','people','people','rejected']]},
+            {id:'i8', ms:20, kind:'video', found:[['depicts','people','people']]}
+         ] AS item
+         CREATE (m:AGRMedia {id:item.id, filename:item.id, kind:coalesce(item.kind, 'photo'), capture_ms:item.ms,
+             photo_input:item.id, historical:coalesce(item.old, false)})
+         CREATE (:AGRCopy {key:item.id+':a', account_id:'a', media_id:item.id, capture_ms:item.ms, viewer_count:0,
+             historical:coalesce(item.old, false)})-[:AGR_COPY_OF]->(m)
+         WITH m, item UNWIND item.found AS f
+         CREATE (c:AGRClaim {id:item.id+'-'+f[2], slot:f[2], media_id:item.id, predicate:f[0], origin:'ai',
+             effective:true, rejected:f[3] = 'rejected'})-[:AGR_CLAIM_OF]->(m)
+         CREATE (c)-[:AGR_CLAIM_VALUE]->(:AGRClaimValue {key:c.id, kind:f[1], text:f[2]})",
+    );
+    fixture.query(
+        "UNWIND [['oak','tree'], ['tree','tree'], ['maple','tree'], ['fern','plant'], ['heron','bird']] AS row
+         CREATE (:AGRConceptLabel {label:row[0], concept:row[1], origin:'ai'})",
+    );
+    fixture.label_values();
+    let db = fixture.browse(1);
+    let all = [
+        "People: i4 i6 i8",
+        "Plants: i1 i2 i3",
+        "Oak: i1 i2",
+        "Trees: i1 i2",
+    ];
+    assert_eq!(themes(&db, None, Kind::All), all);
+    assert_eq!(themes(&db, Some("a"), Kind::All), all);
+    assert_eq!(list(&db, None, Kind::All).unplaced, 1);
+    // One kind has no unnamed people, and leaves Trees with one theme.
+    assert_eq!(
+        themes(&db, None, Kind::Things),
+        ["Plants: i1 i2 i3", "Oak: i1 i2"]
+    );
+    let mut shown = fixture.browse(1);
+    shown.historical = true;
+    assert_eq!(
+        themes(&shown, None, Kind::All),
+        [
+            "People: i4 i5 i6 i8",
+            "Plants: i1 i2 i3 i5",
+            "Trees: i1 i2 i5",
+            "oak: i1 i2 i5"
+        ]
+    );
+
+    // A corrected label moves its item, and a renamed person leaves People.
+    let library = fixture.open("app").unwrap();
+    library
+        .place_label(&["eagle".into()], Some("bird"), db.revision().unwrap())
+        .unwrap();
+    let change = Change::Replace {
+        claim: "i2-oak".into(),
+        value: "heron".into(),
+    };
+    correct(&db, &library, "i2", change);
+    let change = Change::Rename {
+        claim: "i4-People".into(),
+        entity: "i4-People".into(),
+        revision: 0,
+        name: "Jun".into(),
+    };
+    correct(&db, &library, "i4", change);
+    assert_eq!(
+        themes(&db, None, Kind::All),
+        [
+            "Animals: i2 i7",
+            "Birds: i2 i7",
+            "People: i6 i8",
+            "Plants: i1 i3"
+        ]
+    );
+}
+
 fn timed<T>(name: &str, runs: usize, read: impl Fn() -> T) -> T {
     let mut times = Vec::with_capacity(runs);
     let mut last = None;
@@ -384,9 +470,13 @@ fn disposable_neo4j_measures_themes() {
         all.described,
         all.waiting
     );
-    let common = all.themes[0].key.clone();
+    let common = "portrait".to_owned();
     let rare = all.themes.last().unwrap().key.clone();
-    assert_eq!(all.themes[0].items, ITEMS as u64 / 2);
+    let concepts = all.themes.iter().filter(|theme| theme.concept);
+    let largest = concepts.max_by_key(|theme| theme.labels.len()).unwrap();
+    let people = all.theme("concept:people").unwrap();
+    assert_eq!(people.items, ITEMS as u64 / 2);
+    assert_eq!(all.theme(&common).unwrap().items, ITEMS as u64 / 2);
     let items = |key: &str, take| db.theme_items(&all, key, take).unwrap().unwrap();
     let page = timed("items, common theme", 20, || items(&common, PAGE));
     assert_eq!(page.total, ITEMS / 2);
@@ -394,6 +484,15 @@ fn disposable_neo4j_measures_themes() {
         timed("items, rare theme", 5, || items(&rare, PAGE)).total,
         2
     );
+    eprintln!(
+        "{}: {} labels, {} items",
+        largest.name,
+        largest.labels.len(),
+        largest.items
+    );
+    let opened = timed("items, largest concept", 20, || items(&largest.key, PAGE));
+    assert_eq!(opened.total as u64, largest.items);
+    timed("items, unnamed people", 5, || items(&people.key, PAGE));
     let next = page.next.unwrap();
     timed("items, next page", 5, || {
         db.more_theme_items(&next, PAGE).unwrap().unwrap()
@@ -425,7 +524,8 @@ fn disposable_neo4j_measures_themes() {
         bytes(&listed)
     );
     let mut args = params(None, Kind::All);
-    args["labels"] = json!(all.themes[0].labels);
+    args["labels"] = json!(all.theme(&common).unwrap().labels);
+    args["people"] = json!(false);
     let found = db.query_until(
         &items_statement(None),
         args.clone(),

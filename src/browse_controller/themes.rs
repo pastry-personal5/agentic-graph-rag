@@ -4,11 +4,12 @@
 //! of a visible view starts one, so a hidden view reads nothing.
 
 use super::{Action, BrowseControllerRust, Lane, Position, QString, Selection, SelectionBase, ffi};
-use agr_domain::themes::{Continuation, Kind, LIST_PAGE, List, Page};
+use agr_domain::themes::{Continuation, Kind, LIST_PAGE, Layout, List, Page};
 use agr_library::browse::PAGE_SIZE;
 use cxx_qt::CxxQtType;
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     pin::Pin,
     sync::Arc,
     time::{Duration, Instant},
@@ -149,10 +150,9 @@ impl BrowseControllerRust {
     pub(super) fn theme_view(&self) -> Option<Value> {
         let search = self.search.as_ref()?;
         let mode = search.themes.as_ref()?;
-        let (matches, more) = mode
-            .list
-            .as_ref()
-            .map_or((vec![], false), |list| list.page(&mode.filter, mode.shown));
+        let (matches, more) = mode.list.as_ref().map_or((vec![], false), |list| {
+            list.page(&mode.filter, Layout::Flat, &HashSet::new(), mode.shown)
+        });
         let list = mode.list.as_ref();
         let status = if self.library.is_empty() {
             "unavailable"
@@ -203,8 +203,8 @@ impl BrowseControllerRust {
                 "key": mode.chosen.as_ref().map(|theme| &theme.key),
                 "name": mode.chosen.as_ref().map(|theme| &theme.name).or(mode.gone.as_ref()),
                 "items": mode.chosen.as_ref().map_or(0, |theme| theme.items),
-                "rows": matches.iter().map(|theme| json!({
-                    "key": theme.key, "name": theme.name, "items": theme.items,
+                "rows": matches.iter().map(|row| json!({
+                    "key": row.theme.key, "name": row.theme.name, "items": row.theme.items,
                 })).collect::<Vec<_>>(),
                 "more": more,
                 "waiting": list.map_or(0, |list| list.waiting),

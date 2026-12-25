@@ -6,11 +6,12 @@ use crate::{
     browse::{Browse, visible},
 };
 use agr_domain::themes::{
-    Continuation, Items, Kind, List, Page, Request, Spelling, Theme, group, rank,
+    Continuation, Items, Kind, List, PEOPLE, Page, Request, Spelling, Theme, concept_key, group,
+    nest, rank,
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -28,18 +29,28 @@ pub(super) const FINDING: &str =
     "NOT coalesce(c.rejected, false) AND $findings[c.predicate] = v.kind
     AND m.kind IN ['photo', 'video']";
 
-/// The findings `$findings` of items that the view shows, as `m`,
-/// `spelling` and `label`.
-pub(super) fn members(account: Option<&str>) -> String {
+/// Whether the finding shows unnamed people, whom Analyze calls “people”. A
+/// named or renamed person has another label.
+const UNNAMED: &str = "NOT coalesce(c.rejected, false) AND c.predicate = 'depicts'
+    AND v.kind = 'people' AND v.label = 'people' AND m.kind IN ['photo', 'video']";
+
+/// Whether the view shows the item `m`.
+fn shown(account: Option<&str>) -> String {
     // An item stays current while any copy is, so one account tests its copy.
-    let shown = if account.is_some() {
+    if account.is_some() {
         format!(
             "EXISTS {{ MATCH (copy:AGRCopy {{key: m.id + ':' + $account}})-[:AGR_COPY_OF]->(m) WHERE {} }}",
             visible("copy")
         )
     } else {
         visible("m")
-    };
+    }
+}
+
+/// The findings `$findings` of items that the view shows, as `m`,
+/// `spelling` and `label`.
+pub(super) fn members(account: Option<&str>) -> String {
+    let shown = shown(account);
     format!(
         "MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
          WHERE {FINDING} AND {shown}
@@ -56,21 +67,31 @@ fn list_statement(account: Option<&str>) -> String {
     )
 }
 
+/// Items of each key that `$keys` gives a label, or `$people` gives unnamed
+/// people. Each item removes its own repeats, because holding every pair of an
+/// item and a key would need too much memory.
 fn count_statement(account: Option<&str>) -> String {
     format!(
-        "{} WITH m, $keys[label] AS key WHERE key IS NOT NULL
-         WITH key, count(DISTINCT m) AS items
+        "MATCH (m:AGRMedia) WHERE m.kind IN ['photo', 'video'] AND {}
+         CALL (m) {{
+             MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+             WHERE {FINDING} OR {UNNAMED}
+             UNWIND CASE v.kind WHEN 'people' THEN $people ELSE $keys[v.label] END AS key
+             RETURN DISTINCT key
+         }}
+         WITH key, count(*) AS items
          RETURN [key, items] AS result",
-        members(account)
+        shown(account)
     )
 }
 
 fn items_statement(account: Option<&str>) -> String {
     format!(
-        "{} WITH m, label WHERE label IN $labels
+        "MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
+         WHERE ({FINDING} AND v.label IN $labels OR $people AND {UNNAMED}) AND {}
          WITH DISTINCT m ORDER BY m.capture_ms IS NULL, m.capture_ms DESC, m.id
          RETURN collect(m.id) AS result",
-        members(account)
+        shown(account)
     )
 }
 
@@ -109,11 +130,21 @@ impl Browse {
                 })
             })
             .collect::<Result<_, Failure>>()?;
+        let placements = self.placements(deadline)?;
         let (mut themes, mut inexact) = group(spellings);
-        if !inexact.is_empty() {
-            self.count_items(&request, &mut inexact, deadline)?;
-            themes.append(&mut inexact);
-        }
+        let repeated: HashSet<_> = inexact.iter().map(|theme| theme.key.clone()).collect();
+        themes.append(&mut inexact);
+        let labels = themes.iter().flat_map(|theme| &theme.labels);
+        let unplaced = labels.filter(|label| !placements.contains_key(*label));
+        let unplaced = unplaced.count() as u64;
+        let concepts = nest(&mut themes, &placements);
+        // Only these can hold an item twice.
+        let (mut counted, mut themes): (Vec<_>, Vec<_>) = themes
+            .into_iter()
+            .partition(|theme| repeated.contains(&theme.key));
+        counted.extend(concepts);
+        self.count_items(&request, &mut counted, deadline)?;
+        themes.append(&mut counted);
 
         let counts = self.query(
             &format!(
@@ -137,6 +168,7 @@ impl Browse {
             total: count(0)?,
             described: count(1)?,
             waiting: count(2)?,
+            unplaced,
             themes: rank(themes),
             request,
         };
@@ -164,6 +196,7 @@ impl Browse {
         }
         let mut params = params(list.request.account.as_deref(), list.request.kind);
         params["labels"] = json!(theme.labels);
+        params["people"] = json!(holds_people(theme, list.request.kind));
         let found = self.query_until(
             &items_statement(list.request.account.as_deref()),
             params,
@@ -220,20 +253,25 @@ impl Browse {
         }))
     }
 
-    /// Count the distinct items of themes that have several spellings.
+    /// Count the distinct items of each theme.
     fn count_items(
         &self,
         request: &Request,
         themes: &mut [Theme],
         deadline: Instant,
     ) -> Result<(), Failure> {
-        let keys: HashMap<&str, usize> = themes
-            .iter()
-            .enumerate()
-            .flat_map(|(at, theme)| theme.labels.iter().map(move |label| (label.as_str(), at)))
-            .collect();
+        let mut keys: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (at, theme) in themes.iter().enumerate() {
+            for label in &theme.labels {
+                keys.entry(label).or_default().push(at);
+            }
+        }
+        let people = themes.iter().enumerate();
+        let people = people.filter(|(_, theme)| holds_people(theme, request.kind));
+        let people: Vec<_> = people.map(|(at, _)| at).collect();
         let mut params = params(request.account.as_deref(), request.kind);
         params["keys"] = json!(keys);
+        params["people"] = json!(people);
         let found = self.query_until(
             &count_statement(request.account.as_deref()),
             params,
@@ -264,6 +302,11 @@ impl Browse {
             .store()
             .select_up_to(RESPONSE_LIMIT, &statement, params, remaining)
     }
+}
+
+/// Whether the theme also has the findings of unnamed people.
+fn holds_people(theme: &Theme, kind: Kind) -> bool {
+    kind == Kind::All && theme.key == concept_key(PEOPLE)
 }
 
 fn string(value: &Value) -> Result<String, Failure> {

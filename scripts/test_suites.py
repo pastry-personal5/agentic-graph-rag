@@ -113,7 +113,7 @@ database("db-graph", "disposable_neo4j_projects_graph_neighborhoods", "crates/li
 database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-db")
 database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_asks_about_shown_places disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
-database("db-themes", "disposable_neo4j_groups_findings_into_themes disposable_neo4j_themes_follow_corrections disposable_neo4j_themes_follow_review_fixes", "crates/library/src/themes crates/domain/src/themes.rs")
+database("db-themes", "disposable_neo4j_groups_findings_into_themes disposable_neo4j_counts_items_by_concept disposable_neo4j_themes_follow_corrections disposable_neo4j_themes_follow_review_fixes", "crates/library/src/themes crates/domain/src/themes.rs")
 database("db-concepts", "disposable_neo4j_labels_follow_every_write disposable_neo4j_saves_owner_placements disposable_neo4j_removal_forgets_labels disposable_neo4j_concepts_place_batches_by_use disposable_neo4j_concepts_keep_logs_of_other_batches disposable_neo4j_concepts_keep_owner_choices disposable_neo4j_concepts_recover_from_bad_replies disposable_neo4j_concepts_stop_and_cancel", "crates/library/src/concepts crates/library/src/tasks crates/workflows/src/concepts assets/prompts/place_concepts.yaml crates/domain/src/concepts.rs assets/concepts.tsv")
 database("themes-scale", "disposable_neo4j_measures_themes", "", "expensive-db")
 database("search-scale", "disposable_neo4j_measures_photo_search", "", "expensive-db")
