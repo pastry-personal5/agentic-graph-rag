@@ -1485,6 +1485,24 @@ fn disposable_neo4j_drops_video_evidence_from_a_superseded_rendition() {
             (true, "video_title", 0)
         ]
     );
+    // Eight full observations are longer than one photo description, and the
+    // last one is still read.
+    let resize = |text: &str, end: usize| {
+        fixture.query(&format!(
+            "MATCH (m:AGRMedia {{id: '{}'}})
+             MATCH (d:AGRGeneratedText {{id: m.current_description_id}})-[o:AGR_OBSERVES {{start: 50}}]->(:AGRVideoFrame)
+             WITH d, o, d.text AS text, o.end AS end SET d.text = '{text}', o.end = {end} RETURN text, end",
+            lease.task.item
+        ))
+    };
+    let long = format!("{}{}", "a".repeat(50), "b".repeat(16_000));
+    let saved = resize(&long, long.len());
+    let last = &store.analysis_input(&lease).unwrap().unwrap().fields[2];
+    assert_eq!((last.offset, last.text.as_str()), (50, &long[50..4050]));
+    resize(
+        &saved[0][0].as_str().unwrap().replace('\n', "\\n"),
+        saved[0][1].as_u64().unwrap() as usize,
+    );
     // A missing or foreign frame invalidates the current evidence set even
     // when the description text and revision are otherwise unchanged.
     let frame_key = fixture.query(&format!("MATCH (f:AGRVideoFrame {{media_id: '{}', ordinal: 1}}) SET f.media_id = 'foreign-video' RETURN f.key", lease.task.item))[0][0].as_str().unwrap().to_owned();

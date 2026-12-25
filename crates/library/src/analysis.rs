@@ -300,7 +300,7 @@ fn gather(tx: &Transaction<'_>, args: Value, primary: &str) -> Result<Option<Gat
          OPTIONAL MATCH (o:AGRObservation {key: d.source_key + ':embedded'})-[:AGR_OBSERVED_IN]->(s:AGRSource)
          WHERE s.digest = d.source_digest AND (s)-[:AGR_SOURCE_OF]->(m)
          OPTIONAL MATCH (task:AGRTask {key: $key})
-         RETURN d.id, substring(d.text, 0, 4000), t.id, substring(t.text, 0, 160),
+         RETURN d.id, d.text, t.id, substring(t.text, 0, 160),
                 d.original_capture_date, o.key, o.local_time, j.analysis_profile,
                 COLLECT {
                     MATCH (n:AGRMedia)
