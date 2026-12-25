@@ -17,6 +17,7 @@ FocusScope {
     signal analyzeRequested(string account)
     signal layoutRequested(bool flat)
     signal organizeRequested()
+    signal themeChosen()
     readonly property var themes: view.search?.themes ?? ({})
     readonly property string status: upgradeRequired ? "upgrade" : themes.status ?? "unavailable"
     readonly property bool ready: status !== "upgrade" && status !== "unavailable"
@@ -66,6 +67,7 @@ FocusScope {
         if (index < 0 || index >= themeModel.count)
             return
         controller.chooseTheme(themeModel.get(index).key)
+        themeChosen()
         list.positionViewAtIndex(index, ListView.Contain)
     }
 

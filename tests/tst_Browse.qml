@@ -927,8 +927,26 @@ Item {
             window.click(window.find("stopButton"))
             compare(jobs.calls.join(), "stop run 0")
 
-            // A chosen theme takes its place.
-            window.themes.setThemes({rows: conceptRows, key: "sky", name: "sky", items: 2}, {status: "ready"})
+            shell.runJob("cancel_job", run)
+            tryCompare(findChild(shell, "jobCancelSheet"), "opened", true)
+            compare(findChild(shell, "jobCancelSheet").contentItem.text,
+                "Organizing labels will end and cannot be resumed. The concepts found so far are saved.")
+            keyClick(Qt.Key_Escape)
+            tryCompare(findChild(shell, "jobCancelSheet"), "visible", false)
+
+            // Another destination opens its own job, so coming back opens the run again.
+            shell.run("open_analyze", null)
+            jobs.calls = []
+            shell.run("open_browse", null)
+            verify(jobs.calls.includes("open run"), jobs.calls.join())
+
+            // A refresh that moves the chosen theme into its concept keeps the run.
+            window.themes.setThemes({rows: conceptRows, key: "concept:tree", name: "Trees", items: 5}, {status: "ready"})
+            verify(window.find("conceptsSetup") !== null)
+            // Choosing a theme takes its place, even the one that is already chosen.
+            const list = window.find("themeList")
+            tryVerify(() => list.itemAtIndex(1) !== null)
+            window.click(list.itemAtIndex(1))
             tryVerify(() => window.find("conceptsSetup") === null)
             window.themes.setThemes({rows: conceptRows}, {})
             compare(window.find("labelsWaiting").visible, false)

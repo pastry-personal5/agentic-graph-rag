@@ -37,8 +37,6 @@ QtObject {
     signal conceptsStartRequested(bool all, string limit)
     signal moreConceptsHistoryRequested()
     signal jobCommandRequested(string command, var job)
-    readonly property string chosenTheme: themeView.search?.themes?.key ?? ""
-    onChosenThemeChanged: if (chosenTheme !== "") organizing = false
     onShowingThemesChanged: if (!showingThemes) organizing = false
     signal searchRequested(string text, string account)
     property bool removedRefreshPending: false
@@ -122,6 +120,7 @@ QtObject {
             onAnalyzeRequested: account => panes.analyzeRequested(account)
             onLayoutRequested: flat => panes.themeLayoutRequested(flat)
             onOrganizeRequested: panes.organizeRequested()
+            onThemeChosen: panes.organizing = false
             Component.onCompleted: Qt.callLater(restoreScroll, panes.themeScroll)
             Component.onDestruction: panes.themeScroll = scrollPosition()
         }

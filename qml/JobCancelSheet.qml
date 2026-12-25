@@ -66,6 +66,8 @@ Dialog {
                 .arg(GoogleAccounts.display(root.account) || qsTr("All accounts"))
             : root.job?.kind === "review"
             ? qsTr("The review will end and cannot be resumed. Changes it has already saved stay, and you can undo them.")
+            : root.job?.kind === "concepts"
+            ? qsTr("Organizing labels will end and cannot be resumed. The concepts found so far are saved.")
             : qsTr("The import for %1 will end and cannot be resumed. Everything it has already saved stays in the library.")
                 .arg(GoogleAccounts.display(root.account))
         textFormat: Text.PlainText

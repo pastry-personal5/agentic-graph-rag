@@ -140,6 +140,7 @@ ScaffoldWindow {
     readonly property var indexHistory: JSON.parse(jobController.indexHistory ?? '{"rows":[],"more":false}')
     readonly property var indexSetup: JSON.parse(jobController.indexSetup ?? "{}")
     property string indexJobId: ""
+    property string conceptsJobId: ""
     readonly property bool indexActive: destinations[selectedDestination].id === "open_index"
     readonly property var reviewHistory: JSON.parse(jobController.reviewHistory ?? '{"rows":[],"more":false}')
     readonly property var reviewSetup: JSON.parse(jobController.reviewSetup ?? "{}")
@@ -571,7 +572,11 @@ ScaffoldWindow {
                     restoreImportSelection()
                 if (browseActive) {
                     browsePanes.refreshRemovedItems()
-                    Qt.callLater(focusBrowse)
+                    // Another destination may have opened its own job.
+                    if (themesActive && browsePanes.organizing)
+                        showConcepts(conceptsJobId)
+                    else
+                        Qt.callLater(focusBrowse)
                 }
             } else if (tab >= 0) {
                 bottom.expand(tab)
@@ -890,6 +895,7 @@ ScaffoldWindow {
         if (!browsePanes.showingThemes)
             browsePanes.chooseView("themes")
         browsePanes.organizing = true
+        conceptsJobId = jobId
         showingAnalysisJob = true
         jobController.open(jobId)
         if (jobId === "" && jobsAvailable)
@@ -1019,6 +1025,8 @@ ScaffoldWindow {
             jobController.estimateIndex((workspace.contentItem as IndexSetup)?.account ?? indexTarget ?? "")
         if (analysisActive && jobsAvailable && analysisView === "new")
             jobController.estimateAnalysis("")
+        if (themesActive && browsePanes.organizing && jobsAvailable)
+            jobController.estimateConcepts()
         if (jobsAvailable) {
             estimateReview()
             if (reviewActive && reviewView === "history" && reviewJobId !== "")
