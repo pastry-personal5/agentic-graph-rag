@@ -465,14 +465,20 @@ fn verdict(
                     .iter()
                     .filter(|cite| cite["field"] == OBSERVATION)
                     .filter_map(|cite| cite["quote"].as_str())
-                    .flat_map(|quote| quote.split(evidence::SENTENCE_END))
-                    .any(|sentence| {
-                        let names = evidence::occurrences(sentence, &claim.value);
-                        evidence::occurrences(sentence, detail)
-                            .iter()
-                            .any(|(start, end)| {
-                                names.iter().any(|(from, to)| to <= start || from >= end)
-                            })
+                    .any(|quote| {
+                        // A period inside "J. Kim" ends no sentence. One that ends the
+                        // first of the two, as in "Kim Jr.", may.
+                        let joined = |first: (usize, usize), second: (usize, usize)| {
+                            first.1 <= second.0
+                                && !quote[first.0..first.1].ends_with(evidence::SENTENCE_END)
+                                && !quote[first.1..second.0].contains(evidence::SENTENCE_END)
+                        };
+                        let names = evidence::occurrences(quote, &claim.value);
+                        evidence::occurrences(quote, detail).iter().any(|&detail| {
+                            names
+                                .iter()
+                                .any(|&name| joined(name, detail) || joined(detail, name))
+                        })
                     })
             };
             if !claim.identity_context.as_deref().is_some_and(together) {
@@ -1243,6 +1249,37 @@ mod tests {
         let checked = validate(&text.to_string(), &request).unwrap();
         assert_eq!(checked.verdicts[0].0, Verdict::Uncertain);
         request.claims[0].identity_context = detail;
+        // A period inside the name or the detail does not end the sentence. One that
+        // ends the name may, so it is not enough.
+        for (name, detail, observation, confirmed) in [
+            ("J. Kim", "bib No. 12", "J. Kim runs with bib No. 12.", true),
+            (
+                "J. Kim",
+                "bib No. 12",
+                "A sign reads J. Kim. A person wears bib No. 12.",
+                false,
+            ),
+            (
+                "Kim Jr.",
+                "bib 12",
+                "A sign reads Kim Jr. A person wears bib 12.",
+                false,
+            ),
+        ] {
+            request.claims[0].value = name.into();
+            request.claims[0].identity_context = Some(detail.into());
+            let text = json!({"observation": observation, "verdicts": [{"claim": "c1",
+                "verdict": "confirm_identity", "reason": "text",
+                "evidence": [{"input": 0, "quote": observation}]}, keep("c2"), keep("c3")]});
+            let checked = validate(&text.to_string(), &request).unwrap();
+            let verdict = &checked.verdicts[0].0;
+            assert_eq!(
+                matches!(verdict, Verdict::ConfirmIdentity(_)),
+                confirmed,
+                "{observation}"
+            );
+        }
+        request.claims[0].identity_context = Some("Harbor Rowing".into());
         // Part of a word, or of the detail itself, is not the name.
         for name in ["Lex", "Harbor"] {
             request.claims[0].value = name.into();

@@ -145,7 +145,7 @@ Measured on 2026-12-25 and 2026-12-26 with the model and effort of stage 1. Thir
 
 **Fault found.** With prompt version 7, Review confirmed the wrong person from the shop sign and from the poster in two of two runs. The prompt asked only whether the image shows both the name and the detail, and Rust accepted them as two unrelated quotes.
 
-**Fix.** Prompt version 8 requires both on one and the same person, and one sentence of the observation that says so. It also says that belonging to another moment of a video is no reason to keep a finding. Rust confirms only if a single quoted sentence contains both, which is also Analyze's rule. A name or detail that contains a period can't be confirmed, which is safe.
+**Fix.** Prompt version 8 requires both on one and the same person, and one sentence of the observation that says so. It also says that belonging to another moment of a video is no reason to keep a finding. Rust confirms only if a single quoted sentence contains both, which is also Analyze's rule. A period inside the name or the detail doesn't end the sentence. That exception was added after the measurement, and no scene has such a name.
 
 **Result.** The whole set, three runs with version 8:
 
