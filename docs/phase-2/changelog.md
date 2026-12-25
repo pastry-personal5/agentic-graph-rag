@@ -6,6 +6,12 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-25 — The owner settled the open P2-M7 choices. It comes next, before P2-M25, and takes schema 19. People also collects unnamed people, searches work in English and Korean, the job can place all labels again, and Traverse gets a one-step **Undo**. The theme list may take longer than 4 seconds if concepts need it. The review of the plan also added a saved label on each finding's value and moved the speed trial to the start. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
+
+- 2026-12-25 — The owner decided how P2-M7 works: an AI job that the owner starts places each label under a short concept list, and Browse by theme, Basic Search and Traverse use it. This replaced a draft that used WordNet and changed only Browse by theme. The milestone now needs schema 19. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
+
+- 2026-12-25 — The owner added P2-M7 Shared Concepts, with only its theme and early research for now. It is listed before P2-M27, and its place in the order is open. [Research](milestone-07-shared-concepts-research.md)
+
 - 2026-12-25 — Row shortcuts, such as **Undo**, **View change** and **Allow reimport**, now work without macOS Keyboard Navigation, as the owner chose. Clicking a row or moving to it with the arrow keys makes it current. [Action rules](../ux-actions.md#context-and-availability)
 
 - 2026-12-25 — Built P2-M23. A prototype with real key presses showed that a disabled menu item swallows its key and that QML shortcuts miss Command keys with a Korean input source, so one native key filter runs every shortcut. The final checks with a real keyboard passed, and the milestone is closed. [Prototype results](../archive/phase-2/milestone-23-keyboard-shortcuts-execution-plan.md#prototype-results)

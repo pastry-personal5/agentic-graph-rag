@@ -45,6 +45,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M5 architecture](phase-2/milestone-05-media-describe-architecture.md) | Reasoning controls, image connector paths, shared input preparation, request budgets and manifest recovery. |
 | [P2-M6 overview](archive/phase-2/milestone-06-import-activity-statistics-overview.md) | Recent selection dialogs, matching import activity, and the Statistics and Activity Details windows. |
 | [P2-M6 architecture](archive/phase-2/milestone-06-import-activity-statistics-architecture.md) | Paired activity query, statistics sources, original photo reads and window lifecycle. |
+| [P2-M7 overview](phase-2/milestone-07-shared-concepts-overview.md) | Shared and broader concepts, such as Trees → Plants, owner decisions and completion checklist. |
+| [P2-M7 architecture](phase-2/milestone-07-shared-concepts-architecture.md) | Concept list, saved placements, the Concepts job, and changes to Themes, Search and Traverse. |
+| [P2-M7 execution plan](phase-2/milestone-07-shared-concepts-execution-plan.md) | Ten tasks with their tests, starting with a speed trial. |
+| [P2-M7 research](phase-2/milestone-07-shared-concepts-research.md) | Prior art, candidate hierarchies such as WordNet, and ways to keep Neo4j small. |
 | [P2-M17 overview](archive/phase-2/milestone-17-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
 | [P2-M17 architecture](archive/phase-2/milestone-17-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
 | [P2-M18 overview](archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |

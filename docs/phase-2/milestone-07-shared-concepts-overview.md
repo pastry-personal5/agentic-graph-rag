@@ -1,0 +1,62 @@
+# P2-M7 — Shared Concepts
+
+Status: Planned
+
+Connect photos and videos through shared concepts, such as one “Trees” that leads to every tree photo, and place each concept under broader ones, such as Trees → Plants. An AI job places each label once, and Browse by theme, Basic Search and Traverse use the result.
+
+[Architecture](milestone-07-shared-concepts-architecture.md) · [Execution plan](milestone-07-shared-concepts-execution-plan.md) · [Research](milestone-07-shared-concepts-research.md) · [Phase 2](phase-2.md#p2-m7--shared-concepts)
+
+## Owner decisions
+
+The owner decided these on 2026-12-25.
+
+| Subject | Decision |
+| --- | --- |
+| Where concepts appear | Browse by theme, Basic Search and Traverse. Ask stays as it is for now. |
+| Choosing a concept | An AI model places each distinct label, in a separate job that the owner starts, like Index. |
+| Levels | A short, reviewed list of concepts. The AI model picks from it or answers “none”. |
+| Languages | Labels in any language. No WordNet or other word data is included. |
+| People | Generic labels such as “man” and “children” go under a separate People concept, never under Animals. It also collects the unnamed people that Analyze finds. Named people stay out. |
+| Search words | English and Korean, so “plant” and “식물” both find a photo labeled only “oak”. |
+| Wrong placements | The owner can change a label's concept, and later jobs keep that choice. |
+| Placing labels again | Setup offers **Waiting labels** or **All labels**, for example after a switch to a better model. |
+| Themes list | The owner can switch between a tree and a flat list. The tree is the default, and the app remembers the last choice. |
+| Same name | A label that is just the concept's name, such as “tree” in Trees, joins the concept's row. |
+| Traverse | Concepts appear when the owner expands a node. When new nodes don't fit in the 60-node limit, the app closes the least recently used expansions first and offers a one-step **Undo**. [Rules](milestone-07-shared-concepts-architecture.md#closing-expansions) |
+| Labels in Traverse | An expanded concept shows its photos directly, with the label, such as “oak”, on the connecting line. A node for each label would use up the limit. |
+| Speed | If the theme list can't meet 4 seconds with concepts, accept a longer wait and set the limit from the measured time. |
+| Order | Build this next, before P2-M25. It takes schema 19. |
+| Context for the AI model | Send one excerpt of at most 160 characters from a saved description with each label, so that the model can tell a crane at a harbor from a crane in a marsh. |
+| Real labels | Development may read distinct theme, activity and thing labels with their item counts from the owner's library. No photos, descriptions, people or places, and nothing written to the repository. |
+
+## Scope
+
+- About 55 concepts and a few groups, up to three levels deep. [Concept list](milestone-07-shared-concepts-architecture.md#concept-list)
+- A **Concepts** job with setup, call limit, progress, Stop, Resume, Cancel and history.
+- An **Organize labels** task assignment in Settings.
+- **Change concept…** for a theme.
+- A saved, indexed label on each finding's value, which also speeds up the theme list.
+- Schema 19, with an upgrade that needs a backup, like earlier ones.
+
+**Out of scope:** Ask, editing the concept list in the app, automatic start after Analyze, joining events or places by name, and identifying people.
+
+**Prerequisites:** P2-M20 Theme Browser and P2-M24 Review, both delivered.
+
+## Completion checklist
+
+- [ ] A Concepts job places labels in batches, most used first. Stop, Resume, Cancel, the call limit and a restart lose no saved placement and repeat no settled call.
+- [ ] **All labels** places earlier AI choices again and keeps every owner choice.
+- [ ] A reply with an unknown concept or label is rejected, and a batch that keeps failing leaves its labels as they were.
+- [ ] With “oak”, “maple” and “fern” photos in the library, the oak photo appears under Trees and Plants in Browse by theme. A photo labeled “oak” and “tree” counts once. Every count equals the number of listed items.
+- [ ] A label that is just a concept's name has no row of its own.
+- [ ] People holds photos with unnamed people and generic labels such as “children”. No named person appears in it.
+- [ ] Rejected findings, events, places and hidden historical records add nothing to a concept. Corrections and Review fixes move items.
+- [ ] The tree and flat list show the same themes, and the choice survives a restart.
+- [ ] **Change concept…** moves or clears a label everywhere, and a later job keeps it.
+- [ ] A Basic Search for “plant” or “식물” finds a photo labeled only “oak”, ranked after direct matches. Ask gives the same results as before.
+- [ ] In Traverse, expanding “oak” shows Trees, and expanding Trees shows Plants and a page of photos. Expanding again at the 60-node limit closes unneeded expansions and never the root, the selection or the path between them. **Undo** brings them back.
+- [ ] Removing the last item with a label also removes its placement, and removing any item removes the AI logs that hold its excerpt.
+- [ ] A schema 18 library upgrades from a backup with its data unchanged and every value labeled.
+- [ ] At 100,000 items, the theme list meets 4 seconds or the longer limit set from the measurements. Opening a theme or concept takes 1.25 seconds, and Search and Traverse keep their existing limits.
+- [ ] A live run on oMLX places a labeled test set, with the match rate recorded.
+- [ ] `make check`, the suites in the [execution plan](milestone-07-shared-concepts-execution-plan.md#task-10-closeout) and the affected docs are complete.
