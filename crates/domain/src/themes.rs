@@ -265,9 +265,16 @@ impl List {
         let filter = filter.trim().to_lowercase();
         // Spaces keep “men” from matching inside “documents”.
         let words = format!(" {} ", fold(&filter));
+        // A theme that joined its concept is still found by its own word.
+        let matching =
+            |word: &&str| word.contains(&filter) || format!(" {} ", fold(word)).contains(&words);
+        let named = |concept: &concepts::Concept, theme: &Theme| {
+            concept_key(concept.id) == theme.key && concept.words.iter().any(matching)
+        };
         let mut matches = self.themes.iter().filter(|theme| {
             theme.name.to_lowercase().contains(&filter)
                 || format!(" {} ", theme.key).contains(&words)
+                || theme.concept && concepts::all().iter().any(|concept| named(concept, theme))
         });
         let flat = |theme| Row {
             theme,
@@ -518,6 +525,11 @@ mod tests {
             ("Plants sky Trees oak fern maple".into(), false)
         );
         assert_eq!(page("oak", Layout::Tree, &[], 9), ("oak".into(), false));
+        // “나무” and “tree” have no row of their own once they join Trees.
+        for word in ["나무", "tree", "TREES"] {
+            let found = page(word, Layout::Tree, &[], 9);
+            assert_eq!(found, ("Trees".into(), false), "{word}");
+        }
     }
 
     #[test]
