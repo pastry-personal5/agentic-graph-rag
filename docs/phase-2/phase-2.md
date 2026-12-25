@@ -23,7 +23,7 @@ Phase 1 closed on 2026-12-21 with 32 milestones done, three in progress, and eig
 | P1-M38 | Planned | [P2-M20 Theme Browser](#p2-m20--theme-browser) |
 | P1-M21 | Done | [P2-M21 Web Research](#p2-m21--web-research) |
 | P1-M23 | Planned | [P2-M22 Confirm Moves and Copies](#p2-m22--confirm-moves-and-copies) |
-| P1-M24 | Planned | [P2-M23 Keyboard Shortcuts](#p2-m23--keyboard-shortcuts) |
+| P1-M24 | Done | [P2-M23 Keyboard Shortcuts](#p2-m23--keyboard-shortcuts) |
 | P1-M25 | Planned | [P2-M24 Review](#p2-m24--review) |
 | P1-M26 | Planned | [P2-M25 Automatic Follow-up Jobs](#p2-m25--automatic-follow-up-jobs) |
 | P1-M27 | Planned | [P2-M27 Scale and Recovery](#p2-m27--scale-and-recovery) |
@@ -141,11 +141,11 @@ Implemented batch confirmation of cross-account moves and copies, with undo, and
 
 ### P2-M23 — Keyboard Shortcuts
 
-Status: Planned
+Status: Done
 
-Add the command registry, SQLite overrides, and shortcut editor. Verify equivalent menu, button, and keyboard dispatch.
+Added **Settings → Keyboard Shortcuts**, where the owner can change the shortcuts of every catalog action. One native key filter runs them, and they work from launch. Closed on 2026-12-25.
 
-[Overview](milestone-23-keyboard-shortcuts-overview.md) · [Architecture](milestone-23-keyboard-shortcuts-architecture.md) · [Execution plan](milestone-23-keyboard-shortcuts-execution-plan.md)
+[Overview](../archive/phase-2/milestone-23-keyboard-shortcuts-overview.md) · [Architecture](../archive/phase-2/milestone-23-keyboard-shortcuts-architecture.md) · [Execution plan](../archive/phase-2/milestone-23-keyboard-shortcuts-execution-plan.md)
 
 ### P2-M24 — Review
 

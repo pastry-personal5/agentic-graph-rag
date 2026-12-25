@@ -6,6 +6,10 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-25 — Built P2-M23. A prototype with real key presses showed that a disabled menu item swallows its key and that QML shortcuts miss Command keys with a Korean input source, so one native key filter runs every shortcut. The final checks with a real keyboard passed, and the milestone is closed. [Prototype results](../archive/phase-2/milestone-23-keyboard-shortcuts-execution-plan.md#prototype-results)
+
+- 2026-12-25 — Revised the P2-M23 plan against the delivered code. Shortcuts load at launch and are saved apart from the other settings, 24 actions need a route, and a native dispatch prototype comes first. [Architecture](../archive/phase-2/milestone-23-keyboard-shortcuts-architecture.md)
+
 - 2026-12-25 — Added a **Cache** card to **Settings → Web search** at the owner's request, with the size and location of saved searches and a confirmed **Clear cache…**. Another spelling of an apostrophe no longer repeats a search. [Settings and Analyze](milestone-21-web-research-architecture.md#settings-and-analyze)
 
 - 2026-12-25 — Built P2-M21: web search in Analyze, its Settings page, sources in Browse and Traverse, and support in Ask, Review and Status, with schema 18. Live runs and a final review tightened the finding rules, so a page can't name a person and a doubtful name gains nothing. The owner exempted Ollama and asked for oMLX wherever an AI backend is needed. The owner accepted the pilot. The owner approved closing the milestone, before the merge. [Evidence](milestone-21-web-research-overview.md#evidence)

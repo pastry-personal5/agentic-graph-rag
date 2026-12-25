@@ -61,9 +61,9 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M21 provider research](phase-2/milestone-21-web-search-providers-research.md) | The selected services, the alternatives, terms, costs and the pilot. Visual search findings for later. |
 | [P2-M22 overview](archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md) | Cross-account transfer review, owner decisions and acceptance checks. |
 | [P2-M22 architecture](archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md) | On-demand matches, decisions and undo, per-copy historical state, visibility rule and delivery order. |
-| [P2-M23 overview](phase-2/milestone-23-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |
-| [P2-M23 architecture](phase-2/milestone-23-keyboard-shortcuts-architecture.md) | Action registry, SQLite overrides and native command dispatch. |
-| [P2-M23 execution plan](phase-2/milestone-23-keyboard-shortcuts-execution-plan.md) | Command inventory, migration, UI and validation sequence. |
+| [P2-M23 overview](archive/phase-2/milestone-23-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |
+| [P2-M23 architecture](archive/phase-2/milestone-23-keyboard-shortcuts-architecture.md) | Action registry, SQLite overrides and native command dispatch. |
+| [P2-M23 execution plan](archive/phase-2/milestone-23-keyboard-shortcuts-execution-plan.md) | Command inventory, migration, UI and validation sequence. |
 | [P2-M24 overview](phase-2/milestone-24-review-overview.md) | Evidence-backed changes, owner decisions and undo acceptance. |
 | [P2-M24 architecture](phase-2/milestone-24-review-architecture.md) | Review tasks, person identity, publication, history and undo. |
 | [P2-M24 execution plan](phase-2/milestone-24-review-execution-plan.md) | Evidence validation, durable changes, recovery and Review UI. |
