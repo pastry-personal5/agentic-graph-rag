@@ -10,9 +10,8 @@ Button {
     /// The app action this button runs, so that its shortcut clicks the button.
     property string actionId: ""
     /// Set on a button that repeats in every row. Its shortcut then works only
-    /// while this row has the focus or is current.
+    /// while this row has the focus or is the current ActionRow.
     property Item actionRow: null
-    property bool actionCurrent: false
     property bool quiet: false
     property bool compact: false
     property bool wrapCaption: false

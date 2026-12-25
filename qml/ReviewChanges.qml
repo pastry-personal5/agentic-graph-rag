@@ -139,7 +139,7 @@ DetailCard {
             clip: true
             spacing: 6
             boundsBehavior: Flickable.StopAtBounds
-            activeFocusOnTab: count > 0
+            activeFocusOnTab: count > 0 || activeFocus
             keyNavigationEnabled: true
             Accessible.role: Accessible.List
             Accessible.name: qsTr("Review changes")
@@ -181,7 +181,7 @@ DetailCard {
         }
     }
 
-    component ChangeRow: Pane {
+    component ChangeRow: ActionRow {
         id: row
 
         required property var change
@@ -193,12 +193,12 @@ DetailCard {
         signal expandedRequested(bool value)
 
         padding: 10
-        Accessible.role: Accessible.ListItem
         Accessible.name: words.reviewChange(change)
         background: Rectangle {
             radius: 8
             color: row.palette.base
-            border.color: row.palette.mid
+            border.width: row.current ? 2 : 1
+            border.color: row.current ? row.palette.accent : row.palette.mid
         }
 
         onUndoableChanged: {

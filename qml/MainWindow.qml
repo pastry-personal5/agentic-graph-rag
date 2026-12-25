@@ -509,7 +509,7 @@ ScaffoldWindow {
         const visit = item => {
             if (!item.visible || !item.enabled)
                 return
-            if (item.actionId === id && (!item.actionRow || item.actionCurrent || holds(item.actionRow, activeFocusItem)))
+            if (item.actionId === id && (!item.actionRow || (item.actionRow as ActionRow)?.current || holds(item.actionRow, activeFocusItem)))
                 found.push(item)
             for (const child of item.children)
                 visit(child)

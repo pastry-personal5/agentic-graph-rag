@@ -56,6 +56,8 @@ fn main() {
         "qml/SettingsShortcuts.qml",
         "qml/ShortcutEditor.qml",
         "qml/ActionTarget.qml",
+        "qml/ActionRow.qml",
+        "qml/RowList.qml",
         "qml/Workspace.qml",
         "qml/WorkspaceViewBar.qml",
         "qml/StatusDashboard.qml",

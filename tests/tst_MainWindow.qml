@@ -45,6 +45,102 @@ Item {
         }
     }
 
+    // Each list has two rows with the same action, and records the row that ran.
+    Component {
+        id: removedRows
+        RemovedItems {
+            property string ran: ""
+            removal: ({rows: ["one", "two"].map(id => ({id, time: 0, accounts: []}))})
+            onAllowRequested: id => ran += id
+        }
+    }
+
+    Component {
+        id: problemRows
+        Item {
+            property string ran: ""
+            ProblemList {
+                width: parent.width
+                problems: ["one", "two"].map(id => ({id, code: "failed", job: {id, kind: "import", state: "stopped", account: "a@example.invalid"}}))
+                onCommandRequested: (command, job) => parent.ran += job.id
+            }
+        }
+    }
+
+    Component {
+        id: reviewRows
+        ReviewChanges {
+            property string ran: ""
+            job: ({id: "job", state: "done", kind: "review"})
+            available: true
+            canUndoAll: false
+            showUndoAll: false
+            changes: ({job: "job", kind: "", failed: false, rows: ["one", "two"].map(id => ({id, kind: "corrected", current: 1, title: id}))})
+            onUndoRequested: change => ran += change
+        }
+    }
+
+    Component {
+        id: activityRows
+        LibraryActivity {
+            property string ran: ""
+            onProgressRequested: id => ran += id
+            Component.onCompleted: {
+                record("Info", "First", "one")
+                record("Info", "Second", "two")
+            }
+        }
+    }
+
+    Component {
+        id: detailRows
+        BrowseDetails {
+            id: details
+            property string ran: ""
+            reviewAvailable: true
+            correctionsAvailable: true
+            upgradeRequired: false
+            controller: QtObject {
+                readonly property string view: JSON.stringify({status: "ready", count: 1, current: "a",
+                    details: {row: {id: "a", kind: "photo", instant: null},
+                        findings: ["one", "two"].map(id => ({predicate: "depicts", value: id, timestamps: [], change: id})),
+                        transfers: ["one", "two"].map(id => ({key: id, link: null, decision: "copy", time: 0, ended: null, seenAgain: false,
+                            source: "a@example.invalid", destination: "b@example.invalid"}))}})
+                readonly property string transfers: "{}"
+                function undoTransfer(key: string): void { details.ran += key }
+            }
+            onChangeRequested: change => ran += change
+        }
+    }
+
+    Component {
+        id: decisionRows
+        GraphInspector {
+            property string ran: ""
+            reviewAvailable: true
+            controller: QtObject {}
+            view: ({nodes: [], groups: [], states: {}, selected: "", decisions: ["one", "two"].map(id =>
+                ({origin: "review", kind: "depicts", value: id, change: id}))})
+            onChangeRequested: change => ran += change
+        }
+    }
+
+    Component {
+        id: evidence
+        GraphInspector {
+            property string ran: ""
+            tab: 1
+            reviewAvailable: true
+            correctionsAvailable: true
+            controller: QtObject {}
+            view: ({nodes: [{key: "a", kind: "photo", media: "a", title: "A"}], groups: [], states: {}, selected: "a", selectedEdge: "e",
+                evidence: {citations: {rows: [], header: {relation: {kind: "depicts", owner: "a"}, from: {title: "A"}, to: {title: "B"},
+                    claim: {id: "claim", origin: "ai", provisional: true, change: "change"}, media: []}}}})
+            onChangeRequested: change => ran += change
+            onCorrectRequested: (media, claim, source) => ran += media + claim
+        }
+    }
+
     Component {
         id: dateTree
         CaptureDateTree {
@@ -190,6 +286,80 @@ Item {
             compare(buttons.first, 0);
             compare(buttons.second, 1);
             buttons.destroy();
+        }
+
+        function show(fixture) {
+            const item = fixture.createObject(shell.contentItem, {width: 600, height: 600, z: 10});
+            verify(!!item, "Component exists");
+            verify(waitForPolish(shell));
+            return item;
+        }
+
+        function test_rowShortcutsUseTheCurrentRow_data() {
+            return [
+                {tag: "removed items", fixture: removedRows, list: "removedItemsList", action: "allow_reimport"},
+                {tag: "problems", fixture: problemRows, list: "problemList", action: "view_progress"},
+                {tag: "review changes", fixture: reviewRows, list: "reviewChangesList", action: "undo_review_change"},
+                {tag: "activity", fixture: activityRows, list: "", action: "view_progress"},
+                {tag: "findings", fixture: detailRows, list: "browseVisualFindings", action: "view_review_change"},
+                {tag: "transfers", fixture: detailRows, list: "browseTransfers", action: "undo_transfer"},
+                {tag: "decisions", fixture: decisionRows, list: "graphDecisionList", action: "view_review_change", open: "graphDecisions"}
+            ];
+        }
+
+        function test_rowShortcutsUseTheCurrentRow(data) {
+            const item = show(data.fixture);
+            if (data.open)
+                findChild(item, data.open).click();
+            const list = data.list ? findChild(item, data.list) : item;
+            verify(!!list, "Object exists");
+            tryVerify(() => list.itemAtIndex(1)?.width > 0);
+            verify(waitForPolish(shell));
+            compare(list.activeFocusOnTab, true);
+            // Bring the second row on screen, as Item details scrolls.
+            list.currentIndex = 1;
+            list.forceActiveFocus();
+            list.currentIndex = 0;
+            control("open_browse").forceActiveFocus();
+            verify(!shell.actionAvailable(data.action), "No row is current");
+
+            mouseClick(list.itemAtIndex(1), 6, 6);
+            compare(list.itemAtIndex(1).background.border.width, 2);
+            shell.runAction(data.action);
+            compare(item.ran, "two");
+            keyClick(Qt.Key_Up);
+            compare(list.itemAtIndex(1).background.border.width < 2, true);
+            shell.runAction(data.action);
+            compare(item.ran, "twoone");
+            item.destroy();
+        }
+
+        function test_currentRowScrollsItsPage() {
+            const item = show(detailRows);
+            item.height = 160;
+            verify(waitForPolish(shell));
+            const page = findChild(item, "browseDetailsScroll").contentItem;
+            const list = findChild(item, "browseVisualFindings");
+            compare(page.contentY, 0);
+            list.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            const row = list.itemAtIndex(1);
+            const y = row.mapToItem(page, 0, 0).y;
+            verify(y >= 0 && y + row.height <= page.height, "The current row is in view");
+            item.destroy();
+        }
+
+        function test_evidenceShortcutsUseTheSelectedRelationship() {
+            const item = show(evidence);
+            control("open_browse").forceActiveFocus();
+            shell.runAction("view_review_change");
+            compare(item.ran, "change");
+            shell.runAction("correct_details");
+            compare(item.ran, "changeaclaim");
+            item.tab = 0;
+            shell.runAction("correct_details");
+            compare(item.ran, "changeaclaima");
+            item.destroy();
         }
 
         function test_dateGroupRemovalNeedsFocusInTheTree() {

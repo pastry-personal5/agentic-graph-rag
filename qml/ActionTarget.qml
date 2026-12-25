@@ -6,7 +6,6 @@ Item {
     property string actionId: ""
     /// As in ShellButton.
     property Item actionRow: null
-    property bool actionCurrent: false
     signal clicked()
 
     function click(): void { clicked() }

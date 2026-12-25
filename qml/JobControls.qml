@@ -14,7 +14,6 @@ GridLayout {
     property real room: 560
     /// The list row these controls belong to, if any.
     property Item actionRow: null
-    property bool actionCurrent: false
     readonly property bool hasFocus: buttons.some(button => button.activeFocus)
     readonly property list<ShellButton> buttons: [stop, resume, choose, cancel]
     signal commandRequested(string command, var job)
@@ -92,7 +91,6 @@ GridLayout {
         objectName: "replaceExportButton"
         actionId: "replace_export"
         actionRow: root.actionRow
-        actionCurrent: root.actionCurrent
         text: qsTr("Choose Export…")
         enabled: root.available
         Accessible.name: root.label(text)

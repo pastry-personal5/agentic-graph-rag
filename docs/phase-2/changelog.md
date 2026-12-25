@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-25 — Row shortcuts, such as **Undo**, **View change** and **Allow reimport**, now work without macOS Keyboard Navigation, as the owner chose. Clicking a row or moving to it with the arrow keys makes it current. [Action rules](../ux-actions.md#context-and-availability)
+
 - 2026-12-25 — Built P2-M23. A prototype with real key presses showed that a disabled menu item swallows its key and that QML shortcuts miss Command keys with a Korean input source, so one native key filter runs every shortcut. The final checks with a real keyboard passed, and the milestone is closed. [Prototype results](../archive/phase-2/milestone-23-keyboard-shortcuts-execution-plan.md#prototype-results)
 
 - 2026-12-25 — Revised the P2-M23 plan against the delivered code. Shortcuts load at launch and are saved apart from the other settings, 24 actions need a route, and a native dispatch prototype comes first. [Architecture](../archive/phase-2/milestone-23-keyboard-shortcuts-architecture.md)

@@ -84,7 +84,7 @@ SUITES = {
     "qml-review": Suite("qml", ("tst_Review.qml",), ("qml/Review", "tests/tst_Review.qml"), "Qt Quick"),
     "qml-update": Suite("qml", ("tst_UpdateSetup.qml",), ("qml/Update", "tests/tst_UpdateSetup.qml"), "Qt Quick"),
     "qml-settings": Suite("qml", ("tst_Settings.qml",), ("qml/Settings", "qml/OllamaSettingsSheet", "qml/OmlxSettingsSheet", "qml/ShortcutEditor", "tests/tst_Settings.qml"), "Qt Quick"),
-    "qml-shell": Suite("qml", ("tst_MainWindow.qml", "tst_LibrarySetup.qml", "tst_SlideshowBar.qml", "tst_FindPhotos.qml"), ("qml/Main", "qml/Workspace", "qml/Sidebar", "qml/BottomPane", "qml/Library", "qml/SlideshowBar", "qml/FindPhotos", "qml/ActionTarget", "tests/tst_MainWindow.qml"), "Qt Quick"),
+    "qml-shell": Suite("qml", ("tst_MainWindow.qml", "tst_LibrarySetup.qml", "tst_SlideshowBar.qml", "tst_FindPhotos.qml"), ("qml/Main", "qml/Workspace", "qml/Sidebar", "qml/BottomPane", "qml/Library", "qml/SlideshowBar", "qml/FindPhotos", "qml/ActionTarget", "qml/ActionRow", "qml/RowList", "tests/tst_MainWindow.qml"), "Qt Quick"),
     "browser": Suite("browser", ("tst_GooglePhotosBrowser.qml",), ("qml/GooglePhotosBrowser.qml", "src/webengine", "src/viewer", "tests/viewer_server.py", "tests/tst_GooglePhotosBrowser.qml"), "Qt WebEngine and loopback server"),
 }
 

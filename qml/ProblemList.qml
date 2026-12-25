@@ -5,7 +5,7 @@ import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 
 /// Unresolved job problems, in a column inside the Problems tab.
-ColumnLayout {
+RowList {
     id: root
 
     required property var problems
@@ -13,27 +13,29 @@ ColumnLayout {
 
     onProblemsChanged: rows.sync(problems)
     Component.onCompleted: rows.sync(problems)
-    spacing: 0
+    objectName: "problemList"
+    Accessible.name: qsTr("Problems")
+    model: JobRows { id: rows }
 
     JobText { id: words }
 
-    Repeater {
-        model: JobRows { id: rows }
+    delegate: ActionRow {
+        id: row
 
-        delegate: RowLayout {
-            id: row
+        required property string rowId
+        required property string json
+        readonly property var problem: JSON.parse(json)
+        readonly property var job: problem.job ?? null
 
-            required property string rowId
-            required property string json
-            readonly property var problem: JSON.parse(json)
-            readonly property var job: problem.job ?? null
+        objectName: "problem-" + rowId
+        topPadding: 6
+        bottomPadding: 6
+        leftInset: -8
+        rightInset: -8
+        Accessible.name: (job ? words.title(job) + ", " : "") + words.problem(problem)
 
-            objectName: "problem-" + rowId
-            Layout.fillWidth: true
-            Layout.topMargin: 12
+        contentItem: RowLayout {
             spacing: 12
-            Accessible.role: Accessible.ListItem
-            Accessible.name: (job ? words.title(job) + ", " : "") + words.problem(problem)
 
             ColumnLayout {
                 Layout.fillWidth: true

@@ -62,16 +62,21 @@ FocusScope {
             Layout.fillHeight: true
             clip: true
             spacing: 1
+            activeFocusOnTab: count > 0 || activeFocus
+            keyNavigationEnabled: true
+            Accessible.role: Accessible.List
+            Accessible.name: qsTr("Removed items")
             model: root.removal?.rows ?? []
             ScrollBar.vertical: ScrollBar {}
 
-            delegate: Pane {
+            delegate: ActionRow {
                 id: row
                 required property var modelData
                 width: entries.width - 14
+                padding: 9
+                Accessible.name: [when.text].concat(modelData.accounts.map(account => GoogleAccounts.display(account.address))).join(", ")
 
-                RowLayout {
-                    anchors.fill: parent
+                contentItem: RowLayout {
                     spacing: 20
 
                     ColumnLayout {
@@ -79,6 +84,7 @@ FocusScope {
                         spacing: 5
 
                         Label {
+                            id: when
                             font.weight: Font.DemiBold
                             text: new Date(row.modelData.time).toLocaleString(Qt.locale(), Locale.ShortFormat)
                         }

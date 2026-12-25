@@ -38,6 +38,13 @@ ListView {
         }
     }
 
+    // The list follows new entries, so start from one that is on screen.
+    onActiveFocusChanged: {
+        const y = (currentItem?.y ?? originY) - contentY
+        if (activeFocus && (y < 0 || y >= height))
+            currentIndex = Math.max(0, indexAt(1, contentY + height - 1))
+    }
+
     clip: true
     reuseItems: true
     boundsBehavior: Flickable.StopAtBounds
@@ -49,7 +56,7 @@ ListView {
 
     ScrollBar.vertical: ScrollBar {}
 
-    delegate: Control {
+    delegate: ActionRow {
         id: row
 
         required property string time
@@ -57,13 +64,11 @@ ListView {
         required property string message
         required property string jobId
 
-        width: root.width
         implicitHeight: Math.max(28, implicitContentHeight + topPadding + bottomPadding)
         leftPadding: 0
         rightPadding: 10
         topPadding: 2
         bottomPadding: 2
-        Accessible.role: Accessible.ListItem
         Accessible.name: qsTr("%1, %2, %3").arg(time).arg(level).arg(message)
 
         contentItem: RowLayout {
@@ -101,19 +106,17 @@ ListView {
         }
 
         background: Rectangle {
-            height: 1
-            color: row.palette.mid
-        }
-    }
+            color: "transparent"
+            border.width: row.current ? 2 : 0
+            border.color: row.palette.accent
 
-    Rectangle {
-        anchors.fill: parent
-        visible: root.activeFocus
-        color: "transparent"
-        border.color: root.palette.accent
-        border.width: 2
-        z: 1
-        Accessible.ignored: true
+            Rectangle {
+                width: parent.width
+                height: 1
+                visible: !row.current
+                color: row.palette.mid
+            }
+        }
     }
 
     Label {

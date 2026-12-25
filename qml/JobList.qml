@@ -42,7 +42,7 @@ ListView {
 
     JobText { id: words }
 
-    delegate: Control {
+    delegate: ActionRow {
         id: row
 
         required property string rowId
@@ -50,10 +50,8 @@ ListView {
         readonly property var job: JSON.parse(json)
 
         objectName: "job-" + rowId
-        width: root.width
         padding: 8
         leftPadding: 10
-        Accessible.role: Accessible.ListItem
         Accessible.name: [words.title(job), words.status(job), words.reason(job)].filter(part => part !== "").join(", ")
 
         contentItem: RowLayout {
@@ -83,7 +81,6 @@ ListView {
             JobControls {
                 job: row.job
                 actionRow: row
-                actionCurrent: root.activeFocus && row.ListView.isCurrentItem
                 available: root.available && row.job.id !== root.undoingReview
                 onCommandRequested: (command, job) => root.commandRequested(command, job)
                 onFocusLeft: root.forceActiveFocus()
@@ -93,7 +90,6 @@ ListView {
                 objectName: "viewProgressButton"
                 actionId: "view_progress"
                 actionRow: row
-                actionCurrent: root.activeFocus && row.ListView.isCurrentItem
                 text: qsTr("View progress")
                 Accessible.name: qsTr("%1, import for %2").arg(text).arg(GoogleAccounts.display(row.job.account))
                 onClicked: root.commandRequested("view_progress", row.job)
@@ -102,7 +98,7 @@ ListView {
 
         background: Rectangle {
             color: "transparent"
-            border.width: root.activeFocus && row.ListView.isCurrentItem ? 2 : 0
+            border.width: row.current ? 2 : 0
             border.color: row.palette.accent
 
             Rectangle {

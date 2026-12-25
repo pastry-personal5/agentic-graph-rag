@@ -201,7 +201,8 @@ FocusScope {
                     ShellButton {
                         id: correctNode
                         objectName: "graphCorrectDetails"
-                        actionId: "correct_details"
+                        // On the Evidence tab the shortcut corrects the shown claim.
+                        actionId: evidenceBody.correctable ? "" : "correct_details"
                         visible: root.correctionsAvailable && Boolean(root.node?.media)
                         compact: true
                         text: qsTr("Correct details…")
@@ -428,6 +429,7 @@ FocusScope {
                     }
                     ShellButton {
                         id: decisions
+                        objectName: "graphDecisions"
                         visible: (root.view.decisions?.length ?? 0) > 0
                         checkable: true
                         compact: true
@@ -435,31 +437,41 @@ FocusScope {
                         highlighted: checked
                     }
 
-                    Repeater {
+                    RowList {
+                        objectName: "graphDecisionList"
+                        actionable: root.reviewAvailable && model.some(decision => decision.origin === "review" && decision.change)
+                        Accessible.name: qsTr("Removed findings")
                         model: decisions.checked ? root.view.decisions ?? [] : []
-                        delegate: RowLayout {
+                        delegate: ActionRow {
                             id: decision
                             required property var modelData
                             readonly property bool review: modelData.origin === "review"
-                            Layout.fillWidth: true
+                            // The panel clips at its edge, so the outline stays inside.
+                            padding: 4
+                            leftPadding: 6
+                            rightPadding: 6
+                            Accessible.name: summary.text
 
-                            Label {
-                                Layout.fillWidth: true
-                                wrapMode: Text.WordWrap
-                                textFormat: Text.PlainText
-                                text: [(decision.review ? qsTr("%1 · Removed by review") : qsTr("%1 · Rejected by owner"))
-                                    .arg(GraphLabels.relation(decision.modelData.kind)), decision.modelData.value]
-                                    .concat(decision.modelData.support ?? []).filter(Boolean).join(" · ")
-                            }
-                            ShellButton {
-                                objectName: "graphDecisionChange"
-                                actionId: "view_review_change"
-                                actionRow: decision
-                                visible: root.reviewAvailable && decision.review && Boolean(decision.modelData.change)
-                                compact: true
-                                text: qsTr("View change")
-                                Accessible.name: qsTr("View change, %1").arg(decision.modelData.value ?? "")
-                                onClicked: root.changeRequested(decision.modelData.change)
+                            contentItem: RowLayout {
+                                Label {
+                                    id: summary
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    textFormat: Text.PlainText
+                                    text: [(decision.review ? qsTr("%1 · Removed by review") : qsTr("%1 · Rejected by owner"))
+                                        .arg(GraphLabels.relation(decision.modelData.kind)), decision.modelData.value]
+                                        .concat(decision.modelData.support ?? []).filter(Boolean).join(" · ")
+                                }
+                                ShellButton {
+                                    objectName: "graphDecisionChange"
+                                    actionId: "view_review_change"
+                                    actionRow: decision
+                                    visible: root.reviewAvailable && decision.review && Boolean(decision.modelData.change)
+                                    compact: true
+                                    text: qsTr("View change")
+                                    Accessible.name: qsTr("View change, %1").arg(decision.modelData.value ?? "")
+                                    onClicked: root.changeRequested(decision.modelData.change)
+                                }
                             }
                         }
                     }

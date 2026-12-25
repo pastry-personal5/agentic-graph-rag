@@ -167,96 +167,104 @@ Item {
         }
     }
 
-    component FindingRows: Repeater {
-        id: findingsRepeater
-
+    component FindingRows: RowList {
         required property var matchesPredicate
         model: root.findings.map((finding, index) => ({finding, index}))
             .filter(entry => matchesPredicate(entry.finding.predicate))
 
-        delegate: ColumnLayout {
+        actionable: root.reviewAvailable && model.some(entry => entry.finding.change && !entry.finding.owner)
+        Accessible.name: qsTr("Findings")
+
+        delegate: ActionRow {
             id: entry
 
             required property var modelData
             objectName: "browseFinding" + modelData.index
-            Layout.fillWidth: true
-            spacing: 2
+            topPadding: 4
+            bottomPadding: 4
+            leftInset: -6
+            rightInset: -6
+            Accessible.name: root.findingText(modelData.finding)
 
-            Label {
-                objectName: "browseFindingText"
-                Layout.fillWidth: true
-                text: root.findingText(entry.modelData.finding)
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: entry.modelData.finding.owner ?? false
-                objectName: "browseFindingOwner"
-                text: entry.modelData.finding.rejected ? qsTr("Rejected by owner")
-                    : entry.modelData.finding.restored ? qsTr("Restored by you") : qsTr("Owner correction · authoritative")
-                color: palette.placeholderText
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                visible: Boolean(entry.modelData.finding.change) && !entry.modelData.finding.owner
+            contentItem: ColumnLayout {
+                spacing: 2
 
                 Label {
-                    objectName: "browseFindingReview"
+                    objectName: "browseFindingText"
                     Layout.fillWidth: true
-                    text: entry.modelData.finding.rejected ? qsTr("Removed by review") : qsTr("Changed by review")
-                    wrapMode: Text.WordWrap
+                    text: root.findingText(entry.modelData.finding)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: entry.modelData.finding.owner ?? false
+                    objectName: "browseFindingOwner"
+                    text: entry.modelData.finding.rejected ? qsTr("Rejected by owner")
+                        : entry.modelData.finding.restored ? qsTr("Restored by you") : qsTr("Owner correction · authoritative")
                     color: palette.placeholderText
                 }
-                ShellButton {
-                    objectName: "browseViewChange"
-                    actionId: "view_review_change"
-                    actionRow: entry
-                    visible: root.reviewAvailable
-                    compact: true
-                    text: qsTr("View change")
-                    Accessible.name: qsTr("View change, %1").arg(root.findingText(entry.modelData.finding))
-                    onClicked: root.changeRequested(entry.modelData.finding.change)
-                }
-            }
 
-            Label {
-                Layout.fillWidth: true
-                visible: (entry.modelData.finding.competing?.length ?? 0) > 0
-                text: qsTr("Competing findings · %1").arg(entry.modelData.finding.competing?.join(", ") ?? "")
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: palette.placeholderText
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: (entry.modelData.finding.unresolved?.length ?? 0) > 0
-                text: qsTr("Unresolved occurrences · %1").arg(entry.modelData.finding.unresolved?.join(", ") ?? "")
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: palette.placeholderText
-            }
-
-            Label {
-                objectName: "browseFindingTimestamps"
-                Layout.fillWidth: true
-                visible: entry.modelData.finding.timestamps.length > 0
-                text: qsTr("Seen at %1").arg(entry.modelData.finding.timestamps.join(", "))
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: palette.placeholderText
-            }
-
-            Repeater {
-                model: entry.modelData.finding.web ?? []
-                delegate: WebSource {
-                    required property var modelData
+                RowLayout {
                     Layout.fillWidth: true
-                    source: modelData
-                    onOpenRequested: (url, button) => website.ask(url, button)
+                    visible: Boolean(entry.modelData.finding.change) && !entry.modelData.finding.owner
+
+                    Label {
+                        objectName: "browseFindingReview"
+                        Layout.fillWidth: true
+                        text: entry.modelData.finding.rejected ? qsTr("Removed by review") : qsTr("Changed by review")
+                        wrapMode: Text.WordWrap
+                        color: palette.placeholderText
+                    }
+                    ShellButton {
+                        objectName: "browseViewChange"
+                        actionId: "view_review_change"
+                        actionRow: entry
+                        visible: root.reviewAvailable
+                        compact: true
+                        text: qsTr("View change")
+                        Accessible.name: qsTr("View change, %1").arg(root.findingText(entry.modelData.finding))
+                        onClicked: root.changeRequested(entry.modelData.finding.change)
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: (entry.modelData.finding.competing?.length ?? 0) > 0
+                    text: qsTr("Competing findings · %1").arg(entry.modelData.finding.competing?.join(", ") ?? "")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: palette.placeholderText
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: (entry.modelData.finding.unresolved?.length ?? 0) > 0
+                    text: qsTr("Unresolved occurrences · %1").arg(entry.modelData.finding.unresolved?.join(", ") ?? "")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: palette.placeholderText
+                }
+
+                Label {
+                    objectName: "browseFindingTimestamps"
+                    Layout.fillWidth: true
+                    visible: entry.modelData.finding.timestamps.length > 0
+                    text: qsTr("Seen at %1").arg(entry.modelData.finding.timestamps.join(", "))
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: palette.placeholderText
+                }
+
+                Repeater {
+                    model: entry.modelData.finding.web ?? []
+                    delegate: WebSource {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        source: modelData
+                        onOpenRequested: (url, button) => website.ask(url, button)
+                    }
                 }
             }
         }
@@ -646,54 +654,64 @@ Item {
                             spacing: 8
                             CardHeading { text: qsTr("Moves and copies") }
 
-                            Repeater {
+                            RowList {
                                 id: movement
+                                objectName: "browseTransfers"
+                                actionable: model.some(transfer => !transfer.ended)
+                                Accessible.name: qsTr("Moves and copies")
                                 model: root.detail?.transfers ?? []
 
-                                delegate: ColumnLayout {
+                                delegate: ActionRow {
                                     id: transfer
 
                                     required property var modelData
-                                    Layout.fillWidth: true
-                                    spacing: 4
+                                    topPadding: 4
+                                    bottomPadding: 4
+                                    leftInset: -6
+                                    rightInset: -6
+                                    Accessible.name: root.transferText(modelData)
 
-                                    MetadataRow {
-                                        objectName: "browseTransferText"
-                                        name: [words.when(transfer.modelData.time), transfer.modelData.ended
-                                            ? qsTr("ended %1").arg(words.when(transfer.modelData.ended)) : ""].filter(Boolean).join(" · ")
-                                        value: root.transferText(transfer.modelData)
-                                    }
-                                    Label {
-                                        objectName: "browseSeenAgain"
-                                        Layout.fillWidth: true
-                                        visible: transfer.modelData.seenAgain && !transfer.modelData.ended
-                                            && transfer.modelData.decision === "move"
-                                        text: qsTr("Seen again in %1").arg(GoogleAccounts.display(transfer.modelData.source))
-                                        textFormat: Text.PlainText
-                                        wrapMode: Text.Wrap
-                                        color: "#f0cb93"
-                                    }
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        spacing: 8
+                                    contentItem: ColumnLayout {
+                                        spacing: 4
 
-                                        ShellButton {
-                                            objectName: "openTransferLink"
-                                            visible: Boolean(transfer.modelData.link)
-                                            compact: true
-                                            text: qsTr("Open other item")
-                                            onClicked: root.revealRequested(transfer.modelData.link, "", false)
+                                        MetadataRow {
+                                            objectName: "browseTransferText"
+                                            name: [words.when(transfer.modelData.time), transfer.modelData.ended
+                                                ? qsTr("ended %1").arg(words.when(transfer.modelData.ended)) : ""].filter(Boolean).join(" · ")
+                                            value: root.transferText(transfer.modelData)
                                         }
-                                        ShellButton {
-                                            objectName: "undoTransfer"
-                                            actionId: "undo_transfer"
-                                            actionRow: transfer
-                                            visible: !transfer.modelData.ended
-                                            enabled: root.correctionsAvailable && !root.undoing
-                                            compact: true
-                                            text: qsTr("Undo")
-                                            Accessible.name: qsTr("Undo, %1").arg(root.transferText(transfer.modelData))
-                                            onClicked: root.controller.undoTransfer(transfer.modelData.key)
+                                        Label {
+                                            objectName: "browseSeenAgain"
+                                            Layout.fillWidth: true
+                                            visible: transfer.modelData.seenAgain && !transfer.modelData.ended
+                                                && transfer.modelData.decision === "move"
+                                            text: qsTr("Seen again in %1").arg(GoogleAccounts.display(transfer.modelData.source))
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.Wrap
+                                            color: "#f0cb93"
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            ShellButton {
+                                                objectName: "openTransferLink"
+                                                visible: Boolean(transfer.modelData.link)
+                                                compact: true
+                                                text: qsTr("Open other item")
+                                                onClicked: root.revealRequested(transfer.modelData.link, "", false)
+                                            }
+                                            ShellButton {
+                                                objectName: "undoTransfer"
+                                                actionId: "undo_transfer"
+                                                actionRow: transfer
+                                                visible: !transfer.modelData.ended
+                                                enabled: root.correctionsAvailable && !root.undoing
+                                                compact: true
+                                                text: qsTr("Undo")
+                                                Accessible.name: qsTr("Undo, %1").arg(root.transferText(transfer.modelData))
+                                                onClicked: root.controller.undoTransfer(transfer.modelData.key)
+                                            }
                                         }
                                     }
                                 }
@@ -728,6 +746,7 @@ Item {
                             CardHeading { text: qsTr("Shows") }
                             FindingRows {
                                 id: visualFindings
+                                objectName: "browseVisualFindings"
                                 matchesPredicate: predicate => predicate === "depicts"
                             }
                         }

@@ -19,7 +19,7 @@ Resolve the target from the current view when invoking an action. **View progres
 
 The native menu places graph commands under **Navigate → Graph**. **Show in Graph** uses the active Browse or Search item. Graph controls require Traverse, and each action checks the state it needs. For example, **Back to previous root** needs a previous scene, and **Focus here** needs a selected node other than the root. Node controls and supporting media links supply their own target. [Graph links](ux-graph-gui.md#browse-and-graph-links)
 
-A shortcut for an action that repeats on every row, such as **Undo** or **View change**, uses the row that has keyboard focus. Without one, it does nothing. **Remove selected from library…** applies to the date groups only while the date tree has keyboard focus.
+A shortcut for an action that repeats on every row, such as **Undo** or **View change**, uses the current row of the list that has keyboard focus. Clicking a row makes it current. Without a current row, the shortcut does nothing. On the **Evidence** tab in Traverse, **View change** and **Correct details…** use the selected relationship and need no focus. **Remove selected from library…** applies to the date groups only while the date tree has keyboard focus.
 
 Shortcut contexts overlap when the same window and view satisfy both actions' context requirements. For example, **Open Settings** overlaps **Find photos** in the main window, and **Show Activity** overlaps item actions while Item details is visible. Check overlap independently of temporary availability. **Stop** and **Resume** share a context even though each requires a different job state. Apply the [same conflict checks](ux-gui.md#keyboard-shortcuts) when editing or resetting a binding.
 
