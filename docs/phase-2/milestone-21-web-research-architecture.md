@@ -82,7 +82,7 @@ The job saves whether web search was on when it first runs, as it does for the A
 - If Wikipedia doesn't answer either, park the item, finish the rest, and stop with one new wait reason, **Web search unavailable**. The owner can resume, or turn web search off to finish without it.
 - A Wikipedia reply over the size limit counts as an empty answer, because asking again returns the same reply and the service is up.
 - Progress says when a job is using Wikipedia, and why.
-- **Saved results.** Look for a saved Tavily result first, then one from Wikipedia that has results. Reuse an empty Wikipedia result only while Tavily can't be used.
+- **Saved results.** Look for a saved Tavily result first, then one from Wikipedia that has results. Reuse an empty Wikipedia result only while Tavily can't be used. Case, spacing and the style of apostrophes don't make a new query.
 - AI backends still never switch on their own. This fallback applies only to web search.
 
 ## Service adapters

@@ -3,6 +3,7 @@
 
 use crate::{Failure, neo4j::Transaction};
 use agr_domain::{
+    evidence::web::fold,
     import::Digest,
     web::{Cited, Page, Search, Source},
 };
@@ -15,7 +16,7 @@ const FOUND_MS: u64 = 180 * DAY_MS;
 const EMPTY_MS: u64 = 30 * DAY_MS;
 
 fn query(source: Source, search: &Search) -> String {
-    let query = search.query(source).to_lowercase();
+    let query = fold(&search.query(source));
     query.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

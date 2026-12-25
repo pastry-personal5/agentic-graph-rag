@@ -111,6 +111,18 @@ fn disposable_neo4j_saves_web_lookups() {
          RETURN l.service, properties(l).query, l.found, f.service, f.retrieved_ms ORDER BY r.position LIMIT 1",
     );
     assert_eq!(json!(saved[0]), json!(["tavily", null, true, "tavily", 0]));
+    // Neither does the style of an apostrophe, for either service.
+    for (source, term) in [
+        (Source::Tavily, "Musée d’Orsay"),
+        (Source::Wikipedia, "L’Aquila"),
+    ] {
+        let saved = save("m", source, &search(term), &[page(term)], 0);
+        let straight = search(&term.replace('’', "'"));
+        assert_eq!(reuse("n", &straight, true, DAY), Some(saved));
+    }
+    fixture.query(
+        "MATCH (l:AGRWebLookup)-[:AGR_WEB_RESULT]->(f) WHERE f.title CONTAINS '’' DETACH DELETE l, f",
+    );
     // The same text asked with another question is another query.
     let maker = Search {
         question: Question::Maker,

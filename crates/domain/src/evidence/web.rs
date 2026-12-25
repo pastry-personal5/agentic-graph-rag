@@ -32,7 +32,9 @@ pub fn lookups_in(reply: &str, inputs: &[Evidence], private: &[String]) -> Vec<S
     for entry in reply["lookups"].as_array().into_iter().flatten() {
         if let Some(search) = lookup(entry, inputs, private)
             && searches.len() < MAX_LOOKUPS
-            && searches.iter().all(|other| other.term != search.term)
+            && searches
+                .iter()
+                .all(|other| fold(&other.term) != fold(&search.term))
         {
             searches.push(search);
         }
@@ -117,7 +119,8 @@ fn mentions(text: &str, value: &str) -> Vec<(usize, usize)> {
     occurrences_by(text, value, fold)
 }
 
-fn fold(text: &str) -> String {
+/// Text for comparing names, without case or the style of apostrophes.
+pub fn fold(text: &str) -> String {
     text.replace(['\u{2018}', '\u{2019}'], "'").to_lowercase()
 }
 
@@ -1001,6 +1004,20 @@ mod tests {
                 &[]
             ),
             ["DMG-01", "Alex Lee"]
+        );
+        // Another spelling of a name is the same subject.
+        let mut spelled = inputs.clone();
+        spelled[0].text.push_str(" MUSÉE D'ORSAY");
+        assert_eq!(
+            accepted(
+                json!([
+                    lookup(0, "Musée d’Orsay", None),
+                    lookup(0, "MUSÉE D'ORSAY", None)
+                ]),
+                &spelled,
+                &[]
+            ),
+            ["Musée d’Orsay"]
         );
         for reply in ["", "{", r#"{"claims":[]}"#, r#"{"claims":[],"lookups":{}}"#] {
             assert!(lookups_in(reply, &inputs, &[]).is_empty());
