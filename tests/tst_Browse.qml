@@ -896,6 +896,89 @@ Item {
             compare(themes.invocation, "flat false")
         }
 
+        function test_organizeOpensSetupAndRuns() {
+            const window = themeShell()
+            const shell = window.shell
+            jobs.calls = []
+            window.themes.setThemes({unplaced: 90, rows: conceptRows}, {})
+            tryCompare(window.find("labelsWaiting"), "text", "90 labels have no concept yet")
+            window.click(window.find("organizeLabels"))
+            tryVerify(() => window.find("conceptsSetup") !== null)
+            verify(jobs.calls.includes("estimateConcepts"))
+            compare(window.find("conceptsEstimate").text, "90 labels in 2 batches")
+            window.click(window.find("allLabels"))
+            compare(window.find("conceptsEstimate").text, "200 labels in 5 batches")
+            window.click(window.find("startConcepts"))
+            verify(jobs.calls.some(call => call.startsWith("startConcepts true ")), jobs.calls.join())
+
+            // A start and **View progress** both open the run.
+            const run = jobs.row("run", "running", {kind: "concepts", account: "", conceptsAll: true, phase: "organizing",
+                calls: {limit: 9, used: 1, reserved: 0, failed: 0},
+                analysisProgress: {total: 200, succeeded: 40, settled: 40, skipped: 0, failed: 0}})
+            jobs.publish([run])
+            jobs.startedConcepts("run")
+            tryVerify(() => window.find("conceptsStatus").visible)
+            compare(window.find("conceptsStatus").text, "Running · Organizing labels")
+            window.click(window.find("closeConceptsSetup"))
+            tryVerify(() => window.find("conceptsSetup") === null)
+            shell.runJob("view_progress", run)
+            tryVerify(() => window.find("conceptsSetup") !== null)
+            jobs.calls = []
+            window.click(window.find("stopButton"))
+            compare(jobs.calls.join(), "stop run 0")
+
+            // A chosen theme takes its place.
+            window.themes.setThemes({rows: conceptRows, key: "sky", name: "sky", items: 2}, {status: "ready"})
+            tryVerify(() => window.find("conceptsSetup") === null)
+            window.themes.setThemes({rows: conceptRows}, {})
+            compare(window.find("labelsWaiting").visible, false)
+            verify(window.find("organizeLabels").visible, "all labels can be placed again")
+            jobs.queue = JSON.stringify({state: "upgrade_required", upgradeError: ""})
+            verify(!window.find("organizeLabels").enabled)
+            jobs.queue = JSON.stringify({state: "ready", upgradeError: ""})
+            jobs.publish([])
+        }
+
+        function test_conceptsSetupExplainsWhatItNeeds() {
+            const pane = createTemporaryObject(conceptsFixture, root)
+            const part = name => findChild(pane, name)
+            const start = part("startConcepts")
+            const show = (waiting, metered) => pane.setup = {pending: null, estimateFailed: false,
+                estimate: {waiting, all: {labels: 9, known: 0, calls: 1}, metered}}
+            compare(part("conceptsEstimate").text, "Counting labels…")
+            verify(!start.enabled)
+            show({labels: 0, known: 0, calls: 0}, true)
+            compare(part("conceptsEstimate").text, "No labels are waiting.")
+            verify(!start.enabled)
+            show({labels: 1, known: 1, calls: 0}, null)
+            compare(part("conceptsEstimate").text, "1 label, all with a known concept")
+            verify(start.enabled, "known labels need no model")
+            show({labels: 90, known: 10, calls: 2}, null)
+            verify(!start.enabled && part("retryConceptsEstimate").visible)
+            compare(part("conceptsModel").text, "Choose a backend and model for Organize labels in Settings.")
+            pane.task = {id: "place_concepts", model: "tiny"}
+            show({labels: 90, known: 10, calls: 2}, true)
+            compare(part("conceptsModel").text, "Model: tiny")
+            compare(part("callEstimate").text, "At least 2 calls")
+            verify(start.enabled)
+            pane.setup = {estimate: null, estimateFailed: true, pending: null}
+            verify(!start.enabled && part("retryConceptsEstimate").visible)
+            pane.setup = {estimate: null, estimateFailed: false, pending: {all: true, limit: 30}}
+            verify(start.enabled && !part("allLabels").enabled)
+            compare(start.text, "Retry start")
+
+            pane.job = jobs.row("late", "stopped", {kind: "concepts", conceptsAll: false, reason: "call_limit",
+                calls: {limit: 2, used: 2, reserved: 0, failed: 40},
+                analysisProgress: {total: 90, succeeded: 40, settled: 80, skipped: 0, failed: 40}})
+            pane.issues = {rows: [{cause: "invalid_response"}, {cause: "invalid_response"}]}
+            compare(part("conceptsProgress").text, "40 of 90 labels placed")
+            compare(part("conceptsFailures").text, "Could not place 40 labels.
+The AI returned a response that did not give each label one listed concept.")
+            verify(part("callLimitField") !== null && part("saveLimitButton") !== null)
+            pane.history = {rows: [pane.job], more: true}
+            verify(!part("conceptsRun-late").enabled && part("moreConceptsHistory").visible)
+        }
+
         function test_changingAConceptSavesItOrNone() {
             const window = themeShell()
             const themes = window.themes
@@ -1117,6 +1200,22 @@ Item {
             libraryTarget: ""
             jobController: jobs
             openPanel: jobs.panel
+        }
+    }
+
+    Component {
+        id: conceptsFixture
+
+        App.ConceptsSetup {
+            width: 900
+            height: 800
+            setup: ({estimate: null, estimateFailed: false, pending: null})
+            history: ({rows: [], more: false})
+            job: null
+            issues: ({rows: []})
+            task: null
+            defaultLimit: 100
+            available: true
         }
     }
 

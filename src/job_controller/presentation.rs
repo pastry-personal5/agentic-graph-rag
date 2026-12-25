@@ -73,7 +73,9 @@ pub(super) fn view_row(view: &View) -> Value {
         })),
         "updateTarget": update_target,
         "analysisAll": matches!(job.payload, Payload::Analyze { all: true, .. }),
+        "conceptsAll": matches!(job.payload, Payload::Concepts { all: true, .. }),
         "analysisEstimate": match job.payload {
+            Payload::Concepts { estimated_labels, .. } => Some(estimated_labels),
             Payload::Analyze { estimated_items, .. } | Payload::Review { estimated_items, .. } => {
                 Some(estimated_items)
             }

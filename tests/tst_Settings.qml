@@ -538,7 +538,7 @@ Item {
             stub.publish()
             mouseClick(named("taskSettings"))
             tryCompare(settings, "selectedCategory", "taskSettings")
-            compare(count("taskStatus"), 5)
+            compare(count("taskStatus"), 6)
             const photo = "photo_description"
             const video = "video_description"
             const base = "modelNode:" + photo + ":"

@@ -183,6 +183,7 @@ ScaffoldWindow {
     readonly property var selectedJob: !browserOpen && jobsAvailable
         ? (indexActive && openedImport.job?.kind === "index" ? openedImport.job
             : analysisActive && analysisView === "history" && openedImport.job?.kind === "analyze" ? openedImport.job
+            : themesActive && browsePanes.organizing && openedImport.job?.kind === "concepts" ? openedImport.job
             : reviewActive && reviewView === "history" && openedImport.job?.kind === "review" ? openedImport.job
             : importActive && importView === "history" && openedImport.job?.kind === "import" ? openedImport.job
             : updateActive && updateView === "history" ? openedUpdate.job : null)
@@ -677,6 +678,9 @@ ScaffoldWindow {
             browserOpen = false
             analysisTarget = ""
             showAnalysis(command === "new_analysis" ? "" : job.id)
+        } else if (command === "view_progress" && job?.kind === "concepts") {
+            browserOpen = false
+            showConcepts(job.id)
         } else if (command === "new_review" || command === "view_progress" && job?.kind === "review") {
             browserOpen = false
             showReview(command === "new_review" ? "" : job.id)
@@ -880,6 +884,19 @@ ScaffoldWindow {
             (workspace.contentItem as AnalyzeSetup)?.focusFirst()
     }
 
+    /// Organize labels: a new run, or an earlier one.
+    function showConcepts(jobId: string): void {
+        selectedDestination = destinations.findIndex(entry => entry.id === "open_browse")
+        if (!browsePanes.showingThemes)
+            browsePanes.chooseView("themes")
+        browsePanes.organizing = true
+        showingAnalysisJob = true
+        jobController.open(jobId)
+        if (jobId === "" && jobsAvailable)
+            jobController.estimateConcepts()
+        Qt.callLater(() => (workspace.contentItem as ConceptsSetup)?.focusFirst())
+    }
+
     function showReview(jobId: string): void {
         selectedDestination = destinations.findIndex(entry => entry.id === "open_review")
         if (jobId !== "")
@@ -1054,6 +1071,10 @@ ScaffoldWindow {
             if (root.analysisActive)
                 root.showAnalysis(id)
         }
+        function onStartedConcepts(id: string): void {
+            if (root.themesActive && browsePanes.organizing)
+                root.showConcepts(id)
+        }
         function onStartedReview(id: string): void {
             root.reviewItems = null
             if (root.reviewActive)
@@ -1226,6 +1247,18 @@ ScaffoldWindow {
         themeController: root.themeController
         themeView: root.themeView
         onThemeLayoutRequested: flat => root.themesFlat = flat
+        conceptsSetup: JSON.parse(root.jobController.conceptsSetup ?? "{}")
+        conceptsHistory: JSON.parse(root.jobController.conceptsHistory ?? "{}")
+        conceptsJob: root.openedImport.job?.kind === "concepts" ? root.openedImport.job : null
+        conceptsIssues: root.importIssues.failed
+        conceptsTask: JSON.parse(root.settingsController?.view ?? "{}").tasks?.find(task => task.id === "place_concepts") ?? null
+        defaultLimit: root.importSelection.callLimit
+        onOrganizeRequested: root.showConcepts("")
+        onConceptsJobRequested: id => root.showConcepts(id)
+        onConceptsEstimateRequested: root.jobController.estimateConcepts()
+        onConceptsStartRequested: (all, limit) => root.jobController.startConcepts(all, limit)
+        onMoreConceptsHistoryRequested: root.jobController.moreConceptsHistory()
+        onJobCommandRequested: (command, job) => root.runJob(command, job)
         canRemove: root.jobsAvailable && !root.importUpgrade
         onAnalyzeRequested: account => root.analyzeWaiting(account)
         onSearchRequested: (text, account) => root.searchForTheme(text, account)
@@ -1481,6 +1514,8 @@ ScaffoldWindow {
             Qt.callLater(root.restoreMainFocus)
             if (root.analysisActive && root.analysisView === "new" && root.jobsAvailable)
                 root.jobController.estimateAnalysis((workspace.contentItem as AnalyzeSetup)?.account ?? "")
+            if (root.themesActive && browsePanes.organizing && root.jobsAvailable)
+                root.jobController.estimateConcepts()
             root.estimateReview()
         }
     }
@@ -1693,7 +1728,7 @@ ScaffoldWindow {
                         destinationContent: root.askActive ? askPane
                             : root.searchActive && root.searchController ? searchContentPane
                             : root.browseActive && root.browseController ? (browsePanes.showingRemoved ? browsePanes.removedItemsPane
-                                : root.themesActive ? browsePanes.themeContentPane : browsePanes.browseDetailsPane)
+                                : root.themesActive ? (browsePanes.organizing ? browsePanes.conceptsPane : browsePanes.themeContentPane) : browsePanes.browseDetailsPane)
                             : root.graphActive && root.graphAvailable ? graphPane
                             : root.statusActive ? statusContentPane
                             : root.reviewingUpdate ? transferPane

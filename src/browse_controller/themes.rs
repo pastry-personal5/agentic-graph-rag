@@ -220,6 +220,7 @@ impl BrowseControllerRust {
                 "placing": mode.placing,
                 "more": more,
                 "waiting": list.map_or(0, |list| list.waiting),
+                "unplaced": list.map_or(0, |list| list.unplaced),
                 "updating": behind && mode.failed.is_none(),
                 "outOfDate": mode.failed.is_some() && list.is_some(),
             },

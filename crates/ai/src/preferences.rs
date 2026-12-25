@@ -468,6 +468,8 @@ mod tests {
         preferences.assign(Task::PhotoDescription, "a");
         preferences.set_model(Task::PhotoDescription, "gpt-5.6-luna", None);
         preferences.set_effort(Task::PhotoDescription, Effort::ExtraHigh);
+        preferences.assign(Task::PlaceConcepts, "a");
+        preferences.set_model(Task::PlaceConcepts, "gpt-5.6-luna", None);
         preferences.assign(Task::Answer, "gone");
         preferences
     }

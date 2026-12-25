@@ -12,6 +12,9 @@ QtObject {
     property string indexHistory: JSON.stringify({rows: [], more: false})
     property string analysisSetup: JSON.stringify({account: "", estimate: {photos: 2, all: 2, waiting: 1, metered: false}})
     property string analysisHistory: JSON.stringify({rows: [], more: false})
+    property string conceptsSetup: JSON.stringify({estimate: {waiting: {labels: 90, known: 10, calls: 2}, all: {labels: 200, known: 0, calls: 5}, metered: true},
+        estimateFailed: false, pending: null})
+    property string conceptsHistory: JSON.stringify({rows: [], more: false})
     property string reviewSetup: JSON.stringify({scope: null, estimate: {}, estimateFailed: false, pending: null})
     property string reviewHistory: JSON.stringify({rows: [], more: false})
     property string reviewChanges: JSON.stringify({job: "", kind: "", rows: [], counts: [], more: false, loading: false, failed: false,
@@ -28,6 +31,7 @@ QtObject {
     signal startedAnalysis(string id)
     signal startedIndex(string id)
     signal startedReview(string id)
+    signal startedConcepts(string id)
     signal importHistoryDeleted(string id)
     signal refused(string code)
 
@@ -85,6 +89,9 @@ QtObject {
     function estimateAnalysis(account: string): void { call("estimateAnalysis", account) }
     function startAnalysis(account: string, all: bool, limit: string): void { call("startAnalysis", account, all, limit) }
     function moreAnalysisHistory(): void { call("moreAnalysisHistory") }
+    function estimateConcepts(): void { call("estimateConcepts") }
+    function startConcepts(all: bool, limit: string): void { call("startConcepts", all, limit) }
+    function moreConceptsHistory(): void { call("moreConceptsHistory") }
     function estimateReview(scope: string): void {
         call("estimateReview", scope)
         reviewSetup = JSON.stringify(Object.assign(JSON.parse(reviewSetup), {scope: JSON.parse(scope)}))

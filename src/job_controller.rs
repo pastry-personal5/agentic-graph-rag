@@ -17,6 +17,7 @@ use agr_domain::{
 };
 use agr_library::{self, ImportItem, IssueRow, Step, ViewerIssue};
 use agr_workflows::statistics::{Speed, Statistics};
+mod concepts;
 mod presentation;
 mod review;
 use presentation::{job_row, names, trouble_row, view_row};
@@ -56,6 +57,8 @@ mod ffi {
         #[qproperty(QString, duplicates, READ = duplicates, NOTIFY = duplicates_changed)]
         #[qproperty(QString, setup, READ = setup, NOTIFY = setup_changed)]
         #[qproperty(QString, analysisHistory, READ = analysis_history, NOTIFY = analysis_history_changed)]
+        #[qproperty(QString, conceptsHistory, READ = concepts_history, NOTIFY = concepts_history_changed)]
+        #[qproperty(QString, conceptsSetup, READ = concepts_setup, NOTIFY = concepts_setup_changed)]
         #[qproperty(QString, reviewHistory, READ = review_history, NOTIFY = review_history_changed)]
         #[qproperty(QString, reviewSetup, READ = review_setup, NOTIFY = review_setup_changed)]
         #[qproperty(QString, reviewChanges, READ = review_changes, NOTIFY = review_changes_changed)]
@@ -87,6 +90,26 @@ mod ffi {
 
         fn analysis_history(self: &JobController) -> QString;
         fn analysis_setup(self: &JobController) -> QString;
+        fn concepts_history(self: &JobController) -> QString;
+        fn concepts_setup(self: &JobController) -> QString;
+        #[qinvokable]
+        #[cxx_name = "estimateConcepts"]
+        fn estimate_concepts(self: Pin<&mut JobController>);
+        #[qinvokable]
+        #[cxx_name = "startConcepts"]
+        fn start_concepts(self: Pin<&mut JobController>, all: bool, limit: &QString);
+        #[qinvokable]
+        #[cxx_name = "moreConceptsHistory"]
+        fn more_concepts_history(self: &JobController);
+        #[qsignal]
+        #[cxx_name = "conceptsHistoryChanged"]
+        fn concepts_history_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "conceptsSetupChanged"]
+        fn concepts_setup_changed(self: Pin<&mut JobController>);
+        #[qsignal]
+        #[cxx_name = "startedConcepts"]
+        fn started_concepts(self: Pin<&mut JobController>, id: QString);
         fn review_history(self: &JobController) -> QString;
         fn review_setup(self: &JobController) -> QString;
         fn review_changes(self: &JobController) -> QString;
@@ -521,6 +544,7 @@ pub struct JobControllerRust {
     analysis_request: u64,
     analysis_pending: Option<AnalysisStart>,
     review: review::Review,
+    concepts: concepts::Concepts,
     open_id: String,
     open: Option<View>,
     import_activity: RecentImport,
@@ -1961,7 +1985,7 @@ impl ffi::JobController {
                     }
                 }
                 // Removal jobs have no history list of their own.
-                if matches!(kind, Kind::Remove | Kind::Concepts) {
+                if kind == Kind::Remove {
                     return;
                 }
                 if kind == Kind::Review {
@@ -1982,7 +2006,11 @@ impl ffi::JobController {
                             state.more_index_history = rows.len() == HISTORY_PAGE;
                             &mut state.index_history
                         }
-                        Kind::Analyze | Kind::Remove | Kind::Review | Kind::Concepts => {
+                        Kind::Concepts => {
+                            state.concepts.more_history = rows.len() == HISTORY_PAGE;
+                            &mut state.concepts.history
+                        }
+                        Kind::Analyze | Kind::Remove | Kind::Review => {
                             state.more_analysis_history = rows.len() == HISTORY_PAGE;
                             &mut state.analysis_history
                         }
@@ -2002,15 +2030,17 @@ impl ffi::JobController {
                     Kind::Import => self.history_changed(),
                     Kind::Update => self.update_history_changed(),
                     Kind::Index => self.index_history_changed(),
-                    Kind::Analyze | Kind::Remove | Kind::Review | Kind::Concepts => {
-                        self.analysis_history_changed()
-                    }
+                    Kind::Concepts => self.concepts_history_changed(),
+                    Kind::Analyze | Kind::Remove | Kind::Review => self.analysis_history_changed(),
                 }
             }
             Update::View { epoch, id, view } if epoch == current && id == self.open_id => {
                 let analysis_total = view
                     .as_ref()
-                    .filter(|view| matches!(view.job.payload.kind(), Kind::Analyze | Kind::Review))
+                    .filter(|view| {
+                        let kind = view.job.payload.kind();
+                        matches!(kind, Kind::Analyze | Kind::Review | Kind::Concepts)
+                    })
                     .map(|view| view.job.calls.failed);
                 let supports_activity = view
                     .as_ref()
@@ -2237,6 +2267,11 @@ impl ffi::JobController {
                 }
                 self.analysis_setup_changed();
             }
+            Update::ConceptsEstimate {
+                epoch,
+                request,
+                value,
+            } if epoch == current => self.concepts_estimated(request, value),
             Update::ReviewEstimate { epoch, .. }
             | Update::ReviewChanges { epoch, .. }
             | Update::ReviewChange { epoch, .. }
@@ -2273,6 +2308,9 @@ impl ffi::JobController {
                 }
                 if job.payload.kind() == Kind::Review {
                     return self.review_started(&job);
+                }
+                if job.payload.kind() == Kind::Concepts {
+                    return self.concepts_started(&job);
                 }
                 if job.payload.kind() == Kind::Analyze {
                     if self
@@ -2454,6 +2492,7 @@ impl ffi::JobController {
             self.as_mut().analysis_history_changed();
             self.as_mut().analysis_setup_changed();
             self.as_mut().forget_review();
+            self.as_mut().forget_concepts();
             self.as_mut().opened_update_changed();
             self.as_mut().opened_changed();
             self.as_mut().duplicates_changed();
@@ -2509,16 +2548,15 @@ impl ffi::JobController {
                         self.as_mut().opened_update_changed();
                     }
                 }
-                if !hidden_from_history && !matches!(kind, Kind::Remove | Kind::Concepts) {
+                if !hidden_from_history && kind != Kind::Remove {
                     let mut state = self.as_mut().rust_mut();
                     let rows = match kind {
                         Kind::Import => &mut state.history,
                         Kind::Update => &mut state.update_history,
                         Kind::Index => &mut state.index_history,
                         Kind::Review => &mut state.review.history,
-                        Kind::Analyze | Kind::Remove | Kind::Concepts => {
-                            &mut state.analysis_history
-                        }
+                        Kind::Concepts => &mut state.concepts.history,
+                        Kind::Analyze | Kind::Remove => &mut state.analysis_history,
                     };
                     // Older jobs that are not loaded stay on their page.
                     let newest = rows.first().is_none_or(|first| {
@@ -2537,9 +2575,8 @@ impl ffi::JobController {
                             self.as_mut().review_history_changed();
                             self.as_mut().review_job_changed(&job);
                         }
-                        Kind::Analyze | Kind::Remove | Kind::Concepts => {
-                            self.as_mut().analysis_history_changed()
-                        }
+                        Kind::Concepts => self.as_mut().concepts_history_changed(),
+                        Kind::Analyze | Kind::Remove => self.as_mut().analysis_history_changed(),
                     }
                 }
                 if kind == Kind::Analyze && job.state == State::Done {
@@ -2565,7 +2602,7 @@ impl ffi::JobController {
                     }
                 }
                 if job.id == self.open_id {
-                    if matches!(kind, Kind::Analyze | Kind::Review) {
+                    if matches!(kind, Kind::Analyze | Kind::Review | Kind::Concepts) {
                         self.send(Command::View(job.id.clone()));
                         self.as_mut().update_analysis_issue_total(job.calls.failed);
                     } else if job.payload.kind() == Kind::Import
@@ -2666,7 +2703,10 @@ impl ffi::JobController {
                         && failed_before != progress.map(|progress| progress.failed)
                         && self.failed.rows.len() < ISSUE_PAGE
                         && self.open.as_ref().is_some_and(|view| {
-                            !matches!(view.job.payload.kind(), Kind::Analyze | Kind::Review)
+                            !matches!(
+                                view.job.payload.kind(),
+                                Kind::Analyze | Kind::Review | Kind::Concepts
+                            )
                         })
                     {
                         self.as_mut().request_issues(true, None);
@@ -3398,6 +3438,70 @@ pub(crate) fn verify_queued_delivery(app: &cxx_qt_lib::QCoreApplication) {
         assert_eq!(active["state"], "done");
         assert_eq!(active["updateProgress"]["processed"], 3);
     });
+
+    // Organizing labels keeps its start, counts labels again, and has a history.
+    with_controller(&mut |mut controller| {
+        controller.as_mut().estimate_concepts();
+        controller.as_mut().estimate_concepts();
+        controller.as_mut().start_concepts(true, &"30".into());
+        controller.start_concepts(false, &"9".into());
+    });
+    let (mut requests, mut starts) = (vec![], vec![]);
+    while let Ok(command) = commands.recv_timeout(Duration::from_millis(100)) {
+        match command {
+            Command::EstimateConcepts(request) => requests.push(request),
+            Command::StartConcepts { id, all, limit } => starts.push((id, all, limit)),
+            _ => {}
+        }
+    }
+    assert_eq!(starts.len(), 2);
+    assert_eq!(starts[0], starts[1]);
+    assert_eq!((starts[0].1, starts[0].2), (true, 30));
+    let estimate = |request, value| Update::ConceptsEstimate {
+        epoch: 1,
+        request,
+        value,
+    };
+    deliver(estimate(requests[0], Some(json!({"late": true}))));
+    with_controller(&mut |controller| {
+        let setup = parse(controller.concepts_setup());
+        assert!(setup["estimate"].is_null());
+        assert_eq!(setup["pending"], json!({"all": true, "limit": 30}));
+    });
+    deliver(estimate(requests[1], None));
+    with_controller(&mut |controller| {
+        assert_eq!(parse(controller.concepts_setup())["estimateFailed"], true);
+    });
+    deliver(estimate(
+        requests[1],
+        Some(json!({"waiting": {"labels": 3}})),
+    ));
+    let mut concepts = job(&starts[0].0, 11);
+    concepts.payload = Payload::Concepts {
+        all: true,
+        estimated_labels: 3,
+        estimated_calls: 1,
+    };
+    deliver(Update::Started(concepts.clone()));
+    deliver(changed(1, concepts));
+    with_controller(&mut |controller| {
+        let setup = parse(controller.concepts_setup());
+        assert_eq!(setup["estimate"]["waiting"]["labels"], 3);
+        assert!(setup["pending"].is_null());
+        let history = parse(controller.concepts_history());
+        assert_eq!(history["rows"][0]["kind"], "concepts");
+        assert_eq!(history["rows"][0]["conceptsAll"], true);
+        assert_eq!(
+            parse(controller.analysis_history())["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|row| row["kind"] == "concepts")
+                .count(),
+            0
+        );
+    });
+    while commands.try_recv().is_ok() {}
 
     // A review keeps its start until the queue confirms it, and undoes in batches.
     let scope = r#"{"account":"","all":true,"from":"2026-01-01","to":""}"#;

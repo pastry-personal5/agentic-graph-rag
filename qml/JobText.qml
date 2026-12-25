@@ -59,6 +59,11 @@ QtObject {
             : GoogleAccounts.display(job?.account) || qsTr("All accounts")
     }
 
+    /// Which labels a run that organizes them covers.
+    function scope(job: var): string {
+        return job.conceptsAll ? qsTr("All labels") : qsTr("Waiting labels")
+    }
+
     function title(job: var): string {
         if (job.kind === "review")
             return qsTr("Review · %1").arg(subject(job))
@@ -69,6 +74,8 @@ QtObject {
                 : qsTr("Remove from library")
         if (job.kind === "index")
             return qsTr("Index · %1").arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
+        if (job.kind === "concepts")
+            return qsTr("Organize labels · %1").arg(scope(job))
         if (job.kind === "analyze")
             return qsTr("Analyze · %1").arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
         return job.kind === "update" ? qsTr("Update library · %1").arg(GoogleAccounts.display(job.account))
@@ -123,6 +130,7 @@ QtObject {
         case "indexing": return qsTr("Indexing photos")
         case "analyzing": return qsTr("Analyzing items")
         case "reviewing": return qsTr("Reviewing items")
+        case "organizing": return qsTr("Organizing labels")
         case "removing": return qsTr("Removing from library")
         case "updating": return qsTr("Updating library")
         default: return ""
@@ -314,6 +322,8 @@ QtObject {
                 return qsTr("An AI task can't run yet. %1 Then resume.").arg(waitReason(job.reason.slice(5)))
             if (job.kind === "review")
                 return qsTr("The app could not continue this review. Saved changes are listed below and can be undone.")
+            if (job.kind === "concepts")
+                return qsTr("The app could not continue organizing labels. The concepts found so far are saved.")
             if (job.kind === "analyze")
                 return qsTr("The app could not continue this analysis. Saved findings are available in the library.")
             return exportProblem(job.reason)
@@ -353,6 +363,15 @@ QtObject {
         }
     }
 
+    /// Why a batch of labels has no concepts.
+    function conceptsFailure(cause: var): string {
+        switch (cause) {
+        case "invalid_response": return qsTr("The AI returned a response that did not give each label one listed concept.")
+        case "request_failed": return qsTr("The AI request did not complete successfully. Check Organize labels in Settings.")
+        default: return qsTr("This run did not record a specific cause.")
+        }
+    }
+
     function reviewFailure(cause: var, detailed: bool): string {
         switch (cause) {
         case "image_unavailable":
@@ -386,6 +405,7 @@ QtObject {
         switch (code) {
         case "review_failed": return qsTr("Could not review this item")
         case "review_merge_limit": return qsTr("Too many triples to merge")
+        case "concepts_failed": return qsTr("Could not place a batch of labels")
         case "item_unreadable": return qsTr("Could not read Google Photos details")
         case "analysis_failed": return qsTr("Could not analyze this item")
         case "photo_description_failed": return qsTr("Could not write a title and description for this photo")
@@ -416,6 +436,9 @@ QtObject {
         case "entries": {
             if (row.job.kind === "review")
                 return qsTr("Could not review %L1 items.").arg(row.job.calls?.failed ?? 0)
+            if (row.job.kind === "concepts")
+                return row.job.calls?.failed === 1 ? qsTr("Could not place 1 label.")
+                    : qsTr("Could not place %L1 labels.").arg(row.job.calls?.failed ?? 0)
             if (row.job.kind === "analyze")
                 return qsTr("Could not analyze %L1 items.").arg(row.job.calls?.failed ?? 0)
             const files = row.job.progress?.failed ?? 0

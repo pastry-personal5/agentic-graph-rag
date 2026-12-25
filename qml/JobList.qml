@@ -91,7 +91,8 @@ ListView {
                 actionId: "view_progress"
                 actionRow: row
                 text: qsTr("View progress")
-                Accessible.name: qsTr("%1, import for %2").arg(text).arg(GoogleAccounts.display(row.job.account))
+                Accessible.name: row.job.kind === "concepts" ? qsTr("%1, organizing labels").arg(text)
+                    : qsTr("%1, import for %2").arg(text).arg(GoogleAccounts.display(row.job.account))
                 onClicked: root.commandRequested("view_progress", row.job)
             }
         }

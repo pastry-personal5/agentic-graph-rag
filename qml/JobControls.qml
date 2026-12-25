@@ -53,6 +53,8 @@ GridLayout {
     function label(action: string): string {
         if (job?.kind === "remove")
             return qsTr("%1, removal from library").arg(action)
+        if (job?.kind === "concepts")
+            return qsTr("%1, organizing labels").arg(action)
         if (job?.kind === "index")
             return qsTr("%1, indexing for %2").arg(action).arg(GoogleAccounts.display(job.account) || qsTr("All accounts"))
         if (job?.kind === "analyze")

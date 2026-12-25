@@ -96,7 +96,7 @@ QtObject {
 
     function fresh(): var {
         const tasks = ["photo_description", "video_description",
-            "build_triples", "review_triples", "answer"].map(id => ({
+            "build_triples", "review_triples", "place_concepts", "answer"].map(id => ({
                 id: id, backend: null, type: null, model: null, effort: null, pinnedModel: null,
                 copyReady: false, efforts: [], status: "waiting", reason: "choose_backend"
             }))

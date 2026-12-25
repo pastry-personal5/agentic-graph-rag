@@ -16,6 +16,7 @@ FocusScope {
     property bool analyzeAvailable: false
     signal analyzeRequested(string account)
     signal layoutRequested(bool flat)
+    signal organizeRequested()
     readonly property var themes: view.search?.themes ?? ({})
     readonly property string status: upgradeRequired ? "upgrade" : themes.status ?? "unavailable"
     readonly property bool ready: status !== "upgrade" && status !== "unavailable"
@@ -239,6 +240,29 @@ FocusScope {
             compact: true
             text: qsTr("Analyze…")
             onClicked: root.analyzeRequested(root.view.account ?? "")
+        }
+
+        Label {
+            objectName: "labelsWaiting"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            visible: root.ready && root.themes.unplaced > 0
+            wrapMode: Text.WordWrap
+            text: root.themes.unplaced === 1 ? qsTr("1 label has no concept yet")
+                : qsTr("%L1 labels have no concept yet").arg(root.themes.unplaced ?? 0)
+        }
+
+        ShellButton {
+            objectName: "organizeLabels"
+            Layout.leftMargin: 10
+            // Also without waiting labels, to place all again or see earlier runs.
+            visible: root.ready && !["loading", "failed", "libraryEmpty", "undescribed", "unanalyzed"].includes(root.status)
+            enabled: root.analyzeAvailable
+            compact: true
+            text: qsTr("Organize…")
+            Accessible.name: qsTr("Organize labels…")
+            onClicked: root.organizeRequested()
         }
 
         ShellButton {

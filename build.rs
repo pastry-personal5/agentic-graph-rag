@@ -69,6 +69,7 @@ fn main() {
         "qml/CaptureDateTree.qml",
         "qml/ThemeList.qml",
         "qml/ConceptSheet.qml",
+        "qml/ConceptsSetup.qml",
         "qml/BrowseCapture.qml",
         "qml/BrowseRow.qml",
         "qml/BrowseDetails.qml",

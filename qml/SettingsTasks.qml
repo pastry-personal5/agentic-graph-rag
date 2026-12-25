@@ -19,6 +19,7 @@ ColumnLayout {
         case "video_description": return qsTr("Generate video title and description")
         case "build_triples": return qsTr("Build graph triples from descriptions")
         case "review_triples": return qsTr("Review graph triples")
+        case "place_concepts": return qsTr("Organize labels")
         case "answer": return qsTr("Answer questions about the library")
         default: return id
         }

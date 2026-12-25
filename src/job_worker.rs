@@ -82,6 +82,13 @@ pub enum Command {
         all: bool,
         limit: u32,
     },
+    /// The number of this request.
+    EstimateConcepts(u64),
+    StartConcepts {
+        id: String,
+        all: bool,
+        limit: u32,
+    },
     EstimateReview {
         request: u64,
         scope: ReviewScope,
@@ -304,6 +311,11 @@ pub enum Update {
         value: Option<serde_json::Value>,
     },
     AnalysisEstimate {
+        epoch: u64,
+        request: u64,
+        value: Option<serde_json::Value>,
+    },
+    ConceptsEstimate {
         epoch: u64,
         request: u64,
         value: Option<serde_json::Value>,
@@ -626,6 +638,7 @@ impl Service {
                 self.with_queue(Command::History(Kind::Analyze, None));
                 self.with_queue(Command::History(Kind::Review, None));
                 self.with_queue(Command::History(Kind::Index, None));
+                self.with_queue(Command::History(Kind::Concepts, None));
                 let _ = self.wake.try_send(());
             }
             Err(reason) => self.set_state(reason.code()),
@@ -731,6 +744,7 @@ impl Service {
                     | Command::StartAnalysis { .. }
                     | Command::StartIndex { .. }
                     | Command::StartReview { .. }
+                    | Command::StartConcepts { .. }
                     | Command::Act { .. }
                     | Command::DeleteImportHistory(_)
             ) {
@@ -807,6 +821,22 @@ impl Service {
                 } => queue
                     .store()
                     .analysis_request(account, all, id, limit)
+                    .and_then(|request| queue.start(&request))
+                    .map(|job| {
+                        let _ = self.wake.try_send(());
+                        self.send(Update::Started(job));
+                    }),
+                Command::EstimateConcepts(request) => {
+                    self.send(Update::ConceptsEstimate {
+                        epoch,
+                        request,
+                        value: queue.store().concepts_estimate().ok(),
+                    });
+                    Ok(())
+                }
+                Command::StartConcepts { id, all, limit } => queue
+                    .store()
+                    .concepts_request(all, id, limit)
                     .and_then(|request| queue.start(&request))
                     .map(|job| {
                         let _ = self.wake.try_send(());

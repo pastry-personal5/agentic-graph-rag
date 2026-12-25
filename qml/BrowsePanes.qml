@@ -23,6 +23,23 @@ QtObject {
     property bool canRemove: false
     signal analyzeRequested(string account)
     signal themeLayoutRequested(bool flat)
+    /// The setup and runs of Organize labels take the place of the item.
+    property bool organizing: false
+    property var conceptsSetup: ({})
+    property var conceptsHistory: ({})
+    property var conceptsJob: null
+    property var conceptsIssues: ({})
+    property var conceptsTask: null
+    property int defaultLimit: 0
+    signal organizeRequested()
+    signal conceptsJobRequested(string id)
+    signal conceptsEstimateRequested()
+    signal conceptsStartRequested(bool all, string limit)
+    signal moreConceptsHistoryRequested()
+    signal jobCommandRequested(string command, var job)
+    readonly property string chosenTheme: themeView.search?.themes?.key ?? ""
+    onChosenThemeChanged: if (chosenTheme !== "") organizing = false
+    onShowingThemesChanged: if (!showingThemes) organizing = false
     signal searchRequested(string text, string account)
     property bool removedRefreshPending: false
     readonly property bool removalBusy: view.removal?.busy ?? false
@@ -104,6 +121,7 @@ QtObject {
             analyzeAvailable: panes.reviewAvailable
             onAnalyzeRequested: account => panes.analyzeRequested(account)
             onLayoutRequested: flat => panes.themeLayoutRequested(flat)
+            onOrganizeRequested: panes.organizeRequested()
             Component.onCompleted: Qt.callLater(restoreScroll, panes.themeScroll)
             Component.onDestruction: panes.themeScroll = scrollPosition()
         }
@@ -138,6 +156,25 @@ QtObject {
             onCorrectRequested: (media, source) => panes.correctRequested(media, source)
             onShowInGraph: (id, account) => panes.showInGraph(id, account)
             onRevealRequested: (media, account, historical) => panes.revealRequested(media, account, historical)
+        }
+    }
+
+    readonly property Component conceptsPane: Component {
+
+        ConceptsSetup {
+            setup: panes.conceptsSetup
+            history: panes.conceptsHistory
+            job: panes.conceptsJob
+            issues: panes.conceptsIssues
+            task: panes.conceptsTask
+            defaultLimit: panes.defaultLimit
+            available: panes.reviewAvailable
+            onCloseRequested: panes.organizing = false
+            onEstimateRequested: panes.conceptsEstimateRequested()
+            onStartRequested: (all, limit) => panes.conceptsStartRequested(all, limit)
+            onJobRequested: id => panes.conceptsJobRequested(id)
+            onCommandRequested: (command, job) => panes.jobCommandRequested(command, job)
+            onMoreHistoryRequested: panes.moreConceptsHistoryRequested()
         }
     }
 
