@@ -332,6 +332,9 @@ impl TaskStore for Jobs {
                 review::changed(transaction, lease)?;
                 return Ok(Err(StoreError::Rejected));
             }
+            if lease.task.category == Task::PlaceConcepts && !concepts::current(transaction, lease)? {
+                return Ok(Err(StoreError::Rejected));
+            }
             if photo_superseded(transaction, lease)? {
                 retire_photo(transaction, lease, "done")?;
                 return Ok(Err(StoreError::Rejected));

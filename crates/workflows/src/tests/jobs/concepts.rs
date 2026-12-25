@@ -282,6 +282,26 @@ fn disposable_neo4j_concepts_forget_an_item_removed_during_its_call() {
 
 #[test]
 #[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_concepts_never_resend_a_removed_item() {
+    let world = Arc::new(World::new(&[("m1", words(0..2)), ("m2", words(2..4))]));
+    let during = Arc::downgrade(&world);
+    answer(move |at, labels| {
+        if at == 0 {
+            during.upgrade().unwrap().remove("m2");
+            return Reply::Failed { retry: true };
+        }
+        all_in("tool", &labels)
+    });
+    let (_, done) = world.start("place", false, 9);
+    assert_eq!((done.state, calls()), (State::Done, 2));
+    let progress = done.analysis.unwrap();
+    assert_eq!((progress.succeeded, progress.skipped), (2, 2));
+    assert!(!SENT.lock().unwrap()[1].contains("In m2"));
+    assert_eq!(world.placed(), ["word00 tool ai", "word01 tool ai"]);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
 fn disposable_neo4j_concepts_keep_owner_choices() {
     let world = World::new(&[("m1", names(&["oak", "crane", "gate", "sold", "torn"]))]);
     answer(|_, labels| all_in("plant", &labels));

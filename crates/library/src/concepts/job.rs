@@ -181,7 +181,7 @@ fn close(tx: &Transaction<'_>, job: &str, batch: u64, counter: &str) -> Result<(
 
 fn done(tx: &Transaction<'_>, lease: &Lease, state: &str) -> Result<(), Failure> {
     tx.run(
-        "MATCH (t:AGRTask {key: $key}) SET t.state = $state REMOVE t.lease, t.wait, t.analysis_feedback
+        "MATCH (t:AGRTask {key: $key}) SET t.state = $state REMOVE t.lease, t.wait, t.analysis_feedback, t.concept_media
          WITH t MATCH (a:AGRAttempt {task: t.key}) REMOVE a.result, a.analysis_inputs",
         json!({"key": lease.task.key(), "state": state}),
     )?;
@@ -301,6 +301,10 @@ impl Jobs {
             }
             media.sort_unstable();
             media.dedup();
+            tx.run(
+                "MATCH (t:AGRTask {key: $key}) SET t.concept_media = $media",
+                json!({"key": lease.task.key(), "media": media}),
+            )?;
             let problems: Option<Vec<String>> = rows[0][3]
                 .as_str()
                 .and_then(|problems| serde_json::from_str(problems).ok());
@@ -312,6 +316,19 @@ impl Jobs {
             }))
         })
     }
+}
+
+/// Whether every item that the prepared request quotes is still in the library.
+/// If not, the batch is ready to be prepared again without it.
+pub(crate) fn current(tx: &Transaction<'_>, lease: &Lease) -> Result<bool, Failure> {
+    let stale = tx.run(
+        "MATCH (t:AGRTask {key: $key})
+         WHERE any(id IN t.concept_media WHERE NOT EXISTS { MATCH (:AGRMedia {id: id}) })
+         SET t.state = 'ready' REMOVE t.lease, t.concept_media
+         RETURN t.key",
+        json!({"key": lease.task.key()}),
+    )?;
+    Ok(stale.is_empty())
 }
 
 /// Name the items behind a settled reply, so that removing one drops it.

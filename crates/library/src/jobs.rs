@@ -757,7 +757,7 @@ impl JobStore for Jobs {
                 json!({"id": id}),
             )?;
             transaction.run(
-                "MATCH (t:AGRTask {job_id: $id}) REMOVE t.analysis_feedback",
+                "MATCH (t:AGRTask {job_id: $id}) REMOVE t.analysis_feedback, t.concept_media",
                 json!({"id": id}),
             )?;
             transaction.run(
