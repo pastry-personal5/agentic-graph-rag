@@ -123,7 +123,7 @@ The owner starts a review on a set of photos and videos. An AI agent checks each
 **Choosing the set.** Start from either place.
 
 - In **Review**, choose **Not reviewed** or **All analyzed items**, then narrow the set by account and capture date. Items with an unknown capture date are left out when a date is set.
-- In **Browse** or **Search**, select one or more items and choose **Review…**.
+- In **Browse** or **Search**, select items and choose **Review selected…**, or choose **Review…** in an item's details.
 
 Only analyzed items can be reviewed. Show how many selected items are left out because they are waiting for analysis. An item counts as reviewed until it is analyzed again.
 

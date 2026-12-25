@@ -21,9 +21,9 @@ Phase 1 closed on 2026-12-21 with 32 milestones done, three in progress, and eig
 | P1-M16 | In progress | [P2-M18 Video Descriptions and Evidence](#p2-m18--video-descriptions-and-evidence) |
 | P1-M40 | In progress | [P2-M19 Status](#p2-m19--status) |
 | P1-M38 | Planned | [P2-M20 Theme Browser](#p2-m20--theme-browser) |
-| P1-M21 | Done | [P2-M21 Web Research](#p2-m21--web-research) |
+| P1-M21 | Planned | [P2-M21 Web Research](#p2-m21--web-research) |
 | P1-M23 | Planned | [P2-M22 Confirm Moves and Copies](#p2-m22--confirm-moves-and-copies) |
-| P1-M24 | Done | [P2-M23 Keyboard Shortcuts](#p2-m23--keyboard-shortcuts) |
+| P1-M24 | Planned | [P2-M23 Keyboard Shortcuts](#p2-m23--keyboard-shortcuts) |
 | P1-M25 | Planned | [P2-M24 Review](#p2-m24--review) |
 | P1-M26 | Planned | [P2-M25 Automatic Follow-up Jobs](#p2-m25--automatic-follow-up-jobs) |
 | P1-M27 | Planned | [P2-M27 Scale and Recovery](#p2-m27--scale-and-recovery) |
@@ -33,7 +33,7 @@ The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--li
 
 ## Milestones
 
-Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review was built early, and its last check needs the shortcut registry. Automatic follow-ups need Review's committed-analysis scope.
+Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review was built early and stays open until the owner has used it on their own library. Automatic follow-ups need Review's committed-analysis scope.
 
 ### P2-M1 — AI Task Settings Polish
 
@@ -151,7 +151,7 @@ Added **Settings → Keyboard Shortcuts**, where the owner can change the shortc
 
 Status: Active
 
-Publish evidence-backed triple fixes over frozen work sets, honor owner corrections, and support individual and whole-review undo.
+Publish evidence-backed triple fixes over frozen work sets, honor owner corrections, and support individual and whole-review undo. It is built and tested. Five native checks, person identity and a review of the owner's own photos remain. [Remaining work](milestone-24-review-execution-plan.md#remaining-work)
 
 [Overview](milestone-24-review-overview.md) · [Architecture](milestone-24-review-architecture.md) · [Execution plan](milestone-24-review-execution-plan.md)
 

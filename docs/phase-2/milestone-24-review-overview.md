@@ -13,8 +13,9 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 - **Person identity.** On 2026-12-20 the owner approved independent person identification and confirmation of identity findings by Review under evidence rules. Apply the existing requirements for corroborating identity evidence, preserve uncertainty when evidence is insufficient, and keep owner decisions authoritative. Automatic merges of people remain prohibited.
 - **Image source.** On 2026-12-23 the owner chose saved previews. Photos use the retained 512-pixel thumbnail. Describe also saves a 512-pixel preview of each sampled video frame, at most eight per video. Review marks findings uncertain when they depend on detail that a preview cannot show. Videos described earlier gain previews when their export is imported again. Reopening the export and saving larger previews were not chosen.
 - **Kinds of change.** On 2026-12-23 the owner approved listing **Marked uncertain** and **Identity confirmed** in Changes, with undo, beside Corrected, Removed, Added and Merged.
-- **Error limit.** On 2026-12-24 the owner accepted the [stage 1 measurement](milestone-24-review-execution-plan.md#stage-1-evidence) and set the limit at zero wrong removals or corrections on that labeled set. Measure again when the prompt or the assigned model changes. The prompt changed three times after that, and the larger set again had none.
+- **Error limit.** On 2026-12-24 the owner accepted the [stage 1 measurement](milestone-24-review-execution-plan.md#stage-1-evidence) and set the limit at zero wrong removals or corrections on that labeled set. Measure again when the prompt or the assigned model changes. The prompt has changed four times since, up to version 7, and the set of 53 scenes again had none.
 - **Delivery order.** On 2026-12-24 the owner chose to build P2-M24 before P2-M20, P2-M21 and P2-M23. The Themes, web evidence and shortcut registry checks passed when P2-M20, P2-M21 and P2-M23 were built.
+- **Closing.** On 2026-12-25 the owner decided that this milestone stays open until they have used Review on their own library. Accuracy on real photographs is checked with the owner's own photos, person identity is measured now with a real model, and the real mouse may be used for the one native check that needs scrolling. [Remaining work](milestone-24-review-execution-plan.md#remaining-work)
 - **Review limits and removal.** On 2026-12-24 the owner decided that a merge stays when a nearby photo it quoted is removed, without its quotes and reason. An item gets up to three more checks when its findings or evidence change under the same analysis, beside the one for a newer analysis. Reviews on Ollama get 4,096 reply tokens, or 8,192 with thinking, and a 16,384-token context.
 
 ## Scope
@@ -28,7 +29,7 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 
 **Out of scope:** new web research, merges of people or themes, aliases that apply a merge to photos analyzed later, and review of historical records.
 
-**Prerequisites:** P1-M13 metered tasks, P1-M15 Analyze, P1-M20 claim slots and owner corrections, P2-M18 video evidence, P2-M21 saved web evidence, P2-M22 visibility and P2-M23 action registry.
+**Prerequisites:** all delivered. P1-M13 metered tasks, P1-M15 Analyze, P1-M20 claim slots and owner corrections, P2-M18 video evidence, P2-M21 saved web evidence, P2-M22 visibility and P2-M23 action registry.
 
 ## Completion checklist
 
@@ -40,6 +41,9 @@ Continued from [P1-M25](../archive/phase-1/phase-1.md#p1-m25--review).
 - [x] Reanalysis of an unchanged item keeps corrections, removals, additions and merges when a finding cites the same or an overlapping passage. The same value from a separate passage is a new occurrence. Changed media, descriptions or cited neighbors release a fix.
 - [x] Undo of one change and of a whole review preserves newer edits, restores merged links and event locations, reports what it skipped, and survives restart and reanalysis.
 - [x] Review uses the ordinary queue, call limits, Stop, Resume and Cancel, and saved changes remain.
-- [ ] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current. P2-M20 checked **Themes** on 2026-12-24: `db-themes` covers corrected, removed, added, merged and uncertain findings, and the undo of each.
+- [x] Status, Browse, Search, Themes, Traverse and Ask show review fixes and their evidence correctly, and a removed finding never looks current. Their suites passed on 2026-12-25 with the P2-M7 concept views included. `db-themes` covers corrected, removed, added, merged and uncertain findings, the undo of each, and concept counts after a fix.
 - [x] Upgrade, canonical merge, removal and frame preview cleanup pass on disposable fixtures.
+- [ ] The five native paths in [stage 10](milestone-24-review-execution-plan.md#stage-10-native-checks) work in the real app.
+- [ ] A real model confirms no wrong person on the labeled identity scenes.
+- [ ] The owner has reviewed some of their own photos and videos and found no wrong removal or correction.
 - [ ] Focused tests, aggregate checks and native UI evidence are recorded under the [validation rules](../contribution-guide.md#required-validation).

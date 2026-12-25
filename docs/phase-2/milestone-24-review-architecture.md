@@ -6,7 +6,9 @@ Add a queued Review job that checks each analyzed item against its saved imagery
 
 [Overview](milestone-24-review-overview.md) · [Execution plan](milestone-24-review-execution-plan.md) · [Review and repair contract](../software-architecture.md#review-and-repair)
 
-## Current behavior this builds on
+## Starting point
+
+This is what the code did before this milestone, and why Review needed each change below.
 
 | Fact | Consequence |
 | --- | --- |
@@ -45,7 +47,7 @@ An item is eligible when it is visible under P2-M22's [rule](../archive/phase-2/
 
 One count query returns the items chosen, eligible, waiting for analysis, without imagery, and with an unknown date, plus the minimum number of calls. That minimum is one per photo and one per saved frame for a video.
 
-Freeze an `AGRReviewWork` row per item with its position, analysis task, description and media revision on the first run, as `freeze` does for Analyze. Compare the complete scope when a start request is repeated with the same ID. `Jobs::add` compares only the job kind for Analyze today.
+Freeze an `AGRReviewWork` row per item with its position, analysis task, description and media revision on the first run, as `freeze` does for Analyze. Compare the complete scope when a start request is repeated with the same ID.
 
 Recheck eligibility and the frozen revisions before preparing a request and before publication:
 
@@ -58,7 +60,7 @@ Recheck eligibility and the frozen revisions before preparing a request and befo
 
 ## Checking an item
 
-**Inputs.** Read the effective claims, slots held by the owner, their reasons, the saved title and description, allowed metadata, saved web findings and up to three nearby descriptions, with Analyze's size limits. Exclude historical neighbors. Give every claim, entity and evidence field a request-local handle. The input signature covers all of them, the image digest, the prompt and schema versions and the profile.
+**Inputs.** Read the effective claims, slots held by the owner, their reasons, the saved title and description, allowed metadata, saved web findings and up to three nearby descriptions, with Analyze's size limits. Exclude historical neighbors. Give every claim, entity and evidence field a request-local handle. A request lists at most 64 findings. Any beyond that stay unchecked, although the item counts as reviewed. Analyze saves at most 24 for an item, so only many owner additions could reach the limit. The input signature covers all of them, the image digest, the prompt and schema versions and the profile.
 
 **Requests.** A photo uses one request. A video uses a parent task with one child per saved frame, using the existing `frame_key`. Each request carries one image and all of the item's claims. Attempts, the call limit, Stop and Resume work as they do for Describe frames. Publish nothing until every frame has a valid reply. Add a `Call::Review` variant and treat an unknown outcome as spent, as the other image calls do.
 
@@ -104,6 +106,7 @@ Follow the [owner decision](milestone-24-review-overview.md#owner-decisions) of 
 
 - A named person needs the same name or distinctive identifier and a separate distinguishing detail, independently supported for each linked item. This is Analyze's rule, with the new observation accepted as support for the reviewed item.
 - Confirming clears `provisional` only when the observation of this item's image supports both details.
+- Rust checks that the name and the detail are separate passages of the quoted observation. It can't tell whether the name belongs to that person, so a name on a shop sign beside someone with the right detail would pass. Only the prompt guards against that, and [stage 11](milestone-24-review-execution-plan.md#stage-11-person-identity) measures it.
 - Similar appearance, a common name or the model's own recognition is not evidence. Keep the finding provisional or use generic people.
 - Reject every merge of people, and any identity the owner has separated or corrected.
 
@@ -121,12 +124,12 @@ Merge by replacing claims, without redirecting nodes. For each effective claim t
 
 - Accept only two activities, events, places or things of the same kind, with evidence beyond a matching name. Reject people, themes and dates, two values the owner named differently, a pair the owner separated, and a pair whose merge was undone, in either direction.
 - Owner claims are never moved. The value with owner claims or an owner-given name survives. Reject the merge when both have them. Otherwise keep the value with more effective claims, then the lower key.
-- Count the affected items before writing and store the number for display. Reject a merge above 200 claims and record why. Stage 4 confirms or lowers that bound with a high-degree fixture.
+- Count the affected items before writing and store the number for display. Reject a merge above 200 claims and record why. `db-review` commits merges of 151 claims and refuses one of 201.
 - A photo analyzed for the first time after a merge can link to the retired value again when it is a shared concept. The next review can merge it. An alias table for new items is out of scope.
 
 ### Change records
 
-Store an `AGRReviewChange` for each fix: job, item, kind, a sequence number for the job, the pairs of prior and new claim IDs, the two entity keys and evidence of a merge, the items whose text the change cites, reason, affected item count and undo state. Other values and evidence stay on the claims. Index changes by job and sequence, and by item. Take the next schema version when starting, because P2-M20 to P2-M23 may add versions after 15. Existing records need no backfill.
+Store an `AGRReviewChange` for each fix: job, item, kind, a sequence number for the job, the pairs of prior and new claim IDs, the two entity keys and evidence of a merge, the items whose text the change cites, reason, affected item count and undo state. Other values and evidence stay on the claims. Index changes by job and sequence, and by item. Schema 17 added these records, and existing ones needed no backfill.
 
 ## Later analyses
 
@@ -174,17 +177,17 @@ Undo writes an owner claim through the code that applies [owner corrections](../
 | `graph/evidence.rs` | Include review removals in the rejected decisions, return the change ID for **View change**, and resolve `review_observation` with its frame time. |
 | `ask.rs` | Resolve `review_observation` in both the scope test and the citation read. |
 | `corrections.rs` | The owner can replace a review removal, as with an owner rejection. |
-| Search, Traverse links, Themes | No change. They read effective claims that are not rejected. |
+| Search, Traverse links, Themes, and their concept views from P2-M7 | No change. They read effective claims that are not rejected. |
 
 ## Affected modules
 
 | Module | Change |
 | --- | --- |
 | New `crates/domain/src/review.rs`; `evidence.rs`, `prompts.rs`, `ai/task.rs`, `jobs/mod.rs`, `jobs/tasks.rs` | Scope, reply validation, frame combination, `Kind::Review`, `Call::Review`, progress by kind, and `ENABLED_TASKS`. |
-| New `crates/library/src/review.rs`; `jobs.rs`, `tasks.rs`, `analysis.rs`, `corrections.rs`, `corrections/slots.rs`, `describe.rs`, `imports.rs`, `removal.rs`, `writable.rs`, `neo4j/schema.rs` | Work rows, publication, changes, undo, holds, frame previews and cleanup. |
+| New `crates/library/src/review.rs` with `review/publish.rs` and `review/changes.rs`, and `previews.rs`; `jobs.rs`, `tasks.rs`, `analysis.rs`, `corrections.rs`, `corrections/slots.rs`, `describe.rs`, `imports.rs`, `removal.rs`, `writable.rs`, `neo4j/schema.rs` | Work rows, publication, changes, undo, holds, frame previews and cleanup. |
 | New `crates/workflows/src/review.rs`; `runner.rs`, `describe.rs`, `import/runner.rs` | Runner, image loading and preview backfill. |
 | `crates/ai/src/execution.rs`, `backends.rs`; new `assets/prompts/review_claims.yaml` | Request shape and profile snapshot. |
-| `src/job_controller.rs`, `job_worker.rs`, `browse_worker.rs`, `library_update.rs`, `settings_controller.rs`, `build.rs` | Job kind, history, changes, undo and removal of the “workflow is not available yet” notice. |
+| New `src/job_controller/review.rs`; `job_controller.rs`, `job_worker.rs`, `browse_worker.rs`, `library_update.rs`, `settings_controller.rs`, `build.rs` | Job kind, history, changes, undo and removal of the “workflow is not available yet” notice. |
 | New `qml/Review*.qml`; `MainWindow.qml`, `JobText.qml`, `JobCalls.qml`, `JobControls.qml`, `BrowseDetails.qml`, `GraphEvidence.qml`, Search selection actions | Destination, progress, changes and links. |
 | `scripts/test_suites.py` | `db-review` and `qml-review`. |
 
@@ -197,12 +200,13 @@ Follow [Reviewing the graph](../ux-gui.md#reviewing-the-graph) and reuse the Ana
 - **Setup** shows the counts above, the estimated calls, and separate reasons for an empty library, nothing analyzed, everything reviewed and no imagery. **Review…** passes a snapshot of the selected IDs.
 - **Changes** pages by job and sequence, newest first, 100 rows at a time. Keep the selected row and scroll position by change ID as rows arrive. Show an undo that is no longer possible as text.
 - **Undo all changes…** opens a window-attached sheet with **Keep changes** as the default button, then shows progress and both totals.
-- Register `new_review`, `start_review`, `review_items` and `undo_review` from the [action catalog](../ux-actions.md#action-catalog) in P2-M23's registry.
+- Register `new_review`, `start_review`, `review_items` and `undo_review` from the [action catalog](../ux-actions.md#action-catalog) in P2-M23's registry, along with `undo_review_change` and `view_review_change`.
 
 ## Related milestones
 
-- **P2-M21** supplies saved web findings. Without them, Review runs with local evidence.
+- **P2-M7** reads the same effective claims for its concept views. A label that a fix introduces has no concept until the Concepts job places it.
+- **P2-M21** supplies saved web findings. An item without any is reviewed with local evidence.
 - **P2-M22** supplies the visibility rule and the pattern for chunked commits.
-- **P2-M25** enrolls the selected scope with an expected analysis task for each item.
+- **P2-M25** enrolls the selected scope with an expected analysis task for each item. That scope is delivered and tested, so P2-M25 can start while this milestone is open.
 - **P2-M26** uses the same sampling path, so live videos gain frame previews. A queued job could not fetch those videos again.
-- **P2-M27** includes review changes, frame previews and merge fan-out in its corpus and restore comparison.
+- **P2-M27** includes review changes, frame previews and merge fan-out in its corpus and restore comparison. Two lookups read every change record because no index covers them: removing or merging an item, and checking whether a merge was undone. Measure both, and a bulk removal, with a large change history.
