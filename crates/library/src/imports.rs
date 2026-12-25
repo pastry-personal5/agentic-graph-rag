@@ -1511,7 +1511,9 @@ pub(super) fn merge_viewer_media(
     for (media, (_, keep)) in merges {
         super::similarity::merge(transaction, &json!(media), &json!(keep))?;
         super::analysis::transfer(transaction, media, keep)?;
+        let labels = super::concepts::labels(transaction, media)?;
         super::analysis::purge(transaction, media)?;
+        super::concepts::forget(transaction, &labels)?;
     }
     for statement in [
         "UNWIND $changes AS row MATCH (keep:AGRMedia {id:row.keep}), (old:AGRMedia {id:row.from})

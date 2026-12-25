@@ -119,6 +119,9 @@ impl Connection {
             if from < 12 {
                 store.backfill_place_input(id, from)?;
             }
+            if from < 19 {
+                store.backfill_labels(id, from)?;
+            }
             store.publish_upgrade(id, from)?;
             interrupt(Fault::SchemaPublished)?;
             if !upgraded()? {

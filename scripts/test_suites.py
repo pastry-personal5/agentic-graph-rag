@@ -114,6 +114,7 @@ database("graph-scale", "disposable_neo4j_measures_graph_pages", "", "expensive-
 database("db-ask", "disposable_neo4j_queries_ask_with_scoped_evidence disposable_neo4j_asks_about_shown_places disposable_neo4j_investigates_ask_and_reconciles_attempts", "crates/library/src/ask.rs crates/workflows/src/ask.rs crates/domain/src/ask.rs")
 database("db-search", "disposable_neo4j_searches_current_library", "crates/library/src/search crates/domain/src/search src/browse_controller/search")
 database("db-themes", "disposable_neo4j_groups_findings_into_themes disposable_neo4j_themes_follow_corrections disposable_neo4j_themes_follow_review_fixes", "crates/library/src/themes crates/domain/src/themes.rs")
+database("db-concepts", "disposable_neo4j_labels_follow_every_write disposable_neo4j_saves_owner_placements disposable_neo4j_removal_forgets_labels", "crates/library/src/concepts crates/domain/src/concepts.rs assets/concepts.tsv")
 database("themes-scale", "disposable_neo4j_measures_themes", "", "expensive-db")
 database("search-scale", "disposable_neo4j_measures_photo_search", "", "expensive-db")
 database("db-browse", "disposable_neo4j_browses_capture_time disposable_neo4j_hides_historical_records", "crates/library/src/browse crates/library/src/viewer_browse src/browse_worker crates/domain/src/browse.rs")
@@ -396,7 +397,7 @@ class Run:
                                 if name == "db-init" and "AGR_FIXTURE_INTERRUPT" in os.environ:
                                     env["AGR_FIXTURE_INTERRUPT"] = os.environ["AGR_FIXTURE_INTERRUPT"]
                                 if suite.level == "upgrade":
-                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "17-populated")
+                                    env["AGR_FIXTURE_FROM"] = os.environ.get("AGR_FIXTURE_FROM", "18-populated")
                                 result = self.execute(command, log, failures, env)
                                 if suite.level == "upgrade" and result == 0:
                                     subprocess.run(["neo4j", "stop"], env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

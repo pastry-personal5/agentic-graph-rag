@@ -21,8 +21,8 @@ const RESPONSE_LIMIT: usize = 64 * 1024 * 1024;
 /// Rows projected in one statement, whose response has the usual limit.
 const ROWS: usize = 480;
 
-/// The findings `$findings` of items that the view shows, as `m` and
-/// `spelling`.
+/// The findings `$findings` of items that the view shows, as `m`,
+/// `spelling` and `label`.
 fn members(account: Option<&str>) -> String {
     // An item stays current while any copy is, so one account tests its copy.
     let shown = if account.is_some() {
@@ -37,16 +37,14 @@ fn members(account: Option<&str>) -> String {
         "MATCH (m:AGRMedia)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
          WHERE NOT coalesce(c.rejected, false) AND $findings[c.predicate] = v.kind
            AND m.kind IN ['photo', 'video'] AND {shown}
-         WITH m, coalesce(v.owner_name, v.text) AS spelling"
+         WITH m, coalesce(v.owner_name, v.text) AS spelling, v.label AS label"
     )
 }
 
-/// One row for each spelling. Collecting them, or grouping by label too, would
-/// exceed the memory that Neo4j gives a transaction in a large library.
+/// One row for each spelling. Collecting them would exceed the memory that Neo4j gives a transaction in a large library.
 fn list_statement(account: Option<&str>) -> String {
     format!(
-        "{} WITH spelling, count(DISTINCT m) AS items
-         WITH spelling, items, normalize(toLower(spelling)) AS label
+        "{} WITH label, spelling, count(DISTINCT m) AS items
          RETURN [label, CASE WHEN spelling <> label THEN spelling END, items] AS result",
         members(account)
     )
@@ -54,7 +52,7 @@ fn list_statement(account: Option<&str>) -> String {
 
 fn count_statement(account: Option<&str>) -> String {
     format!(
-        "{} WITH m, $keys[normalize(toLower(spelling))] AS key WHERE key IS NOT NULL
+        "{} WITH m, $keys[label] AS key WHERE key IS NOT NULL
          WITH key, count(DISTINCT m) AS items
          RETURN [key, items] AS result",
         members(account)
@@ -63,7 +61,7 @@ fn count_statement(account: Option<&str>) -> String {
 
 fn items_statement(account: Option<&str>) -> String {
     format!(
-        "{} WITH m, spelling WHERE normalize(toLower(spelling)) IN $labels
+        "{} WITH m, label WHERE label IN $labels
          WITH DISTINCT m ORDER BY m.capture_ms IS NULL, m.capture_ms DESC, m.id
          RETURN collect(m.id) AS result",
         members(account)
@@ -88,7 +86,7 @@ impl Browse {
             .take_if(|id| !accounts.iter().any(|account| account.id == *id));
         let account = request.account.as_deref();
 
-        let found = self.theme_query(&list_statement(account), params(&request), deadline)?;
+        let found = self.query_until(&list_statement(account), params(&request), deadline)?;
         let spellings = found
             .iter()
             .map(|row| {
@@ -156,7 +154,7 @@ impl Browse {
         }
         let mut params = params(&list.request);
         params["labels"] = json!(theme.labels);
-        let found = self.theme_query(
+        let found = self.query_until(
             &items_statement(list.request.account.as_deref()),
             params,
             Instant::now() + DEADLINE,
@@ -226,7 +224,7 @@ impl Browse {
             .collect();
         let mut params = params(request);
         params["keys"] = json!(keys);
-        let found = self.theme_query(
+        let found = self.query_until(
             &count_statement(request.account.as_deref()),
             params,
             deadline,
@@ -241,7 +239,7 @@ impl Browse {
         Ok(())
     }
 
-    fn theme_query(
+    pub(super) fn query_until(
         &self,
         statement: &str,
         mut params: Value,

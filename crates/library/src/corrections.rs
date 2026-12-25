@@ -353,7 +353,8 @@ fn edit_claim(tx: &Transaction<'_>, change: &Change, mut args: Value) -> Result<
                  CREATE (e:AGROwnerEdit {id:$edit, media_id:$media, kind:'rename', value:$value,
                      created_ms:$now, entity_revision:coalesce(v.owner_revision,0) + 1})
                  CREATE (e)-[:AGR_EDIT_OF]->(m), (e)-[:AGR_RENAMES]->(v)
-                 SET v.owner_name = $value, v.owner_revision = coalesce(v.owner_revision, 0) + 1",
+                 SET v.owner_name = $value, v.label = normalize(toLower($value)),
+                     v.owner_revision = coalesce(v.owner_revision, 0) + 1",
                 args,
             )?;
             return Ok(());
@@ -390,7 +391,7 @@ pub(crate) fn create_claim(tx: &Transaction<'_>, mut args: Value) -> Result<(), 
          }
          WITH m, previous, subject WHERE $subject IS NULL OR subject IS NOT NULL
          MERGE (v:AGRClaimValue {key:coalesce($entity, $edit)})
-         ON CREATE SET v.kind = $kind, v.text = $value, v.shared = false
+         ON CREATE SET v.kind = $kind, v.text = $value, v.label = normalize(toLower($value)), v.shared = false
          CREATE (e:AGROwnerEdit {id:$edit, media_id:$media, kind:$action, value:$value, created_ms:$now})
          CREATE (c:AGRClaim {id:$edit, media_id:$media, predicate:$predicate, slot:$slot,
              origin:'owner', effective:true, provisional:coalesce($provisional, false),
@@ -454,7 +455,8 @@ pub(super) fn purge(tx: &Transaction<'_>, media: &str) -> Result<(), Failure> {
          WHERE previous.media_id <> $media
          WITH entity, previous ORDER BY previous.entity_revision DESC, previous.created_ms DESC, previous.id DESC
          WITH entity, head(collect(previous.value)) AS name
-         SET entity.owner_name = name, entity.owner_revision = coalesce(entity.owner_revision, 0) + 1",
+         SET entity.owner_name = name, entity.label = normalize(toLower(coalesce(name, entity.text))),
+             entity.owner_revision = coalesce(entity.owner_revision, 0) + 1",
         args.clone(),
     )?;
     tx.run(

@@ -963,7 +963,8 @@ fn publish_findings(
         "MATCH (m:AGRMedia {id: $item})
          UNWIND $findings AS f
          MERGE (value:AGRClaimValue {key: f.value_key})
-         ON CREATE SET value.kind = f.kind, value.text = f.value, value.shared = f.shared,
+         ON CREATE SET value.kind = f.kind, value.text = f.value,
+                       value.label = normalize(toLower(f.value)), value.shared = f.shared,
                        value.identity_context = f.identity_context
          CREATE (c:AGRClaim {id: f.id, media_id: $item, description: $description,
                  predicate: f.predicate, slot: f.slot, provisional: f.provisional, source_revision: $revision,

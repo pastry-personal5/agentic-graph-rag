@@ -45,6 +45,10 @@ pub const RECORD_CHECKS: [(&str, &str); 4] = [
     ),
 ];
 
+/// Finds a value `v` whose saved label differs from its name.
+pub const WRONG_LABEL: &str = "v.text IS NOT NULL AND
+    coalesce(v.label, '') <> normalize(toLower(coalesce(v.owner_name, v.text)))";
+
 pub struct FixtureLibrary {
     pub root: PathBuf,
 }
@@ -148,6 +152,19 @@ impl FixtureLibrary {
         self.connection("app").perform(Action::Check)
     }
 
+    /// Label the values that a test created itself, as every write does.
+    pub fn label_values(&self) {
+        self.query(&format!(
+            "MATCH (v:AGRClaimValue) WHERE {WRONG_LABEL}
+             SET v.label = normalize(toLower(coalesce(v.owner_name, v.text)))"
+        ));
+    }
+
+    pub fn assert_labels(&self) {
+        let wrong = format!("MATCH (v:AGRClaimValue) WHERE {WRONG_LABEL} RETURN v.text, v.label");
+        assert_eq!(self.query(&wrong), Vec::<Vec<Value>>::new());
+    }
+
     pub fn query(&self, statement: &str) -> Vec<Vec<Value>> {
         self.with_store(|store| {
             store
@@ -181,6 +198,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         "15-populated" => (15, true),
         "16-populated" => (16, true),
         "17-populated" => (17, true),
+        "18-populated" => (18, true),
         _ => panic!("unknown source"),
     };
     let Some(backup) = std::env::var_os("AGR_FIXTURE_BACKUP").map(PathBuf::from) else {
@@ -308,13 +326,23 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             fixture
                 .query("CREATE (:AGRReviewChange {id:'prior-change', item:'m', kind:'removed'})");
         }
+        if from >= 18 {
+            // Enough values for two batches of the label backfill.
+            fixture.query(
+                "CREATE (:AGRWebLookup {key:'prior-lookup', expires_ms: 1})
+                 WITH 1 AS seed
+                 UNWIND range(0, 599) AS i
+                 CREATE (:AGRClaimValue {key:'value-' + toString(i), kind:'thing',
+                     text:'Oak ' + toString(i), owner_name: CASE i WHEN 7 THEN 'E\\u0301cole' END})",
+            );
+        }
         return;
     };
     let planned = definitions_in(from).unwrap();
     let contents = || {
         fixture.query(
             "MATCH (n) WHERE NOT n:AGRLibrary AND NOT n:AGRCopy
-             RETURN labels(n)[0], n {.*, capture_unknown: null, account_id: null, place_input: null,
+             RETURN labels(n)[0], n {.*, capture_unknown: null, account_id: null, place_input: null, label: null,
                     caption: left(n.caption, 20), summary: size(n.summary)},
                 COUNT { (n)-[:AGR_SOURCE_OF|AGR_OBSERVED_IN]-() }
              ORDER BY labels(n)[0], coalesce(n.id, n.key)",
@@ -338,6 +366,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             15 => 538,
             16 => 539,
             17 => 540,
+            18 => 540 + 601,
             _ if populated => 5,
             _ => 0,
         }
@@ -414,6 +443,11 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             "agr_web_lookup_key",
             "DROP CONSTRAINT agr_web_lookup_key",
             "AGRWebLookup",
+        ),
+        18 => (
+            "agr_claim_value_label",
+            "DROP INDEX agr_claim_value_label",
+            "AGRConceptLabel",
         ),
         _ => (
             "agr_media_unknown",
@@ -569,6 +603,19 @@ fn disposable_neo4j_upgrades_a_previous_library() {
             [[json!(512)]]
         );
     }
+    let labels = |filter: &str| {
+        fixture.query(&format!(
+            "MATCH (v:AGRClaimValue) WHERE {filter} RETURN count(v)"
+        ))[0][0]
+            .as_u64()
+            .unwrap()
+    };
+    if from == 18 {
+        FAULT.set(Some(Fault::LabelBackfill));
+        assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
+        assert_eq!(labels("v.label IS NOT NULL"), 512);
+        assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
+    }
     FAULT.set(Some(Fault::SchemaPublished));
     assert_eq!(fixture.upgrade(second, &backup), Err(Failure::Unavailable));
     assert_eq!(open_error("app"), Some(Failure::UpgradeRequired));
@@ -612,6 +659,10 @@ fn disposable_neo4j_upgrades_a_previous_library() {
         ),
         [[json!(0)]]
     );
+    assert_eq!(labels(WRONG_LABEL), 0);
+    if from == 18 {
+        assert_eq!(labels("v.label = 'école'"), 1);
+    }
     if from == 4 {
         verify_merged(&fixture);
     } else {
@@ -649,7 +700,7 @@ fn disposable_neo4j_upgrades_a_previous_library() {
     if populated {
         let expected = match from {
             4 => 521 + 304,
-            3 | 5..=17 => 521,
+            3 | 5..=18 => 521,
             _ => 1,
         };
         assert_eq!(

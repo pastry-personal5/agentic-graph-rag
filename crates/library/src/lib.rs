@@ -6,6 +6,7 @@ mod analysis;
 pub mod ask;
 pub use analysis::{Input as AnalysisInput, Step as AnalysisStep};
 pub mod browse;
+mod concepts;
 pub mod corrections;
 mod describe;
 mod duplicates;
@@ -143,6 +144,7 @@ pub enum Fault {
     CaptureBackfill,
     ViewerCountBackfill,
     PlaceInputBackfill,
+    LabelBackfill,
     CopiesCreated,
     DuplicatesMerged,
     SchemaPublished,

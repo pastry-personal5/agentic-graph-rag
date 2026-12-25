@@ -44,7 +44,7 @@ const fn index(
 }
 
 /// In the order that schema versions added them. See `definitions_in`.
-const DEFINITIONS: [Definition; 79] = [
+const DEFINITIONS: [Definition; 83] = [
     unique("agr_library_key", "AGRLibrary", &["key"]),
     unique("agr_library_id", "AGRLibrary", &["id"]),
     unique("agr_account_id", "AGRAccount", &["id"]),
@@ -214,6 +214,19 @@ const DEFINITIONS: [Definition; 79] = [
     unique("agr_web_lookup_key", "AGRWebLookup", &["key"]),
     index("agr_web_lookup_expiry", "AGRWebLookup", &["expires_ms"]),
     unique("agr_web_finding_key", "AGRWebFinding", &["key"]),
+    // Version 19 finds values by label, and saves the concept of each label.
+    index("agr_claim_value_label", "AGRClaimValue", &["label"]),
+    unique("agr_concept_label", "AGRConceptLabel", &["label"]),
+    unique(
+        "agr_concept_work_label",
+        "AGRConceptWork",
+        &["label", "job_id"],
+    ),
+    index(
+        "agr_concept_work_batch",
+        "AGRConceptWork",
+        &["job_id", "batch"],
+    ),
 ];
 
 // Installed on library open so development libraries already at schema 7 can
@@ -637,6 +650,35 @@ impl Store<'_> {
             };
             let visited = row[1].as_u64().ok_or(Failure::Protocol)?;
             interrupt(Fault::PlaceInputBackfill)?;
+            if visited < BATCH {
+                return Ok(());
+            }
+            after = row[0].as_str().ok_or(Failure::Protocol)?.to_owned();
+        }
+    }
+
+    /// Version 19 saves the label that groups findings on each value.
+    pub fn backfill_labels(&self, id: &str, from: u64) -> Result<(), Failure> {
+        const BATCH: u64 = 512;
+        let mut after = String::new();
+        loop {
+            let rows = self.select(
+                "MATCH (:AGRLibrary {key: 'library', id: $id, schema: $from})
+                 CALL () {
+                     MATCH (v:AGRClaimValue) USING RANGE INDEX SEEK v:AGRClaimValue(key)
+                     WHERE v.key > $after
+                     WITH v ORDER BY v.key LIMIT $limit
+                     SET v.label = normalize(toLower(coalesce(v.owner_name, v.text)))
+                     RETURN max(v.key) AS last, count(*) AS visited
+                 }
+                 RETURN last, visited",
+                json!({"id": id, "from": from, "after": after, "limit": BATCH}),
+            )?;
+            let [row] = rows.as_slice() else {
+                return Err(Failure::WrongLibrary);
+            };
+            let visited = row[1].as_u64().ok_or(Failure::Protocol)?;
+            interrupt(Fault::LabelBackfill)?;
             if visited < BATCH {
                 return Ok(());
             }

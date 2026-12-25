@@ -13,6 +13,15 @@ pub struct Concept {
     pub group: bool,
 }
 
+/// Where a label belongs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    /// `None` when no concept fits.
+    pub concept: Option<&'static str>,
+    /// Chosen by the owner, so jobs keep it.
+    pub owner: bool,
+}
+
 // The file is embedded, so the tests below catch a bad one before it ships.
 static ALL: LazyLock<Vec<Concept>> = LazyLock::new(|| {
     include_str!("../../../assets/concepts.tsv")

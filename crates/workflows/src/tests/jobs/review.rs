@@ -1477,6 +1477,7 @@ fn disposable_neo4j_themes_follow_review_fixes() {
         "puppy: t2 t0 t4",
     ];
     assert_eq!(themes(), original);
+    world.fixture.assert_labels();
 
     script(
         "t1",
@@ -1488,6 +1489,7 @@ fn disposable_neo4j_themes_follow_review_fixes() {
     );
     script("t2", [json!({"merges": [["pup", "puppy"]]})]);
     world.review("review", &["t1", "t2"]);
+    world.fixture.assert_labels();
     let uncertain = world.findings("t1");
     assert!(
         uncertain.contains(&"paddle? review".into()),

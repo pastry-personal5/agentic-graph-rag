@@ -176,8 +176,10 @@ impl RemovalStore for Writable {
             json!({"group": position.group_id, "now": position.removed_ms, "accounts": accounts,
                 "receipt": key, "binding": binding, "markers": markers, "removed_ids":removed_ids}),
         )?;
+        let labels = super::concepts::labels(&transaction, &request.media_id)?;
         super::corrections::purge(&transaction, &request.media_id)?;
         super::analysis::purge(&transaction, &request.media_id)?;
+        super::concepts::forget(&transaction, &labels)?;
         super::similarity::skip_retired_work(&transaction, &json!(request.media_id))?;
         super::transfers::forget(&transaction, &request.media_id)?;
         let boundaries = cut_boundaries(&transaction, &source_keys)?;

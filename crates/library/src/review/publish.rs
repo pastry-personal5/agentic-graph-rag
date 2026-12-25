@@ -523,7 +523,8 @@ fn save_versions(
             "UNWIND $versions AS f
              MATCH (m:AGRMedia {{id: f.media}})
              MERGE (value:AGRClaimValue {{key: f.value_key}})
-             ON CREATE SET value.kind = f.kind, value.text = f.value, value.shared = f.shared,
+             ON CREATE SET value.kind = f.kind, value.text = f.value,
+                           value.label = normalize(toLower(f.value)), value.shared = f.shared,
                            value.identity_context = f.identity_context
              CREATE (c:AGRClaim {{id: f.id, media_id: m.id, description: m.current_description_id,
                      predicate: f.predicate, slot: f.slot, provisional: f.provisional, rejected: f.rejected,

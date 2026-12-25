@@ -113,6 +113,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-browse` | Capture order, account filters, date tree, snapshot isolation and query plans. |
 | `db-graph`, `graph-scale` | Graph projection, filters, provenance, bounded paging, observed account order, and the explicit 100,000-item synthetic Traverse benchmark. |
 | `db-themes`, `themes-scale` | Theme membership, corrections, Review fixes and paging, and the explicit 100,000-item theme benchmark. |
+| `db-concepts` | Saved labels, concept placements and the Concepts job. |
 | `db-search`, `search-scale` | Saved-text matching, ranked paging, and the explicit 100,000-item synthetic Search benchmark. |
 | `db-ask` | Account-scoped matching and citations, scripted Ask investigation, revision refresh, answer reuse and question attempts. |
 
@@ -123,7 +124,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `live-ollama` | Optional diagnostics during Phases 1 and 2 under the owner-approved exemption. |
 | `scale` | 100,000-item synthetic viewer chain measurement, run explicitly when applicable. |
 
-For example, `make test-focused SUITES=db-describe,db-analysis` verifies both AI workflows with deterministic replies. `make test-focused SUITES=db-upgrade` verifies a `17-populated` library through an offline backup and upgrade to schema 18. Set `AGR_FIXTURE_FROM` to another supported fixture version (`1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, `6-populated`, `7-populated`, `8-populated`, `9-populated`, `10-populated`, `11-populated`, `12-populated`, `13-populated`, `14-populated`, `15-populated`, or `16-populated`) to test that upgrade.
+For example, `make test-focused SUITES=db-describe,db-analysis` verifies both AI workflows with deterministic replies. `make test-focused SUITES=db-upgrade` verifies an `18-populated` library through an offline backup and upgrade to schema 19. Set `AGR_FIXTURE_FROM` to another supported fixture version (`1`, `2`, `2-populated`, `2-pending-v3`, `3-populated`, `4-duplicates`, `5-populated`, `6-populated`, `7-populated`, `8-populated`, `9-populated`, `10-populated`, `11-populated`, `12-populated`, `13-populated`, `14-populated`, `15-populated`, `16-populated`, or `17-populated`) to test that upgrade.
 
 Live local backend suites need a running loopback model that supports their request paths. `live-codex` exercises synthetic Takeout frames through the authenticated Codex App Server, with a one-call limit followed by Resume. Set `AGR_FIXTURE_CODEX_HOME` and `AGR_FIXTURE_CODEX_MODEL` to an available profile and image model; defaults are `~/.codex` and `gpt-5.6-luna`. The Ollama default is `http://127.0.0.1:8186`, overridden by `AGR_FIXTURE_OLLAMA_ENDPOINT`. `AGR_FIXTURE_UNQUALIFIED_OLLAMA_ENDPOINT` selects an alternate loopback fixture with an unqualified digest. The fixture should complete Describe under the relaxed policy. The oMLX defaults are `http://127.0.0.1:8196` and `Qwen4-35B-A3B-oQ6e-mtp`, overridden by `AGR_FIXTURE_OMLX_ENDPOINT` and `AGR_FIXTURE_OMLX_MODEL`. Set `OMLX_API_KEY` when the isolated oMLX fixture requires authentication. Local inference calls are unmetered by the app. [Backend qualification](archive/phase-1/milestone-15-analyze-architecture.md#ollama-validation)
 

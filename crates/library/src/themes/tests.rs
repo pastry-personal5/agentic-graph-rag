@@ -70,6 +70,7 @@ fn seed(fixture: &FixtureLibrary) {
         "MATCH (m:AGRMedia) WHERE m.id IN ['g1', 'g2', 'h1']
          SET m.current_description_id = m.id + '-text', m.analyzed_description_id = CASE m.id WHEN 'g1' THEN 'g1-text' END",
     );
+    fixture.label_values();
 }
 
 #[test]
@@ -148,7 +149,7 @@ fn disposable_neo4j_groups_findings_into_themes() {
     // A missed deadline also ends the statement on the server.
     let slow = "UNWIND range(1, 3000000000) AS slow WITH slow WHERE slow % 7 = 8 RETURN count(slow) AS result";
     let deadline = Instant::now() + Duration::from_secs(1);
-    assert!(db.theme_query(slow, json!({}), deadline).is_err());
+    assert!(db.query_until(slow, json!({}), deadline).is_err());
     let running = "SHOW TRANSACTIONS YIELD currentQuery
          WHERE currentQuery CONTAINS '3000000000' AND NOT currentQuery CONTAINS 'SHOW' RETURN count(*)";
     let start = Instant::now();
@@ -319,10 +320,6 @@ fn disposable_neo4j_measures_themes() {
          CREATE (:AGRAccount {id: toString(i), key: toString(i), address: toString(i) + '@example.invalid'})
          RETURN count(*)",
     );
-    fixture.query("CREATE INDEX agr_claim_value_label FOR (n:AGRClaimValue) ON (n.label)");
-    fixture.query(
-        "CREATE CONSTRAINT agr_concept_label FOR (n:AGRConceptLabel) REQUIRE n.label IS UNIQUE",
-    );
     // Ten findings for each item: one of two very common labels and one of 20
     // common ones on shared nodes, five from a long middle in both word forms
     // on their own nodes, and three labels that occur once. Half of the items
@@ -412,11 +409,11 @@ fn disposable_neo4j_measures_themes() {
     let request = Request::default();
     timed("list statement alone", 5, || {
         let deadline = Instant::now() + DEADLINE;
-        db.theme_query(&list_statement(None), params(&request), deadline)
+        db.query_until(&list_statement(None), params(&request), deadline)
             .unwrap()
             .len()
     });
-    let listed = db.theme_query(
+    let listed = db.query_until(
         &list_statement(None),
         params(&request),
         Instant::now() + DEADLINE,
@@ -430,7 +427,7 @@ fn disposable_neo4j_measures_themes() {
     );
     let mut args = params(&request);
     args["labels"] = json!(all.themes[0].labels);
-    let found = db.theme_query(
+    let found = db.query_until(
         &items_statement(None),
         args.clone(),
         Instant::now() + DEADLINE,
