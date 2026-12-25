@@ -120,11 +120,14 @@ fn account_mentions(
                 let end = start + text.len();
                 let address_char =
                     |c: char| c.is_alphanumeric() || matches!(c, '_' | '+' | '@' | '-');
+                // A dot joins a longer address, unless it only ends the sentence.
                 let boundary = !folded[..start]
                     .chars()
                     .next_back()
-                    .is_some_and(address_char)
-                    && !folded[end..].chars().next().is_some_and(address_char);
+                    .is_some_and(|c| c == '.' || address_char(c))
+                    && !folded[end..]
+                        .trim_start_matches('.')
+                        .starts_with(address_char);
                 let explicit_alias =
                     folded[..start].split_whitespace().next_back() == Some("account");
                 if boundary && (term == address || explicit_alias) {
@@ -133,6 +136,15 @@ fn account_mentions(
             }
         }
     }
+    // Replacing one of two overlapping matches would move the other.
+    let mut covered = 0;
+    matches.retain(|&(start, end), _| {
+        let apart = start >= covered;
+        if apart {
+            covered = end;
+        }
+        apart
+    });
     let mut prompt = question.to_owned();
     let mut mentions = BTreeSet::new();
     for ((start, end), indices) in matches.into_iter().rev() {
@@ -1598,6 +1610,48 @@ mod tests {
             account_mentions("Photos in account OWNER?", &accounts),
             ("Photos in account account_1?".into(), vec!["a".into()])
         );
+        // One address can start or end with another.
+        let accounts = ["first.last", "first.last.photos", "last", "o'last"].map(|name| {
+            agr_domain::browse::AccountOption {
+                id: name.into(),
+                address: format!("{name}@example.invalid"),
+                imported: true,
+                historical: false,
+            }
+        });
+        for (question, prompt, ids) in [
+            (
+                "Photos in account first.last.photos",
+                "Photos in account account_2",
+                vec!["first.last.photos".to_owned()],
+            ),
+            (
+                "Photos in first.last@example.invalid.",
+                "Photos in account_1.",
+                vec!["first.last".to_owned()],
+            ),
+            (
+                "Photos in account last... and more",
+                "Photos in account account_3... and more",
+                vec!["last".to_owned()],
+            ),
+            (
+                "Photos in o'last@example.invalid",
+                "Photos in account_4",
+                vec!["o'last".to_owned()],
+            ),
+            (
+                "Photos in x.last@example.invalid",
+                "Photos in x.last@example.invalid",
+                vec![],
+            ),
+        ] {
+            assert_eq!(
+                account_mentions(question, &accounts),
+                (prompt.into(), ids),
+                "{question}"
+            );
+        }
         assert!(!names_unknown_account("How many photos in account_1?"));
         assert!(names_unknown_account(
             "How many photos from unknown@example.invalid?"
