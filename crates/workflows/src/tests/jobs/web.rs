@@ -58,6 +58,10 @@ fn model(call: &Call) -> Reply {
     else {
         panic!("a search reached the AI service")
     };
+    // A name from the web isn't evidence for another photo.
+    for input in evidence.iter().filter(|e| e.field == "candidate") {
+        assert!(!["Game Boy", "Nintendo"].contains(&input.text.as_str()));
+    }
     let text = &evidence[0].text;
     let reply = match pass {
         Pass::Extract { web } => {
@@ -353,6 +357,27 @@ fn disposable_neo4j_searches_while_analyzing() {
         "wikipedia Orsay",
     ];
     assert_eq!(sent, expected);
+}
+
+#[test]
+#[ignore = "requires a fresh disposable Neo4j instance with synthetic data"]
+fn disposable_neo4j_searches_for_neighbors_once() {
+    let world = World::new(&[("one", ORSAY), ("two", "A DMG-01 handheld")]);
+    world
+        .fixture
+        .query("MATCH (m:AGRMedia) SET m.capture_ms = 0");
+    let services = world.services(Some("Synthetic"), answer);
+    let queue = open(&services, true);
+    let first = world.start(&queue, "first", 20);
+    assert_eq!(outcome(&first), (State::Done, 6, 0, 2));
+
+    // Publishing one photo replaces its findings, which the other one saw. That
+    // restarts nothing: 2 extractions and 2 readings.
+    let again = world.start(&queue, "again", 20);
+    assert_eq!(outcome(&again), (State::Done, 4, 0, 2));
+    assert_eq!(world.sent(), ["tavily Orsay", "tavily DMG-01"]);
+    assert_eq!(world.findings("one"), ORSAY_FOUND);
+    assert_eq!(world.findings("two").len(), 3);
 }
 
 #[test]

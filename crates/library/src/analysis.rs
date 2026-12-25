@@ -239,8 +239,12 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
         return Ok(None);
     };
     let profile = row[7].as_str().unwrap_or_default().to_owned();
+    let web = row[12] == true;
+    // This job replaces a nearby photo's findings while web steps are saved, and
+    // nothing can cite them. A job without the web keeps its older signature.
     let content = fields
         .iter()
+        .filter(|field| !web || field.field != "candidate")
         .map(|e| json!([e.media, e.version, e.field, e.text, e.offset]))
         .collect::<Vec<_>>();
     let mut signed = json!([
@@ -250,7 +254,6 @@ fn input(tx: &Transaction<'_>, lease: &Lease) -> Result<Option<Input>, Failure> 
         content,
         row[11]
     ]);
-    let web = row[12] == true;
     if let Some(signed) = signed.as_array_mut().filter(|_| web) {
         signed.push(json!([
             analysis::web::PROMPT.version,
@@ -311,6 +314,8 @@ fn gather(tx: &Transaction<'_>, args: Value, primary: &str) -> Result<Option<Gat
                             MATCH (n)<-[:AGR_CLAIM_OF]-(c:AGRClaim {effective: true})-[:AGR_CLAIM_VALUE]->(value:AGRClaimValue {shared: true})
                             WHERE c.origin <> 'owner' AND NOT coalesce(c.rejected, false)
                               AND (c.job_id IS NULL OR c.job_id <> $job)
+                              // This request may go to a backend that can act on web text.
+                              AND NOT EXISTS { (c)-[:AGR_CITES_WEB]->() }
                             WITH c, value ORDER BY c.id LIMIT 2
                             RETURN [c.id, value.text]
                         }]

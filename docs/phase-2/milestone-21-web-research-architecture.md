@@ -23,7 +23,7 @@ Analyze gains two optional steps between reading a photo's text and publishing: 
 | Maker link | `made_by` / `thing` (new) | A subject from a supported thing finding, and an excerpt with both the subject and the maker. A lookup must have asked to `identify` the subject or for its `maker`, or the web confirmed its name. |
 | Background note | A link from the subject's finding to the excerpt. Not a triple. | An excerpt that contains the subject. At most one note per subject. |
 
-- **One rule covers all four.** The item's own text must contain the subject or label, and one sentence of the excerpt must contain that same text and the new value, word for word. Ignore case, and treat straight and curly apostrophes as equal, because sources write names like "Musée d'Orsay" both ways. A nearby photo alone isn't enough. This extends `finding` in [evidence.rs](../../crates/domain/src/evidence.rs), which today requires the value in every cited passage.
+- **One rule covers all four.** The item's own text must contain the subject or label, and one sentence of the excerpt must contain that same text and the new value, word for word. Ignore case, and treat straight and curly apostrophes as equal, because sources write names like "Musée d'Orsay" both ways. A nearby photo alone isn't enough. Names found on the web aren't offered as context for other photos. This extends `finding` in [evidence.rs](../../crates/domain/src/evidence.rs), which today requires the value in every cited passage.
 - The subject of a maker link can be a name confirmed in the same reply.
 - The shared text shows that the two names appear together, and the model judges how they relate. Web findings are therefore provisional.
 - The web never supports `taken_at`, `taken_during`, `took_place_at`, `captured_on` or any `people` finding. A museum's address doesn't place a photo of its poster.
@@ -39,7 +39,7 @@ Analyze gains two optional steps between reading a photo's text and publishing: 
 
 Skip steps 2 and 3 when there are no valid lookups. Skip step 3 when every lookup came back empty or was skipped. If step 3 fails, publish the findings of step 1.
 
-**Saved state.** After step 1, keep the reply, its attempt ID and the lookups on the task and make the task ready again. `request_repair` in [analysis.rs](../../crates/library/src/analysis.rs) already does this, and `verified_fallback` already publishes an earlier reply. Reset `attempts` when the step changes, so extraction, reading and each service that a lookup tries have their own. `attempt_serial` keeps attempt IDs unique. The saved state belongs to one input signature, so changed text discards it.
+**Saved state.** After step 1, keep the reply, its attempt ID and the lookups on the task and make the task ready again. `request_repair` in [analysis.rs](../../crates/library/src/analysis.rs) already does this, and `verified_fallback` already publishes an earlier reply. Reset `attempts` when the step changes, so extraction, reading and each service that a lookup tries have their own. `attempt_serial` keeps attempt IDs unique. The saved state belongs to one input signature, so changed text discards it. The signature leaves out the names found in nearby photos, because the same job replaces them, and nothing can cite them.
 
 ## Queries
 
