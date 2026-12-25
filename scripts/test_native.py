@@ -239,7 +239,7 @@ DESTINATIONS = {
     "open_update_library": "newUpdateView",
     "open_index": "startIndexingButton",
     "open_analyze": "startAnalysis",
-    "open_review": "open_review",  # A placeholder page without a named control yet.
+    "open_review": "startReview",
     "open_status": "refreshStatusButton",
     "open_search": "searchField",
 }
