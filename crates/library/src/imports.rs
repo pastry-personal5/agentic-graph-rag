@@ -800,10 +800,10 @@ impl Writable {
         issue_rows(&self.store().select(
             "MATCH (j:AGRJob {id: $id})
              OPTIONAL MATCH (s:AGRImport {request_id: $id})
-             WITH coalesce(s.id, CASE WHEN j.kind IN ['analyze', 'review'] THEN j.id END) AS report
+             WITH coalesce(s.id, CASE WHEN j.kind IN ['analyze', 'review', 'concepts'] THEN j.id END) AS report
              MATCH (i:AGRIssue {import_id: report})
              WHERE (i.position > $position OR (i.position = $position AND i.key > $key))
-                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'video_description_failed', 'analysis_failed', 'review_failed', 'review_merge_limit']) = $failed
+                 AND (i.code IN $codes OR i.code IN ['photo_description_failed', 'video_description_failed', 'analysis_failed', 'review_failed', 'review_merge_limit', 'concepts_failed']) = $failed
              WITH i ORDER BY i.position, i.key LIMIT $limit
              OPTIONAL MATCH (m:AGRMedia {id: i.media_id})
              OPTIONAL MATCH (t:AGRGeneratedText {id: m.current_title_id})

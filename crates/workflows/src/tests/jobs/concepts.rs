@@ -365,6 +365,13 @@ fn disposable_neo4j_concepts_recover_from_bad_replies() {
             .query("MATCH (i:AGRIssue) RETURN i.code, i.import_id"),
         [[json!("concepts_failed"), json!("bad")]]
     );
+    let problems = world.services.library.import_issues("bad", true, None, 10);
+    let problems = problems.unwrap();
+    assert_eq!(problems.len(), 1);
+    assert_eq!(
+        problems[0].analysis_cause.as_deref(),
+        Some("invalid_response")
+    );
     assert_eq!(world.work(), 0);
 
     // The next job finds the failed labels waiting. The app closes during its
