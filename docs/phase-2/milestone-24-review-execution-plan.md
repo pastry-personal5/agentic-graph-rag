@@ -147,6 +147,8 @@ Measured on 2026-12-25 and 2026-12-26 with the model and effort of stage 1. Thir
 
 **Fix.** Prompt version 8 requires both on one and the same person, and one sentence of the observation that says so. It also says that belonging to another moment of a video is no reason to keep a finding. Rust confirms only if a single quoted sentence contains both, which is also Analyze's rule. A period inside the name or the detail doesn't end the sentence. That exception was added after the measurement, and no scene has such a name.
 
+**Known limit.** Version 8 accepts a name only when the person wears or carries it. An on-screen caption that names the person shown leaves the name provisional, although Describe accepts such a caption. This is safe. Accepting captions needs a new prompt version, scenes with captions and another measurement of the whole set.
+
 **Result.** The whole set, three runs with version 8:
 
 - **Wrong confirmations:** 0 of 30. All 9 of 9 right confirmations were made.
