@@ -17,8 +17,8 @@ Seven stages, each with its own checks. The pilot of both search services comes 
 - [x] Add the `web` module, the Tavily key lookup, limits and error mapping to `agr-places`. Test each service with scripted replies: the exact request, results, no results, every error, and replies that are too large, malformed or redirected. Check that search operators and quotation marks in a term have no effect on Wikipedia.
 - [x] Test every row of the [fallback table](milestone-21-web-research-architecture.md#fallback-to-wikipedia), and both services failing.
 - [x] Register `live-wikipedia` and `live-tavily` in the [suite catalog](../../scripts/test_suites.py), beside `live-geoapify`. They send only the public and invented cases of the [pilot](milestone-21-web-search-providers-research.md#pilot). `live-tavily` stops before the free monthly searches run out.
-- [ ] Run the pilot on both services on two days. Give the owner the results privately, and get their decision before stage 2.
-  - Wikipedia ran on 2026-12-24 and 2026-12-25, and Tavily on 2026-12-25. Tavily's second day and the owner's decision are open. Stages 2 to 7 were built before the decision, because the pilot's own check needs the finding rules. Nothing merges before it.
+- [x] Run the pilot on both services on two days. Give the owner the results privately, and get their decision before stage 2.
+  - Wikipedia ran on 2026-12-24 and 2026-12-25, and Tavily on 2026-12-25. The owner accepted the results that day and skipped Tavily's second day. Stages 2 to 7 were built before the decision, because the pilot's own check needs the finding rules.
 
 **The repository is public, and Tavily's terms don't allow sharing its performance results.** Keep rates, response times and example results in the private report under `target/test-runs/`. In these docs, record only that the pilot ran, how many Tavily searches it used and what the owner decided.
 
@@ -59,7 +59,7 @@ Seven stages, each with its own checks. The pilot of both search services comes 
   - `db-web,db-analysis,db-review,db-jobs,db-upgrade,db-corrections,db-removal,db-import`
   - `db-status,db-browse,db-search,db-graph,db-ask,db-themes`
   - `qml-settings,qml-analysis,qml-browse,qml-graph,qml-corrections,qml-review,qml-ask,qml-status`
-- [ ] Check Settings, Analyze setup, Browse details and the **Evidence** tab with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
-  - The Settings page, Analyze setup and Status passed on 2026-12-25. Browse details and the **Evidence** tab are blocked, because the Mac's screen locked during the check.
+- [x] Check Settings, Analyze setup, Browse details and the **Evidence** tab with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
+  - All of these and Status passed on 2026-12-25, on a disposable library.
 - [x] Update product behavior, the software architecture, the Settings, Traverse and terms docs, the user guide, the example configuration and the test data guide.
-- [ ] Record the evidence and the total number of live Tavily searches in the overview, and apply the [definition of done](../development-process.md#definition-of-done).
+- [x] Record the evidence and the total number of live Tavily searches in the overview, and apply the [definition of done](../development-process.md#definition-of-done).

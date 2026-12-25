@@ -68,7 +68,7 @@ The plan proposed these, and the owner approved them on 2026-12-24.
 ## Completion checklist
 
 - [x] The owner has selected both services, and the research records their terms, price and limits.
-- [ ] The pilot ran on both services, the owner accepted the results, and the number of Tavily searches is recorded.
+- [x] The pilot ran on both services, the owner accepted the results, and the number of Tavily searches is recorded.
 - [x] With web search off, Analyze sends the same prompt and publishes the same findings as before.
 - [x] Each kind of web finding needs its evidence from the photo and from the web. Unsupported links, web-only identities and capture places or dates taken from the web are rejected.
 - [x] Outgoing searches contain only approved terms. The key stays out of prompts, logs, the library and Settings.
@@ -79,14 +79,16 @@ The plan proposed these, and the owner approved them on 2026-12-24.
 - [x] Browse and Traverse show the excerpt, source, link and date. Ask uses place and maker links without claiming where a photo was taken.
 - [x] Status shows a number for **Web triples**, including zero.
 - [x] Review judges web findings against their saved evidence, and its labeled set still has no wrong removal or correction.
-- [ ] The [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo) pass, and the affected docs are updated.
+- [x] The [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo) pass, and the affected docs are updated.
 
 ### Evidence
 
 Recorded on 2026-12-25 with synthetic, public and invented data only.
 
-- `make check` passed: 634 tests in 17 suites. The 14 database suites in the plan passed 44 tests, and `native` 4 of 4. `native` ran before the fixes from the final review, which changed one tooltip in the interface.
+- `make check` passed: 634 tests in 17 suites. The 14 database suites in the plan passed 44 tests, and `native` 4 of 4. All ran after the fixes from the final review, except that one sentence rule changed after 11 of the database suites; `db-web`, `db-analysis` and `db-ask` ran again after it.
 - **Live.** `live-web` ran Analyze and Ask on oMLX with web search off, with Wikipedia only, and with Tavily. It passed again on Wikipedia after the review fixes, as did `live-ask`. `live-omlx` covered a short live Review, and the [labeled set](milestone-24-review-execution-plan.md) had no wrong removal or correction. The owner exempted Ollama on 2026-12-25.
 - **Tavily searches used: 20**, all free: 11 in the pilot and 9 in the live Analyze run.
 - **Final review.** A separate review found seven important defects and nine minor ones. The seven and five of the minor ones are fixed, each with a test. The important ones were a search that could be paid for twice, a web page that could name a person, web text sent to a Review backend with permissions, searches that went on after Settings showed web search as off, page titles read as markup, a missing explanation in Ask, and one oversized reply that stopped a whole job.
-- **Open.** The pilot's second Tavily day and the owner's decision, and the native check of Browse details and the **Evidence** tab. Their content is covered by `qml-browse` and `qml-graph`.
+- **Pilot.** Wikipedia ran on two days and Tavily on one. The owner accepted the results on 2026-12-25 and skipped Tavily's second day.
+- **Native checks.** Settings, Analyze setup, Status, Browse details with the link prompt, and the **Evidence** tab passed with Peekaboo on a disposable library.
+- **Open.** The owner's approval to merge, close and archive the milestone.
