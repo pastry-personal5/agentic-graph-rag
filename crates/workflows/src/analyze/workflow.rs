@@ -36,7 +36,7 @@ pub fn analyze(
             // A backend that can act on a page's text never gets one.
             let wanted = switched && profile.grants == Grants::default();
             let allowed = allowed.get_or_init(|| store.analysis_web(claim, wanted));
-            let on = (*allowed)? && switched;
+            let on = (*allowed)? && wanted;
             let analysis = |input: Input, prompt, pass| {
                 Preparation::Send(Box::new(Call::Analysis {
                     profile,
