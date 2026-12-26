@@ -32,6 +32,7 @@ QtObject {
     function nextProbe(): string { return "" }
     function probed(ticket: string, reply: string): void { call("probed", ticket, reply) }
     function attachPlayback(visible: bool): void { call("playback", visible) }
+    function keepDrawing(window: var): void { call("draw", window ? "window" : "none") }
     function controlUpdate(action: string): void { call("update", action) }
     function playbackCommand(): string { return "" }
     function acceptPhotoDownload(url: url): string { return "" }

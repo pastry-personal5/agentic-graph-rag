@@ -69,7 +69,7 @@ SUITES = {
     "source": Suite("core", ("",), ("crates/takeout/",), "synthetic archives", "agr-takeout"),
     "media": Suite("rust", ("",), ("crates/media/", "tests/fixtures/"), "Native media decoding", "agr-media"),
     "geo": Suite("core", ("",), ("crates/places/",), "SQLite, scripted HTTP, macOS clock", "agr-places"),
-    "viewer": Suite("rust", ("viewer_controller::", "viewer_playback::", "webengine::"), ("src/viewer", "src/webengine.rs"), "Qt build"),
+    "viewer": Suite("rust", ("viewer_controller::", "viewer_playback::", "webengine::"), ("src/viewer", "src/webengine.rs", "src/keep_drawing"), "Qt build"),
     "qml-corrections": Suite("qml", ("tst_CorrectionSheet.qml",), ("qml/Correction", "tests/tst_CorrectionSheet.qml"), "Qt Quick"),
     "qml-graph": Suite("qml", ("tst_Graph.qml",), ("qml/Graph", "qml/graph-labels.js", "tests/tst_Graph.qml"), "Qt Quick"),
     "qml-ask": Suite("qml", ("tst_Ask.qml",), ("qml/Ask", "tests/tst_Ask.qml"), "Qt Quick"),

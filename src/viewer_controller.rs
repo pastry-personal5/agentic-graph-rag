@@ -23,6 +23,10 @@ mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
+        include!("keep_drawing.h");
+        /// `window` is null or a live window on the main thread.
+        #[namespace = "agr"]
+        unsafe fn keep_drawing(window: *mut QObject);
     }
 
     extern "RustQt" {
@@ -56,6 +60,9 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "attachPlayback"]
         fn attach_playback(self: Pin<&mut ViewerController>, visible: bool);
+        #[qinvokable]
+        #[cxx_name = "keepDrawing"]
+        unsafe fn keep_drawing_window(self: &ViewerController, window: *mut QObject);
         #[qinvokable]
         #[cxx_name = "playbackCommand"]
         fn playback_command(self: Pin<&mut ViewerController>) -> QString;
@@ -649,6 +656,11 @@ impl ffi::ViewerController {
         if self.playback.navigation_state() != navigation {
             self.view_changed();
         }
+    }
+
+    unsafe fn keep_drawing_window(&self, window: *mut ffi::QObject) {
+        // QML passes null or a live window, and calls on the main thread.
+        unsafe { ffi::keep_drawing(window) };
     }
 
     fn playback_command(mut self: Pin<&mut Self>) -> QString {

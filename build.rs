@@ -199,9 +199,11 @@ fn main() {
             .qt_module("WebEngineQuick")
             .cpp_file("src/shortcut_keys.cpp")
             .file("src/shortcuts.rs")
-            .cpp_file("src/open_panel.mm");
+            .cpp_file("src/open_panel.mm")
+            .cpp_file("src/keep_drawing.mm");
         println!("cargo:rerun-if-changed=src/browse_images.h");
         println!("cargo:rerun-if-changed=src/shortcut_keys.h");
+        println!("cargo:rerun-if-changed=src/keep_drawing.h");
         for framework in ["AppKit", "Foundation"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

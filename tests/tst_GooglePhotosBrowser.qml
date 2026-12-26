@@ -89,6 +89,32 @@ Item {
             tryCompare(status, "text", "Downloading photo… · 15 seconds · 3 visited");
         }
 
+        function test_keepsDrawingOnlyWhileAnUpdateRuns(): void {
+            const drawing = () => viewer.calls.filter(call => call.startsWith("draw "))
+            const play = state => browser.slideshow = {state: state, seconds: 15}
+            compare(drawing(), [])
+            // One request covers every step. Pausing and stopping still settle the page.
+            for (const state of ["playing", "downloading", "saving", "describing", "pausing"])
+                play(state)
+            compare(drawing(), ["draw window"])
+            play("paused")
+            compare(drawing(), ["draw window", "draw none"])
+            play("playing")
+            play("stopping")
+            compare(drawing().length, 3)
+            play("")
+            compare(drawing().pop(), "draw none")
+            play("playing")
+            browser.visible = false
+            compare(drawing().pop(), "draw none")
+            browser.visible = true
+            compare(drawing().pop(), "draw window")
+            viewer.calls = []
+            browser.destroy()
+            tryVerify(() => drawing().length === 1)
+            compare(drawing(), ["draw none"])
+        }
+
         function test_keepsThePageWhenALinkOrRedirectIsBlocked_data(): var {
             return [{tag: "link", to: "http://127.0.0.1:18732/link", shown: "127.0.0.1:18732"},
                 {tag: "redirect", to: "/redirect", shown: "127.0.0.1:18732"},

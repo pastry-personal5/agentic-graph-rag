@@ -41,6 +41,11 @@ FocusScope {
         if (!playbackAttached)
             cancelPhotoTransfer()
     }
+    /// Google Photos settles on the next item only while the page is drawn, so
+    /// keep drawing it when the window is covered or minimized.
+    readonly property bool keepsDrawing: playbackAttached && Boolean(slideshow.state) && slideshow.state !== "paused"
+    onKeepsDrawingChanged: controller.keepDrawing(keepsDrawing ? Window.window : null)
+    Component.onDestruction: controller?.keepDrawing(null)
     readonly property string observedAccount: status.account ?? status.confirmedAccount ?? ""
     readonly property bool accountEligible: status.state === "verified" && status.imported
         || Boolean(status.confirmedAccount)

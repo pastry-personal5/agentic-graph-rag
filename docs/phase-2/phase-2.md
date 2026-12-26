@@ -195,6 +195,14 @@ Kept the follow-up option of Update library on the existing lines of the slidesh
 
 [Overview](milestone-31-compact-slideshow-bar-overview.md) · [Architecture](milestone-31-compact-slideshow-bar-architecture.md)
 
+### P2-M32 — Background updates
+
+Status: Active
+
+Keep an update running while the app window is covered or minimized. It works on the real Google Photos site with the window minimized. A fully covered window and the saved details remain to be checked there.
+
+[Overview](milestone-32-background-updates-overview.md) · [Architecture](milestone-32-background-updates-architecture.md)
+
 ### P2-M27 — Scale and Recovery
 
 Status: Planned
