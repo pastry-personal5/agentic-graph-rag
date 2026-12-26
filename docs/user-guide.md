@@ -147,7 +147,7 @@ Open **Browse** and select **Browse by theme**, the tag icon. **Themes** lists t
 - **Search for this theme** looks for the same word in saved titles, descriptions and findings.
 - To move an item out of a theme or into another one, use **Correct details…** on the item.
 - **Select all** covers the items loaded so far. Use **Load more** to include others.
-- The list updates by itself, about every 10 seconds at most while a job runs. With a very large library, a read can take about 7 seconds.
+- The list updates by itself, about every 10 seconds at most while a job runs. With a very large library, a read can take up to about 16 seconds.
 
 ### Organize labels into concepts
 

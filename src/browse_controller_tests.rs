@@ -1119,6 +1119,12 @@ fn verify_themes(
     let request = receive();
     assert!(matches!(request.action, Action::Themes(themes::Kind::All)));
     let first = list(1, &[("Garden", 3), ("Sea", 2)]);
+    // A slow read still leaves ten seconds before the next one.
+    with_controller(&mut |mut controller| {
+        let mut state = controller.as_mut().rust_mut();
+        let started = state.themes_mut().unwrap().last_read.as_mut().unwrap();
+        *started -= Duration::from_secs(15);
+    });
     deliver(request, 1, Data::Themes(Some(first.clone())));
     with_controller(&mut |mut controller| {
         assert_eq!(panel(&controller)["rows"][0]["name"], "Garden");
@@ -1166,7 +1172,7 @@ fn verify_themes(
         assert_eq!(panel(&controller)["updating"], true);
         controller.as_mut().prepare_review();
         assert!(!controller.bulk_resolving, "the rows are behind");
-        // The last list read was less than ten seconds ago.
+        // The last list read ended less than ten seconds ago.
         controller.poll();
     });
     deliver(receive(), 2, Data::Polled(None));

@@ -18,7 +18,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The shortest time between two list reads while a job keeps publishing.
+/// The shortest time between two list reads while a job keeps publishing. It
+/// starts over when a read ends, so that a slow list leaves time for other reads.
 const PACE: Duration = Duration::from_secs(10);
 
 pub(super) struct Themes {
@@ -458,6 +459,8 @@ impl ffi::BrowseController {
                 return false;
             };
             mode.loading = false;
+            // An owner's change during the read still hurries the next one.
+            mode.last_read = mode.last_read.map(|_| Instant::now());
             mode.raced = list.is_none();
             let Some(list) = list else {
                 return false;

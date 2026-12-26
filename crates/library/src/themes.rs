@@ -16,13 +16,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long the app waits for one theme read. The limit is 7 seconds for a list
-/// of 100,000 items and 1.25 seconds for the items of a theme.
+/// How long the app waits for a theme list. The limit is 16 seconds for a list
+/// of 100,000 items.
+const LIST_DEADLINE: Duration = Duration::from_secs(20);
+/// How long the app waits for the items of a theme. The limit is 1.25 seconds.
 pub(super) const DEADLINE: Duration = Duration::from_secs(10);
 /// A list returns every label and a theme every item ID, in one response.
 pub(super) const RESPONSE_LIMIT: usize = 64 * 1024 * 1024;
 /// Rows projected in one statement, whose response has the usual limit.
 const ROWS: usize = 480;
+
+/// How many statements count a list at once. Each covers its own items, so
+/// their counts add up. More parts, or a split of the list itself, can run a
+/// server with a 512 MB heap out of memory.
+const PARTS: usize = 2;
 
 /// Whether the finding `c` with the value `v` of the item `m` can name a theme.
 pub(super) const FINDING: &str =
@@ -72,7 +79,7 @@ fn list_statement(account: Option<&str>) -> String {
 /// every pair of an item and a key would need too much memory.
 fn count_statement(account: Option<&str>) -> String {
     format!(
-        "MATCH (m:AGRMedia) WHERE m.kind IN ['photo', 'video'] AND {}
+        "MATCH (m:AGRMedia) WHERE id(m) % $parts = $part AND m.kind IN ['photo', 'video'] AND {}
          CALL (m) {{
              MATCH (m)<-[:AGR_CLAIM_OF]-(c:AGRClaim {{effective: true}})-[:AGR_CLAIM_VALUE]->(v:AGRClaimValue)
              WHERE {FINDING} OR {UNNAMED}
@@ -104,7 +111,7 @@ impl Browse {
     /// Every theme of the account and kind. `None` means that the library
     /// changed during the read, which isn't repeated.
     pub fn themes(&self, request: &Request) -> Result<Option<List>, Failure> {
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + LIST_DEADLINE;
         let revision = self.revision()?;
         let accounts = self.accounts()?;
         let mut request = request.clone();
@@ -290,17 +297,27 @@ impl Browse {
         params["keys"] = json!(keys);
         params["groups"] = json!(members);
         params["people"] = json!(people);
-        let found = self.query_until(
-            &count_statement(request.account.as_deref()),
-            params,
-            deadline,
-        )?;
+        params["parts"] = json!(PARTS);
+        let count = count_statement(request.account.as_deref());
+        let found = std::thread::scope(|threads| {
+            let parts = (0..PARTS).map(|_| params.clone());
+            let reads = parts.enumerate().map(|(part, mut params)| {
+                params["part"] = json!(part);
+                let count = &count;
+                threads.spawn(move || self.query_until(count, params, deadline))
+            });
+            let reads: Vec<_> = reads.collect();
+            let found = reads.into_iter().map(|read| read.join());
+            found
+                .map(|rows| rows.map_err(|_| Failure::Unavailable)?)
+                .collect::<Result<Vec<_>, _>>()
+        })?;
         for theme in themes.iter_mut() {
             theme.items = 0;
         }
-        for row in found.iter().map(|row| &row[0]) {
+        for row in found.iter().flatten().map(|row| &row[0]) {
             let theme = row[0].as_u64().and_then(|at| themes.get_mut(at as usize));
-            theme.ok_or(Failure::Protocol)?.items = row[1].as_u64().ok_or(Failure::Protocol)?;
+            theme.ok_or(Failure::Protocol)?.items += row[1].as_u64().ok_or(Failure::Protocol)?;
         }
         Ok(())
     }
