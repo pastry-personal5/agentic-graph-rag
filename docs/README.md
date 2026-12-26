@@ -47,6 +47,8 @@ This table lists the open plans. The [phase document](phase-2/phase-2.md#milesto
 | [P2-M26 architecture](phase-2/milestone-26-live-video-descriptions-architecture.md) | Rendition identity, verified staging, and Describe recovery. |
 | [P2-M30 overview](phase-2/milestone-30-status-next-transitions-overview.md) | Saved Google Photos slideshow counts in Status. |
 | [P2-M30 architecture](phase-2/milestone-30-status-next-transitions-architecture.md) | Account-scoped link aggregation and dashboard display. |
+| [P2-M31 overview](phase-2/milestone-31-compact-slideshow-bar-overview.md) | A slideshow bar whose follow-up option adds no row. |
+| [P2-M31 architecture](phase-2/milestone-31-compact-slideshow-bar-architecture.md) | Bar layout, details popover and test sequence. |
 | [P2-M27 overview](phase-2/milestone-27-scale-and-recovery-overview.md) | Synthetic target-size qualification and backup/restore checks. |
 | [P2-M27 architecture](phase-2/milestone-27-scale-and-recovery-architecture.md) | Corpus, measurement budgets, asset manifest and isolated recovery. |
 | [P2-M27 execution plan](phase-2/milestone-27-scale-and-recovery-execution-plan.md) | Scale runs, recovery faults and acceptance evidence. |

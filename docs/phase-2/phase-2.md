@@ -167,7 +167,7 @@ Connect photos and videos through shared concepts, such as one “tree” that l
 
 Status: Active
 
-Enroll opt-in Analyze and Review jobs from the exact results of a completed job or update. Give each follow-up an independent budget and make enrollment safe to replay. It is built and tested. Only the option in the Update library browser bar has not been seen in the live app. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)
+Enroll opt-in Analyze and Review jobs from the exact results of a completed job or update. Give each follow-up an independent budget and make enrollment safe to replay. It is built and tested. Only starting an update with the option, and its progress view, have not been checked in the live app. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)
 
 [Overview](milestone-25-automatic-follow-up-jobs-overview.md) · [Architecture](milestone-25-automatic-follow-up-jobs-architecture.md) · [Execution plan](milestone-25-automatic-follow-up-jobs-execution-plan.md)
 
@@ -186,6 +186,14 @@ Status: Active
 Show the count of saved Google Photos main slideshow transitions across the library and for each account.
 
 [Overview](milestone-30-status-next-transitions-overview.md) · [Architecture](milestone-30-status-next-transitions-architecture.md)
+
+### P2-M31 — Compact slideshow bar
+
+Status: Done
+
+Kept the follow-up option of Update library on the existing lines of the slideshow bar, with its details in a popover, so that it adds no row.
+
+[Overview](milestone-31-compact-slideshow-bar-overview.md) · [Architecture](milestone-31-compact-slideshow-bar-architecture.md)
 
 ### P2-M27 — Scale and Recovery
 

@@ -42,28 +42,57 @@ Pane {
             Layout.fillWidth: true
             spacing: 12
 
-            Label {
-                id: intervalLabel
+            ColumnLayout {
+                id: setup
                 visible: !root.running && !root.canResume
-                text: qsTr("Slideshow interval")
-            }
+                Layout.fillWidth: false
+                Layout.rightMargin: 8
+                Layout.alignment: Qt.AlignTop
+                spacing: 2
 
-            TextField {
-                id: intervalField
-                objectName: "slideshowInterval"
-                visible: intervalLabel.visible
-                Layout.preferredWidth: 80
-                text: "15"
-                Accessible.name: intervalLabel.text + " " + qsTr("in seconds")
-                validator: RegularExpressionValidator { regularExpression: /[0-9]{1,10}/ }
-                readonly property bool validSeconds: acceptableInput && Number(text) > 0 && Number(text) <= 4294967295
-            }
+                RowLayout {
+                    // Lines up with the call limit, and the option with its estimate.
+                    Layout.preferredHeight: limit.fieldHeight
+                    spacing: 12
 
-            Label { visible: intervalLabel.visible; text: qsTr("seconds") }
+                    Label {
+                        id: intervalLabel
+                        text: qsTr("Slideshow interval")
+                    }
+
+                    TextField {
+                        id: intervalField
+                        objectName: "slideshowInterval"
+                        Layout.preferredWidth: 80
+                        text: "15"
+                        Accessible.name: intervalLabel.text + " " + qsTr("in seconds")
+                        validator: RegularExpressionValidator { regularExpression: /[0-9]{1,10}/ }
+                        readonly property bool validSeconds: acceptableInput && Number(text) > 0 && Number(text) <= 4294967295
+                    }
+
+                    Label { text: qsTr("seconds") }
+                }
+
+                FollowUpOption {
+                    id: followUp
+                    objectName: "analysisFollowUp"
+                    compact: true
+                    Layout.fillWidth: true
+                    text: qsTr("Analyze new items when done")
+                    optionName: "analyzeWhenDoneCheckbox"
+                    explanation: qsTr("Adds a separate analysis job when the slideshow reaches the end. Stopping the slideshow starts nothing.")
+                    defaultLimit: limit.defaultLimit
+                    estimate: root.calls.followUp?.estimate ?? -1
+                    webSearch: root.calls.followUp?.webSearch
+                    draft: root.followUpDraft
+                    onEdited: draft => root.followUpDraft = draft
+                }
+            }
 
             CallLimitField {
                 id: limit
-                visible: intervalLabel.visible
+                visible: setup.visible
+                Layout.alignment: Qt.AlignTop
                 // Its estimate wraps instead of pushing Start off the bar.
                 Layout.maximumWidth: 340
                 defaultLimit: root.calls.callLimit ?? 10000
@@ -131,24 +160,10 @@ Pane {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: root.running ? qsTr("%1 · %L2 seconds · %L3 visited").arg(words.playbackPhase(root.slideshow.state)).arg(root.slideshow.seconds).arg(root.liveSession?.updateProgress?.processed ?? 0)
-                    : intervalLabel.visible && !intervalField.validSeconds ? qsTr("Enter a positive whole number of seconds.")
+                    : setup.visible && !intervalField.validSeconds ? qsTr("Enter a positive whole number of seconds.")
+                    : setup.visible && !followUp.valid && !followUp.detailsOpen ? qsTr("Enter a follow-up call limit from 1 to 10,000,000.")
                     : ""
             }
-        }
-
-        FollowUpOption {
-            id: followUp
-            objectName: "analysisFollowUp"
-            Layout.fillWidth: true
-            visible: intervalLabel.visible
-            text: qsTr("Analyze new items when done")
-            optionName: "analyzeWhenDoneCheckbox"
-            explanation: qsTr("Adds a separate analysis job when the slideshow reaches the end. Stopping the slideshow starts nothing.")
-            defaultLimit: limit.defaultLimit
-            estimate: root.calls.followUp?.estimate ?? -1
-            webSearch: root.calls.followUp?.webSearch
-            draft: root.followUpDraft
-            onEdited: draft => root.followUpDraft = draft
         }
     }
 }

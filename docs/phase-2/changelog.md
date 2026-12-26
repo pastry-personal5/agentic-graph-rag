@@ -6,6 +6,8 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-26 — The owner asked for a compact slideshow bar in Update, where the follow-up option takes no new row. P2-M31 moved the option under the interval and its details into a popover, without changing what it does. [Overview](milestone-31-compact-slideshow-bar-overview.md)
+
 - 2026-12-26 — Reviewed P2-M30. Status now shares column dimensions between the header and rows, exposes metric labels with values to assistive technology, and tests sorting and link retirement during refresh. The four native suites passed using Peekaboo’s classic capture engine. [Review evidence](milestone-30-status-next-transitions-overview.md#review-follow-up)
 
 - 2026-12-26 — The owner requested recorded slideshow Next counts in Status. P2-M30 covers the library total and the per-account counts. [Overview](milestone-30-status-next-transitions-overview.md)

@@ -7,8 +7,8 @@ import "../qml"
 Item {
     id: root
 
-    width: 900
-    height: 120
+    width: 1000
+    height: 460
 
     Component {
         id: barComponent
@@ -73,12 +73,21 @@ Item {
             compare(starts.signalArguments[0][3], "")
 
             clickControl(option)
-            tryCompare(limit, "visible", true)
+            const details = findChild(bar, "followUpDetails")
+            tryCompare(details, "opened", true)
+            compare(limit.visible, true)
             compare(limit.text, "350")
             verify(findChild(bar, "followUpExplanation").text.includes("Stopping the slideshow starts nothing"))
             verify(findChild(bar, "followUpWebSearch").text.startsWith("Web search: On"))
             limit.text = "0"
             compare(start.enabled, false)
+            const status = findChild(bar, "slideshowStatus")
+            compare(status.text, "")
+            details.close()
+            tryCompare(details, "visible", false)
+            verify(status.text.includes("follow-up call limit"))
+            clickControl(findChild(bar, "followUpDetailsButton"))
+            tryCompare(details, "opened", true)
             limit.text = "7"
             verify(start.x + start.width <= bar.width)
             clickControl(start)
@@ -88,6 +97,7 @@ Item {
             // Each new run starts with the option off.
             bar.slideshow = {state: "playing", seconds: 15}
             compare(option.visible, false)
+            tryCompare(details, "visible", false)
             bar.slideshow = {state: "", seconds: 0}
             tryCompare(option, "visible", true)
             compare(option.checked, false)
@@ -96,6 +106,53 @@ Item {
             compare(option.visible, false)
             clickControl(findChild(bar, "resumeSlideshowButton"))
             compare(starts.signalArguments[2][3], "")
+        }
+
+        function test_followUpAddsNoRow_data(): var {
+            return [{tag: "1000", width: 1000}, {tag: "900", width: 900}, {tag: "700", width: 700}]
+        }
+
+        function test_followUpAddsNoRow(data): void {
+            const bar = createTemporaryObject(barComponent, root, {canStart: true, width: data.width,
+                calls: {callLimit: 10000, estimate: 0, followUp: {estimate: 0, webSearch: true}}})
+            const interval = findChild(bar, "slideshowInterval")
+            const limit = findChild(bar, "callLimitField")
+            const estimate = findChild(bar, "callEstimate")
+            const option = findChild(bar, "analyzeWhenDoneCheckbox")
+            const start = findChild(bar, "startSlideshowButton")
+            waitForPolish(root.Window.window)
+            const center = item => item.mapToItem(bar, 0, item.height / 2).y
+            const right = item => item.mapToItem(bar, item.width, 0).x
+            fuzzyCompare(center(interval), center(limit), 2)
+            fuzzyCompare(center(option), center(estimate), 4)
+            verify(right(start) <= bar.width - bar.rightPadding + 1)
+
+            const height = bar.implicitHeight
+            const left = option.mapToItem(bar, 0, 0)
+            clickControl(option)
+            const details = findChild(bar, "followUpDetails")
+            tryCompare(details, "opened", true)
+            waitForPolish(root.Window.window)
+            compare(bar.implicitHeight, height)
+            compare(option.mapToItem(bar, 0, 0), left)
+            verify(right(findChild(bar, "followUpDetailsButton")) < limit.mapToItem(bar, 0, 0).x)
+            verify(right(start) <= bar.width - bar.rightPadding + 1)
+
+            keyClick(Qt.Key_Escape)
+            tryCompare(details, "visible", false)
+            compare(option.checked, true)
+            compare(option.activeFocus, true)
+
+            // A click elsewhere closes the details and keeps the focus it gave.
+            clickControl(findChild(bar, "followUpDetailsButton"))
+            tryCompare(details, "opened", true)
+            clickControl(findChild(bar, "startSlideshowButton"))
+            tryCompare(details, "visible", false)
+            clickControl(findChild(bar, "followUpDetailsButton"))
+            tryCompare(details, "opened", true)
+            clickControl(interval)
+            tryCompare(details, "visible", false)
+            compare(interval.activeFocus, true)
         }
 
         function test_anAddedAnalysisReplacesGoToAnalyze(): void {
