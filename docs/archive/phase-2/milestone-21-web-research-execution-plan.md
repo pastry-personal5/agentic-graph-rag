@@ -4,7 +4,7 @@ Status: Done
 
 Seven stages, each with its own checks. The pilot of both search services comes first, because poor results would change or stop the rest.
 
-[Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Phase order](phase-2.md#p2-m21--web-research)
+[Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Phase order](../../phase-2/phase-2.md#p2-m21--web-research)
 
 ## Before starting
 
@@ -16,7 +16,7 @@ Seven stages, each with its own checks. The pilot of both search services comes 
 
 - [x] Add the `web` module, the Tavily key lookup, limits and error mapping to `agr-places`. Test each service with scripted replies: the exact request, results, no results, every error, and replies that are too large, malformed or redirected. Check that search operators and quotation marks in a term have no effect on Wikipedia.
 - [x] Test every row of the [fallback table](milestone-21-web-research-architecture.md#fallback-to-wikipedia), and both services failing.
-- [x] Register `live-wikipedia` and `live-tavily` in the [suite catalog](../../scripts/test_suites.py), beside `live-geoapify`. They send only the public and invented cases of the [pilot](milestone-21-web-search-providers-research.md#pilot). `live-tavily` stops before the free monthly searches run out.
+- [x] Register `live-wikipedia` and `live-tavily` in the [suite catalog](../../../scripts/test_suites.py), beside `live-geoapify`. They send only the public and invented cases of the [pilot](milestone-21-web-search-providers-research.md#pilot). `live-tavily` stops before the free monthly searches run out.
 - [x] Run the pilot on both services on two days. Give the owner the results privately, and get their decision before stage 2.
   - Wikipedia ran on 2026-12-24 and 2026-12-25, and Tavily on 2026-12-25. The owner accepted the results that day and skipped Tavily's second day. Stages 2 to 7 were built before the decision, because the pilot's own check needs the finding rules.
 
@@ -50,7 +50,7 @@ Seven stages, each with its own checks. The pilot of both search services comes 
 - [x] Show sources, the Wikipedia licence and notes in Browse and Traverse, and support both new types in owner corrections.
 - [x] Teach Ask both types. Test that "photos taken in Paris" doesn't return a photo of a Musée d'Orsay poster, and that "photos of things in Paris" does and explains why.
 - [x] Count web triples in Status.
-- [x] Give Review the saved excerpts, then repeat its labeled set and a short live review on oMLX. The owner's limit stays at zero wrong removals or corrections. Then tick the web evidence check in [P2-M24](milestone-24-review-execution-plan.md#stage-9-evidence).
+- [x] Give Review the saved excerpts, then repeat its labeled set and a short live review on oMLX. The owner's limit stays at zero wrong removals or corrections. Then tick the web evidence check in [P2-M24](../../phase-2/milestone-24-review-execution-plan.md#stage-9-evidence).
 
 ## 7. Live check and closeout
 
@@ -59,7 +59,7 @@ Seven stages, each with its own checks. The pilot of both search services comes 
   - `db-web,db-analysis,db-review,db-jobs,db-upgrade,db-corrections,db-removal,db-import`
   - `db-status,db-browse,db-search,db-graph,db-ask,db-themes`
   - `qml-settings,qml-analysis,qml-browse,qml-graph,qml-corrections,qml-review,qml-ask,qml-status`
-- [x] Check Settings, Analyze setup, Browse details and the **Evidence** tab with [Peekaboo](../contribution-guide.md#gui-verification-with-peekaboo).
+- [x] Check Settings, Analyze setup, Browse details and the **Evidence** tab with [Peekaboo](../../contribution-guide.md#gui-verification-with-peekaboo).
   - All of these and Status passed on 2026-12-25, on a disposable library.
 - [x] Update product behavior, the software architecture, the Settings, Traverse and terms docs, the user guide, the example configuration and the test data guide.
-- [x] Record the evidence and the total number of live Tavily searches in the overview, and apply the [definition of done](../development-process.md#definition-of-done).
+- [x] Record the evidence and the total number of live Tavily searches in the overview, and apply the [definition of done](../../development-process.md#definition-of-done).

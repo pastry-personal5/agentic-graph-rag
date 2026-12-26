@@ -127,9 +127,9 @@ Added **Browse by theme**, which groups photos and videos by the labels of their
 
 Status: Done
 
-Let Analyze make up to two text lookups per item on Tavily, with Wikipedia as the free fallback, and save confirmed names, place links, maker links and background notes with their web source. Add the Status web-triple count and close Review's web evidence check. [Owner decisions](milestone-21-web-research-overview.md#owner-decisions)
+Let Analyze make up to two text lookups per item on Tavily, with Wikipedia as the free fallback, and save confirmed names, place links, maker links and background notes with their web source. Added the Status web-triple count and closed Review's web evidence check. [Owner decisions](../archive/phase-2/milestone-21-web-research-overview.md#owner-decisions)
 
-[Overview](milestone-21-web-research-overview.md) · [Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md)
+[Overview](../archive/phase-2/milestone-21-web-research-overview.md) · [Architecture](../archive/phase-2/milestone-21-web-research-architecture.md) · [Execution plan](../archive/phase-2/milestone-21-web-research-execution-plan.md) · [Provider research](../archive/phase-2/milestone-21-web-search-providers-research.md)
 
 ### P2-M22 — Confirm Moves and Copies
 

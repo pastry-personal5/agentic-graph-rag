@@ -59,10 +59,10 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [P2-M29 architecture](archive/phase-2/milestone-29-analyze-response-repair-architecture.md) | Claim validation, structured output and deterministic quotation spans. |
 | [P2-M20 overview](archive/phase-2/milestone-20-theme-browser-overview.md) | Browsing items by shared subject, owner decisions and acceptance checks. |
 | [P2-M20 architecture](archive/phase-2/milestone-20-theme-browser-architecture.md) | Theme membership, on-demand reads, measurement gate, Browse view and delivery order. |
-| [P2-M21 overview](phase-2/milestone-21-web-research-overview.md) | What web search adds, owner decisions, planning calls and acceptance checks. |
-| [P2-M21 architecture](phase-2/milestone-21-web-research-architecture.md) | Finding rules, search steps, accounting, saved results and the views that use them. |
-| [P2-M21 execution plan](phase-2/milestone-21-web-research-execution-plan.md) | Seven stages, starting with a pilot of both search services. |
-| [P2-M21 provider research](phase-2/milestone-21-web-search-providers-research.md) | The selected services, the alternatives, terms, costs and the pilot. Visual search findings for later. |
+| [P2-M21 overview](archive/phase-2/milestone-21-web-research-overview.md) | What web search adds, owner decisions, planning calls and acceptance checks. |
+| [P2-M21 architecture](archive/phase-2/milestone-21-web-research-architecture.md) | Finding rules, search steps, accounting, saved results and the views that use them. |
+| [P2-M21 execution plan](archive/phase-2/milestone-21-web-research-execution-plan.md) | Seven stages, starting with a pilot of both search services. |
+| [P2-M21 provider research](archive/phase-2/milestone-21-web-search-providers-research.md) | The selected services, the alternatives, terms, costs and the pilot. Visual search findings for later. |
 | [P2-M22 overview](archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md) | Cross-account transfer review, owner decisions and acceptance checks. |
 | [P2-M22 architecture](archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md) | On-demand matches, decisions and undo, per-copy historical state, visibility rule and delivery order. |
 | [P2-M23 overview](archive/phase-2/milestone-23-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |

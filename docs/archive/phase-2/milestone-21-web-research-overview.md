@@ -4,9 +4,9 @@ Status: Done
 
 Let Analyze look up things and places it reads about in a photo or video, and save what it learns with the web source. Searches are text only and count toward the job's call limit. They go to Tavily, or to Wikipedia when Tavily can't be used.
 
-[Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md) · [Phase 2](phase-2.md#p2-m21--web-research)
+[Architecture](milestone-21-web-research-architecture.md) · [Execution plan](milestone-21-web-research-execution-plan.md) · [Provider research](milestone-21-web-search-providers-research.md) · [Phase 2](../../phase-2/phase-2.md#p2-m21--web-research)
 
-Continued from [P1-M21](../archive/phase-1/phase-1.md#p1-m21--web-research).
+Continued from [P1-M21](../phase-1/phase-1.md#p1-m21--web-research).
 
 ## What the owner gets
 
@@ -28,13 +28,13 @@ Decided on 2026-12-24, unless another date is given.
 - **What a search can add.** Confirmed names, place links, maker links and background notes. [Rules for each](milestone-21-web-research-architecture.md#what-a-search-can-add)
 - **Provider.** Tavily, for text search. The owner chose it knowing that Tavily may use search text to improve its services. [Research](milestone-21-web-search-providers-research.md#owner-selections)
 - **Fallback.** Use Wikipedia's free search when Tavily can't be used. [When it applies](milestone-21-web-research-architecture.md#fallback-to-wikipedia)
-- **Text first.** Visual search waits until after v2.0.0 as a [deferred decision](../product-behavior.md#deferred-owner-decisions).
+- **Text first.** Visual search waits until after v2.0.0 as a [deferred decision](../../product-behavior.md#deferred-owner-decisions).
 - **Excerpts only.** Evidence is the short passages that the search returns. The app doesn't open result pages.
 - **Search cap.** At most two searches for one photo or video in one analysis.
 - **People's names.** Searches may include them. A web result still can't identify a person in a photo by itself.
 - **Live tests.** Use only Tavily's free monthly searches, and count every one. This replaces the hold of 2026-12-20 on trials that need an account key. Paid searches still need the owner's approval.
-- **Accounting.** Each search uses one unit of the job's call limit, even when it is free. [Per-job accounting](../software-architecture.md#per-job-accounting)
-- **Nearby photos.** Searches may use details from nearby photos. They never include account labels, the owner's identity, exact coordinates or file names. [Analysis and publication](../software-architecture.md#analysis-and-publication)
+- **Accounting.** Each search uses one unit of the job's call limit, even when it is free. [Per-job accounting](../../software-architecture.md#per-job-accounting)
+- **Nearby photos.** Searches may use details from nearby photos. They never include account labels, the owner's identity, exact coordinates or file names. [Analysis and publication](../../software-architecture.md#analysis-and-publication)
 
 ## Approved planning calls
 
@@ -57,7 +57,7 @@ The plan proposed these, and the owner approved them on 2026-12-24.
 - Text lookups inside the existing Analyze job for photos and videos, with saved results that later items reuse.
 - Two new finding types, **Located in** and **Made by**, in Browse, Traverse, Ask, Review, owner corrections and Status.
 - A **Web search** page in Settings with a switch, the state of both services and a test. Web search also works without a Tavily key.
-- The web evidence check that keeps [P2-M24](milestone-24-review-overview.md#owner-decisions) open.
+- The web evidence check that keeps [P2-M24](../../phase-2/milestone-24-review-overview.md#owner-decisions) open.
 
 **Out of scope:** visual search, opening result pages, a choice or order of services, searches started by Review or Ask, and a separate research job.
 
@@ -79,14 +79,14 @@ The plan proposed these, and the owner approved them on 2026-12-24.
 - [x] Browse and Traverse show the excerpt, source, link and date. Ask uses place and maker links without claiming where a photo was taken.
 - [x] Status shows a number for **Web triples**, including zero.
 - [x] Review judges web findings against their saved evidence, and its labeled set still has no wrong removal or correction.
-- [x] The [required validation](../contribution-guide.md#required-validation), [Qt Quick checks](../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../contribution-guide.md#gui-verification-with-peekaboo) pass, and the affected docs are updated.
+- [x] The [required validation](../../contribution-guide.md#required-validation), [Qt Quick checks](../../contribution-guide.md#qt-quick-validation) and [Peekaboo checks](../../contribution-guide.md#gui-verification-with-peekaboo) pass, and the affected docs are updated.
 
 ### Evidence
 
 Recorded on 2026-12-25 with synthetic, public and invented data only.
 
 - `make check` passed: 634 tests in 17 suites. The 14 database suites in the plan passed 44 tests, and `native` 4 of 4. All ran after the fixes from the final review, except that one sentence rule changed after 11 of the database suites; `db-web`, `db-analysis` and `db-ask` ran again after it.
-- **Live.** `live-web` ran Analyze and Ask on oMLX with web search off, with Wikipedia only, and with Tavily. It passed again on Wikipedia after the review fixes, as did `live-ask`. `live-omlx` covered a short live Review, and the [labeled set](milestone-24-review-execution-plan.md) had no wrong removal or correction. The owner exempted Ollama on 2026-12-25.
+- **Live.** `live-web` ran Analyze and Ask on oMLX with web search off, with Wikipedia only, and with Tavily. It passed again on Wikipedia after the review fixes, as did `live-ask`. `live-omlx` covered a short live Review, and the [labeled set](../../phase-2/milestone-24-review-execution-plan.md) had no wrong removal or correction. The owner exempted Ollama on 2026-12-25.
 - **Tavily searches used: 20**, all free: 11 in the pilot and 9 in the live Analyze run.
 - **Final review.** A separate review found seven important defects and nine minor ones. The seven and five of the minor ones are fixed, each with a test. The important ones were a search that could be paid for twice, a web page that could name a person, web text sent to a Review backend with permissions, searches that went on after Settings showed web search as off, page titles read as markup, a missing explanation in Ask, and one oversized reply that stopped a whole job.
 - **Pilot.** Wikipedia ran on two days and Tavily on one. The owner accepted the results on 2026-12-25 and skipped Tavily's second day.

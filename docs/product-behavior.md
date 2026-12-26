@@ -49,7 +49,7 @@ Resolve these with the owner before building on them.
 
 | Decision | When to revisit |
 | --- | --- |
-| Whether and how to add visual web search, which sends a photo or crop to find matches | After v2.0.0. The owner deferred it on 2026-12-24. [Research so far](phase-2/milestone-21-web-search-providers-research.md#visual-candidates) |
+| Whether and how to add visual web search, which sends a photo or crop to find matches | After v2.0.0. The owner deferred it on 2026-12-24. [Research so far](archive/phase-2/milestone-21-web-search-providers-research.md#visual-candidates) |
 | Whether to build a signed `.app` bundle, including the Qt WebEngine helper and license notices | Before distributing the app or running it outside Cargo. |
 | Pull request conventions | When the first pull request is opened. |
 
@@ -104,7 +104,7 @@ Agents build and publish graph triples automatically without waiting for the own
 
 When building facts for a photo, the agent may read details from nearby photos and use them in web searches.
 
-During analysis, agents search the web when it adds useful context to a photo and reuse results for recurring subjects. The owner decided the following on 2026-12-24 for [P2-M21](phase-2/milestone-21-web-research-overview.md#owner-decisions).
+During analysis, agents search the web when it adds useful context to a photo and reuse results for recurring subjects. The owner decided the following on 2026-12-24 for [P2-M21](archive/phase-2/milestone-21-web-research-overview.md#owner-decisions).
 
 - Searches are text only. They go to Tavily, which may use the search text to improve its services, or to Wikipedia's free search when Tavily can't be used. The agent looks up at most two subjects for each photo or video in one analysis.
 - A search can add confirmed names, where a subject is located, who made it, and short background notes. Each keeps its web source. None of them says where or when a photo was taken.
