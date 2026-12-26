@@ -6,6 +6,10 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-26 — The owner set the P2-M7 limit for the theme list to 16 seconds at 100,000 items, up from 7. The app now stops a list read after 20 seconds instead of 10, and the next refresh waits 10 seconds from the end of a read, so that a slow list doesn't hold up Browse. [Finished reads](milestone-07-shared-concepts-architecture.md#finished-reads)
+
+- 2026-12-26 — Finished the open work of P2-M7. **Change concept…** now also moves a label that joined its concept's row, such as “배” in Boats, which had no way out before. The theme list counts items in two parallel parts, with a p95 of 6.3 seconds at 100,000 items. All suites passed, native ones included. The milestone stays open until the owner approves closing it. [Evidence](milestone-07-shared-concepts-overview.md#evidence)
+
 - 2026-12-26 — Archived the P2-M21 plans at the owner's request. The milestone was already done. [Overview](../archive/phase-2/milestone-21-web-research-overview.md)
 
 - 2026-12-26 — Built P2-M25: an import or update can add an analysis of its new items, and an analysis can add a review. The final review found that every finishing run contacted the next task's AI backend, even with the option off, and that Status left out an added review. Both are fixed. The native check then found that an added review lost its account, which is fixed too. The milestone stays open until the option in the Update library browser bar is seen in the live app. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)

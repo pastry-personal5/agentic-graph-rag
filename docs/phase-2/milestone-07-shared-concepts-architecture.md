@@ -122,7 +122,7 @@ Themes                [tree] [flat]
 - **Tree.** This is the default, and the app remembers the last choice. Concepts start closed, and open ones stay open across a refresh. A triangle opens a concept, and its name selects it. Right and Left Arrow open and close the current row.
 - **Flat.** Themes and concepts share one list, sorted by item count.
 - A filter searches every level and shows a flat result in both.
-- **Change concept…** opens a small sheet with the concept tree and **No concept**. It changes every spelling of the theme. It isn't offered for a concept.
+- **Change concept…** opens a small sheet with the concept tree and **No concept**. It changes every spelling of the theme. For a concept, it moves one of the labels that joined its row, such as “배” in Boats, and the sheet has a menu when there are several. It isn't offered for a concept without such labels.
 - When labels wait, show how many, with **Organize…** to open the job's setup.
 - Hide **Search for this theme** for a concept.
 
@@ -167,7 +167,7 @@ Measure first, in a trial that adds the saved label, placements for most labels,
 | --- | --- |
 | The theme list takes at most 4 seconds | Keep the limit. |
 | It takes longer | The owner accepts a longer wait. Record the measured time as the new limit, tell the owner, and go on. |
-| It comes near the 10 seconds at which a theme read is stopped | Stop and ask the owner. |
+| It comes near the time at which a theme read is stopped, 10 seconds then | Stop and ask the owner. |
 | Opening a theme or concept, Search or Traverse misses its limit | Stop and ask the owner. |
 
 ### Trial measurements
@@ -194,9 +194,9 @@ Measured on 2026-12-25 with release builds of `themes-scale`, `search-scale` and
 
 | Read | Warm p95 | Limit |
 | --- | --- | --- |
-| Theme list, all accounts and kinds | 6.8 s | **7 s**, raised from 4 s |
-| Theme list, one account | 2.5 s | 7 s |
-| Theme list, one kind | 4.0 s | 7 s |
+| Theme list, all accounts and kinds | 6.8 s | **16 s**, set by the owner on 2026-12-26 |
+| Theme list, one account | 2.5 s | 16 s |
+| Theme list, one kind | 4.0 s | 16 s |
 | Open a theme on half of the items | 0.31 s | 1.25 s |
 | Open the largest concept, with 50,087 labels and 60,540 items | 1.09 s (1.44 s the first time) | 1.25 s |
 | Search for a concept word, slowest of 4 runs | 1.2 s, or 1.4 s for two words | Limit of `search-scale` |
@@ -204,8 +204,9 @@ Measured on 2026-12-25 with release builds of `themes-scale`, `search-scale` and
 
 - Two later runs of the same reads differed: the whole list had a p95 of 8.4 s and 5.8 s, and the largest concept 2.2 s and 1.0 s. A busy computer probably explains the slow run, but nothing recorded its load.
 - A job saves its labels when it first runs. With 360,022 labels that took 4.2 s, and canceling took 0.1 s. One row per label ran out of the 358 MB that a transaction may use at 185,000 labels, so each row holds a batch.
+- On 2026-12-26 the count was split into two statements that run at the same time, each over half of the items. The whole list then had a p95 of 6.3 s, one account 2.8 s, one kind 3.5 s, and the largest concept 1.1 s. In one comparison the list took 5.9 to 6.4 s with one part, 5.3 s with two and 5.2 s with four. Eight parts failed on the 512 MB server, and so did splitting the list statement, so two leaves room.
 - Counting items by concept takes about half of the list's time. The placements and the header counts are read while the list statement runs.
-- The 10-second stop leaves about 3 seconds for a busy computer. A list that misses it shows **Themes could not be loaded** with a retry.
+- The list is stopped after 20 seconds, which leaves 4 seconds over the limit. Opening a theme still stops after 10. A list that misses it shows **Themes could not be loaded** with a retry.
 - Traverse finds a concept's photos from its labels, or by going through photos in order when the concept has more than 1,000 labels. Each way is slow in the other's case.
 
 ## Alternatives not taken
