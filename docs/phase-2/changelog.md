@@ -6,7 +6,7 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
-- 2026-12-26 — Built P2-M25: an import or update can add an analysis of its new items, and an analysis can add a review. The final review found that every finishing run contacted the next task's AI backend, even with the option off, and that Status left out an added review. Both are fixed. The milestone stays open until the native checks run on an unlocked Mac. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)
+- 2026-12-26 — Built P2-M25: an import or update can add an analysis of its new items, and an analysis can add a review. The final review found that every finishing run contacted the next task's AI backend, even with the option off, and that Status left out an added review. Both are fixed. The native check then found that an added review lost its account, which is fixed too. The milestone stays open until the option in the Update library browser bar is seen in the live app. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)
 
 - 2026-12-26 — Revised the P2-M25 plan against the code. Saved results already name the run that made them, so the milestone needs no result records, no receipt for the follow-up and no schema change. The review also found that nothing wakes the queue after an update, so its follow-up would not have started by itself. [Architecture](milestone-25-automatic-follow-up-jobs-architecture.md#starting-point)
 

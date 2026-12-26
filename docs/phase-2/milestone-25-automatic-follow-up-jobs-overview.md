@@ -44,6 +44,6 @@ Checked on 2026-12-26 with synthetic data.
 
 - **Automated:** `make check` passed, with 801 tests and no failures. The build and QML lint were clean.
 - **Disposable database:** `db-follow-up`, `db-jobs`, `db-receipts`, `db-describe`, `db-analysis`, `db-review`, `db-update`, `db-restart`, `db-removal`, `db-history` and `db-concepts` passed, 47 tests in all. `db-concepts` was added because its jobs finish through the same code as Analyze.
-- **Layout:** the option was viewed offscreen, turned on, in the browser bar at 1000 and 700 pixels wide and in Analyze setup, along with the link to an added job.
-- **Native: not done.** The `native` suite failed all four cases because the Mac's screen was locked and no window appeared. It must run again on an unlocked Mac, along with a look at the three setups and both progress views.
+- **Native:** the `native` suite passed all four cases. On a disposable library with seeded jobs, Import and Analyze setup were viewed with the option on at the 1500-pixel minimum window width. The links between an import, its analysis and its review opened the right run in both directions, and an import without results said that no job was added. This check found that an added review lost its account and was titled **All accounts**, which is fixed.
+- **Not checked in the live app:** the option in the browser bar of Update library, and the progress view of an update. The bar needs a signed-in Google Photos account with an imported photo. It was viewed offscreen at 1000 and 700 pixels wide, and Qt Quick tests cover its behavior.
 - **Not measured:** the time to add a follow-up at 100,000 items. [P2-M27](phase-2.md#p2-m27--scale-and-recovery) covers it.
