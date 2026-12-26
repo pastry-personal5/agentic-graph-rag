@@ -63,8 +63,8 @@ The table describes the current workspace.
 | Analyze · Analysis history | Side bar: Analyze view bar. List pane: analysis history. | Progress for the selected analysis. |
 | Review · New review | Side bar: Review view bar. List pane: hidden. | Review setup. |
 | Review · Review history | Side bar: Review view bar. List pane: review history. | Progress and changes for the selected review. |
-| Status · Overall ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, latest Takeout photo/video counts and bitmap task setup shortcuts. |
-| Status · Per-account ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including Takeout scan counts), description and place, analysis, and indexing cards. |
+| Status · Overall ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account coverage table with unique library summary, saved Next transitions, latest Takeout photo/video counts and bitmap task setup shortcuts. |
+| Status · Per-account ([P2-M19](phase-2/phase-2.md#p2-m19--status)) | Side bar: Status view bar. List pane: hidden. | Account selector above library (including saved Next transitions and Takeout scan counts), description and place, analysis, and indexing cards. |
 
 Search and Google Photos order have account selectors. **Date groups** provides account and date selection in Browse by capture time, and **Themes** has its own account selector. One **Show historical records** command in the **View** menu applies to every view. The Browse view bar chooses the timeline's order or opens **Themes** or **Removed items**, where **Allow reimport** makes an item eligible for a future import or update.
 

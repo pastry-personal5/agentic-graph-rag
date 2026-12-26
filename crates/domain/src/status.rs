@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Counts {
     pub total: u64,
+    #[serde(default)]
+    pub next_transitions: u64,
     pub photos: u64,
     pub waiting: u64,
     pub described: u64,

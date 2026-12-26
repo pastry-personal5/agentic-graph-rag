@@ -120,6 +120,17 @@ impl Browse {
                 unique = row.counts;
             }
         }
+        for row in self.query(
+            "MATCH (a:AGRSource {kind:'viewer'})-[r:AGR_NEXT]->(b:AGRSource {kind:'viewer'})
+             WHERE a.account_id = b.account_id
+             WITH a.account_id AS account, count(r) AS transitions
+             RETURN [account, transitions] AS result",
+            json!({}),
+        )? {
+            let (account, transitions): (String, u64) =
+                serde_json::from_value(row[0].clone()).map_err(|_| Failure::Protocol)?;
+            by_account.entry(account).or_default().next_transitions = transitions;
+        }
         let accounts = self.query(
             "MATCH (a:AGRAccount)
              OPTIONAL MATCH (i:AGRImport {account_id:a.id})
@@ -143,7 +154,11 @@ impl Browse {
                 account.counts = by_account.remove(&account.id).unwrap_or_default();
                 Ok(account)
             })
-            .collect::<Result<_, Failure>>()?;
+            .collect::<Result<Vec<_>, Failure>>()?;
+        unique.next_transitions = accounts
+            .iter()
+            .map(|account| account.counts.next_transitions)
+            .sum();
         Ok(Snapshot { unique, accounts })
     }
 }
@@ -212,6 +227,15 @@ mod tests {
                     (:AGRSource {key:'shared-a-viewer',account_id:'a',kind:'viewer'})-[:AGR_SOURCE_OF]->(m)"
         );
         fixture.query(
+            "MATCH (a:AGRSource {key:'shared-a-viewer'}), (b:AGRSource {key:'shared-b'}),
+                   (m:AGRMedia {id:'shared'})
+             CREATE (a2:AGRSource {key:'shared-a-second',account_id:'a',kind:'viewer'})-[:AGR_SOURCE_OF]->(m),
+                    (b2:AGRSource {key:'shared-b-second',account_id:'b',kind:'viewer'})-[:AGR_SOURCE_OF]->(m),
+                    (b3:AGRSource {key:'shared-b-third',account_id:'b',kind:'viewer'})-[:AGR_SOURCE_OF]->(m),
+                    (a)-[:AGR_NEXT]->(a2), (b)-[:AGR_NEXT]->(b2), (b2)-[:AGR_NEXT]->(b3),
+                    (b)-[:AGR_NEXT_PAST]->(b3), (a2)-[:AGR_NEXT_PENDING]->(a)",
+        );
+        fixture.query(
             "CREATE (:AGRMedia {id:'historical',kind:'photo',historical:true})
              WITH 1 AS seed
              MATCH (m:AGRMedia) WHERE m.id IN ['video','pending','historical']
@@ -252,6 +276,9 @@ mod tests {
         assert_eq!(tuple(&snapshot.accounts[0].counts), (3, 3, 1, 2, 1, 2));
         assert_eq!(tuple(&snapshot.accounts[1].counts), (3, 2, 2, 2, 1, 2));
         assert_eq!(snapshot.accounts[2].counts, Counts::default());
+        assert_eq!(snapshot.unique.next_transitions, 3);
+        assert_eq!(snapshot.accounts[0].counts.next_transitions, 1);
+        assert_eq!(snapshot.accounts[1].counts.next_transitions, 2);
         assert_eq!(snapshot.accounts[0].counts.both, 1);
         assert_eq!(snapshot.accounts[1].counts.update_only, 1);
         assert_eq!(snapshot.unique.zero_triples, 1);
@@ -362,6 +389,7 @@ mod tests {
             moved.accounts[0].counts.total + 1,
             with_shared.accounts[0].counts.total
         );
+        assert_eq!(moved.accounts[0].counts.next_transitions, 1);
         assert_eq!(moved.accounts[1].counts, with_shared.accounts[1].counts);
         fixture.query("MATCH (c:AGRCopy) REMOVE c.historical");
 
@@ -373,7 +401,11 @@ mod tests {
                 if !changed.replace(true) {
                     fixture.query(
                         "MATCH (m:AGRMedia {id:'shared'}) SET m.historical=true
-                    WITH m MATCH (l:AGRLibrary) SET l.revision=l.revision+1",
+                         WITH m
+                         MATCH (a:AGRSource {key:'shared-a-viewer'})-[edge:AGR_NEXT]->(b:AGRSource)
+                         CREATE (a)-[:AGR_NEXT_PAST]->(b)
+                         DELETE edge
+                         WITH m MATCH (l:AGRLibrary) SET l.revision=l.revision+1",
                     );
                 }
                 Ok(counts)
@@ -383,6 +415,9 @@ mod tests {
         assert!(current.started > current.baseline);
         assert_eq!(tuple(&current.value.unique), (4, 3, 1, 2, 2, 2));
         assert_eq!(current.value.unique.analysis_triples, 2);
+        assert_eq!(current.value.unique.next_transitions, 2);
+        assert_eq!(current.value.accounts[0].counts.next_transitions, 0);
+        assert_eq!(current.value.accounts[1].counts.next_transitions, 2);
 
         let changed_during_read = std::cell::Cell::new(0);
         let unsettled = reader

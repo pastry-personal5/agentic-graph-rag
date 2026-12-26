@@ -12,6 +12,9 @@ Frame {
     required property var metricValue
     property bool summary: false
     property bool ready: true
+    readonly property int accountColumnWidth: 190
+    readonly property int actionsColumnWidth: 132
+    readonly property int columnSpacing: 10
     signal detailsRequested(string account)
     signal taskRequested(string task, var account)
 
@@ -24,12 +27,12 @@ Frame {
     }
 
     contentItem: RowLayout {
-        spacing: 10
+        spacing: root.columnSpacing
 
         ShellButton {
             visible: !root.summary
             Layout.fillWidth: true
-            Layout.minimumWidth: 190
+            Layout.minimumWidth: root.accountColumnWidth
             quiet: true
             text: GoogleAccounts.display(root.row.address)
             Accessible.name: qsTr("Show status for %1").arg(root.row.address)
@@ -40,7 +43,7 @@ Frame {
         Label {
             visible: root.summary
             Layout.fillWidth: true
-            Layout.minimumWidth: 190
+            Layout.minimumWidth: root.accountColumnWidth
             text: qsTr("Unique library")
             font.weight: Font.DemiBold
         }
@@ -56,20 +59,21 @@ Frame {
                 text: value === null ? "—"
                     : modelData.key === "indexed" ? qsTr("%L1 / %L2").arg(value).arg(root.row.counts.photos)
                     : qsTr("%L1").arg(value)
+                Accessible.name: qsTr("%1, %2", "Status metric and displayed value").arg(modelData.label).arg(text)
                 font.weight: root.summary ? Font.DemiBold : Font.Normal
             }
         }
 
         StatusActions {
             visible: !root.summary
-            Layout.preferredWidth: 132
+            Layout.preferredWidth: root.actionsColumnWidth
             account: root.row
             ready: root.ready
             onRequested: (task, account) => root.taskRequested(task, account)
         }
         Item {
             visible: root.summary
-            Layout.preferredWidth: 132
+            Layout.preferredWidth: root.actionsColumnWidth
         }
     }
 }

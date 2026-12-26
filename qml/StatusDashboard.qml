@@ -20,6 +20,7 @@ Pane {
     readonly property bool ready: actionsAvailable && coverage.actionable === true
     readonly property var metricColumns: [
         {key: "total", label: qsTr("Total"), width: 100},
+        {key: "next_transitions", label: qsTr("Next transitions"), width: 138},
         {key: "waiting", label: qsTr("Waiting"), width: 100},
         {key: "described", label: qsTr("Described"), width: 100},
         {key: "analyzed", label: qsTr("Analyzed"), width: 100},
@@ -132,7 +133,9 @@ Pane {
             visible: root.snapshot !== null && root.view === "overall"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentWidth: Math.max(availableWidth, 1500)
+            contentWidth: Math.max(availableWidth, root.metricColumns.reduce(
+                (width, column) => width + column.width + summaryRow.columnSpacing,
+                summaryRow.accountColumnWidth + summaryRow.actionsColumnWidth + summaryRow.columnSpacing + 2 * summaryRow.padding))
             contentHeight: availableHeight
             ScrollBar.horizontal.policy: ScrollBar.AsNeeded
             ScrollBar.vertical.policy: ScrollBar.AlwaysOff
@@ -145,11 +148,11 @@ Pane {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: 6
-                    Layout.rightMargin: 6
-                    spacing: 10
+                    Layout.leftMargin: summaryRow.padding
+                    Layout.rightMargin: summaryRow.padding
+                    spacing: summaryRow.columnSpacing
                     Repeater {
-                        model: [{key: "address", label: qsTr("Account"), width: 190}].concat(root.metricColumns)
+                        model: [{key: "address", label: qsTr("Account"), width: summaryRow.accountColumnWidth}].concat(root.metricColumns)
                         ShellButton {
                             required property var modelData
                             required property int index
@@ -164,12 +167,13 @@ Pane {
                         }
                     }
                     Label {
-                        Layout.preferredWidth: 132
+                        Layout.preferredWidth: summaryRow.actionsColumnWidth
                         text: qsTr("Actions")
                     }
                 }
 
                 StatusTableRow {
+                    id: summaryRow
                     Layout.fillWidth: true
                     summary: true
                     row: ({id: "", address: "", counts: root.snapshot?.unique ?? {}})
@@ -182,7 +186,7 @@ Pane {
                     Layout.maximumWidth: table.availableWidth
                     Layout.topMargin: 6
                     Layout.bottomMargin: 9
-                    text: qsTr("Shared items count once in each account and once in the unique library. Analyze triples count current effective findings, and web triples are those that cite a web page. Takeout counts show each account’s latest recorded scan.")
+                    text: qsTr("Shared items count once in each account and once in the unique library. Next transitions count verified Google Photos slideshow links. Analyze triples count current effective findings, and web triples are those that cite a web page. Takeout counts show each account’s latest recorded scan.")
                     color: palette.placeholderText
                     wrapMode: Text.WordWrap
                 }
@@ -248,6 +252,7 @@ Pane {
                 rowSpacing: 14
 
                 StatusCard {
+                    objectName: "statusLibraryCard"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
@@ -256,6 +261,7 @@ Pane {
                     rows: [[qsTr("Total"), root.counts.total ?? 0],
                         [qsTr("Photos"), root.counts.photos ?? 0],
                         [qsTr("Videos"), (root.counts.total ?? 0) - (root.counts.photos ?? 0)],
+                        [qsTr("Next transitions"), root.counts.next_transitions ?? 0],
                         [qsTr("Waiting"), root.counts.waiting ?? 0],
                         [qsTr("Fully processed"), (root.counts.total ?? 0) - (root.counts.waiting ?? 0)],
                         [qsTr("Import only"), root.counts.import_only ?? 0],

@@ -202,10 +202,12 @@ class NativeApp:
         failing, so that a failure report never hides the original error."""
         path = self.directory / f"{name}.png"
         path.unlink(missing_ok=True)
+        engine = os.environ.get("AGR_NATIVE_CAPTURE_ENGINE")
+        capture_options = ["--capture-engine", engine] if engine else []
         deadline = time.monotonic() + CAPTURE_SECONDS
         while self.process.poll() is None and time.monotonic() < deadline:
             if window := self.find_window(title):
-                peekaboo("see", "--window-id", window["window_id"], "--no-elements", "--path", path)
+                peekaboo("see", "--window-id", window["window_id"], "--no-elements", "--path", path, *capture_options)
             if path.exists():
                 self.note(f"screenshot: {path}")
                 return path

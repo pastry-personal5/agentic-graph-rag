@@ -250,6 +250,8 @@ Open **Status** from the navigation sidebar. **Overall** displays the local item
 
 Per-account shows photo and video counts, remaining processing work, import and update source coverage, description and place coverage, analysis, and photo indexing. Waiting counts each unfinished item once, even when it needs several stages. Analyzed includes completed analysis that found zero supported triples. Indexing covers photos.
 
+**Next transitions** counts the verified links the app currently holds from the main Google Photos slideshow, including links through historical records that remain in the library. **Overall** shows the library total and each account’s count. **Per-account** shows the selected account’s count in the **Library** card.
+
 The **Analyze triples** column and Analysis card count currently retained effective tuples from Analyze. **Web triples** shows how many of them cite a web page.
 
 The **Takeout photos** and **Takeout videos** columns show file counts from the account's most recent recorded Takeout inventory. Per-account also shows the scan time and other file count. The import records these counts before adding media, using the selected folder or archive parts. Album copies count as separate files. Unknown older scans display an em dash.

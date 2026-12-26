@@ -179,6 +179,14 @@ Qualify a verified Google Photos video rendition for foreground Update library. 
 
 [Overview](milestone-26-live-video-descriptions-overview.md) · [Architecture](milestone-26-live-video-descriptions-architecture.md)
 
+### P2-M30 — Next transitions in Status
+
+Status: Active
+
+Show the count of saved Google Photos main slideshow transitions across the library and for each account.
+
+[Overview](milestone-30-status-next-transitions-overview.md) · [Architecture](milestone-30-status-next-transitions-architecture.md)
+
 ### P2-M27 — Scale and Recovery
 
 Status: Planned

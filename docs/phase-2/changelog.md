@@ -6,6 +6,10 @@ Decisions and plan changes for completing, qualifying and releasing v2.0.0.
 
 ## Entries
 
+- 2026-12-26 — Reviewed P2-M30. Status now shares column dimensions between the header and rows, exposes metric labels with values to assistive technology, and tests sorting and link retirement during refresh. The four native suites passed using Peekaboo’s classic capture engine. [Review evidence](milestone-30-status-next-transitions-overview.md#review-follow-up)
+
+- 2026-12-26 — The owner requested recorded slideshow Next counts in Status. P2-M30 covers the library total and the per-account counts. [Overview](milestone-30-status-next-transitions-overview.md)
+
 - 2026-12-26 — Archived the finished P2-M7 plans, and reviewed all active docs against the code. Removed “planned” wording for delivered features and repeated rules, corrected the glossary identifiers, and listed only open plans in the documentation index. No owner decision changed.
 
 - 2026-12-26 — The owner set the P2-M7 limit for the theme list to 16 seconds at 100,000 items, up from 7. The app now stops a list read after 20 seconds instead of 10, and the next refresh waits 10 seconds from the end of a read, so that a slow list doesn't hold up Browse. [Finished reads](../archive/phase-2/milestone-07-shared-concepts-architecture.md#finished-reads)

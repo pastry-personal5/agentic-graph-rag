@@ -157,6 +157,8 @@ After changing QML layouts, bindings, or UI state, run the automated tests, then
 
 The suites run only when named. They need an unlocked macOS session and Peekaboo's Screen Recording and Accessibility permissions, so `make check`, `test-full` and `test-changed` leave them out. Screenshots, `native-session.log` and the report are saved in the run's `target/test-runs/run-*` directory. Look at the screenshots, because the suites check controls and not appearance.
 
+If Peekaboo reports that the ScreenCaptureKit owner Bridge is unavailable and an exact-window capture works with its classic engine, run `AGR_NATIVE_CAPTURE_ENGINE=cg make test-focused SUITES=native`.
+
 A `blocked` result names the missing prerequisite. Fix it, or ask the owner to, and rerun. A `failed` result means the build broke or the app didn't reach the expected state. Read the log and `native-timeout.png` or `native-*-failed.png` before rerunning. Don't rerun a failure until it passes.
 
 In Claude Code, give the exact `make` command to the `test-runner` agent, without a `model`, and tell it to use a Bash timeout of 600000 ms. The default timeout can end the run early.
