@@ -2,11 +2,11 @@
 
 Status: Active
 
-Basic Search is the existing saved-text and photo-similarity interface in the Search destination. P1-M22 names it **Basic Search** in the Search view bar. The [Basic Search GUI specification](ux-basic-search-gui.md) defines its controls and states.
+Basic Search is the saved-text and photo-similarity view of the Search destination. The [Basic Search GUI specification](ux-basic-search-gui.md) defines its controls and states.
 
 ## Entry points
 
-- When P1-M22 adds the [Search view bar](ux-information-architecture.md#search-views), the first **Basic Search** visit opens its saved-text view. The **Find photos** command and Command–F explicitly return to the saved-text field.
+- The first visit from the [Search view bar](ux-information-architecture.md#search-views) opens the saved-text view. The **Find photos** command and Command–F explicitly return to the saved-text field.
 - **Find similar photos** opens the similarity results state in Basic Search using the selected photo as its source. The owner can start from Browse or from a single photo in Basic Search.
 - [Ask](ux-ask-information-architecture.md) is the other view in the Search destination. Basic Search keeps its query, account choice, selected items and scroll position while Ask is open.
 

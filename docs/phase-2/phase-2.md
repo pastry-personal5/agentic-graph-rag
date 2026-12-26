@@ -33,7 +33,7 @@ The previously unnumbered Update library video follow-up is [P2-M26](#p2-m26--li
 
 ## Milestones
 
-Use the order below for delivery. Review the Theme Browser choices, web-provider terms, and viewer rendition feasibility early. If an owner decision or live environment blocks a milestone, document it and advance independent work. Review was built early and stays open until the owner has used it on their own library. Automatic follow-ups need Review's committed-analysis scope.
+Use the order below for delivery. Check early whether Google Photos can supply a verifiable video rendition for P2-M26. If an owner decision or live environment blocks a milestone, document it and advance independent work.
 
 ### P2-M1 — AI Task Settings Polish
 
@@ -159,15 +159,15 @@ Publish evidence-backed triple fixes over frozen work sets, honor owner correcti
 
 Status: Done
 
-Connect photos and videos through shared concepts, such as one “tree” that leads to every tree photo, and place each concept under broader ones, such as tree → plant. An AI job places each label once, for Browse by theme, Basic Search and Traverse. The owner approved closing it on 2026-12-26. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
+Connect photos and videos through shared concepts, such as one “tree” that leads to every tree photo, and place each concept under broader ones, such as tree → plant. An AI job places each label once, for Browse by theme, Basic Search and Traverse. The owner approved closing it on 2026-12-26. [Owner decisions](../archive/phase-2/milestone-07-shared-concepts-overview.md#owner-decisions)
 
-[Overview](milestone-07-shared-concepts-overview.md) · [Architecture](milestone-07-shared-concepts-architecture.md) · [Execution plan](milestone-07-shared-concepts-execution-plan.md) · [Research](milestone-07-shared-concepts-research.md)
+[Overview](../archive/phase-2/milestone-07-shared-concepts-overview.md) · [Architecture](../archive/phase-2/milestone-07-shared-concepts-architecture.md) · [Execution plan](../archive/phase-2/milestone-07-shared-concepts-execution-plan.md) · [Research](../archive/phase-2/milestone-07-shared-concepts-research.md)
 
 ### P2-M25 — Automatic Follow-up Jobs
 
 Status: Active
 
-Enroll opt-in Analyze and Review jobs from the exact results of a completed job or update. Give each follow-up an independent budget and make enrollment safe to replay.
+Enroll opt-in Analyze and Review jobs from the exact results of a completed job or update. Give each follow-up an independent budget and make enrollment safe to replay. It is built and tested. Only the option in the Update library browser bar has not been seen in the live app. [Evidence](milestone-25-automatic-follow-up-jobs-overview.md#evidence)
 
 [Overview](milestone-25-automatic-follow-up-jobs-overview.md) · [Architecture](milestone-25-automatic-follow-up-jobs-architecture.md) · [Execution plan](milestone-25-automatic-follow-up-jobs-execution-plan.md)
 

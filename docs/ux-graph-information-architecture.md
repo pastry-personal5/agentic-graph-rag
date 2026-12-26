@@ -47,7 +47,7 @@ The pinned header summarizes the selected media or entity and shows its availabl
 
 | Tab | Content |
 |-----|---------|
-| **Relationships** | **Claims · Incoming**, **Claims · Outgoing**, **Observed Next · Incoming**, **Observed Next · Outgoing**, and **Similar photos** for computed resemblance. Each relationship identifies the other endpoint. The shared **Filters** popover controls what appears here and on the canvas. |
+| **Relationships** | **Claims · Incoming**, **Claims · Outgoing**, **Observed Next · Incoming**, **Observed Next · Outgoing**, **Concepts · Incoming**, **Concepts · Outgoing**, and **Similar photos** for computed resemblance. Each relationship identifies the other endpoint. The shared **Filters** popover controls what appears here and on the canvas. |
 | **Evidence** | The selected relationship and its supporting information. Claims show the effective finding, supporting excerpt and media, with disclosures for **Source context**, **Show provenance**, **Competing findings**, and **Claim history**. **Next** shows observed account order and its source. Similarity shows the score and input provenance. Coverage and indexing guidance appear in **Relationships**. Supporting media have their own **Show in Browse** links. |
 
 [P1-M19 architecture](archive/phase-1/milestone-19-graph-exploration-architecture.md) · [P1-M18 Traverse integration](archive/phase-1/milestone-18-visual-similarity-architecture.md#traverse-integration)

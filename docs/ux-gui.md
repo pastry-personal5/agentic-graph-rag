@@ -2,7 +2,7 @@
 
 Status: Active
 
-This specification describes the dark-only macOS interface in Qt Quick. Milestone links identify planned workflows and their requirements. The [product behavior](product-behavior.md) defines what the app does, the [information architecture](ux-information-architecture.md) locates it in the interface, and the [UX glossary](ux-terms.md) defines component labels. The [canonical app actions](ux-actions.md) define shared command IDs, behavior and shortcut availability.
+This specification describes the dark-only macOS interface in Qt Quick. Milestone links lead to the design behind a feature. The [product behavior](product-behavior.md) defines what the app does, the [information architecture](ux-information-architecture.md) locates it in the interface, and the [UX glossary](ux-terms.md) defines component labels. The [canonical app actions](ux-actions.md) define shared command IDs, behavior and shortcut availability.
 
 ## Dark appearance
 
@@ -21,7 +21,7 @@ This specification describes the dark-only macOS interface in Qt Quick. Mileston
 
 [Main window layout](ux-information-architecture.md#main-window-layout) · [Apple HIG: Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) · [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) · [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 
-The Status destination sits immediately above Settings. Its side bar has bitmap buttons for **Overall** and **Per-account**. Overall shows a sortable table of account coverage, current Analyze and planned web-search triple counts, the latest recorded Takeout photo and video file counts, and a unique library summary. Per-account shows an account selector with Library, Descriptions and places, Analysis, and Indexing cards. The Library card includes the Takeout scan time and counts. Missing scan records display an em dash. Both views offer account-scoped bitmap task setup shortcuts with accessible names and tooltips. [P2-M19](archive/phase-2/milestone-19-status-overview.md)
+The Status destination sits immediately above Settings. Its side bar has bitmap buttons for **Overall** and **Per-account**. Overall shows a sortable table of account coverage, current Analyze and web-supported triple counts, the latest recorded Takeout photo and video file counts, and a unique library summary. Per-account shows an account selector with Library, Descriptions and places, Analysis, and Indexing cards. The Library card includes the Takeout scan time and counts. Missing scan records display an em dash. Both views offer account-scoped bitmap task setup shortcuts with accessible names and tooltips. [P2-M19](archive/phase-2/milestone-19-status-overview.md)
 
 ## Bottom pane
 
@@ -52,12 +52,7 @@ VoiceOver support and verification are out of scope under the [project accessibi
 
 ## Search, Browse and Graph
 
-For P1-M22, put **Basic Search** and **Ask** in the 44-point vertical Search view bar next to the navigation sidebar. Use a magnifying-glass bitmap for Basic Search and a matching conversation bubble for Ask at standard and Retina sizes. Give each button its label as a tooltip and accessible name, and distinguish the selected view from keyboard focus.
-
-| View | Information architecture | GUI |
-| --- | --- | --- |
-| Basic Search | [Basic Search information architecture](ux-basic-search-information-architecture.md) | [Basic Search GUI](ux-basic-search-gui.md) |
-| Ask | [Ask information architecture](ux-ask-information-architecture.md) | [Ask GUI](ux-ask-gui.md) |
+Put **Basic Search** and **Ask** in the 44-point vertical Search view bar next to the navigation sidebar. Use a magnifying-glass bitmap for Basic Search and a matching conversation bubble for Ask at standard and Retina sizes. Give each button its label as a tooltip and accessible name, and distinguish the selected view from keyboard focus. [Specifications of both views](ux-information-architecture.md#search-views)
 
 - Place **Find similar photos** for photos, **Show in Graph**, and **Remove from library…** above the selected item in Basic Search and Browse as available. Both show **Findings**, **Captured on**, **Shows**, and **Other metadata** as applicable. Browse stacks the preview and details.
 - In the Browse **Timeline**, let the owner select several items with Command-click, Shift-click and Shift–Up or Down Arrow. Command–A selects all matching items in the current view. With several selected, show the count and place **Clear selection** and **Remove selected from library…** in the list header’s **More** menu.
@@ -74,10 +69,9 @@ For P1-M22, put **Basic Search** and **Ask** in the 44-point vertical Search vie
 - Use bitmap icons with text in the item toolbar. [Browse and graph links](ux-graph-gui.md#browse-and-graph-links)
 - Confirm a bulk removal in the same sheet. State the item count and the selected ranges, and how many items also have copies in other accounts. Make **Cancel** the default. Confirming queues a **Remove** job, which shows its progress in **Jobs** with **Stop**, **Resume** and **Cancel**. When a job with committed removals finishes, stops, is canceled, or fails, Browse and any open **Removed items** list refresh automatically. [Bulk removal](archive/phase-1/milestone-35-browse-layout-and-bulk-removal-overview.md)
 - Label removal **Remove from library…**. Confirm it in a window-attached sheet with a removal button and a safe default that cancels. Explain that removal clears local analysis and corrections while leaving the item in Google Photos. When removing a move's destination will show its hidden source again, say so here and in the bulk sheet. In **Removed items**, explain that **Allow reimport** makes the item eligible for a future import or update. [Removal rules](product-behavior.md#import-and-timeline-order)
+- Place **Correct details…** in Browse and Search item actions and in Traverse details for a media node or claim. Use a shared window-attached form with Cancel as the default. Preserve the draft when the save outcome is uncertain and offer reload when a target is stale. [P1-M20](archive/phase-1/milestone-20-owner-corrections-overview.md)
 
 [Apple HIG: Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields) · [Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts) · [Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets)
-
-- Place **Correct details…** in Browse and Search item actions and in Traverse details for a media node or claim. Use a shared window-attached form with Cancel as the default. Preserve the draft when the save outcome is uncertain and offer reload when a target is stale. [P1-M20](archive/phase-1/milestone-20-owner-corrections-overview.md)
 
 ## Exploring the graph
 
@@ -158,7 +152,7 @@ Apply the shared queue controls to Takeout imports, Index, Analyze, bulk removal
 - Use a settings card when related controls benefit from a shared heading and boundary. Use an individual card for each AI task and a separate card for the bulk assignment action. Keep standalone controls such as **Default call limit** as plain rows.
 - Use simple, single-color bitmap icons for familiar [backend table actions](ux-settings-information-architecture.md#ai-backends-layout). Match the existing Settings icons in scale and visual weight. Supply standard and Retina PNGs. Place the bitmap inside the standard button with a clear pointer target, visible focus, and consistent hover, pressed, and disabled states on dark surfaces. Give each icon-only button a tooltip and an accessible name that identifies its action and row. Use visible text for actions whose scope needs explanation, such as **Apply selected backend and model to all tasks**.
 - Let the owner choose a saved backend item for each [AI task category](ux-settings-information-architecture.md#ai-task-layout) and apply a selected backend and model to all tasks in one action. Show a reasoning effort dropdown when supported. Send task data to the selected backend without a further prompt. Keep backend modes that can read files or run commands off by default and explain the implications next to their controls. [AI processing](product-behavior.md#ai-processing)
-- [P2-M1](archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) defines two assignment sections. **Task assignments** uses one full-width card per task with a wide three-level **AI Backend and Model** outline, a **Reasoning Effort** dropdown and **Task status** text. **Copy task assignment** uses a radio group of task names and a button to apply the selected task's backend and model to every task. Keep disclosure, selection and focus visually distinct, and give the tree enough room for long model names. Follow the [target Settings layout](ux-settings-information-architecture.md#p2-m1-ai-task-layout).
+- [P2-M1](archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) defines two assignment sections. **Task assignments** uses one full-width card per task with a wide three-level **AI Backend and Model** outline, a **Reasoning Effort** dropdown and **Task status** text. **Copy task assignment** uses a radio group of task names and a button to apply the selected task's backend and model to every task. Keep disclosure, selection and focus visually distinct, and give the tree enough room for long model names. Follow the [task card layout](ux-settings-information-architecture.md#task-cards).
 - Put **Default call limit** in **AI Task**. The selected job’s progress view shows actual usage. **Web search** holds the switch for web lookups during Analyze, the state of Tavily and Wikipedia, a test of both, and a **Cache** card with the size and location of saved searches and **Clear cache…**. [Settings and Analyze](archive/phase-2/milestone-21-web-research-architecture.md#settings-and-analyze) [Call accounting](product-behavior.md#ai-processing)
 
 [Apple HIG: Settings](https://developer.apple.com/design/human-interface-guidelines/settings) · [Menus](https://developer.apple.com/design/human-interface-guidelines/menus)

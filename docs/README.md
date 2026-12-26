@@ -8,7 +8,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 |-----|----------------|
 | [user-guide.md](user-guide.md) | App setup, library workflows, and diagnostics. |
 | [roadmap.md](roadmap.md) | Active phase and links to phase documents. |
-| [v1.0.0 release notes](releases/v1.0.0.md) | Draft GitHub release notes, setup, and remaining qualification. |
+| [v1.0.0 release notes](releases/v1.0.0.md) | Notes for the published v1.0.0 release. |
 | [development-process.md](development-process.md) | Phases, milestones, IDs (`P1-M2`), definition of done, and where plans live. |
 | [contribution-guide.md](contribution-guide.md) | Development setup, direct Qt Quick tests, live Peekaboo checks, and documentation conventions. |
 | [Project skill usage](../AGENTS.md#required-skill-usage) | Project-local skills, when to use them, and the lockfile. |
@@ -16,7 +16,7 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [Software architecture](software-architecture.md) | Runtime boundaries, persistence, processing and retrieval contracts. |
 | [ux-terms.md](ux-terms.md) | Canonical component names, UI labels and implementation identifiers. |
 | [ux-actions.md](ux-actions.md) | Canonical app action IDs, behavior, shortcut contexts and factory defaults. |
-| [ux-information-architecture.md](ux-information-architecture.md) | Main window structure, current destination layouts, and planned views. |
+| [ux-information-architecture.md](ux-information-architecture.md) | Main window structure and destination layouts. |
 | [Basic Search information architecture](ux-basic-search-information-architecture.md) | Search workspace, account scope, item selection and the similarity view. |
 | [Ask information architecture](ux-ask-information-architecture.md) | Chat navigation, conversation scope and citation detail. |
 | [ux-graph-information-architecture.md](ux-graph-information-architecture.md) | Traverse workspace, navigation, relationships and evidence. |
@@ -25,49 +25,18 @@ Find guides, specifications, and plans by topic. See the [documentation conventi
 | [Basic Search GUI](ux-basic-search-gui.md) | Search controls, results, item details, similarity and acceptance checks. |
 | [Ask GUI](ux-ask-gui.md) | Chat layout, composer, reasoning, streaming and acceptance checks. |
 | [ux-graph-gui.md](ux-graph-gui.md) | Graph canvas, inspector, controls, visual feedback and acceptance checks. |
-| [Archived HTML UX prototype](archive/prototypes/index.html) · [Walkthrough](archive/prototypes/README.md) | Offline prototype for the planned destinations, settings and job queue. |
+| [Archived HTML UX prototype](archive/prototypes/index.html) · [Walkthrough](archive/prototypes/README.md) | Historical offline prototype of the destinations, settings and job queue. |
 
 ## Phase 2
 
+This table lists the open plans. The [phase document](phase-2/phase-2.md#milestones) links the archived plans of each finished milestone.
+
 | Doc | What it covers |
 |-----|----------------|
-| [Phase 2](phase-2/phase-2.md) | Active milestones, Phase 1 handoff, and exit criteria. |
+| [Phase 2](phase-2/phase-2.md) | Exit criteria, Phase 1 handoff, and all milestones with their plans. |
 | [Phase 2 changelog](phase-2/changelog.md) | Phase decisions and plan changes. |
-| [P2-M1 overview](archive/phase-2/milestone-01-ai-task-settings-polish-overview.md) | Per-task cards, wide backend/model trees and the task assignment shortcut. |
-| [P2-M1 architecture](archive/phase-2/milestone-01-ai-task-settings-polish-architecture.md) | Model catalog, atomic selection, bulk copy and validation sequence. |
-| [P2-M2 overview](archive/phase-2/milestone-02-relaxed-ai-qualification-overview.md) | Owner decision and acceptance checks for relaxed AI qualification. |
-| [P2-M2 architecture](archive/phase-2/milestone-02-relaxed-ai-qualification-architecture.md) | Shared connector policy, readiness and dispatch. |
-| [P2-M3 overview](archive/phase-2/milestone-03-import-progress-overview.md) | Import History redesign, foreground Update progress and acceptance checks. |
-| [P2-M3 architecture](archive/phase-2/milestone-03-import-progress-architecture.md) | Import cards, information overlays, live previews and Update checkpoints. |
-| [P2-M4 overview](archive/phase-2/milestone-04-import-setup-polish-overview.md) | Import Photos card polish, manageable recent selections and acceptance checks. |
-| [P2-M4 architecture](archive/phase-2/milestone-04-import-setup-polish-architecture.md) | Disclosure lists, durable account removal, SQLite folder recents and information overlays. |
 | [P2-M5 overview](phase-2/milestone-05-media-describe-overview.md) | alt-ai 6.1.0, task-level Off reasoning effort, independent photo and video AI assignments, and a 2,180-pixel long-edge limit. |
 | [P2-M5 architecture](phase-2/milestone-05-media-describe-architecture.md) | Reasoning controls, image connector paths, shared input preparation, request budgets and manifest recovery. |
-| [P2-M6 overview](archive/phase-2/milestone-06-import-activity-statistics-overview.md) | Recent selection dialogs, matching import activity, and the Statistics and Activity Details windows. |
-| [P2-M6 architecture](archive/phase-2/milestone-06-import-activity-statistics-architecture.md) | Paired activity query, statistics sources, original photo reads and window lifecycle. |
-| [P2-M7 overview](phase-2/milestone-07-shared-concepts-overview.md) | Shared and broader concepts, such as Trees → Plants, owner decisions and completion checklist. |
-| [P2-M7 architecture](phase-2/milestone-07-shared-concepts-architecture.md) | Concept list, saved placements, the Concepts job, and changes to Themes, Search and Traverse. |
-| [P2-M7 execution plan](phase-2/milestone-07-shared-concepts-execution-plan.md) | Ten tasks with their tests, starting with a speed trial. |
-| [P2-M7 research](phase-2/milestone-07-shared-concepts-research.md) | Prior art, candidate hierarchies such as WordNet, and ways to keep Neo4j small. |
-| [P2-M17 overview](archive/phase-2/milestone-17-sqlite-preferences-overview.md) | New SQLite preference storage, removal of `preferences.json` and completion checklist. |
-| [P2-M17 architecture](archive/phase-2/milestone-17-sqlite-preferences-architecture.md) | Dependency, `user_version` migrations, schema and the desktop store. |
-| [P2-M18 overview](archive/phase-2/milestone-18-video-descriptions-and-evidence-overview.md) | Takeout video descriptions, owner decisions and acceptance checks. |
-| [P2-M18 architecture](archive/phase-2/milestone-18-video-descriptions-and-evidence-architecture.md) | Opening frame sampling, recoverable Describe, and timestamped Analyze evidence. |
-| [P2-M19 overview](archive/phase-2/milestone-19-status-overview.md) | Overall and Per-account coverage, owner decisions and acceptance checks. |
-| [P2-M19 architecture](archive/phase-2/milestone-19-status-architecture.md) | Canonical item counts, revision-bound refresh, table, cards and task setup routing. |
-| [P2-M29 overview](archive/phase-2/milestone-29-analyze-response-repair-overview.md) | Analyze event claims, citation repair and acceptance checks. |
-| [P2-M29 architecture](archive/phase-2/milestone-29-analyze-response-repair-architecture.md) | Claim validation, structured output and deterministic quotation spans. |
-| [P2-M20 overview](archive/phase-2/milestone-20-theme-browser-overview.md) | Browsing items by shared subject, owner decisions and acceptance checks. |
-| [P2-M20 architecture](archive/phase-2/milestone-20-theme-browser-architecture.md) | Theme membership, on-demand reads, measurement gate, Browse view and delivery order. |
-| [P2-M21 overview](archive/phase-2/milestone-21-web-research-overview.md) | What web search adds, owner decisions, planning calls and acceptance checks. |
-| [P2-M21 architecture](archive/phase-2/milestone-21-web-research-architecture.md) | Finding rules, search steps, accounting, saved results and the views that use them. |
-| [P2-M21 execution plan](archive/phase-2/milestone-21-web-research-execution-plan.md) | Seven stages, starting with a pilot of both search services. |
-| [P2-M21 provider research](archive/phase-2/milestone-21-web-search-providers-research.md) | The selected services, the alternatives, terms, costs and the pilot. Visual search findings for later. |
-| [P2-M22 overview](archive/phase-2/milestone-22-confirm-moves-and-copies-overview.md) | Cross-account transfer review, owner decisions and acceptance checks. |
-| [P2-M22 architecture](archive/phase-2/milestone-22-confirm-moves-and-copies-architecture.md) | On-demand matches, decisions and undo, per-copy historical state, visibility rule and delivery order. |
-| [P2-M23 overview](archive/phase-2/milestone-23-keyboard-shortcuts-overview.md) | Shortcut editing, context conflicts and completion checks. |
-| [P2-M23 architecture](archive/phase-2/milestone-23-keyboard-shortcuts-architecture.md) | Action registry, SQLite overrides and native command dispatch. |
-| [P2-M23 execution plan](archive/phase-2/milestone-23-keyboard-shortcuts-execution-plan.md) | Command inventory, migration, UI and validation sequence. |
 | [P2-M24 overview](phase-2/milestone-24-review-overview.md) | Evidence-backed changes, owner decisions and undo acceptance. |
 | [P2-M24 architecture](phase-2/milestone-24-review-architecture.md) | Review tasks, person identity, publication, history and undo. |
 | [P2-M24 execution plan](phase-2/milestone-24-review-execution-plan.md) | Evidence validation, durable changes, recovery and Review UI. |

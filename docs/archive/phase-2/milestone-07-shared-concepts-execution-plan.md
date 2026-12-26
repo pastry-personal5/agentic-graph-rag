@@ -111,7 +111,7 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 ## Task 7: Themes panel
 
-**Files:** modify `src/browse_controller/themes.rs`, `src/browse_controller.rs`, `src/browse_worker.rs`, `src/browse_controller_tests.rs`, `qml/ThemeList.qml`, `qml/SearchResults.qml` and `tests/tst_Browse.qml`. Create `qml/ConceptSheet.qml`. Read the required [skills](../../AGENTS.md#required-skill-usage) before each interface task.
+**Files:** modify `src/browse_controller/themes.rs`, `src/browse_controller.rs`, `src/browse_worker.rs`, `src/browse_controller_tests.rs`, `qml/ThemeList.qml`, `qml/SearchResults.qml` and `tests/tst_Browse.qml`. Create `qml/ConceptSheet.qml`. Read the required [skills](../../../AGENTS.md#required-skill-usage) before each interface task.
 
 - [x] Test the controller: opening and closing, the layout choice, open concepts and selection across a refresh, a selected concept that disappears, and an owner change that fails.
 - [x] Test the view: the triangle opens without selecting, the name selects, rows indent, the switch changes the layout, and **Change concept…** saves a concept or none.
@@ -140,6 +140,6 @@ pub fn named(forms: &[String]) -> Vec<&'static Concept>;
 
 - [x] Run a live job on oMLX with a public, hand-labeled set in English and Korean, including ambiguous words. Record the match rate and fix the prompt if needed.
 - [x] Read the owner's distinct labels and counts, read-only, and place them with the final prompt. Report totals and problems to the owner, and keep the labels out of the repository.
-- [x] Update the user guide, [product behavior](../product-behavior.md), GUI, information architecture, actions, terms and software architecture docs.
+- [x] Update the user guide, [product behavior](../../product-behavior.md), GUI, information architecture, actions, terms and software architecture docs.
 - [x] Run `make check` and `make test-focused SUITES=db-upgrade,db-concepts,db-themes,db-search,db-ask,db-graph,db-jobs,db-analysis,db-corrections,db-review,db-removal,desktop,native`, and look at the native screenshots.
 - [x] Get a review of the whole branch, check each [completion item](milestone-07-shared-concepts-overview.md#completion-checklist) against its evidence, and update the status.

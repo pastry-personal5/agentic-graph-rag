@@ -4,7 +4,7 @@ Status: Done
 
 Connect photos and videos through shared concepts, such as one “Trees” that leads to every tree photo, and place each concept under broader ones, such as Trees → Plants. An AI job places each label once, and Browse by theme, Basic Search and Traverse use the result.
 
-[Architecture](milestone-07-shared-concepts-architecture.md) · [Execution plan](milestone-07-shared-concepts-execution-plan.md) · [Research](milestone-07-shared-concepts-research.md) · [Phase 2](phase-2.md#p2-m7--shared-concepts)
+[Architecture](milestone-07-shared-concepts-architecture.md) · [Execution plan](milestone-07-shared-concepts-execution-plan.md) · [Research](milestone-07-shared-concepts-research.md) · [Phase 2](../../phase-2/phase-2.md#p2-m7--shared-concepts)
 
 ## Owner decisions
 

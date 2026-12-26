@@ -2,14 +2,14 @@
 
 Status: Active
 
-This specification covers the existing saved-text search and similar-photo interfaces. See the [Basic Search information architecture](ux-basic-search-information-architecture.md) for entry points and pane structure.
+This specification covers the saved-text search and similar-photo interfaces. See the [Basic Search information architecture](ux-basic-search-information-architecture.md) for entry points and pane structure.
 
 ## Saved-text search
 
 - Place **Search photos** and the **Search** button above the item toolbar in the content pane. Return submits the query. Put the account selector and result status above the list.
 - Show an initial prompt, empty library, no matches, invalid input, pending work and failed reads as distinct states. Use **Load more** for paging and **Retry** for recoverable errors. A retry for the selected item's details stays separate from a failed results read.
 - Show the retained photo preview or video poster on the left and the title and detail cards on the right when the detail body is at least 560 logical points wide. Stack those regions at narrower widths. Follow the shared [item detail and removal rules](ux-gui.md#search-browse-and-graph).
-- Place **Find similar photos** for a single photo, **Show in Graph**, **Correct details…**, and **Remove from library…** above the selected item as available. Use the shared item-toolbar and confirmation controls. P1-M22 adds **Ask about this item** for a single photo or video, opening the Ask composer with the selected item as an explicit reference. [Ask workspace](ux-ask-information-architecture.md#navigation-and-workspace)
+- Place **Find similar photos** for a single photo, **Show in Graph**, **Correct details…**, and **Remove from library…** above the selected item as available. Use the shared item-toolbar and confirmation controls. **Ask about this item**, for a single photo or video, opens the Ask composer with the selected item as an explicit reference. [Ask workspace](ux-ask-information-architecture.md#navigation-and-workspace)
 - Support multiple selections with Command-click, Shift-click and Shift–Up or Down Arrow. Command–A selects loaded results. Show the selection count and expose **Clear selection**, **Review selected…** and **Remove selected from library…** above the preview. Preserve selection by canonical item ID when the result stays visible.
 
 ## Similar photos
@@ -24,4 +24,4 @@ This specification covers the existing saved-text search and similar-photo inter
 - [ ] Resize the content pane across the layout threshold. Confirm the preview and cards switch between side by side and stacked and that actions stay above the preview.
 - [ ] Select all with unloaded pages remaining. Confirm the action applies to the loaded results and that the selection count is shown before removal.
 - [ ] Open similarity, change the selected result, and return to the saved-text view. Confirm the source remains fixed during similarity and the previous query, selection and scroll position return.
-- [ ] When the P1-M22 Search view bar is present, switch to Ask and back and confirm Basic Search restores its state. [Validation scope](contribution-guide.md#test-scope-by-milestone)
+- [ ] Switch to Ask and back and confirm Basic Search restores its state. [Validation scope](contribution-guide.md#test-scope-by-milestone)

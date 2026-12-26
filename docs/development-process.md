@@ -34,6 +34,7 @@ Create the roadmap when planning the first phase and a phase directory when plan
 | `docs/phase-N/phase-N.md` | Phase goal, exit criteria, and brief milestone entries. |
 | `docs/phase-N/milestone-NN-<theme>-overview.md` | Milestone goal, in/out scope, and completion checklist. |
 | `docs/phase-N/milestone-NN-<theme>-architecture.md` | Affected modules, interfaces, approach, and sequencing. |
+| `docs/phase-N/milestone-NN-<theme>-execution-plan.md`, `-research.md` | Optional. Stages with their checks and evidence, or background research. |
 | `docs/phase-N/changelog.md` | Reverse-chronological decisions and plan changes not clear from commits. |
 
 `N` is the phase number. `NN` is the zero-padded milestone number matching its ID; `<theme>` is kebab-case. Do not use a generic `phase.md` filename.

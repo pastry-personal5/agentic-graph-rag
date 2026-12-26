@@ -20,7 +20,7 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Reload button | Reload | `reloadGooglePhotosButton` | `reload_google_photos_button` | Loads the current page again, including after the page stops working. |
 | Navigation sidebar | — | `navigationSidebar` | `navigation_sidebar` | Collapsible left rail or labeled sidebar for switching destinations and opening Settings. |
 | Toggle navigation sidebar | Collapse navigation sidebar / Expand navigation sidebar | `toggleNavigationSidebar` | `toggle_navigation_sidebar` | Switches between labeled navigation and an icon rail. |
-| Search destination | Search | `searchDestination` | `search_destination` | Search saved library text or view similarity results. Ask is planned. |
+| Search destination | Search | `searchDestination` | `search_destination` | Search saved library text, view similarity results, or ask questions. |
 | Browse destination | Browse | `browseDestination` | `browse_destination` | Explore the library by capture time or Google Photos order. |
 | Graph destination | Traverse | `graphDestination` | `graph_destination` | Explore graph data, inspect supporting evidence, and correct details on a selected item or claim. |
 | Import destination | Import | `importDestination` | `import_destination` | View the import history or import an account's initial library from Google Takeout. |
@@ -39,13 +39,13 @@ Use component names as ordinary nouns in prose. Use sentence case for new labels
 | Content pane | — | `contentPane` | `content_pane` | Pane for the active destination's content or the embedded browser. |
 | Settings button | Settings | `settingsButton` | `settings_button` | Gear button that opens the settings window. |
 
-A dash indicates no prescribed label or identifier in that column. The ID columns provide naming conventions for current and planned components.
+A dash indicates no prescribed label or identifier in that column. The lower camel case ID is the QML `objectName` when the control has one. Navigation sidebar buttons and bottom pane tabs use their [action ID](ux-actions.md#action-catalog) instead, such as `open_import` and `show_jobs`. Other IDs are naming conventions.
 
 ## Jobs
 
 | Term | Meaning |
 |------|---------|
-| Job | A Takeout import, Index, analysis, bulk removal, or review that the owner starts and controls. |
+| Job | A Takeout import, Index, analysis, review, label organization, or bulk removal that the owner starts and controls. |
 | Update session | A foreground Google Photos slideshow run controlled through the browser bar. |
 | Job queue | The order in which jobs run, one at a time. [Queue rules](product-behavior.md#jobs-and-the-job-queue) |
 | Task | One unit of work inside a job, such as describing one photo. Use this term in code and architecture docs, not in the UI. |
@@ -86,7 +86,7 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|
 | Bottom pane | — | `bottomPane` | `bottom_pane` | Pane spanning the full main window width beneath the navigation sidebar and all visible workspace panes. |
-| Bottom pane resize divider | Resize bottom pane | `bottomPaneResizeDivider` | `bottom_pane_resize_divider` | Horizontal divider above the tab strip that adjusts the height of the expanded bottom pane. |
+| Bottom pane resize divider | Resize bottom pane | `bottomDivider` | `bottom_divider` | Horizontal divider above the tab strip that adjusts the height of the expanded bottom pane. |
 | Activity tab | Activity | `activityTab` | `activity_tab` | Opens the chronological activity log. |
 | Activity log | — | `activityLog` | `activity_log` | Scrollable history of messages from across the app. |
 | Jobs tab | Jobs | `jobsTab` | `jobs_tab` | Shows running, queued and stopped jobs with their controls. |
@@ -96,12 +96,12 @@ Use American English in the UI, docs and identifiers. The destination and verb a
 
 ## Destination components
 
-This section covers current and planned components. Use these names and labels in the [destination layouts](ux-information-architecture.md#destination-layouts).
+Use these names and labels in the [destination layouts](ux-information-architecture.md#destination-layouts).
 
 | Component | UI label | Lower camel case | Snake case | Meaning |
 |-----------|----------|------------------|------------|---------|
 | Search view bar | Search views | `searchViewBar` | `search_view_bar` | Secondary vertical sidebar with the Basic Search and Ask icon buttons. |
-| Photo search mode | Basic Search | `photoSearchMode` | `photo_search_mode` | Opens the saved-text and similarity results interface. The Find photos command also selects this view. |
+| Photo search mode | Basic Search | `basicSearchMode` | `basic_search_mode` | Opens the saved-text and similarity results interface. The Find photos command also selects this view. |
 | Question mode | Ask | `askMode` | `ask_mode` | Opens the chat for asking questions about the library. |
 | Search field | Search photos | `searchField` | `search_field` | Input for a photo search query. |
 | Question field | Ask a question | `questionField` | `question_field` | Multiline composer fixed below the chat transcript. |
@@ -121,7 +121,7 @@ This section covers current and planned components. Use these names and labels i
 | Theme kind selector | Kind | `themeKind` | `theme_kind` | Shows all labels, or only themes, activities or things. |
 | Theme filter | Filter themes | `themeFilter` | `theme_filter` | Filters the theme list by name. |
 | Theme search button | Search for this theme | `searchForTheme` | `search_for_theme` | Opens Basic Search with the theme's name and account. |
-| Theme layout selector | Tree, Flat | `themeLayout` | `theme_layout` | Shows themes under their concepts or as one list. The app remembers the choice. |
+| Theme layout selector | Tree, Flat | `themeTree`, `themeFlat` | `theme_tree`, `theme_flat` | Shows themes under their concepts or as one list. The app remembers the choice. |
 | Concept | The concept's name, such as Trees | `concept` | `concept` | An entry of the fixed concept list. It groups labels, and most concepts belong to a broader one. |
 | Concept change button | Change concept… | `changeConcept` | `change_concept` | Opens the sheet that places the selected theme's labels, or a label that joined the selected concept's row, in another concept or in none. |
 | Organize labels button | Organize… | `organizeLabels` | `organize_labels` | Opens **Organize labels** in Browse by theme. |
@@ -130,7 +130,7 @@ This section covers current and planned components. Use these names and labels i
 | Date group actions | Date group actions | `dateGroupsMoreButton` | `date_groups_more_button` | Opens the three-dot menu in the Date groups heading. |
 | Remove date groups action | Remove selected from library… | `removeDateGroupsAction` | `remove_date_groups_action` | Opens bulk removal confirmation for the selected date groups. |
 | Remove selected button | Remove selected from library… | `removeSelectedButton` | `remove_selected_button` | Opens bulk removal confirmation from the Google Photos order list header. |
-| Thumbnail list | Timeline, Google Photos order | `thumbnailList` | `thumbnail_list` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
+| Thumbnail list | Timeline, Google Photos order | `browseTimeline` | `browse_timeline` | Single-column list of full-width thumbnails, each with one caption line. Several items can be selected. |
 | More button | More | `browseMoreButton` | `browse_more_button` | Three-dot menu in the list pane header with **Select all**, **Clear selection** and **Remove selected from library…** |
 | Timeline | Timeline | `timeline` | `timeline` | Ordered list of photos and videos in Browse. The thumbnail list shows it. |
 | Search account selector | Account | `searchAccount` | `search_account` | Filters text or similarity results by account. |
@@ -148,7 +148,7 @@ This section covers current and planned components. Use these names and labels i
 | Graph back | Back | `graphBack` | `graph_back` | Restore the previous root and its scene. |
 | Focus graph node | Focus here | `graphRefocus` | `graph_refocus` | Make the selected node the new root. |
 | Graph viewport controls | — | `graphViewportControls` | `graph_viewport_controls` | Zoom percentage, zoom and Fit graph controls. |
-| Fit graph | Fit graph | `graphFit` | `graph_fit` | Frame the visible scene in the canvas. |
+| Fit graph | Fit graph | `fitGraph` | `fit_graph` | Frame the visible scene in the canvas. |
 | Relationship evidence | Evidence | `graphEvidence` | `graph_evidence` | Evidence tab supplying the selected relationship, supporting media and provenance. |
 | Graph layout selector | Layout | `graphLayoutSelector` | `graph_layout_selector` | Switch between Radial and Force-directed layouts. |
 | Graph filters | Filters | `graphFilters` | `graph_filters` | Shared relationship-type and entity-category toggles. |
@@ -180,11 +180,11 @@ This section covers current and planned components. Use these names and labels i
 | Activity Details window | Activity Details | `activityDetailsWindow` | `activity_details_window` | One item of the selected import with its photo, metadata, timing, inference details and text. |
 | Import duplicates | Duplicates | `importDuplicates` | `import_duplicates` | Items of a finished import that other accounts also hold. |
 | Update setup | New update | `updateSetup` | `update_setup` | Source account and starting item for the next library update. |
-| Slideshow interval field | Slideshow interval | `slideshowIntervalField` | `slideshow_interval_field` | Sets the minimum time per photo in seconds before starting the slideshow. |
-| Start slideshow button | Start slideshow | `startUpdateButton` | `start_update_button` | Starts app-controlled playback from the open photo. |
-| Pause slideshow button | Pause slideshow | `pauseUpdateButton` | `pause_update_button` | Pauses playback and ingestion. |
-| Resume slideshow button | Resume slideshow | `resumeUpdateButton` | `resume_update_button` | Continues ingestion from the verified browser state. |
-| Stop slideshow button | Stop slideshow | `stopUpdateButton` | `stop_update_button` | Ends playback and keeps saved photos. |
+| Slideshow interval field | Slideshow interval | `slideshowInterval` | `slideshow_interval` | Sets the minimum time per photo in seconds before starting the slideshow. |
+| Start slideshow button | Start slideshow | `startSlideshowButton` | `start_slideshow_button` | Starts app-controlled playback from the open photo. |
+| Pause slideshow button | Pause slideshow | `pauseSlideshowButton` | `pause_slideshow_button` | Pauses playback and ingestion. |
+| Resume slideshow button | Resume slideshow | `resumeSlideshowButton` | `resume_slideshow_button` | Continues ingestion from the verified browser state. |
+| Stop slideshow button | Stop slideshow | `stopSlideshowButton` | `stop_slideshow_button` | Ends playback and keeps saved photos. |
 | Update view bar | Update views | `updateViewBar` | `update_view_bar` | Bitmap buttons for **New update** and **Update history**. |
 | Update history | Update history | `updateHistory` | `update_history` | Current and previous library updates, listed with their source accounts. |
 | Update progress | Update progress | `updateProgress` | `update_progress` | Status, checkpoint, call usage and controls for the selected update. |
@@ -194,27 +194,27 @@ This section covers current and planned components. Use these names and labels i
 | Index progress | Index progress | `indexProgress` | `index_progress` | Photo counts, status and controls for the selected Index job. |
 | Go to Index button | Go to Index | `goToIndexButton` | `go_to_index_button` | Opens Index from similarity coverage guidance. |
 | Analysis setup | New analysis | `analysisSetup` | `analysis_setup` | Account and item choices for the next analysis job. |
-| Waiting items option | Waiting items | `waitingItemsOption` | `waiting_items_option` | Analyzes items that are new or whose description changed. |
-| All items option | All items | `allItemsOption` | `all_items_option` | Also analyzes completed items again. |
-| Start analysis button | Start analysis | `startAnalysisButton` | `start_analysis_button` | Adds an analysis job for the selected items to the queue. |
+| Waiting items option | Waiting items | `analysisWaitingItems` | `analysis_waiting_items` | Analyzes items that are new or whose description changed. |
+| All items option | All items | `analysisAllItems` | `analysis_all_items` | Also analyzes completed items again. |
+| Start analysis button | Start analysis | `startAnalysis` | `start_analysis` | Adds an analysis job for the selected items to the queue. |
 | Go to Analyze button | Go to Analyze | `goToAnalyzeButton` | `go_to_analyze_button` | Opens Analyze from a message about items waiting for analysis. |
 | Analyze view bar | Analyze views | `analysisViewBar` | `analysis_view_bar` | Bitmap buttons for **New analysis** and **Analysis history**. |
 | Analysis history | Analysis history | `analysisHistory` | `analysis_history` | Current and previous analysis jobs. |
 | Analysis progress | Analysis progress | `analysisProgress` | `analysis_progress` | Status, item counts, call usage and controls for the selected analysis job. |
-| Review command | Review…, Review selected… | `reviewItemsAction` | `review_items_action` | Opens Review setup with the item in Item details, or with every item selected in Browse or Search. |
+| Review command | Review…, Review selected… | `reviewItemAction` | `review_item_action` | Opens Review setup with the item in Item details, or with every item selected in Browse or Search. |
 | Review setup | New review | `reviewSetup` | `review_setup` | Item, account and capture date choices for the next review. |
-| Selected items option | Selected items | `selectedItemsOption` | `selected_items_option` | Reviews the items selected in Browse or Search. |
-| Not reviewed option | Not reviewed | `notReviewedOption` | `not_reviewed_option` | Reviews items whose current analysis has not been reviewed. |
-| All analyzed items option | All analyzed items | `allAnalyzedItemsOption` | `all_analyzed_items_option` | Also reviews items again. |
-| Choose by filter button | Choose by filter | `chooseByFilterButton` | `choose_by_filter_button` | Replaces the selected items with the filters in Review setup. |
-| Start review button | Start review | `startReviewButton` | `start_review_button` | Adds a review job for the matching items to the queue. |
+| Selected items option | Selected items | `reviewSelectedItems` | `review_selected_items` | Reviews the items selected in Browse or Search. |
+| Not reviewed option | Not reviewed | `reviewUnreviewedItems` | `review_unreviewed_items` | Reviews items whose current analysis has not been reviewed. |
+| All analyzed items option | All analyzed items | `reviewAllItems` | `review_all_items` | Also reviews items again. |
+| Choose by filter button | Choose by filter | `reviewChooseByFilter` | `review_choose_by_filter` | Replaces the selected items with the filters in Review setup. |
+| Start review button | Start review | `startReview` | `start_review` | Adds a review job for the matching items to the queue. |
 | Review history | Review history | `reviewHistory` | `review_history` | Current and previous reviews. |
 | Review progress | Review progress | `reviewProgress` | `review_progress` | Status, item counts, fixes, call usage and controls for the selected review. |
 | Review changes | Changes | `reviewChanges` | `review_changes` | Fixes made by a review, with before and after values, reasons and evidence. |
-| Undo change button | Undo | `undoChangeButton` | `undo_change_button` | Reverses one review change and records that as the owner's decision. |
-| Undo all changes button | Undo all changes… | `undoReviewButton` | `undo_review_button` | Opens a confirmation before reversing all remaining changes from a review. |
-| View change button | View change | `viewChangeButton` | `view_change_button` | Opens the review change behind a finding in Browse or Traverse. |
-| Job call limit field | Call limit | `jobCallLimitField` | `job_call_limit_field` | Call limit for one job, shown in setup and while the job is queued or stopped. |
+| Undo change button | Undo | `undoReviewChange` | `undo_review_change` | Reverses one review change and records that as the owner's decision. |
+| Undo all changes button | Undo all changes… | `undoAllReviewChanges` | `undo_all_review_changes` | Opens a confirmation before reversing all remaining changes from a review. |
+| View change button | View change | `browseViewChange`, `graphViewChange` | `browse_view_change`, `graph_view_change` | Opens the review change behind a finding in Browse or Traverse. |
+| Job call limit field | Call limit | `callLimitField` | `call_limit_field` | Call limit for one job, shown in setup and while the job is queued or stopped. |
 | Analyze when done checkbox | Analyze new items when done | `analyzeWhenDoneCheckbox` | `analyze_when_done_checkbox` | Adds an analysis job for the new items after an import or update is done. |
 | Follow-up call limit field | Follow-up call limit | `followUpCallLimitField` | `follow_up_call_limit_field` | Call limit for the follow-up job, shown in setup when a follow-up checkbox is on. |
 | Review when done checkbox | Review when done | `reviewWhenDoneCheckbox` | `review_when_done_checkbox` | Adds a review job for the analyzed items after an analysis is done. |

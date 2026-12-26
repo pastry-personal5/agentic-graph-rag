@@ -29,7 +29,7 @@ Only placements are saved. The tree itself stays in the app, so changing a paren
 | --- | --- |
 | Analyze usually gives each finding its own value node. | Place labels, not nodes, and find photos by label. |
 | `Browse::themes` reads every label before dropping those that one item has. | One oak photo and one maple photo can form Trees. |
-| The theme list's warm p95 is 3,795 ms, and the limit is 4,000 ms. In a rough trial, a saved and indexed label cut the list to about 1.3 seconds. [Measurements](../archive/phase-2/milestone-20-theme-browser-architecture.md#measurements) | Save the label. Measure before building anything else. |
+| The theme list's warm p95 is 3,795 ms, and the limit is 4,000 ms. In a rough trial, a saved and indexed label cut the list to about 1.3 seconds. [Measurements](milestone-20-theme-browser-architecture.md#measurements) | Save the label. Measure before building anything else. |
 | Analyze saves unnamed people as `depicts` findings of type `people` with the value “people”. Themes read only the types `theme`, `activity` and `thing`. | People needs its own rule. Without one it would be almost empty. |
 | Theme keys are folded words, so the label “fish” has the key `fish`. | A concept's key needs a prefix, such as `concept:fish`, or the two collide. |
 | `count_items` maps each label to one theme. | A label now counts for its theme, its concept and every broader concept. |
@@ -93,7 +93,7 @@ Schema 19 adds:
 - **All labels.** An old placement stays until its new one is published, so stopping halfway loses nothing.
 - Add `Kind::Concepts`, `Payload::Concepts { all, estimated_labels, estimated_calls }` and `Task::PlaceConcepts` (`place_concepts`), shown as **Organize labels** in Settings. It sends text and needs no file or command access. Reuse `AnalysisProgress` for its counts.
 - The prompt is `assets/prompts/place_concepts.yaml`. It treats labels and excerpts as data, sends generic people to People, and answers `none` for names of people, places and events.
-- Metering, throttling, stopping and unknown outcomes follow the existing [task rules](../product-behavior.md#ai-processing). **Parallel requests** stays at one for this job.
+- Metering, throttling, stopping and unknown outcomes follow the existing [task rules](../../product-behavior.md#ai-processing). **Parallel requests** stays at one for this job.
 - With 40 labels per call, 10,000 labels take 250 calls.
 
 ## Browse by theme

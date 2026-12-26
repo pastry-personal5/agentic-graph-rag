@@ -23,7 +23,7 @@ Main window
 │   │   ├── Status
 │   │   └── Settings button (opens the Settings window)
 │   ├── Side bar (optional, such as the Browse view bar)
-│   │   └── Search view bar (P1-M22, when Search is selected)
+│   │   └── Search view bar (when Search is selected)
 │   │       ├── Basic Search
 │   │       └── Ask
 │   ├── Side panel (optional, such as the capture date tree)
@@ -42,13 +42,13 @@ The saved main window layout includes the windowed frame, list widths by destina
 
 ## Destination layouts
 
-The table describes the current workspace. Planned layouts are marked and link to their milestones.
+The table describes the current workspace.
 
 | Destination or mode | List pane | Content pane |
 |---------------------|-----------|--------------|
 | Search · Basic Search | Search results and filters | Query field, item actions and selected-media details. [Basic Search workspace](ux-basic-search-information-architecture.md#workspace) |
 | Search · Basic Search · Similar photos | Ranked photo results, account filter and coverage | Source photo and return action above the shared photo detail layout. |
-| Search · Ask ([planned](archive/phase-1/phase-1.md#p1-m22--ask)) | Hidden | Account scope, chat transcript, evidence and fixed composer. [Ask workspace](ux-ask-information-architecture.md#navigation-and-workspace) |
+| Search · Ask | Hidden | Account scope, chat transcript, evidence and fixed composer. [Ask workspace](ux-ask-information-architecture.md#navigation-and-workspace) |
 | Browse · Capture time | Side bar: Browse view bar. Side panel: **Date groups** with a removal action in its three-dot menu. List pane: **Timeline** of the selected nodes, with the selected count and **More** in its header. | Details for the selected photo or video. |
 | Browse · Google Photos order | Side bar: Browse view bar. List pane: account selector, remove selected button, **More** and the thumbnail list. | Details for the selected photo or video. |
 | Browse · Theme | Side bar: Browse view bar. Side panel: **Themes** as a tree or a flat list, with account, kind, name filter and item counts. List pane: the selected theme's items, **Search for this theme** and **Change concept…**. | **Organize labels** while it is open. Otherwise actions for several selected items, then details for the selected photo or video. |
@@ -72,7 +72,7 @@ Item details show the preview, title, source accounts, metadata, description, an
 
 ## Search views
 
-P1-M22 places the Search view bar immediately after the main navigation sidebar. It contains **Basic Search** and **Ask**, in that order. Basic Search opens on the first visit. The Search destination remembers the active view for the open library, and each view keeps its own state when switched out.
+The Search view bar sits immediately after the main navigation sidebar. It contains **Basic Search** and **Ask**, in that order. Basic Search opens on the first visit. The Search destination remembers the active view for the open library, and each view keeps its own state when switched out.
 
 | View | Information architecture | GUI |
 | --- | --- | --- |

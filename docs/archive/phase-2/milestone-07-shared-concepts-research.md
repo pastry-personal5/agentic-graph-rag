@@ -13,9 +13,9 @@ This research looks for an existing general hierarchy, such as tree → plant, t
 
 ## The problem
 
-Analyze usually gives each finding its own value node, so most “tree” nodes lead to one photo. It [shares a node](../../crates/domain/src/evidence.rs) only when a nearby photo's text supports the same activity, thing or theme. No link says that a tree is a plant.
+Analyze usually gives each finding its own value node, so most “tree” nodes lead to one photo. It [shares a node](../../../crates/domain/src/evidence.rs) only when a nearby photo's text supports the same activity, thing or theme. No link says that a tree is a plant.
 
-[Browse by theme](../archive/phase-2/milestone-20-theme-browser-architecture.md#theme-membership) already treats “tree” and “trees” as one label, on demand. It has no broader concepts.
+[Browse by theme](milestone-20-theme-browser-architecture.md#theme-membership) already treats “tree” and “trees” as one label, on demand. It has no broader concepts.
 
 ## Prior art
 
@@ -89,7 +89,7 @@ Ways to keep any option small:
 - Leave definitions, examples and unused words in the file.
 - Drop levels such as “whole”, “physical entity” and “entity”, which mean little to a person browsing photos.
 
-**Suggested direction:** start with A, and move to B only if queries or owner edits need saved concepts. This matches the owner's choice to [read themes on demand](../product-behavior.md#owner-approved-constraints). SQLite is already a project dependency.
+**Suggested direction:** start with A, and move to B only if queries or owner edits need saved concepts. This matches the owner's choice to [read themes on demand](../../product-behavior.md#owner-approved-constraints). SQLite is already a project dependency.
 
 ## Problems to solve
 

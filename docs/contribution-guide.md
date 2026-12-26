@@ -70,7 +70,7 @@ The [owner approved](product-behavior.md#owner-approved-constraints) milestone t
 - **Long-running live tests are exempt until P2-M28.** This covers checks that need a prolonged run of the live app, a live service or a full-size library. Keep running short live checks of the changed behavior. Record a deferred check in the milestone evidence.
 - **Live Ollama tests are exempt throughout Phases 1 and 2.** The owner decided this on 2026-12-21, including P2-M28. Omit `live-ollama` from required completion validation. It remains available for explicitly requested diagnostics. Keep deterministic tests of shared AI behavior and the other applicable live provider suites.
 - **Skip Neo4j tests that are unrelated to the milestone.** Run a disposable Neo4j test only when the milestone changes what it covers, as listed under [test data](#test-data). Record a skipped test as not applicable in the milestone evidence.
-- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P2-M28")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it under [P2-M28](phase-2/phase-2.md#p2-m28--version-200-acceptance).
+- **Defer tests explicitly.** Keep a deferred test in the suite with `skip("Deferred to P2-M28")` in Qt Quick or a matching `#[ignore]` reason in Rust, and list it in the [P2-M28 checklist](phase-2/milestone-28-version-200-acceptance-overview.md#completion-checklist).
 - **Keep one test per behavior.** Remove a test when another test already checks the same behavior.
 
 ### Qt Quick validation
@@ -117,7 +117,7 @@ Run only the suites [related to the milestone](#test-scope-by-milestone). The ex
 | `db-concepts` | Saved labels, concept placements and the Concepts job. |
 | `db-search`, `search-scale` | Saved-text matching, ranked paging, and the explicit 100,000-item synthetic Search benchmark. |
 | `db-ask` | Account-scoped matching and citations, scripted Ask investigation, revision refresh, answer reuse and question attempts. |
-
+| `db-status`, `status-scale` | Status coverage counts, and the explicit synthetic measurement of those reads. |
 | `db-update`, `db-restart` | Viewer reconciliation, timeline edges, foreground worker and service restart. |
 | `db-removal` | Item and bulk removal, suppression, reimport, and private asset cleanup. |
 | `live-omlx`, `live-ask`, `live-codex`, `live-geoapify` | Explicit live connector/provider qualification. |
