@@ -156,6 +156,7 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
         };
         Some(Job {
             id: text(0)?,
+            // A review that an analysis added keeps that run's account, if any.
             account: if matches!(
                 payload,
                 Payload::Analyze {
@@ -165,14 +166,20 @@ fn job(row: &[Value]) -> Result<Job, Failure> {
                     | Payload::Remove { .. }
                     | Payload::Concepts { .. }
                     | Payload::Review {
-                        scope: ReviewScope::Selected(_)
-                            | ReviewScope::Filter {
-                                account_id: None,
-                                ..
-                            },
+                        scope: ReviewScope::Filter {
+                            account_id: None,
+                            ..
+                        },
                         ..
                     }
-            ) {
+            ) || (matches!(
+                payload,
+                Payload::Review {
+                    scope: ReviewScope::Selected(_),
+                    ..
+                }
+            ) && row[1].as_str().is_none_or(str::is_empty))
+            {
                 Account {
                     key: String::new(),
                     address: String::new(),

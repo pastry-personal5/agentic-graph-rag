@@ -298,10 +298,10 @@ impl World {
             .collect()
     }
 
-    fn start_analysis(&self, id: &str, follow_up: Option<u32>) {
+    fn start_analysis(&self, id: &str, account: Option<&str>, follow_up: Option<u32>) {
         let mut request = self
             .store
-            .analysis_request(None, false, id.into(), 100)
+            .analysis_request(account.map(str::to_owned), false, id.into(), 100)
             .unwrap();
         request.payload = request.payload.with_follow_up(follow_up);
         self.store.add(&request).unwrap();
@@ -566,7 +566,7 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
     world.described("solo");
     let store = &world.store;
     // One item, so the test can hold the last commit.
-    world.start_analysis("solo-analysis", Some(LIMIT));
+    world.start_analysis("solo-analysis", None, Some(LIMIT));
     let claim = store.claim().unwrap().unwrap().claim();
     let lease = store.lease(&claim, 1).unwrap().remove(0);
     let input = store.analysis_input(&lease).unwrap().unwrap();
@@ -595,11 +595,13 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
     for id in ["again", "by-hand", "failing", "kept", "moved", "removed"] {
         world.described(id);
     }
-    world.start_analysis("analysis", Some(LIMIT));
+    world.start_analysis("analysis", Some("a"), Some(LIMIT));
     assert!(queue.run_next().unwrap());
     let done = world.job("analysis");
     assert_eq!((done.state, done.follow_up_items), (State::Done, Some(5)));
     let review = world.follow_up("analysis").unwrap();
+    assert_eq!(review.account, done.account);
+    assert_eq!(review.account.address, "one@example.invalid");
     assert_eq!(
         (review.state, review.calls.limit),
         (State::Queued, Some(LIMIT))
@@ -642,7 +644,7 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
     assert!(!queue.run_next().unwrap());
 
     // The merged record gets its own analysis, and then its review.
-    world.start_analysis("merged", Some(LIMIT));
+    world.start_analysis("merged", None, Some(LIMIT));
     assert!(queue.run_next().unwrap());
     assert_eq!(world.job("merged").follow_up_items, Some(1));
     assert!(queue.run_next().unwrap());
@@ -651,7 +653,7 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
         (State::Done, 1, 1, 0)
     );
     // Only the failing item is left, so there is nothing to review.
-    world.start_analysis("nothing-new", Some(LIMIT));
+    world.start_analysis("nothing-new", None, Some(LIMIT));
     assert!(queue.run_next().unwrap());
     assert_eq!(world.job("nothing-new").follow_up_items, Some(0));
     assert_eq!(world.follow_up("nothing-new"), None);
