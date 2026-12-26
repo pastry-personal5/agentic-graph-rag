@@ -1,6 +1,6 @@
 # P2-M7 — Shared Concepts Execution Plan
 
-Status: Active
+Status: Done
 
 Measure speed first, then build the concept list and storage, the job and each view. Each task ends with passing tests and a commit.
 

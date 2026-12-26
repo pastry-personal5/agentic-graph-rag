@@ -1,6 +1,6 @@
 # P2-M7 — Shared Concepts
 
-Status: Active
+Status: Done
 
 Connect photos and videos through shared concepts, such as one “Trees” that leads to every tree photo, and place each concept under broader ones, such as Trees → Plants. An AI job places each label once, and Browse by theme, Basic Search and Traverse use the result.
 
@@ -76,4 +76,4 @@ Recorded on 2026-12-25 and 2026-12-26.
 | Validation on 2026-12-26 | `make check` passed with 701 tests, the 11 database suites in the [execution plan](milestone-07-shared-concepts-execution-plan.md#task-10-closeout) with 44, and the four native suites, whose screenshots were reviewed |
 | **Change concept…** for a concept, in the live app | On a disposable library, “배” moved from Boats to Water and got its own row, and “보트” stayed in Boats |
 
-The milestone stays open until the owner approves closing it.
+The owner approved closing the milestone on 2026-12-26.

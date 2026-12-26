@@ -157,9 +157,9 @@ Publish evidence-backed triple fixes over frozen work sets, honor owner correcti
 
 ### P2-M7 — Shared Concepts
 
-Status: Active
+Status: Done
 
-Connect photos and videos through shared concepts, such as one “tree” that leads to every tree photo, and place each concept under broader ones, such as tree → plant. An AI job places each label once, for Browse by theme, Basic Search and Traverse. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
+Connect photos and videos through shared concepts, such as one “tree” that leads to every tree photo, and place each concept under broader ones, such as tree → plant. An AI job places each label once, for Browse by theme, Basic Search and Traverse. The owner approved closing it on 2026-12-26. [Owner decisions](milestone-07-shared-concepts-overview.md#owner-decisions)
 
 [Overview](milestone-07-shared-concepts-overview.md) · [Architecture](milestone-07-shared-concepts-architecture.md) · [Execution plan](milestone-07-shared-concepts-execution-plan.md) · [Research](milestone-07-shared-concepts-research.md)
 
