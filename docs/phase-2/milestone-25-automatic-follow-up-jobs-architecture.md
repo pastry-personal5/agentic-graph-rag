@@ -65,7 +65,7 @@ Add one function, `follow_up::enroll`, in a new `crates/library/src/follow_up.rs
 
 **Analyze.** Use `Payload::Analyze` with the first run's account, `all: false` and the count as the estimate. When the job first runs, `analysis::freeze` adds the condition above if `follow_up_of` is set. Nothing is stored for each item before then, so removal and merge need no new code. The existing `current` check covers changes after that.
 
-**Review.** Use `ReviewScope::Selected` with no items in the payload, and write the `chosen` rows with one server-side statement, each with its `analysis` and `exact: true`. This keeps a list of up to 100,000 IDs out of the request. Set `analysis_all` to false on the job so an item reviewed in the meantime is skipped, not paid for twice. Freezing, merge, removal and exact-analysis skips are P2-M24's code. Set `estimated_calls` from the existing count of saved images.
+**Review.** Use `ReviewScope::Selected` with no items in the payload, and write the `chosen` rows with one server-side statement, each with its `analysis` and `exact: true`. This keeps a list of up to 100,000 IDs out of the request. Set `analysis_all` to false on the job so an item reviewed in the meantime is skipped, not paid for twice. Copy the analysis's account to `analysis_account` so an item that left that account is skipped too. Freezing, merge, removal and exact-analysis skips are P2-M24's code. Set `estimated_calls` from the existing count of saved images.
 
 ## Queue and notices
 

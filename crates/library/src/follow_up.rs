@@ -121,6 +121,10 @@ pub(super) fn enroll(
     if items == 0 {
         return Ok(());
     }
+    let account = match &job.payload {
+        Payload::Analyze { account_id, .. } => account_id.clone(),
+        _ => None,
+    };
     let mut added = Job::new(
         Request {
             id,
@@ -138,13 +142,16 @@ pub(super) fn enroll(
     jobs::create(tx, &added)?;
     let profiled = match added.payload.kind() {
         // The list holds only new results, so it leaves out items that are
-        // reviewed before it runs. A list chosen by hand reviews them again.
-        Kind::Review => "SET j.review_profile = $profile, j.analysis_all = false",
+        // reviewed, or that left the analysis's account, before it runs. A list
+        // chosen by hand has no account and reviews items again.
+        Kind::Review => {
+            "SET j.review_profile = $profile, j.analysis_all = false, j.analysis_account = $account"
+        }
         _ => "SET j.analysis_profile = $profile",
     };
     tx.run(
         &format!("MATCH (j:AGRJob {{id: $id}}) {profiled}"),
-        json!({"id": added.id, "profile": profile}),
+        json!({"id": added.id, "profile": profile, "account": account}),
     )?;
     Ok(())
 }

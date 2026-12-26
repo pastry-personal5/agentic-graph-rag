@@ -592,13 +592,21 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
     let review = world.job(&follow_up_id("solo-analysis"));
     assert_eq!(totals(&review), (State::Done, 1, 1, 0));
 
-    for id in ["again", "by-hand", "failing", "kept", "moved", "removed"] {
+    for id in [
+        "again",
+        "by-hand",
+        "failing",
+        "kept",
+        "left-account",
+        "moved",
+        "removed",
+    ] {
         world.described(id);
     }
     world.start_analysis("analysis", Some("a"), Some(LIMIT));
     assert!(queue.run_next().unwrap());
     let done = world.job("analysis");
-    assert_eq!((done.state, done.follow_up_items), (State::Done, Some(5)));
+    assert_eq!((done.state, done.follow_up_items), (State::Done, Some(6)));
     let review = world.follow_up("analysis").unwrap();
     assert_eq!(review.account, done.account);
     assert_eq!(review.account.address, "one@example.invalid");
@@ -610,8 +618,8 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
         review.payload,
         Payload::Review {
             scope: jobs::ReviewScope::Selected(vec![]),
-            estimated_items: 5,
-            estimated_calls: 5,
+            estimated_items: 6,
+            estimated_calls: 6,
         }
     );
     assert_eq!(
@@ -627,12 +635,16 @@ fn disposable_neo4j_adds_one_review_to_an_analysis() {
     world
         .fixture
         .query("MATCH (m:AGRMedia {id: 'by-hand'}) SET m.reviewed_analysis_task = m.analysis_task");
+    // Only the other account still holds this one.
+    world
+        .fixture
+        .query("MATCH (c:AGRCopy {key: 'left-account:a'}) SET c.historical = true");
     world.merge("moved", "original");
     world.remove("removed");
     assert!(queue.run_next().unwrap());
     let review = world.job(&review.id);
     // The kept record of a merge waits for an analysis of its own.
-    assert_eq!(totals(&review), (State::Done, 4, 1, 3));
+    assert_eq!(totals(&review), (State::Done, 5, 1, 4));
     assert_eq!(review.calls.used, 1);
     assert_eq!(
         world.items(&format!(
