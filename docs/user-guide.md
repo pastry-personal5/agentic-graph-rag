@@ -160,7 +160,7 @@ An AI job places each label once in a fixed list of about 55 concepts. Concepts 
 
 Each request holds up to 40 labels. Each label goes with at most 160 characters from one saved description, so that the model can tell its meaning. A label that fits no concept stays in the list by itself.
 
-To correct a placement, select the theme, choose **Change concept…**, and pick another concept or **No concept**. Later jobs keep your choice. A theme that is just another name for its concept, such as “trees” in **Trees**, joins the concept's row. You can't change the placement of such a theme on its own.
+To correct a placement, select the theme, choose **Change concept…**, and pick another concept or **No concept**. Later jobs keep your choice. A theme that is just another name for its concept, such as “trees” in **Trees**, joins the concept's row. To move such a label, select the concept, choose **Change concept…**, and pick the label if there are several.
 
 ## Analyze
 

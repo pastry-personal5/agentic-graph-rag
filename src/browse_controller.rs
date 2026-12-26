@@ -167,10 +167,11 @@ pub mod ffi {
         /// Every concept, for the owner to choose one.
         #[qinvokable]
         fn concepts(self: &BrowseController) -> QString;
-        /// Move the chosen theme to a concept, or to none when it is empty.
+        /// Move the chosen theme, or a name that joined the chosen concept, to
+        /// a concept, or to none when it is empty.
         #[qinvokable]
         #[cxx_name = "placeTheme"]
-        fn place_theme(self: Pin<&mut BrowseController>, concept: &QString);
+        fn place_theme(self: Pin<&mut BrowseController>, name: &QString, concept: &QString);
         #[qinvokable]
         #[cxx_name = "moreThemes"]
         fn more_themes(self: Pin<&mut BrowseController>);

@@ -123,7 +123,7 @@ This section covers current and planned components. Use these names and labels i
 | Theme search button | Search for this theme | `searchForTheme` | `search_for_theme` | Opens Basic Search with the theme's name and account. |
 | Theme layout selector | Tree, Flat | `themeLayout` | `theme_layout` | Shows themes under their concepts or as one list. The app remembers the choice. |
 | Concept | The concept's name, such as Trees | `concept` | `concept` | An entry of the fixed concept list. It groups labels, and most concepts belong to a broader one. |
-| Concept change button | Change concept… | `changeConcept` | `change_concept` | Opens the sheet that places the selected theme's labels in another concept or in none. |
+| Concept change button | Change concept… | `changeConcept` | `change_concept` | Opens the sheet that places the selected theme's labels, or a label that joined the selected concept's row, in another concept or in none. |
 | Organize labels button | Organize… | `organizeLabels` | `organize_labels` | Opens **Organize labels** in Browse by theme. |
 | Organize labels page | Organize labels | `conceptsSetup` | `concepts_setup` | Setup, progress and history of the job that places labels in concepts. |
 | Capture date tree | Date groups | `captureDateTree` | `capture_date_tree` | Side panel with **All accounts**, each account, years, months, days and **Unknown capture time**, each with an item count. Several nodes can be selected. |

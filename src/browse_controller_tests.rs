@@ -904,6 +904,15 @@ fn verify_concepts(
             theme.key = key.into();
             theme.parent = parent.map(str::to_owned);
             theme.concept = key != "oak";
+            if key == "concept:tree" {
+                theme.joined = vec![themes::Theme {
+                    key: "나무".into(),
+                    name: "나무".into(),
+                    labels: vec!["나무".into()],
+                    concept: false,
+                    ..theme.clone()
+                }];
+            }
         }
         if !oak {
             nested
@@ -951,19 +960,29 @@ fn verify_concepts(
             .as_mut()
             .choose_theme(&QString::from("concept:tree"));
         assert_eq!(panel(&controller)["concept"], true);
-        controller.as_mut().place_theme(&QString::from("bird"));
+        controller
+            .as_mut()
+            .place_theme(&QString::from("concept:tree"), &QString::from("bird"));
         assert_eq!(
             panel(&controller)["placing"],
             "",
             "a concept has no concept to change"
         );
-        controller.choose_theme(&QString::from("oak"));
+        assert_eq!(panel(&controller)["names"][0]["key"], "나무");
+        controller.place_theme(&QString::from("나무"), &QString::from("bird"));
     });
     deliver(receive(), 4, empty());
+    // A name that joined the concept moves without the concept's other labels.
+    let request = receive();
+    assert!(matches!(&request.action, Action::PlaceLabels { labels, .. } if labels == &["나무"]));
+    deliver(request, 4, Data::Placed(false));
+    with_controller(&mut |controller| controller.choose_theme(&QString::from("oak")));
     deliver(receive(), 4, empty());
 
     // A change that fails keeps the theme, and can be tried again.
-    with_controller(&mut |controller| controller.place_theme(&QString::from("flower")));
+    with_controller(&mut |controller| {
+        controller.place_theme(&QString::from("oak"), &QString::from("flower"));
+    });
     let request = receive();
     assert!(
         matches!(&request.action, Action::PlaceLabels { labels, concept }
@@ -973,7 +992,9 @@ fn verify_concepts(
     with_controller(&mut |mut controller| {
         assert_eq!(panel(&controller)["placing"], "failed");
         assert_eq!(panel(&controller)["key"], "oak");
-        controller.as_mut().place_theme(&QString::from(""));
+        controller
+            .as_mut()
+            .place_theme(&QString::from("oak"), &QString::from(""));
         assert_eq!(panel(&controller)["placing"], "saving");
     });
     let request = receive();
@@ -1051,6 +1072,7 @@ fn verify_themes(
                     parent: None,
                     placement: None,
                     concept: false,
+                    joined: vec![],
                 })
                 .collect(),
         })

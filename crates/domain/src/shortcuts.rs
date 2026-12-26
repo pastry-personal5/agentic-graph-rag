@@ -78,7 +78,7 @@ pub const ACTIONS: &[Action] = &[
     action("remove_selected_from_library", "Remove selected from library…", "Browse or Search selection", &[], "Open the confirmation sheet for removing items from the selected date groups or list results in one job."),
     action("browse_by_theme", "Browse by theme", "Browse", &[], "Show the themes and the items of the selected theme."),
     action("search_for_theme", "Search for this theme", "Browse by theme", &[], "Open Basic Search with the theme's name and account."),
-    action("change_concept", "Change concept…", "Browse by theme", &[], "Choose the concept of the selected theme's labels, or none."),
+    action("change_concept", "Change concept…", "Browse by theme", &[], "Choose the concept of the selected theme's labels, or none. For a concept, move a label that joined its row."),
     action("organize_labels", "Organize…", "Browse by theme", &[], "Open the setup, progress and history of the job that places labels in concepts."),
     action("start_concepts", "Start organizing labels", "Browse by theme", &[], "Start placing the waiting labels or all labels."),
     action("open_removed_items", "Open Removed items", "Browse", &[], "Show the items removed from the local library."),

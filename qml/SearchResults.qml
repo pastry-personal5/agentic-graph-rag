@@ -94,13 +94,14 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 14
         Layout.rightMargin: 14
-        visible: Boolean(root.theme?.key) && !root.theme?.concept
+        visible: Boolean(root.theme?.key) && (!root.theme.concept || root.theme.names?.length > 0)
         spacing: 6
 
         ShellButton {
             objectName: "searchForTheme"
             actionId: "search_for_theme"
             compact: true
+            visible: !root.theme?.concept
             text: qsTr("Search for this theme")
             onClicked: root.searchRequested(root.theme.name, root.view.account ?? "")
         }

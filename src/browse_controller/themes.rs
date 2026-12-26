@@ -214,9 +214,12 @@ impl BrowseControllerRust {
                 })).collect::<Vec<_>>(),
                 "flat": mode.layout == Layout::Flat,
                 "concept": mode.chosen.as_ref().is_some_and(|theme| theme.concept),
-                // Null until the theme is placed, and empty when no concept fits.
-                "placement": mode.chosen.as_ref().and_then(|theme| theme.placement)
-                    .map(|placement| placement.concept.unwrap_or_default()),
+                // What the owner can place: the theme, or the names in a concept.
+                "names": mode.chosen.as_ref().map_or(&[][..], Theme::names).iter().map(|name| json!({
+                    "key": name.key, "name": name.name,
+                    // Null until the name is placed, and empty when no concept fits.
+                    "placement": name.placement.map(|placement| placement.concept.unwrap_or_default()),
+                })).collect::<Vec<_>>(),
                 "placing": mode.placing,
                 "more": more,
                 "waiting": list.map_or(0, |list| list.waiting),
@@ -294,15 +297,17 @@ impl ffi::BrowseController {
         QString::from(&Value::from_iter(rows).to_string())
     }
 
-    pub(super) fn place_theme(mut self: Pin<&mut Self>, concept: &QString) {
+    pub(super) fn place_theme(mut self: Pin<&mut Self>, name: &QString, concept: &QString) {
+        let name = name.to_string();
         let concept = Some(concept.to_string()).filter(|id| !id.is_empty());
         let labels = {
             let mut state = self.as_mut().rust_mut();
             let Some(mode) = state.themes_mut() else {
                 return;
             };
-            let chosen = mode.chosen.as_ref().filter(|theme| !theme.concept);
-            let Some(labels) = chosen.map(|theme| theme.labels.clone()) else {
+            let mut names = mode.chosen.iter().flat_map(Theme::names);
+            let named = names.find(|theme| theme.key == name);
+            let Some(labels) = named.map(|theme| theme.labels.clone()) else {
                 return;
             };
             if mode.placing == "saving" {

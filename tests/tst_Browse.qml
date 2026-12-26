@@ -1001,8 +1001,8 @@ The AI returned a response that did not give each label one listed concept.")
             const window = themeShell()
             const themes = window.themes
             const show = changes => themes.setThemes(Object.assign({rows: conceptRows, key: "fern", name: "fern", items: 2,
-                concept: false, placement: "plant", placing: ""}, changes), {status: "ready"})
-            show({key: "concept:tree", name: "Trees", concept: true})
+                concept: false, names: [{key: "fern", name: "fern", placement: "plant"}], placing: ""}, changes), {status: "ready"})
+            show({key: "concept:tree", name: "Trees", concept: true, names: []})
             const change = window.find("changeConcept")
             verify(!change.visible && !window.find("searchForTheme").visible)
             show({})
@@ -1017,9 +1017,9 @@ The AI returned a response that did not give each label one listed concept.")
             tryVerify(() => part("conceptList")?.activeFocus === true)
             verify(!window.shell.mainCommandsAvailable)
             compare(part("conceptList").count, 5)
-            const list = part("conceptList")
             const names = ["", "plant", "tree", "nature", "water"]
-            const row = id => list.itemAtIndex(names.indexOf(id))
+            // Each opening builds a new sheet.
+            const row = id => part("conceptList").itemAtIndex(names.indexOf(id))
             tryVerify(() => row("water") !== null)
             verify(waitForPolish(window.shell))
             verify(row("plant").selected)
@@ -1033,29 +1033,47 @@ The AI returned a response that did not give each label one listed concept.")
             mouseClick(row("nature"))
             verify(row("water").selected)
             mouseClick(part("saveConcept"))
-            compare(themes.invocation, "place water")
+            compare(themes.invocation, "place fern water")
             show({placing: "saving"})
             verify(!part("saveConcept").enabled)
             show({placing: "failed"})
             verify(part("conceptError").visible)
             mouseClick(row(""))
             keyClick(Qt.Key_Return)
-            compare(themes.invocation, "place ")
+            compare(themes.invocation, "place fern ")
             show({placing: "saving"})
-            show({placing: "saved", placement: ""})
+            show({placing: "saved"})
             tryCompare(window.shell, "mainCommandsAvailable", true)
 
             // An earlier error is not shown again.
-            show({placing: "failed", placement: null})
+            show({placing: "failed", names: [{key: "fern", name: "fern", placement: null}]})
             window.click(change)
             tryVerify(() => part("conceptList")?.activeFocus === true)
             verify(!part("conceptError").visible && !part("saveConcept").enabled)
-            show({key: "", name: "", placement: null})
+            show({key: "", name: "", names: []})
             tryCompare(window.shell, "mainCommandsAvailable", true)
             show({})
             window.click(change)
             tryVerify(() => part("conceptList")?.activeFocus === true)
             keyClick(Qt.Key_Escape)
+            tryCompare(window.shell, "mainCommandsAvailable", true)
+
+            // A concept offers the names that joined it, one at a time.
+            show({key: "concept:tree", name: "Trees", concept: true, names: [
+                {key: "tree", name: "tree", placement: "tree"}, {key: "나무", name: "나무", placement: "tree"}]})
+            tryCompare(change, "visible", true)
+            verify(!window.find("searchForTheme").visible)
+            window.click(change)
+            tryVerify(() => part("conceptList")?.activeFocus === true)
+            const choice = part("conceptName")
+            tryVerify(() => row("water") !== null)
+            verify(choice.visible && row("tree").selected)
+            choice.currentIndex = 1
+            choice.activated(1)
+            mouseClick(row("water"))
+            mouseClick(part("saveConcept"))
+            compare(themes.invocation, "place 나무 water")
+            show({key: "concept:tree", name: "Trees", concept: true, names: [{key: "tree", name: "tree", placement: "tree"}]})
             tryCompare(window.shell, "mainCommandsAvailable", true)
         }
 
@@ -1265,7 +1283,7 @@ The AI returned a response that did not give each label one listed concept.")
             function chooseTheme(key) { invocation = "theme " + key }
             function toggleConcept(key) { invocation = "toggle " + key }
             function setThemesFlat(flat) { invocation = "flat " + flat }
-            function placeTheme(concept) { invocation = "place " + concept }
+            function placeTheme(name, concept) { invocation = "place " + name + " " + concept }
             function concepts() {
                 return JSON.stringify([{id: "plant", name: "Plants", group: false, depth: 0},
                     {id: "tree", name: "Trees", group: false, depth: 1}, {id: "nature", name: "Nature", group: true, depth: 0},

@@ -65,6 +65,19 @@ pub struct Theme {
     pub placement: Option<Placement>,
     /// Whether this is a concept, whose labels are those of everything below.
     pub concept: bool,
+    /// The themes that joined this concept because they name it.
+    pub joined: Vec<Theme>,
+}
+
+impl Theme {
+    /// The themes whose placement the owner can change here.
+    pub fn names(&self) -> &[Self] {
+        if self.concept {
+            &self.joined
+        } else {
+            std::slice::from_ref(self)
+        }
+    }
 }
 
 /// The key of a concept. Labels are folded words, so none has a colon.
@@ -117,6 +130,7 @@ pub fn group(spellings: Vec<Spelling>) -> (Vec<Theme>, Vec<Theme>) {
             parent: None,
             placement: None,
             concept: false,
+            joined: vec![],
         };
         if single { &mut exact } else { &mut inexact }.push(theme);
     }
@@ -147,6 +161,7 @@ pub fn nest(themes: &mut Vec<Theme>, placements: &HashMap<String, Placement>) ->
     };
 
     let mut labels: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut joined: HashMap<&str, Vec<Theme>> = HashMap::new();
     themes.retain_mut(|theme| {
         let Some(id) = concept(theme) else {
             return true;
@@ -162,8 +177,15 @@ pub fn nest(themes: &mut Vec<Theme>, placements: &HashMap<String, Placement>) ->
                 .iter()
                 .find(|word| fold(word) == theme.key)
         };
-        !(kept(id) && named().is_some())
+        let joins = kept(id) && named().is_some();
+        if joins {
+            joined.entry(id).or_default().push(theme.clone());
+        }
+        !joins
     });
+    for names in joined.values_mut() {
+        names.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    }
     concepts::all()
         .iter()
         .filter(|concept| kept(concept.id))
@@ -178,6 +200,7 @@ pub fn nest(themes: &mut Vec<Theme>, placements: &HashMap<String, Placement>) ->
                 .map(|above| concept_key(above.id)),
             placement: None,
             concept: true,
+            joined: joined.remove(concept.id).unwrap_or_default(),
         })
         .collect()
 }
@@ -440,6 +463,15 @@ mod tests {
                 "oak < concept:tree: oak",
             ]
         );
+        let (themes, _) = nested(&[("trees", "tree"), ("나무", "tree"), ("oak", "tree")]);
+        let names = |name: &str| {
+            let theme = themes.iter().find(|theme| theme.name == name).unwrap();
+            let names = theme.names().iter().map(|theme| &*theme.name);
+            names.collect::<Vec<_>>()
+        };
+        assert_eq!(names("Trees"), ["trees", "나무"]);
+        assert!(names("Plants").is_empty());
+        assert_eq!(names("oak"), ["oak"]);
         // A name counts as a member, but stays a theme if its concept goes.
         assert_eq!(nested(&[("tree", "tree")]).1, ["tree < -: tree"]);
         let before = nested(&[("tree", ""), ("sky", "")]).0;

@@ -4,7 +4,8 @@ import QtQuick
 import QtQuick.Controls.Fusion
 import QtQuick.Layouts
 
-/// Moves the chosen theme to another concept, or to none.
+/// Moves the chosen theme, or a name that joined the chosen concept, to another
+/// concept, or to none.
 Dialog {
     id: root
 
@@ -12,15 +13,24 @@ Dialog {
     /// The chosen theme, as the view describes it.
     required property var theme
     readonly property var rows: [{id: "", name: qsTr("No concept"), group: false, depth: 0}].concat(JSON.parse(controller?.concepts() ?? "[]"))
+    readonly property var names: theme?.names ?? []
+    /// The key of the name to move.
+    property string name: ""
+    readonly property var named: names.find(row => row.key === name) ?? null
     readonly property string status: theme?.placing ?? ""
     property string choice: ""
     property bool tried: false
 
     function ask(): void {
-        // A theme that no job or owner has placed starts without a choice.
-        choice = theme.placement ?? "?"
-        tried = false
+        choose(names[0]?.key ?? "")
         open()
+    }
+
+    function choose(key: string): void {
+        name = key
+        // A name that no job or owner has placed starts without a choice.
+        choice = named?.placement ?? "?"
+        tried = false
     }
 
     function step(by: int): void {
@@ -38,7 +48,7 @@ Dialog {
         if (!saveButton.enabled)
             return
         tried = true
-        controller.placeTheme(choice)
+        controller.placeTheme(name, choice)
     }
 
     objectName: "conceptSheet"
@@ -52,18 +62,31 @@ Dialog {
     popupType: Popup.Item
     focus: true
     closePolicy: Popup.CloseOnEscape
-    title: qsTr("Change concept of “%1”").arg(theme?.name ?? "")
+    title: qsTr("Change concept of “%1”").arg(named?.name ?? "")
 
     onOpened: {
         list.positionViewAtIndex(Math.max(0, rows.findIndex(row => row.id === choice)), ListView.Center)
         list.forceActiveFocus()
     }
     onStatusChanged: if (status === "saved") close()
-    // A refresh can find that the theme is gone.
-    onThemeChanged: if (visible && !theme?.key) close()
+    // A refresh can find that the name is gone.
+    onNamedChanged: if (visible && !named) close()
 
     contentItem: ColumnLayout {
         spacing: 12
+
+        ComboBox {
+            objectName: "conceptName"
+            Layout.fillWidth: true
+            visible: root.names.length > 1
+            enabled: root.status !== "saving"
+            model: root.names
+            textRole: "name"
+            valueRole: "key"
+            currentIndex: root.names.findIndex(row => row.key === root.name)
+            Accessible.name: qsTr("Label")
+            onActivated: root.choose(currentValue)
+        }
 
         ListView {
             id: list
@@ -153,7 +176,7 @@ Dialog {
             objectName: "saveConcept"
             text: qsTr("Change")
             highlighted: true
-            enabled: root.status !== "saving" && root.choice !== "?" && root.choice !== root.theme?.placement
+            enabled: root.status !== "saving" && root.choice !== "?" && root.choice !== root.named?.placement
             // Stays open until the change is saved.
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: root.save()
